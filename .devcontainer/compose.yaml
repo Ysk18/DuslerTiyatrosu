@@ -31,11 +31,12 @@ services:
       retries: 10
 
   caddy:
-    image: caddy:2-alpine
+    build:
+      context: ../infra/caddy
+      dockerfile: Dockerfile.dev
     ports:
       - '8080:80'
     volumes:
-      - ../infra/caddy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
 
 volumes:
