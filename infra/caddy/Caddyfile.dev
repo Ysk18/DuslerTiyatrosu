@@ -1,5 +1,6 @@
 # Local development entry point: http://localhost:8080
 # Dev servers run inside the "workspace" container.
+# After editing this file run "Dev Containers: Rebuild Container" (it is baked into the image).
 :80 {
 	handle /api/* {
 		reverse_proxy workspace:3000
