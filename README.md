@@ -2,14 +2,46 @@
 
 Monorepo for the Solaris social film platform: web app, mobile app, Rust backend and database.
 
-## Requirements
+## Development environment
 
-- Node.js 22+ with Corepack enabled (`corepack enable`)
+Everyone develops inside the same Linux container, whatever their OS. You only need:
 
-## Getting started
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (running)
+- [VS Code](https://code.visualstudio.com/) with the
+  [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
+  extension
 
-```sh
-yarn install
-```
+You do **not** need to install Rust, Node, Yarn or PostgreSQL on your machine.
+
+### First setup
+
+1. Start Docker Desktop.
+2. In VS Code open the command palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and run
+   **Dev Containers: Clone Repository in Container Volume...**
+3. Paste `https://github.com/Ysk18/DuslerTiyatrosu.git` and pick the branch (`develop`).
+
+The first build takes a few minutes. After that VS Code opens with a Linux terminal where Rust,
+Node 22, Yarn, `psql`, `sqlx` and `gh` are ready, and the recommended extensions are installed.
+
+> **Why a container volume?** The code lives inside Docker instead of on your Windows/macOS
+> disk. File access from containers to the host disk is very slow on those systems; inside a
+> volume, hot reload and Rust builds run at native Linux speed.
+
+Linux / WSL users can also clone normally and run **Dev Containers: Reopen in Container**.
+
+Git works inside the container with your normal credentials (VS Code forwards them). Run all
+`git`, `yarn` and `cargo` commands from the VS Code terminal.
+
+### Services
+
+| Service    | Where                                                                          |
+| ---------- | ------------------------------------------------------------------------------ |
+| App entry  | http://localhost:8080 (Caddy reverse proxy: `/` → web, `/api` and `/ws` → API) |
+| PostgreSQL | `postgres:5432` from inside the container, user / password / db: `solaris`     |
+
+The database is your own local copy. Nothing you do there affects anyone else.
+Connect with `psql "$DATABASE_URL"` or the PostgreSQL extension in VS Code.
+
+## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, commit and PR workflow.
