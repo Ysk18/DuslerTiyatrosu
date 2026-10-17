@@ -59,6 +59,7 @@ Run these in the VS Code terminal (inside the container).
 ```
 apps/            web and mobile apps
 services/api/    Rust backend (Axum + sqlx)
+crates/          pure Rust libraries used by the API (recommender, moderation)
 packages/        shared TypeScript packages (api-types is generated from Rust)
 db/migrations/   sqlx migrations, the only place the schema changes
 db/seed/         sample data loaded by db:reset

@@ -13,7 +13,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "dev": "yarn dev:api",
-    "dev:api": "watchexec --restart --exts rs,toml,sql --watch services --watch db/migrations -- cargo run -p api",
+    "dev:api": "watchexec --restart --exts rs,toml,sql --watch services --watch crates --watch db/migrations -- cargo run -p api",
     "db:migrate": "sqlx migrate run --source db/migrations",
     "db:seed": "scripts/db-seed.sh",
     "db:reset": "sqlx database reset -y --source db/migrations && yarn db:seed",
