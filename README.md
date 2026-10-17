@@ -42,6 +42,29 @@ Git works inside the container with your normal credentials (VS Code forwards th
 The database is your own local copy. Nothing you do there affects anyone else.
 Connect with `psql "$DATABASE_URL"` or the PostgreSQL extension in VS Code.
 
+## Commands
+
+Run these in the VS Code terminal (inside the container).
+
+| Command               | What it does                                                       |
+| --------------------- | ------------------------------------------------------------------ |
+| `yarn dev`            | Start the dev servers with hot reload (API on `/api` for now)      |
+| `yarn db:reset`       | Recreate your local database: all migrations, then `db/seed/*.sql` |
+| `yarn db:migrate`     | Apply new migrations only                                          |
+| `yarn types:generate` | Regenerate `packages/api-types` from the Rust API types            |
+| `cargo test`          | Rust tests (each `#[sqlx::test]` gets its own throwaway database)  |
+
+## Repository layout
+
+```
+apps/            web and mobile apps
+services/api/    Rust backend (Axum + sqlx)
+packages/        shared TypeScript packages (api-types is generated from Rust)
+db/migrations/   sqlx migrations, the only place the schema changes
+db/seed/         sample data loaded by db:reset
+infra/           reverse proxy and deployment config
+```
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, commit and PR workflow.
