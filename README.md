@@ -52,10 +52,20 @@ Run these in the VS Code terminal (inside the container).
 | `yarn dev`            | Start the dev servers with hot reload (API on `/api` for now)      |
 | `yarn db:reset`       | Recreate your local database: all migrations, then `db/seed/*.sql` |
 | `yarn db:migrate`     | Apply new migrations only                                          |
+| `yarn logs:db`        | Follow PostgreSQL logs (`logs:proxy` for Caddy)                    |
 | `yarn lint`           | Lint all JS/TS workspaces                                          |
 | `yarn typecheck`      | Type-check all JS/TS workspaces                                    |
 | `yarn types:generate` | Regenerate `packages/api-types` from the Rust API types            |
 | `cargo test`          | Rust tests (each `#[sqlx::test]` gets its own throwaway database)  |
+
+## Logs
+
+- `yarn dev` prints API (`[api]`, every request included) and web (`[web]`) logs in its terminal.
+  Change the API log level with `RUST_LOG`, e.g. `RUST_LOG=debug yarn dev`.
+- `yarn logs:db` / `yarn logs:proxy` follow the PostgreSQL / Caddy containers. `docker` works
+  inside the dev container, so `docker ps` and `docker logs <name>` are available too.
+- Frontend runtime errors and API calls: browser DevTools (Console, Network).
+- Mobile `console.log` output appears in the `yarn dev:mobile` terminal.
 
 ## Mobile app
 
