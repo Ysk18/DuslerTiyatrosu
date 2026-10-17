@@ -51,13 +51,16 @@ Run these in the VS Code terminal (inside the container).
 | `yarn dev`            | Start the dev servers with hot reload (API on `/api` for now)      |
 | `yarn db:reset`       | Recreate your local database: all migrations, then `db/seed/*.sql` |
 | `yarn db:migrate`     | Apply new migrations only                                          |
+| `yarn lint`           | Lint all JS/TS workspaces                                          |
+| `yarn typecheck`      | Type-check all JS/TS workspaces                                    |
 | `yarn types:generate` | Regenerate `packages/api-types` from the Rust API types            |
 | `cargo test`          | Rust tests (each `#[sqlx::test]` gets its own throwaway database)  |
 
 ## Repository layout
 
 ```
-apps/            web and mobile apps
+apps/web/        React + Vite + Tailwind + Motion
+apps/mobile/     Expo (React Native)
 services/api/    Rust backend (Axum + sqlx)
 crates/          pure Rust libraries used by the API (recommender, moderation)
 packages/        shared TypeScript packages (api-types is generated from Rust)
