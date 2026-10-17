@@ -82,3 +82,17 @@ jobs:
             echo "::error::API types are outdated. Run 'yarn types:generate' and commit the result."
             exit 1
           fi
+
+  js:
+    name: JS apps (lint, typecheck, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: yarn install --immutable
+      - run: yarn lint
+      - run: yarn typecheck
+      - run: yarn workspace @solaris/web build
