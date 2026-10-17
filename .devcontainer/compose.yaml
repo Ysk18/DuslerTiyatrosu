@@ -6,6 +6,9 @@ services:
       context: .
       dockerfile: Dockerfile
     command: sleep infinity
+    # Tiny init (tini) as PID 1: reaps finished processes and forwards signals, so closed
+    # terminals do not leave zombie or orphaned dev servers holding ports.
+    init: true
     volumes:
       # Used when the repo is opened from a local folder (Linux / WSL / macOS).
       # "Clone Repository in Container Volume" replaces this with a Docker volume.
