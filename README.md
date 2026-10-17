@@ -48,6 +48,7 @@ Run these in the VS Code terminal (inside the container).
 
 | Command               | What it does                                                       |
 | --------------------- | ------------------------------------------------------------------ |
+| `yarn dev:mobile`     | Start the Expo dev server for the mobile app (see below)           |
 | `yarn dev`            | Start the dev servers with hot reload (API on `/api` for now)      |
 | `yarn db:reset`       | Recreate your local database: all migrations, then `db/seed/*.sql` |
 | `yarn db:migrate`     | Apply new migrations only                                          |
@@ -55,6 +56,18 @@ Run these in the VS Code terminal (inside the container).
 | `yarn typecheck`      | Type-check all JS/TS workspaces                                    |
 | `yarn types:generate` | Regenerate `packages/api-types` from the Rust API types            |
 | `cargo test`          | Rust tests (each `#[sqlx::test]` gets its own throwaway database)  |
+
+## Mobile app
+
+1. Install **Expo Go** on your phone (App Store / Google Play).
+2. Copy `apps/mobile/.env.example` to `apps/mobile/.env` and set your computer's LAN IP, so the
+   phone can reach the API through Caddy on port 8080. Phone and computer must be on the same
+   Wi-Fi.
+3. Run `yarn dev` (API) and, in a second terminal, `yarn dev:mobile`.
+4. Scan the QR code with the camera (iOS) or Expo Go (Android).
+
+The dev server runs inside the container, so it is exposed through an ngrok tunnel; no account
+is needed.
 
 ## Repository layout
 

@@ -20,8 +20,6 @@ coverage/
 # Expo / React Native
 .expo/
 web-build/
-ios/
-android/
 
 # Environment
 .env

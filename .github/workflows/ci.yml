@@ -96,3 +96,5 @@ jobs:
       - run: yarn lint
       - run: yarn typecheck
       - run: yarn workspace @solaris/web build
+      # Bundles the mobile app with Metro: catches broken imports and monorepo resolution issues.
+      - run: yarn workspace @solaris/mobile exec expo export --platform android --output-dir "$RUNNER_TEMP/expo-export"
