@@ -1,0 +1,43 @@
+name: dusler-tiyatrosu
+
+services:
+  workspace:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: sleep infinity
+    volumes:
+      # Used when the repo is opened from a local folder (Linux / WSL / macOS).
+      # "Clone Repository in Container Volume" replaces this with a Docker volume.
+      - ..:/workspaces/DuslerTiyatrosu:cached
+    environment:
+      DATABASE_URL: postgres://solaris:solaris@postgres:5432/solaris
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: solaris
+      POSTGRES_PASSWORD: solaris
+      POSTGRES_DB: solaris
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U solaris -d solaris']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - '8080:80'
+    volumes:
+      - ../infra/caddy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  postgres-data:
+  caddy-data:

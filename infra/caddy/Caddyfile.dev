@@ -1,0 +1,15 @@
+# Local development entry point: http://localhost:8080
+# Dev servers run inside the "workspace" container.
+:80 {
+	handle /api/* {
+		reverse_proxy workspace:3000
+	}
+
+	handle /ws {
+		reverse_proxy workspace:3000
+	}
+
+	handle {
+		reverse_proxy workspace:5173
+	}
+}
