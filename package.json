@@ -11,7 +11,13 @@
   "scripts": {
     "postinstall": "husky",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "dev": "yarn dev:api",
+    "dev:api": "watchexec --restart --exts rs,toml,sql --watch services --watch db/migrations -- cargo run -p api",
+    "db:migrate": "sqlx migrate run --source db/migrations",
+    "db:seed": "scripts/db-seed.sh",
+    "db:reset": "sqlx database reset -y --source db/migrations && yarn db:seed",
+    "types:generate": "cargo test -p api export_bindings && node packages/api-types/scripts/build-index.mjs && prettier --write packages/api-types/src"
   },
   "packageManager": "yarn@4.18.1+sha512.b2e1e7524f654f2749d32b4ebcb4622473cb5bcbc485df2007e12a154e50162a4d795526768bc5f5b8f81717bfd79deb2472813d86fb5ae2eb551fa9c872b08f",
   "devDependencies": {
