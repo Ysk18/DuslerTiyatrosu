@@ -1,0 +1,24 @@
+name: Dev container
+
+on:
+  pull_request:
+    paths:
+      - '.devcontainer/**'
+      - 'infra/caddy/**'
+  push:
+    branches: [develop]
+    paths:
+      - '.devcontainer/**'
+      - 'infra/caddy/**'
+
+jobs:
+  build:
+    name: Build dev container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build .devcontainer
+      - name: Validate Caddyfile
+        run: >
+          docker run --rm -v "$PWD/infra/caddy:/etc/caddy:ro" caddy:2-alpine
+          caddy validate --config /etc/caddy/Caddyfile.dev --adapter caddyfile
