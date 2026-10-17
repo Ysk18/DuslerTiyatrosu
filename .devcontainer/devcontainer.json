@@ -6,7 +6,9 @@
   "workspaceFolder": "/workspaces/DuslerTiyatrosu",
   "shutdownAction": "stopCompose",
   "features": {
-    "ghcr.io/devcontainers/features/github-cli:1": {}
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    // Docker CLI talking to the host's Docker, e.g. for `docker logs` of postgres / caddy
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
   },
   "postCreateCommand": "yarn install",
   "customizations": {
