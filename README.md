@@ -107,6 +107,21 @@ db/seed/         sample data loaded by db:reset
 infra/           reverse proxy and deployment config
 ```
 
+## Shared database (Supabase)
+
+Production and staging use **Supabase** as a managed PostgreSQL 17 and for photo storage. The
+code treats it as a plain PostgreSQL server: there is no `supabase/` folder and no Supabase CLI.
+The schema comes from `db/migrations`, which the API applies on startup. Locally you always
+work on your own PostgreSQL in the dev container. Details, including which connection string
+to use: [`docs/decisions/0004-supabase.md`](docs/decisions/0004-supabase.md).
+
+## Documentation
+
+- [`CLAUDE.md`](CLAUDE.md): project rules and architecture summary (every app and crate has its own)
+- [`docs/architecture.md`](docs/architecture.md): how the system is built
+- [`docs/decisions/`](docs/decisions/): why it is built that way
+- [`docs/dev-log/`](docs/dev-log/): what happened in past working sessions
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, commit and PR workflow.

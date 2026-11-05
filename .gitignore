@@ -36,3 +36,7 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+
+# Claude Code: personal settings and notes stay local
+.claude/settings.local.json
+CLAUDE.local.md

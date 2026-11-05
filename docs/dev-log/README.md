@@ -1,0 +1,12 @@
+# Development log
+
+Short notes from working sessions, newest first: what changed in the setup, what went wrong
+and how it was fixed. The goal is that nobody (human or Claude) has to rediscover the same
+problem. Write an entry when a session changes the repository's setup or uncovers a pitfall.
+
+File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
+
+| Date       | Entry                                                                         |
+| ---------- | ----------------------------------------------------------------------------- |
+| 2026-11-06 | [Aligning the repository with the Project Plan](2026-11-06-plan-alignment.md) |
+| 2026-10-17 | [Repository bootstrap](2026-10-17-repository-bootstrap.md)                    |
