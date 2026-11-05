@@ -66,6 +66,8 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
+      - name: Each crate queries only its own schema
+        run: scripts/check-schema-boundaries.sh
       - run: cargo clippy --all-targets -- -D warnings
       # Tests also apply every migration to a fresh database.
       - run: cargo test
