@@ -7,5 +7,5 @@ mod http;
 mod service;
 mod store;
 
-pub use http::router;
+pub use http::{ApiDoc, router};
 pub use service::CatalogService;

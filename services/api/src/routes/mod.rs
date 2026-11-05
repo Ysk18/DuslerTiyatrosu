@@ -1,4 +1,4 @@
-mod health;
+pub(crate) mod health;
 
 use axum::Router;
 
