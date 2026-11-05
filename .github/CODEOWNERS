@@ -1,0 +1,44 @@
+# Who reviews what. The last matching pattern wins.
+# Owners follow the Project Plan (section 4.1). See CLAUDE.md "Owners".
+
+*                                   @cigdemahmet27
+
+# Shared foundations: changes affect everyone, so two areas review them.
+/crates/kernel/                     @cigdemahmet27 @eemreyazc
+/services/api/                      @cigdemahmet27 @tahacali
+/Cargo.toml                         @cigdemahmet27 @akifdundar
+/CLAUDE.md                          @cigdemahmet27 @eemreyazc
+/docs/decisions/                    @cigdemahmet27 @Ysk18
+
+# Areas
+/crates/identity/                   @eemreyazc
+/crates/identity/src/verification/  @Ysk18
+/crates/catalog/                    @akifdundar
+/crates/profile/                    @cigdemahmet27
+/crates/moderation/                 @itu-itis23-ciftcia22
+/crates/recommender/                @Ysk18
+/crates/notification/               @tahacali
+/crates/chat/                       @tahacali
+/crates/realtime/                   @tahacali
+/crates/screenings/                 @itu-itis23-ciftcia22
+
+# Clients
+/apps/web/                          @cigdemahmet27
+/apps/mobile/                       @itu-itis23-ciftcia22
+/contracts/                         @tahacali @cigdemahmet27
+/packages/api-types/                @tahacali @cigdemahmet27
+
+# Database, CI/CD and environment
+/db/                                @akifdundar
+/db/migrations/*_identity_*         @akifdundar @eemreyazc
+/db/migrations/*_catalog_*          @akifdundar
+/db/migrations/*_profile_*          @akifdundar @cigdemahmet27
+/db/migrations/*_moderation_*       @akifdundar @itu-itis23-ciftcia22
+/db/migrations/*_recommender_*      @akifdundar @Ysk18
+/db/migrations/*_notification_*     @akifdundar @tahacali
+/db/migrations/*_chat_*             @akifdundar @tahacali
+/db/migrations/*_screenings_*       @akifdundar @itu-itis23-ciftcia22
+/.github/                           @akifdundar
+/.devcontainer/                     @akifdundar
+/infra/                             @akifdundar
+/scripts/                           @akifdundar

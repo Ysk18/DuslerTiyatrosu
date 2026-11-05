@@ -1,0 +1,35 @@
+# `moderation` crate
+
+Spam and profanity filter, link checks, the moderator review queue, content removal and suspension decisions.
+
+- **Plan:** T-15 Content Moderation
+- **Owner:** @itu-itis23-ciftcia22
+- **Layer:** 2 (see the layer graph in `/CLAUDE.md`)
+- **May depend on:** `kernel`, `identity` (already in `Cargo.toml`; do not add crates from the same or a higher layer)
+- **Used by:** `chat`, `profile` (reviews)
+
+## Layout
+
+`domain.rs` pure rules (unit tests next to them) · `store.rs` SQL on the `moderation` schema only ·
+`service.rs` use cases, the only door other crates use · `http.rs` routes + `ApiDoc`. Split a
+file into a folder (`store/`, `http/`) when it grows; keep the four roles.
+
+## Owns
+
+- Schema `moderation` (planned tables: word_lists, flags, queue_items, decisions). Migrations: `db/migrations/*_moderation_*.sql`.
+- Routes: `/api/moderation/*` (moderator role, web only)
+- Jobs: shared-link check (every 5 minutes)
+- Events: publishes `ContentRemoved`
+
+## Public API (planned)
+
+- `Filter::check(text) -> Verdict` (pure, in `domain.rs`, exists today)
+- `ModerationService::flag`, `queue`, `decide` (remove content, request suspension)
+
+## Rules for this area
+
+- Keep `Filter` pure and fast: it runs synchronously on every message and review.
+- Word lists cover Turkish and English; keep a labelled test set of real-looking examples (R-04).
+- If the filter misjudges too much, switch it to flag-only mode instead of blocking (R-04 contingency).
+- Only HTTPS links are allowed in shared content.
+- Suspension state belongs to `identity`: moderation asks `identity` to suspend, it does not store it.

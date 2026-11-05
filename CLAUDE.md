@@ -1,0 +1,156 @@
+# Solaris (DuslerTiyatrosu)
+
+Social film platform for the BLG 411E Software Engineering course: every profile is a small
+cinema; users log and review films, get matched by taste, chat, and plan Movie Nights and Film
+Events. Web (React) and mobile (Flutter) clients share one Rust backend.
+
+The source of truth for scope, tasks (T-xx), work items (WBS-xx) and risks (R-xx) is the
+Project Plan (`docs/ProjectPlan.md` on the `docs/project-plan` branch until it is merged).
+Decisions and their reasons are in `docs/decisions/`. Read the `CLAUDE.md` of the folder you
+work in: every app and crate has one.
+
+## Repository map
+
+```
+apps/web/            React + Vite + TypeScript + Tailwind + Motion
+apps/mobile/         Flutter app (not scaffolded yet, WBS-16.4)
+services/api/        the backend program: wires the crates, /api routes, migrations, jobs
+crates/kernel/       shared types: ids, AppError, Actor/Role, DomainEvent, EventBus
+crates/realtime/     WebSocket hub: one connection per client (WBS-16.6)
+crates/<area>/       one crate per plan area (identity, catalog, profile, moderation,
+                     recommender, notification, chat, screenings)
+contracts/           openapi.json: the API contract, generated from Rust
+packages/api-types/  TypeScript types generated from the contract
+db/migrations/       sqlx migrations, the only place the schema changes
+db/seed/             sample data loaded by `yarn db:reset`
+infra/caddy/         reverse proxy (single entry point http://localhost:8080)
+.devcontainer/       the development environment every member uses
+docs/                architecture, decisions, specs/plans, dev log
+```
+
+## Architecture in one page
+
+Full description: `docs/architecture.md`. Decision: `docs/decisions/0003-modular-monolith.md`.
+
+- **One deployable backend** (`services/api`), **one crate per area**. Areas talk through Rust
+  function calls, not a network. No microservices.
+- **Layers** (a crate may depend only on crates below it; the allowed dependencies are already
+  in each `Cargo.toml`, so a reverse dependency is a cycle and does not compile):
+
+  ```
+  5  screenings
+  4  chat
+  3  recommender   notification
+  2  profile       moderation
+  1  identity      catalog        realtime
+  0  kernel
+  ```
+
+  When a lower crate needs an answer from a higher one, define a trait in the lower crate,
+  implement it in the higher one and wire it in `services/api/src/state.rs` (example:
+  `identity::RelationshipLookup`, implemented by `recommender`).
+
+- **Every area crate has the same layout**: `domain.rs` (pure rules, no IO) · `store.rs` (SQL,
+  own schema only) · `service.rs` (use cases, the only public door) · `http.rs` (axum routes +
+  `ApiDoc`). Only the service, DTOs, `router` and `ApiDoc` are public.
+- **Data ownership**: one PostgreSQL database (Supabase in production), one schema per area
+  crate (`chat.messages`, `profile.ratings`). A crate queries only its own schema; other data
+  comes from the owning crate's service. Foreign keys are allowed only to `identity.users` and
+  `catalog.films`. CI enforces this (`scripts/check-schema-boundaries.sh`).
+- **Cross-area communication**: direct call when the answer is needed now; trait inversion for
+  upward questions; `kernel::EventBus` events (published after commit, handlers idempotent)
+  only for side effects such as notifications and recomputation.
+- **Security rules live in one place**: blocking, privacy levels, suspension and roles are
+  checked synchronously through `identity` (`AccessPolicy`) on every request, never through
+  events. Hidden resources return `AppError::NotFound`, not `Forbidden`.
+- **Errors**: handlers return `Result<_, kernel::AppError>`; clients always get
+  `{"error": {"code": "...", "message": "..."}}`. Internal details are logged, never returned.
+- **Realtime**: one WebSocket per client (`/ws`), frames are `{"type": "...", "data": {...}}`.
+  Messages are stored before they are delivered.
+- **API contract**: handlers carry `#[utoipa::path]`, DTOs derive `ToSchema`, each crate lists
+  them in its `ApiDoc`. `yarn api:generate` writes `contracts/openapi.json` and the TypeScript
+  types; CI fails if they are outdated. Never hand-write client DTO types.
+
+## Working in this repo
+
+Everything runs inside the dev container (VS Code Dev Containers). Commands:
+
+| Command                                        | Does                                                                          |
+| ---------------------------------------------- | ----------------------------------------------------------------------------- |
+| `yarn dev`                                     | API (watchexec hot reload) + web (Vite) behind Caddy on http://localhost:8080 |
+| `yarn db:reset`                                | recreate the local database: migrations + `db/seed/*.sql`                     |
+| `yarn api:generate`                            | regenerate `contracts/openapi.json` and `packages/api-types`                  |
+| `yarn lint` / `yarn typecheck` / `yarn format` | JS/TS checks, Prettier                                                        |
+| `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
+| `cargo test`                                   | Rust tests; `#[sqlx::test]` gives each test a fresh database                  |
+| `scripts/check-schema-boundaries.sh`           | data ownership check                                                          |
+| `yarn logs:db` / `yarn logs:proxy`             | follow PostgreSQL / Caddy logs                                                |
+
+Swagger UI: http://localhost:8080/api/docs. The local database is `postgres:5432` inside the
+container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
+
+## Workflow rules
+
+- Branch from `develop`, name it `<type>/<short-description>` (`feat/watch-diary`). `main` only
+  receives `develop` at milestones.
+- Conventional Commits, enforced by commitlint (`feat(chat): add invite codes`). Use the crate
+  or app name as the scope.
+- PRs target `develop`, are squash merged, and the PR title is the commit message. CI must be
+  green. `.github/CODEOWNERS` requests the area owner's review.
+- Before saying work is done: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo test`, `yarn lint`, `yarn typecheck`, and `yarn api:generate` if any DTO or route
+  changed. Report failures as they are; do not claim success without running them.
+- Tests are part of every feature (plan: a feature is done only with its tests): pure rules in
+  `domain.rs` unit tests, use cases in `crates/<area>/tests/` with `#[sqlx::test]`, HTTP in
+  `services/api/tests/`. Every rule that hides data (block, privacy) needs a test proving it.
+- Schema changes only through a new file in `db/migrations/` (see `db/CLAUDE.md`). Never edit a
+  migration that is already on `develop`.
+- Keep changes inside the area you were asked to work on. A change to `kernel`, the layer
+  graph, another area's public service, or the API contract needs the owner's review: say so in
+  the PR.
+
+## Documentation rules
+
+- A decision that changes how the project is built (stack, architecture, conventions, a new
+  external service) gets an ADR in `docs/decisions/` (template there). Do not change an
+  accepted ADR's decision silently: add a new ADR that supersedes it.
+- Larger features: write the design to `docs/superpowers/specs/` and the implementation plan to
+  `docs/superpowers/plans/` (the superpowers plugin's brainstorming and writing-plans skills
+  use these paths).
+- After a working session that changed the repo's setup or uncovered a pitfall, add a short
+  entry to `docs/dev-log/`.
+- When a change makes a `CLAUDE.md` wrong (new command, moved folder, new rule), update that
+  `CLAUDE.md` in the same PR.
+
+## Security and secrets
+
+- No secrets in the repository or in prompts to AI tools (plan NFR "No secrets are shared with
+  AI tools"). `.env` files are git-ignored and blocked for Claude in `.claude/settings.json`.
+- Production secrets (Supabase `DATABASE_URL`, storage keys, TMDB key, Google OAuth, e-mail
+  provider) live in GitHub Actions secrets and the server environment only.
+- Never log passwords, tokens or full request bodies of auth routes.
+
+## Owners
+
+| Area                                        | Owner                  | Plan                           |
+| ------------------------------------------- | ---------------------- | ------------------------------ |
+| `identity` (+ admin)                        | @eemreyazc             | T-01, T-02, T-04               |
+| `identity` verified accounts, `recommender` | @Ysk18 (Product Owner) | T-03, T-09, T-10               |
+| `chat`, `notification`, `realtime`          | @tahacali              | T-11, T-12, WBS-16.6           |
+| `catalog`, `db/`, CI/CD, deployment         | @akifdundar            | T-05, T-06, WBS-16.1, WBS-16.2 |
+| `profile`, web shell, project management    | @cigdemahmet27         | T-07, T-08, WBS-16.3           |
+| `screenings`, `moderation`, Flutter shell   | @itu-itis23-ciftcia22  | T-13, T-14, T-15, WBS-16.4     |
+
+Each owner builds their feature end to end: backend crate, web screens and mobile screens.
+
+## Known pitfalls
+
+- Dev container: files are baked into images where a bind mount would break with _Clone
+  Repository in Container Volume_ (see `infra/caddy/Dockerfile.dev`). Do not add host bind
+  mounts to `.devcontainer/compose.yaml` services other than `workspace`.
+- `workspace` runs with `init: true`; without it, dev servers from closed terminals linger and
+  hold ports.
+- `cargo run -p api` runs the server (`default-run`); the contract printer is
+  `--bin openapi`.
+- Raw strings containing `"#` need `r##"..."##`.
+- Postgres major version must match Supabase (17). Changing it needs a new volume name.

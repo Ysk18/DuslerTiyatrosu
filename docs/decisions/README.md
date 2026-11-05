@@ -1,0 +1,25 @@
+# Architecture Decision Records
+
+One file per decision that changes how the project is built. Each record says what we decided,
+why, and what we gave up. Read them before proposing to change something they cover.
+
+| #                                  | Decision                                                  | Status   |
+| ---------------------------------- | --------------------------------------------------------- | -------- |
+| [0001](0001-monorepo.md)           | One monorepo for web, mobile, backend and database        | Accepted |
+| [0002](0002-rust-axum-backend.md)  | Backend in Rust with Axum and sqlx                        | Accepted |
+| [0003](0003-modular-monolith.md)   | Modular monolith: one crate per area, no microservices    | Accepted |
+| [0004](0004-supabase.md)           | Supabase as managed PostgreSQL and Storage only           | Accepted |
+| [0005](0005-openapi-contract.md)   | OpenAPI as the API contract, clients generated            | Accepted |
+| [0006](0006-dev-container.md)      | One dev container environment for every OS                | Accepted |
+| [0007](0007-web-stack.md)          | Web: React, Vite, TypeScript, Tailwind, Motion            | Accepted |
+| [0008](0008-flutter-mobile.md)     | Mobile app in Flutter                                     | Accepted |
+| [0009](0009-git-workflow.md)       | develop/main branches, Conventional Commits, squash merge | Accepted |
+| [0010](0010-kernel-conventions.md) | Ids, errors and roles in the shared kernel                | Accepted |
+
+## Writing a new record
+
+1. Copy `0000-template.md` to the next number with a short slug.
+2. Keep it to one page: context, decision, consequences, alternatives.
+3. Add it to the table above in the same PR as the change it describes.
+4. To reverse a decision, write a new record and set the old one's status to
+   `Superseded by NNNN`. Do not rewrite history in an accepted record.
