@@ -9,5 +9,5 @@ mod service;
 mod store;
 
 pub use domain::{Filter, Verdict};
-pub use http::router;
+pub use http::{ApiDoc, router};
 pub use service::ModerationService;

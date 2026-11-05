@@ -76,12 +76,12 @@ jobs:
           node-version: 22
       - run: corepack enable
       - run: yarn install --immutable
-      - name: Generated API types are up to date
+      - name: API contract and generated types are up to date
         run: |
-          yarn types:generate
-          if [ -n "$(git status --porcelain -- packages/api-types)" ]; then
-            git status --short -- packages/api-types
-            echo "::error::API types are outdated. Run 'yarn types:generate' and commit the result."
+          yarn api:generate
+          if [ -n "$(git status --porcelain -- contracts packages/api-types)" ]; then
+            git status --short -- contracts packages/api-types
+            echo "::error::The API contract is outdated. Run 'yarn api:generate' and commit the result."
             exit 1
           fi
 

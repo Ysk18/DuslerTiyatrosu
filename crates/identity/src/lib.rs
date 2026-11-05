@@ -8,6 +8,6 @@ mod relationships;
 mod service;
 mod store;
 
-pub use http::router;
+pub use http::{ApiDoc, router};
 pub use relationships::RelationshipLookup;
 pub use service::IdentityService;

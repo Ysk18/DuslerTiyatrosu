@@ -60,6 +60,7 @@ installed. Run all `git`, `yarn` and `cargo` commands from this terminal.
 | Service    | Where                                                                                                    |
 | ---------- | -------------------------------------------------------------------------------------------------------- |
 | App entry  | http://localhost:8080 (Caddy reverse proxy: `/` → web, `/api` and `/ws` → API)                           |
+| API docs   | http://localhost:8080/api/docs (Swagger UI), contract in `contracts/openapi.json`                        |
 | PostgreSQL | `postgres:5432` from inside the container (Postgres 17, as on Supabase), user / password / db: `solaris` |
 
 The database is your own local copy. Nothing you do there affects anyone else.
@@ -69,16 +70,16 @@ Connect with `psql "$DATABASE_URL"` or the PostgreSQL extension in VS Code.
 
 Run these in the VS Code terminal (inside the container).
 
-| Command               | What it does                                                       |
-| --------------------- | ------------------------------------------------------------------ |
-| `yarn dev`            | Start API and web with hot reload, open http://localhost:8080      |
-| `yarn db:reset`       | Recreate your local database: all migrations, then `db/seed/*.sql` |
-| `yarn db:migrate`     | Apply new migrations only                                          |
-| `yarn logs:db`        | Follow PostgreSQL logs (`logs:proxy` for Caddy)                    |
-| `yarn lint`           | Lint all JS/TS workspaces                                          |
-| `yarn typecheck`      | Type-check all JS/TS workspaces                                    |
-| `yarn types:generate` | Regenerate `packages/api-types` from the Rust API types            |
-| `cargo test`          | Rust tests (each `#[sqlx::test]` gets its own throwaway database)  |
+| Command             | What it does                                                           |
+| ------------------- | ---------------------------------------------------------------------- |
+| `yarn dev`          | Start API and web with hot reload, open http://localhost:8080          |
+| `yarn db:reset`     | Recreate your local database: all migrations, then `db/seed/*.sql`     |
+| `yarn db:migrate`   | Apply new migrations only                                              |
+| `yarn logs:db`      | Follow PostgreSQL logs (`logs:proxy` for Caddy)                        |
+| `yarn lint`         | Lint all JS/TS workspaces                                              |
+| `yarn typecheck`    | Type-check all JS/TS workspaces                                        |
+| `yarn api:generate` | Regenerate `contracts/openapi.json` and the TypeScript types from Rust |
+| `cargo test`        | Rust tests (each `#[sqlx::test]` gets its own throwaway database)      |
 
 ## Logs
 
@@ -99,7 +100,8 @@ apps/web/        React + Vite + Tailwind + Motion
 apps/mobile/     Flutter app (not scaffolded yet)
 services/api/    the backend program: wires all crates, routes under /api, migrations
 crates/          one crate per area (identity, catalog, profile, chat, ...) + kernel, realtime
-packages/        shared TypeScript packages (api-types is generated from Rust)
+contracts/       openapi.json: the API contract, generated from Rust
+packages/        shared TypeScript packages (api-types is generated from the contract)
 db/migrations/   sqlx migrations, the only place the schema changes
 db/seed/         sample data loaded by db:reset
 infra/           reverse proxy and deployment config

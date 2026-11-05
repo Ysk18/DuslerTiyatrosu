@@ -1,4 +1,5 @@
 pub mod config;
+pub mod openapi;
 pub mod routes;
 mod state;
 
@@ -16,6 +17,7 @@ pub static MIGRATOR: Migrator = sqlx::migrate!("../../db/migrations");
 pub fn app(state: AppState) -> Router {
     let api = Router::new()
         .merge(routes::router().with_state(state.clone()))
+        .merge(openapi::router())
         .merge(identity::router(state.identity))
         .merge(catalog::router(state.catalog))
         .merge(profile::router(state.profile))
