@@ -8,17 +8,27 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-anyhow = "1.0.104"
-axum = "0.8.9"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
-sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "macros"] }
-tokio = { version = "1.53.3", features = ["full"] }
-tower-http = { version = "0.7.1", features = ["trace"] }
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-ts-rs = "12.0.1"
+kernel.workspace = true
+identity.workspace = true
+catalog.workspace = true
+profile.workspace = true
+moderation.workspace = true
+recommender.workspace = true
+notification.workspace = true
+chat.workspace = true
+screenings.workspace = true
+
+anyhow.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+ts-rs.workspace = true
 
 [dev-dependencies]
-http-body-util = "0.1.5"
-tower = "0.5.3"
+http-body-util.workspace = true
+tower.workspace = true

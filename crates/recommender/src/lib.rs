@@ -1,12 +1,13 @@
-//! Recommendation and taste matching engine.
+//! Taste matching and recommendations: rating matrix, user similarity, film twins, personal,
+//! "also liked" and group (Movie Night) recommendations.
 //!
-//! Pure computation on ratings: no database or HTTP code lives here. The API loads ratings,
-//! calls into this crate from a background job and stores the results.
+//! Plan tasks: T-09, T-10. See `CLAUDE.md` in this crate for the rules.
 
-pub mod similarity;
+mod domain;
+mod http;
+mod service;
+mod store;
 
-/// Film identifier as stored in the database.
-pub type FilmId = i64;
-
-/// One user's ratings, keyed by film.
-pub type Ratings = std::collections::HashMap<FilmId, f32>;
+pub use domain::{Ratings, similarity};
+pub use http::router;
+pub use service::RecommenderService;
