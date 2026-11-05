@@ -17,10 +17,6 @@ build/
 coverage/
 *.tsbuildinfo
 
-# Expo / React Native
-.expo/
-web-build/
-
 # Environment
 .env
 .env.*

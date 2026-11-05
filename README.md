@@ -52,7 +52,7 @@ installed. Run all `git`, `yarn` and `cargo` commands from this terminal.
 | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Clone asks for username / password                           | Step 0 is missing on the machine running VS Code. Set it up, then clean up as below.                                                                                                                                              |
 | VS Code offers **Add Dev Container Configuration Files**     | A failed clone left an empty volume that VS Code keeps reusing. **Do not add files.** Close the window, delete the `DuslerTiyatrosu-develop-...` volume (Docker Desktop → Volumes, or `docker volume rm <name>`) and clone again. |
-| A port is already in use (e.g. Expo asks for 8082)           | A dev server is still running in another terminal. Stop it with `Ctrl+C` there.                                                                                                                                                   |
+| A port is already in use                                     | A dev server is still running in another terminal. Stop it with `Ctrl+C` there.                                                                                                                                                   |
 | Changes to `.devcontainer/` or `infra/caddy/` have no effect | Run **Dev Containers: Rebuild Container**. Your database is kept.                                                                                                                                                                 |
 
 ### Services
@@ -72,7 +72,6 @@ Run these in the VS Code terminal (inside the container).
 | Command               | What it does                                                       |
 | --------------------- | ------------------------------------------------------------------ |
 | `yarn dev`            | Start API and web with hot reload, open http://localhost:8080      |
-| `yarn dev:mobile`     | Start the Expo dev server for the mobile app (see below)           |
 | `yarn db:reset`       | Recreate your local database: all migrations, then `db/seed/*.sql` |
 | `yarn db:migrate`     | Apply new migrations only                                          |
 | `yarn logs:db`        | Follow PostgreSQL logs (`logs:proxy` for Caddy)                    |
@@ -88,36 +87,16 @@ Run these in the VS Code terminal (inside the container).
 - `yarn logs:db` / `yarn logs:proxy` follow the PostgreSQL / Caddy containers. `docker` works
   inside the dev container, so `docker ps` and `docker logs <name>` are available too.
 - Frontend runtime errors and API calls: browser DevTools (Console, Network).
-- Mobile `console.log` output appears in the `yarn dev:mobile` terminal.
 
 ## Mobile app
 
-1. Install **Expo Go** on your phone (App Store / Google Play). The app uses Expo SDK 57, the
-   version Expo Go in the stores supports.
-2. Copy `apps/mobile/.env.example` to `apps/mobile/.env` and set your computer's LAN IP, so the
-   phone can reach the API through Caddy on port 8080. Phone and computer must be on the same
-   Wi-Fi.
-3. Run `yarn dev` (API) and, in a second terminal, `yarn dev:mobile`.
-4. Scan the QR code with the camera (iOS) or Expo Go (Android).
-
-The dev server runs inside the container, so it is exposed through an ngrok tunnel; no account
-is needed.
-
-If the app shows **API: unreachable**, the phone cannot reach port 8080 on your computer. On
-Windows this is usually the firewall: on networks marked _Public_ incoming connections are
-blocked. Either point `EXPO_PUBLIC_API_URL` to a deployed backend, or (only on a trusted home
-network) mark the Wi-Fi as _Private_ and allow port 8080 in an administrator PowerShell:
-
-```powershell
-Set-NetConnectionProfile -InterfaceAlias "Wi-Fi" -NetworkCategory Private
-New-NetFirewallRule -DisplayName "DuslerTiyatrosu dev (8080)" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private
-```
+The Flutter app has not been scaffolded yet (see `apps/mobile/README.md`).
 
 ## Repository layout
 
 ```
 apps/web/        React + Vite + Tailwind + Motion
-apps/mobile/     Expo (React Native)
+apps/mobile/     Flutter app (not scaffolded yet)
 services/api/    Rust backend (Axum + sqlx)
 crates/          pure Rust libraries used by the API (recommender, moderation)
 packages/        shared TypeScript packages (api-types is generated from Rust)
