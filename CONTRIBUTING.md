@@ -13,10 +13,12 @@ We use [Conventional Commits](https://www.conventionalcommits.org/). A git hook 
 ```
 <type>(<optional scope>): <description>
 
-feat(api): add refresh token rotation
+feat(identity): add refresh token rotation
 fix(web): keep search filters after navigation
 chore: bump dependencies
 ```
+
+Use the crate or app you changed as the scope (`identity`, `chat`, `web`, `mobile`, `db`, ...).
 
 Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
 
@@ -25,6 +27,11 @@ Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `buil
 - Open PRs against `develop`.
 - PRs are **squash merged**, so the PR title becomes the commit on `develop` and must also follow Conventional Commits (CI checks it).
 - CI must be green before merging.
+- `.github/CODEOWNERS` requests a review from the owner of every area the PR touches.
+- A feature is done only with its tests (Project Plan): unit tests for pure rules, `#[sqlx::test]`
+  integration tests for use cases, and a test for every rule that hides data from a user.
+- If you changed a route or a DTO, run `yarn api:generate` and commit `contracts/` and
+  `packages/api-types/`.
 
 ## Formatting
 
@@ -33,3 +40,18 @@ Staged files are formatted automatically on commit. To format everything manuall
 ```sh
 yarn format
 ```
+
+## Documentation
+
+- Every folder with code has a `CLAUDE.md` with its rules (root, `apps/*`, `services/api`, each
+  crate, `db/`). Update it in the same PR when your change makes it wrong.
+- Project-wide decisions go to `docs/decisions/` as an ADR (template inside).
+- Feature designs and implementation plans go to `docs/superpowers/specs/` and
+  `docs/superpowers/plans/`.
+- Setup changes and pitfalls you ran into go to `docs/dev-log/`.
+
+## Working with Claude Code
+
+Claude Code reads the `CLAUDE.md` files automatically. Keep personal instructions in
+`CLAUDE.local.md` (git-ignored). Never paste secrets (`.env` values, database URLs, API keys)
+into a prompt.

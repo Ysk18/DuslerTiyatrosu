@@ -1,0 +1,28 @@
+# `services/api`
+
+The backend program. It contains **wiring, not business logic**: everything an area does lives
+in its crate.
+
+## Files
+
+- `src/main.rs`: config, connection pool, migrations on startup, server, graceful shutdown.
+- `src/config.rs`: environment variables (`DATABASE_URL`, `API_PORT` = 3000).
+- `src/state.rs`: `AppState::new(db)` builds every service in dependency order. This is the
+  only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
+  as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
+- `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
+  area crate's `router()` under `/api`; `MIGRATOR` embeds `db/migrations`.
+- `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
+- `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
+- `src/routes/`: system routes only (`/api/health`).
+- `tests/`: HTTP tests with `tower::ServiceExt::oneshot` and `#[sqlx::test(migrator = "api::MIGRATOR")]`.
+
+## Adding things
+
+- New area route: write it in the crate's `http.rs`, list it in that crate's `ApiDoc`, then run
+  `yarn api:generate`. Nothing changes here unless the crate's router is new.
+- New background job: write the function in the crate's `jobs.rs`, schedule it here with a tokio
+  interval task.
+- New event handler: subscribe to `state.events` here and call the handling crate's service.
+- New environment variable: add it to `config.rs` with a clear error when missing, and to the
+  README / ADR that explains it. Never give secrets a default value.
