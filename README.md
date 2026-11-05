@@ -57,10 +57,10 @@ installed. Run all `git`, `yarn` and `cargo` commands from this terminal.
 
 ### Services
 
-| Service    | Where                                                                          |
-| ---------- | ------------------------------------------------------------------------------ |
-| App entry  | http://localhost:8080 (Caddy reverse proxy: `/` → web, `/api` and `/ws` → API) |
-| PostgreSQL | `postgres:5432` from inside the container, user / password / db: `solaris`     |
+| Service    | Where                                                                                                    |
+| ---------- | -------------------------------------------------------------------------------------------------------- |
+| App entry  | http://localhost:8080 (Caddy reverse proxy: `/` → web, `/api` and `/ws` → API)                           |
+| PostgreSQL | `postgres:5432` from inside the container (Postgres 17, as on Supabase), user / password / db: `solaris` |
 
 The database is your own local copy. Nothing you do there affects anyone else.
 Connect with `psql "$DATABASE_URL"` or the PostgreSQL extension in VS Code.
