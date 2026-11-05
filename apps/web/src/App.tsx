@@ -1,6 +1,8 @@
-import type { HealthResponse } from '@solaris/api-types';
+import type { Schemas } from '@solaris/api-types';
 import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
+
+type HealthResponse = Schemas['HealthResponse'];
 
 type State = { kind: 'loading' } | { kind: 'ok'; health: HealthResponse } | { kind: 'error' };
 

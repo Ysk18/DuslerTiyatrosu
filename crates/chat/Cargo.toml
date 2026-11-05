@@ -13,6 +13,7 @@ axum.workspace = true
 serde.workspace = true
 sqlx.workspace = true
 tracing.workspace = true
+utoipa.workspace = true
 identity.workspace = true
 moderation.workspace = true
 recommender.workspace = true
