@@ -20,13 +20,14 @@ services:
         condition: service_healthy
 
   postgres:
-    image: postgres:18-alpine
+    # Same major version as Supabase (production database). Upgrade both together.
+    image: postgres:17-alpine
     environment:
       POSTGRES_USER: solaris
       POSTGRES_PASSWORD: solaris
       POSTGRES_DB: solaris
     volumes:
-      - postgres-data:/var/lib/postgresql
+      - postgres17-data:/var/lib/postgresql/data
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U solaris -d solaris']
       interval: 5s
@@ -43,5 +44,6 @@ services:
       - caddy-data:/data
 
 volumes:
-  postgres-data:
+  # The name carries the major version: a different Postgres major cannot read old data.
+  postgres17-data:
   caddy-data:
