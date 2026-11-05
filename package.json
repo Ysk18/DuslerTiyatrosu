@@ -21,7 +21,6 @@
     "dev:web": "yarn workspace @solaris/web dev",
     "lint": "yarn workspaces foreach --all --parallel --exclude dusler-tiyatrosu run lint",
     "typecheck": "yarn workspaces foreach --all --parallel --exclude dusler-tiyatrosu run typecheck",
-    "dev:mobile": "yarn workspace @solaris/mobile start",
     "logs:db": "docker logs --follow --tail 100 dusler-tiyatrosu-postgres-1",
     "logs:proxy": "docker logs --follow --tail 100 dusler-tiyatrosu-caddy-1"
   },
