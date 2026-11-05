@@ -1,0 +1,8 @@
+//! Pure recommendation engine: plain Rust on ratings, no database, HTTP or async.
+
+pub mod similarity;
+
+use kernel::FilmId;
+
+/// One user's ratings, keyed by film.
+pub type Ratings = std::collections::HashMap<FilmId, f32>;

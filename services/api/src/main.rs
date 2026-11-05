@@ -32,7 +32,7 @@ async fn main() -> anyhow::Result<()> {
     let listener = TcpListener::bind(addr).await?;
     tracing::info!("listening on {addr}");
 
-    axum::serve(listener, api::app(AppState { db }))
+    axum::serve(listener, api::app(AppState::new(db)))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 

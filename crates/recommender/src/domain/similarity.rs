@@ -1,4 +1,4 @@
-use crate::Ratings;
+use super::Ratings;
 
 /// Cosine similarity of two users over the films both of them rated.
 ///
@@ -23,10 +23,15 @@ pub fn cosine(a: &Ratings, b: &Ratings) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use kernel::FilmId;
+
     use super::*;
 
     fn ratings(pairs: &[(i64, f32)]) -> Ratings {
-        pairs.iter().copied().collect()
+        pairs
+            .iter()
+            .map(|&(film, rating)| (FilmId(film), rating))
+            .collect()
     }
 
     #[test]

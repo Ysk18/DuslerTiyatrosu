@@ -97,8 +97,8 @@ The Flutter app has not been scaffolded yet (see `apps/mobile/README.md`).
 ```
 apps/web/        React + Vite + Tailwind + Motion
 apps/mobile/     Flutter app (not scaffolded yet)
-services/api/    Rust backend (Axum + sqlx)
-crates/          pure Rust libraries used by the API (recommender, moderation)
+services/api/    the backend program: wires all crates, routes under /api, migrations
+crates/          one crate per area (identity, catalog, profile, chat, ...) + kernel, realtime
 packages/        shared TypeScript packages (api-types is generated from Rust)
 db/migrations/   sqlx migrations, the only place the schema changes
 db/seed/         sample data loaded by db:reset

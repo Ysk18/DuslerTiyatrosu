@@ -1,0 +1,19 @@
+[package]
+name = "screenings"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kernel.workspace = true
+axum.workspace = true
+serde.workspace = true
+sqlx.workspace = true
+tracing.workspace = true
+identity.workspace = true
+catalog.workspace = true
+recommender.workspace = true
+chat.workspace = true

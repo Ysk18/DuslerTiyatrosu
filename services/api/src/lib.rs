@@ -1,23 +1,31 @@
 pub mod config;
 pub mod routes;
+mod state;
 
 pub use routes::{HealthResponse, HealthStatus};
+pub use state::AppState;
 
 use axum::Router;
-use sqlx::{PgPool, migrate::Migrator};
+use sqlx::migrate::Migrator;
 use tower_http::trace::TraceLayer;
 
 /// Migrations from `db/migrations`, embedded at compile time.
 pub static MIGRATOR: Migrator = sqlx::migrate!("../../db/migrations");
 
-#[derive(Clone)]
-pub struct AppState {
-    pub db: PgPool,
-}
-
+/// The whole HTTP API: system routes plus the routes of every area crate, under `/api`.
 pub fn app(state: AppState) -> Router {
+    let api = Router::new()
+        .merge(routes::router().with_state(state.clone()))
+        .merge(identity::router(state.identity))
+        .merge(catalog::router(state.catalog))
+        .merge(profile::router(state.profile))
+        .merge(moderation::router(state.moderation))
+        .merge(recommender::router(state.recommender))
+        .merge(notification::router(state.notification))
+        .merge(chat::router(state.chat))
+        .merge(screenings::router(state.screenings));
+
     Router::new()
-        .nest("/api", routes::router())
+        .nest("/api", api)
         .layer(TraceLayer::new_for_http())
-        .with_state(state)
 }

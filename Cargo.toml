@@ -11,3 +11,33 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+# Crates of this repository. Allowed dependencies between them: see CLAUDE.md.
+kernel = { path = "crates/kernel" }
+realtime = { path = "crates/realtime" }
+identity = { path = "crates/identity" }
+catalog = { path = "crates/catalog" }
+profile = { path = "crates/profile" }
+moderation = { path = "crates/moderation" }
+recommender = { path = "crates/recommender" }
+notification = { path = "crates/notification" }
+chat = { path = "crates/chat" }
+screenings = { path = "crates/screenings" }
+
+# Third party: add versions here once, crates use `name.workspace = true`.
+anyhow = "1.0.104"
+async-trait = "0.1"
+axum = "0.8.9"
+http-body-util = "0.1.5"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "macros", "uuid"] }
+thiserror = "2.0.21"
+tokio = { version = "1.53.3", features = ["full"] }
+tower = "0.5.3"
+tower-http = { version = "0.7.1", features = ["trace"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+ts-rs = "12.0.1"
+uuid = { version = "1", features = ["serde", "v7"] }
