@@ -13,12 +13,20 @@ Shared kernel: the few types every crate uses. Layer 0, depends on no other crat
 - `error.rs`: `AppError`, the only error type handlers return. JSON shape
   `{"error": {"code", "message"}}` is part of the API contract: do not rename codes.
   `sqlx::Error::RowNotFound` maps to `NotFound`; internal errors are logged, not returned.
+  **Planned (auth-core):** `EmailNotVerified` (403 `email_not_verified`), `AccountSuspended`
+  (403 `account_suspended`), `RateLimited { retry_after_secs }` (429 + `Retry-After`).
 - `actor.rs`: `Role` (`User < Moderator < Admin`) and `Actor { id, role }` with `require(role)`.
-  The extractor that builds an `Actor` from a token lives in `identity`.
+  **Planned (auth-core, ADR 0013/0016):** `Actor` gains `session: SessionId`; the
+  `ActorResolver` trait (implemented by `identity`) and `ActorResolverHandle` request extension;
+  `FromRequestParts` for `Actor` and `OptionalFromRequestParts` for `Option<Actor>`, resolving
+  lazily (only when a handler asks). Behaviour table: identity auth spec, section 10.2.
 - `events.rs`: `DomainEvent` and `EventBus` (tokio broadcast). Publish after commit; handlers
   idempotent; never use events for security rules.
 
 ## Rules
 
-- Add something here only when at least two areas need it. No domain logic, no SQL, no routes.
-- A new `DomainEvent` variant is fine in a feature PR; mention it in the PR description.
+- **The kernel is closed (ADR 0016).** After the auth-core kernel part, only two changes are
+  free: a new `DomainEvent` variant and a new id type (mention them in the PR description).
+  Anything else needs an ADR explaining why it cannot live in an area crate, then two reviews.
+- No domain logic, no SQL, no routes. Helpers stay in the area that owns them
+  (`identity::RateLimiter`, `identity::Mailer`) until an ADR moves them.
