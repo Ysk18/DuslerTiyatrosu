@@ -15,10 +15,16 @@ updates. Layer 1, depends only on `kernel`.
 ## To build (WBS-16.6)
 
 - `Hub`: registry of live connections, `publish(Topic, Envelope)`, subscribe/unsubscribe, and
-  `disconnect(user)` for `UserSuspended`.
-- `/ws` endpoint in `services/api`: authenticate the token through `identity` during the
-  handshake, then hand the socket to the hub. Subscribe the user to `Topic::User` automatically
-  and to `Topic::Room` only after `chat` confirms membership.
+  `disconnect(user)` / `disconnect_sessions(&[SessionId])` for `UserSuspended` and
+  `SessionsRevoked`.
+- `/ws` endpoint in `services/api`: the client first calls `POST /api/auth/ws-ticket` (Bearer)
+  and connects with `/ws?ticket=…`; redeem it with `identity.redeem_ws_ticket(&ticket)` **before**
+  the upgrade (`401`/`403` on failure), then hand the socket and the `Actor` to the hub. Subscribe
+  the user to `Topic::User` automatically and to `Topic::Room` only after `chat` confirms
+  membership. Design: identity auth spec, sections 8.4 and 11.3 (ADR 0013).
+- Remember `actor.session` per socket. Close sockets on `UserSuspended { user }` (all of the
+  user's sockets) and `SessionsRevoked { user, sessions }` (sockets of those sessions). An
+  access token expiring while the socket is open does not close it.
 - Document every `type` value and its `data` shape as `ToSchema` types so they appear in
   `contracts/openapi.json` for the web and Flutter clients.
 
