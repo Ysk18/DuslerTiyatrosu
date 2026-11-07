@@ -31,3 +31,16 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Store the notification, then publish it to `realtime::Topic::User(id)`.
 - Check `identity` before sending: no notifications from a blocked or suspended user.
 - Handlers must be idempotent: the same event can arrive twice.
+
+## Using identity
+
+Contract defined in `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (§10–11, §20);
+available once identity's auth-core is on `develop`.
+
+- Handlers take `actor: kernel::Actor` (login required; add `security(("bearer" = []))` to the
+  `#[utoipa::path]`) or `actor: Option<Actor>` (anonymous allowed). Never parse tokens.
+- Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
+- Tests: create users with `identity::testing::register_and_verify` (dev-dependency
+  `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
+- Before delivering: skip when `policy.is_blocked(sender, recipient)` or
+  `policy.is_suspended(sender)`. Live delivery goes through `realtime` (see its `CLAUDE.md`).
