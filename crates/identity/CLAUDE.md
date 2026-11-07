@@ -7,32 +7,64 @@ Accounts, sessions, roles, privacy, blocking, reports, verified accounts and adm
 - **Layer:** 1 (see the layer graph in `/CLAUDE.md`)
 - **May depend on:** `kernel` (already in `Cargo.toml`; do not add crates from the same or a higher layer)
 - **Used by:** every area crate except `catalog`
+- **Design:** `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (read it before changing auth);
+  ADRs 0013 (auth and sessions), 0014 (e-mail), 0015 (rate limiting), 0016 (closed kernel)
+- **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google, auth-passkey)
 
 ## Layout
 
 `domain.rs` pure rules (unit tests next to them) · `store.rs` SQL on the `identity` schema only ·
 `service.rs` use cases, the only door other crates use · `http.rs` routes + `ApiDoc`. Split a
-file into a folder (`store/`, `http/`) when it grows; keep the four roles.
+file into a folder (`store/`, `http/`) when it grows; keep the four roles. Helpers owned by this
+crate: `mail.rs` (`Mailer`), `rate_limit.rs` (`RateLimiter`, `ClientIp`), `tokens.rs` (JWT and
+random tokens), `policy.rs` (`AccessPolicy`).
 
 ## Owns
 
-- Schema `identity` (planned tables: users, sessions, refresh_tokens, roles, privacy_settings, blocks, reports, verification_requests, suspensions). Migrations: `db/migrations/*_identity_*.sql`.
-- Routes: `/api/auth/*`, `/api/users/*`, `/api/admin/*`, `/api/verification/*`
-- Jobs: expired refresh token cleanup (hourly)
-- Events: publishes `UserBlocked`, `UserSuspended`; listens to nothing
+- Schema `identity`: `users`, `sessions`, `refresh_tokens`, `email_tokens`, `suspensions`
+  (auth-core); `oauth_identities` (auth-google); `passkeys`, `webauthn_challenges`
+  (auth-passkey); `privacy_settings`, `blocks` (authz-policy); `role_changes` (admin-api);
+  `verification_requests` (T-03). `reports`: open (identity or moderation). Migrations:
+  `db/migrations/*_identity_*.sql`. Seed: `db/seed/010_identity_users.sql` (fixed demo ids).
+- Routes: `/api/auth/*`, `/api/users/*`, `/api/admin/*`, `/api/verification/*` (list in the spec, section 9)
+- Jobs (hourly): delete expired refresh/e-mail tokens and challenges, delete accounts unverified
+  for 7 days, sweep WebSocket tickets and idle rate-limit keys
+- Events: publishes `UserBlocked`, `UserSuspended`, `SessionsRevoked`; listens to nothing
+- Environment: `JWT_SECRET`, `PUBLIC_BASE_URL`, `SMTP_URL`, `MAIL_FROM`, `GOOGLE_CLIENT_IDS`,
+  `TRUSTED_PROXIES` (spec, section 14)
 
-## Public API (planned)
+## Public API
 
-- `AuthService`: register, login, Google sign-in, refresh, logout, password reset
-- `AccessPolicy`: `ensure_can_view(viewer, owner)`, `is_blocked(a, b)`, `is_suspended(user)`
-- `Actor` axum extractor (verifies the access token) and `require(Role::…)` on `kernel::Actor`
-- `RelationshipLookup` trait (already defined): implemented by `recommender`, injected in `services/api`
+Planned until the session in brackets lands; signatures are fixed by the spec (sections 10–11).
+
+- `kernel::Actor` / `Option<Actor>` extractors, resolved lazily through `IdentityService` as
+  `kernel::ActorResolver` (auth-core). Other crates take `actor: Actor` and never parse tokens.
+- `IdentityService::policy() -> AccessPolicy`: `ensure_can_view(viewer, owner, Scope)`,
+  `visible_owners(viewer, owners, Scope)`, `is_blocked(a, b)`, `ensure_not_blocked(a, b)`,
+  `blocked_with(user)`, `is_suspended(user)`. auth-core ships the signatures with block/privacy
+  permissive (no tables yet); authz-policy makes them real.
+- `IdentityService::redeem_ws_ticket(&str) -> Result<Actor, AppError>` for the `/ws` handshake
+  (auth-core).
+- `Mailer` trait (`SmtpMailer`, `MemoryMailer` for tests) and test helper
+  `register_and_verify(...)` for other crates' tests (auth-core).
+- `RelationshipLookup` trait (already defined): implemented by `recommender`, late-bound into
+  identity in `services/api/src/state.rs` (authz-policy).
 
 ## Rules for this area
 
 - `AccessPolicy` is the single implementation of block, privacy and suspension rules. Other crates call it; they never re-implement or cache it.
 - Hidden resources return `AppError::NotFound` so a blocked user cannot tell they are blocked.
-- Passwords: argon2id. Access tokens short-lived; refresh tokens stored hashed, rotated on every use, reuse of an old token revokes the whole session family.
-- Rate-limit login, registration and password reset. Never log passwords, tokens or reset links.
+- No endpoint may reveal whether an e-mail has an account: register, resend and forgot answer
+  `202` either way; login burns a dummy argon2 hash for unknown e-mails.
+- Passwords: 10–128 chars, `zxcvbn` score ≥ 3, argon2id (crate defaults) inside `spawn_blocking`.
+- Access token: JWT HS256, 15 min, no role inside; every resolution checks session, suspension
+  and role in one query. Refresh token: random, SHA-256 stored, rotated on every use, any reuse
+  revokes the session; 30 days sliding, 90 days absolute.
+- E-mail verification is mandatory before login; there is no bypass flag in any environment.
+- Every session revocation publishes `SessionsRevoked { user, sessions }` after commit.
+- Rate-limit every auth route through `RateLimiter` (limits in the spec, section 12); the client
+  IP comes only from `ClientIp` (never read `X-Forwarded-For`).
+- Never log passwords, tokens, refresh cookies, reset/verification links or auth request bodies.
+- Every security measure has a test and a row in `docs/security.md`; update it in the same PR.
 - Test the policy as a table: block × privacy level × match × role (risk R-03).
 - Admin and moderator routes live in their own router with the role check at the top.

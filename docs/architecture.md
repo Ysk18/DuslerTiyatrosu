@@ -90,6 +90,7 @@ restart is caught up by the next scheduled job; if that is ever not good enough,
 | ------------------------------------------------------------ | ------------- | ---------------------------------------------- |
 | `UserBlocked`                                                | identity      | chat, notification, recommender (cleanup only) |
 | `UserSuspended`                                              | identity      | realtime (disconnect), chat, screenings        |
+| `SessionsRevoked`                                            | identity      | realtime (disconnect those sessions' sockets)  |
 | `RatingLogged`                                               | profile       | recommender                                    |
 | `MatchApproved`                                              | recommender   | notification                                   |
 | `MessageSent`                                                | chat          | notification                                   |
@@ -99,14 +100,21 @@ restart is caught up by the next scheduled job; if that is ever not good enough,
 
 ## 6. Security
 
-- Authentication and sessions: `identity` (argon2id passwords, short-lived access tokens,
-  rotating refresh tokens, Google sign-in). The `Actor` extractor verifies the token.
+- Authentication and sessions: `identity` (argon2id passwords, mandatory e-mail verification,
+  15-minute JWT access tokens, strictly rotating refresh tokens, Google sign-in, passkeys). The
+  kernel `Actor` extractor resolves the token lazily through `identity` (ADR 0013); WebSocket
+  clients authenticate with a single-use ticket. Design:
+  `docs/superpowers/specs/2026-11-07-identity-auth-design.md`.
 - Authorization: `actor.require(Role::Moderator)` for role checks; `identity::AccessPolicy`
   for blocking, privacy levels (public / matches only / private) and suspension. Every area
   calls it synchronously before returning another user's data. Events never carry security
   decisions.
 - Hidden resources answer `404 not_found`, so a blocked user cannot detect the block.
-- Rate limiting on auth and write-heavy routes; OWASP Top 10 checklist per feature (R-03).
+- Privacy is per section (`Scope`: profile, diary, reviews, lists, stats); the stricter of the
+  section and the profile level applies.
+- Rate limiting on auth and write-heavy routes, keyed by client IP (trusted from Caddy only) and
+  account (ADR 0015); OWASP Top 10 checklist per feature (R-03). Every measure is listed in
+  `docs/security.md`.
 
 ## 7. Realtime and jobs
 
@@ -115,7 +123,7 @@ restart is caught up by the next scheduled job; if that is ever not good enough,
   that missed a frame reloads over REST.
 - Scheduled jobs are functions in each crate's `jobs.rs`, started by `services/api` as tokio
   interval tasks: TMDB sync (nightly), release reminders (daily), recommender recompute
-  (15 min), Movie Night start (1 min), link checks (5 min), token cleanup (hourly).
+  (15 min), Movie Night start (1 min), link checks (5 min), token and unverified-account cleanup (hourly).
 
 ## 8. API contract and clients
 

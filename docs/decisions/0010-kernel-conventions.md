@@ -1,6 +1,6 @@
 # 0010. Ids, errors and roles in the shared kernel
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0016](0016-closed-kernel.md) (two new error codes, kernel change rule)
 - **Date:** 2026-11-06
 - **Deciders:** team
 

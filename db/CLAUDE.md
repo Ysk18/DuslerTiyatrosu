@@ -23,5 +23,7 @@ Schema and sample data. Production database: PostgreSQL 17 on Supabase (see
 
 Plain SQL loaded in file name order by `yarn db:reset` after all migrations, so every member has
 the same data. Use numeric prefixes per area (`010_identity_users.sql`, `020_catalog_films.sql`).
-Seed demo users with ratings so matching works in the demo (R-05). Never put real personal data
+Seed demo users with ratings so matching works in the demo (R-05). Demo accounts and their
+fixed ids are defined in `010_identity_users.sql` (identity auth spec, section 15); reference
+those ids from other seeds. Never put real personal data
 here.

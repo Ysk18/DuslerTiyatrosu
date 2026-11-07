@@ -6,7 +6,9 @@ in its crate.
 ## Files
 
 - `src/main.rs`: config, connection pool, migrations on startup, server, graceful shutdown.
-- `src/config.rs`: environment variables (`DATABASE_URL`, `API_PORT` = 3000).
+- `src/config.rs`: environment variables (`DATABASE_URL`, `API_PORT` = 3000). Planned
+  (auth-core): `JWT_SECRET`, `PUBLIC_BASE_URL`, `SMTP_URL`, `MAIL_FROM`, `TRUSTED_PROXIES`;
+  `GOOGLE_CLIENT_IDS` (auth-google). List and rules: identity auth spec, section 14.
 - `src/state.rs`: `AppState::new(db)` builds every service in dependency order. This is the
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
@@ -16,6 +18,17 @@ in its crate.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/routes/`: system routes only (`/api/health`).
 - `tests/`: HTTP tests with `tower::ServiceExt::oneshot` and `#[sqlx::test(migrator = "api::MIGRATOR")]`.
+
+## Authentication wiring (planned, auth-core; ADR 0013)
+
+- `app()` adds `Extension(kernel::ActorResolverHandle(Arc::new(state.identity.clone())))` to the
+  `/api` router; handlers then take `actor: Actor` / `Option<Actor>`.
+- `main.rs` serves with `into_make_service_with_connect_info::<SocketAddr>()` so
+  `identity::ClientIp` can see the peer address (ADR 0015).
+- `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
+  operation marked `security(("bearer" = []))` without a token and expects `401`.
+- `/ws` lives here: redeem the ticket through `state.identity`, then hand over to `realtime`.
+- Event wiring: `SessionsRevoked` and `UserSuspended` → realtime hub disconnects.
 
 ## Adding things
 
