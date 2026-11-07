@@ -32,3 +32,17 @@ the result is the spec, ADRs 0013–0016, the security register and the implemen
 - Where reports are stored (identity or moderation), how admin statistics are collected, and
   the final list of privacy sections (spec §16).
 - Google OAuth client ids, the staging Gmail account, and the domain checklist (ADR 0014).
+
+## Action items
+
+Instructions for agents live in each area's `CLAUDE.md` ("Using identity") and in spec §20;
+this list is for people. Tick items off in later dev-log entries.
+
+| Who                   | What                                                                                                                                                                              | When                           |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| @cigdemahmet27        | Review the kernel and `services/api` decisions (PR #23, ADR 0016); web API client: access token in memory, single-flight refresh with Web Locks; confirm the privacy `Scope` list | before auth-core's kernel part |
+| @tahacali             | Review the `/ws` ticket handshake and `SessionsRevoked`; build the hub's per-session disconnect                                                                                   | with WBS-16.6                  |
+| @itu-itis23-ciftcia22 | Mobile token rules (`X-Client: mobile`, secure storage, single-flight refresh); decide with @eemreyazc where reports live                                                         | before authz-reports           |
+| @Ysk18                | Implement `RelationshipLookup`; use the fixed demo user ids in rating seeds; optionally restrict the repo to merge commits only (ADR 0011)                                        | before authz-policy            |
+| @akifdundar           | Review Mailpit, the `X-Real-IP` Caddy change and new workspace dependencies (auth-core); add the new env vars and secrets to deployment; run the domain checklist (ADR 0014)      | auth-core PR, deployment       |
+| @eemreyazc            | Create Google OAuth client ids (web, iOS, Android); set up the staging Gmail sender (with @akifdundar); add a shared `.claude/settings.json` blocking `.env` reads (SEC-104)      | before auth-google / staging   |

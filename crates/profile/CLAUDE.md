@@ -31,7 +31,21 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Rules for this area
 
-- Every read of another user's data calls `identity` `AccessPolicy::ensure_can_view` first.
+- Every read of another user's data calls `identity` `AccessPolicy::ensure_can_view` first (with its `Scope`).
 - Statistics need film metadata: get it with `catalog::CatalogService::summaries`, never by querying `catalog` tables.
 - Photos are compressed on the client and size-limited on the server; store only the object key, not the file.
 - Reviews go through `moderation`'s filter before they are stored.
+
+## Using identity
+
+Contract defined in `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (§10–11, §20);
+available once identity's auth-core is on `develop`.
+
+- Handlers take `actor: kernel::Actor` (login required; add `security(("bearer" = []))` to the
+  `#[utoipa::path]`) or `actor: Option<Actor>` (anonymous allowed). Never parse tokens.
+- Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
+- Tests: create users with `identity::testing::register_and_verify` (dev-dependency
+  `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
+- Every read of another user's data: `policy.ensure_can_view(viewer, owner, Scope::…)`
+  (`Profile`, `Diary`, `Reviews`, `Lists`, `Stats`); lists and feeds use `visible_owners`.
+  Confirm with @eemreyazc that these sections match the T-07/T-08 screens (spec §16).

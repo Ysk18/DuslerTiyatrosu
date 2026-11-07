@@ -33,3 +33,18 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - If the filter misjudges too much, switch it to flag-only mode instead of blocking (R-04 contingency).
 - Only HTTPS links are allowed in shared content.
 - Suspension state belongs to `identity`: moderation asks `identity` to suspend, it does not store it.
+
+## Using identity
+
+Contract defined in `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (§10–11, §20);
+available once identity's auth-core is on `develop`.
+
+- Handlers take `actor: kernel::Actor` (login required; add `security(("bearer" = []))` to the
+  `#[utoipa::path]`) or `actor: Option<Actor>` (anonymous allowed). Never parse tokens.
+- Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
+- Tests: create users with `identity::testing::register_and_verify` (dev-dependency
+  `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
+- Moderator routes: `actor.require(Role::Moderator)?` at the top. Staff bypass privacy and
+  blocks in `AccessPolicy`, so moderators can see reported content.
+- Suspension is stored by `identity` (`identity.suspensions`); ask identity to suspend.
+- Open with @eemreyazc: whether reports live in `moderation` or `identity` (spec §16).
