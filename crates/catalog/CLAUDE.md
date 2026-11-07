@@ -34,3 +34,13 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Pages must work from the cache when TMDB is down (reliability NFR): never call TMDB inside a user request.
 - Posters and images are served from TMDB's CDN, not stored by us (R-01).
 - "Where to watch" defaults to Turkey; hide the section when there is no provider data (R-02).
+
+## Using identity
+
+Contract defined in `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (§10–11, §20);
+available once identity's auth-core is on `develop`.
+
+- Handlers take `actor: kernel::Actor` (login required; add `security(("bearer" = []))` to the
+  `#[utoipa::path]`) or `actor: Option<Actor>` (anonymous allowed). Never parse tokens.
+- Film, person and release pages are public: take `Option<Actor>` only where the answer
+  depends on the viewer.

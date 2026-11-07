@@ -32,3 +32,18 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Private messages only between users with an approved match (`recommender::are_matched`).
 - Public rooms can be created only by verified users; rooms have at most 100 members.
 - The room contract is used by `screenings` (critical path R-07): changing it needs the screenings owner's review.
+
+## Using identity
+
+Contract defined in `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (§10–11, §20);
+available once identity's auth-core is on `develop`.
+
+- Handlers take `actor: kernel::Actor` (login required; add `security(("bearer" = []))` to the
+  `#[utoipa::path]`) or `actor: Option<Actor>` (anonymous allowed). Never parse tokens.
+- Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
+- Tests: create users with `identity::testing::register_and_verify` (dev-dependency
+  `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
+- DMs, invites and room joins: `policy.ensure_not_blocked(a, b)` first (`NotFound` when
+  blocked). Filter messages with `policy.blocked_with(viewer)`. Until identity's authz-policy
+  lands these answer "not blocked"; keep the calls.
+- `/ws`: see `crates/realtime/CLAUDE.md` (ticket handshake, `SessionsRevoked`).
