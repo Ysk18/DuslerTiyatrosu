@@ -1,6 +1,7 @@
 # 0009. Git workflow
 
-- **Status:** Superseded by [0011](0011-merge-commits.md) (merge method only; the rest still applies)
+- **Status:** Superseded by [0011](0011-merge-commits.md) (merge method) and amended by
+  [0012](0012-task-branches.md) (task and part branches); the rest still applies
 - **Date:** 2026-10-17
 - **Deciders:** team
 

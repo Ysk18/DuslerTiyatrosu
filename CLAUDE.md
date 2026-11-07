@@ -91,15 +91,21 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 
 ## Workflow rules
 
-- Branch from `develop`, name it `<type>/<short-description>` (`feat/watch-diary`). `main` only
-  receives `develop` at milestones.
+- **Task and part branches (ADR 0012).** `develop` is the reviewed integration branch before
+  `main`; `main` only receives `develop` at milestones. Every task gets a branch from `develop`:
+  `<type>/<task>` (`feat/identity-auth-core`). Each part of the task gets a branch from the task
+  branch: `<type>/<task>--<part>` (`feat/identity-auth-core--tokens`). When a part passes the
+  checks below, merge it into the task branch with `git merge --no-ff` (default message, no PR),
+  push the task branch and delete the part branch. If `develop` moves, merge it into the task
+  branch; never rebase a pushed branch.
 - Conventional Commits, enforced by commitlint (`feat(chat): add invite codes`). Use the crate
   or app name as the scope.
-- PRs target `develop` and are merged with a **merge commit** (`gh pr merge <n> --merge`), never
-  squash or rebase (ADR 0011). Every commit on the branch and the PR title follow Conventional
-  Commits; tidy noisy commits on the branch before merging. CI must be green.
-  `.github/CODEOWNERS` requests the area owner's review. Per-PR history:
-  `git log --first-parent develop`.
+- A finished task is one PR from the task branch into `develop` that **waits for review**: do
+  not merge it yourself. After approval and green CI it is merged with a **merge commit**
+  (`gh pr merge <n> --merge`), never squash or rebase (ADR 0011). Every commit and the PR title
+  follow Conventional Commits; tidy noisy commits on a part branch before merging it.
+  `.github/CODEOWNERS` requests the area owner's review. History: `git log --first-parent develop`
+  (one merge per task), `git log --first-parent <task-branch>` (one merge per part).
 - Before saying work is done: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test`, `yarn lint`, `yarn typecheck`, and `yarn api:generate` if any DTO or route
   changed. Report failures as they are; do not claim success without running them.
