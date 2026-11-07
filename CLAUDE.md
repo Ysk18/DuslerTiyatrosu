@@ -63,6 +63,10 @@ Full description: `docs/architecture.md`. Decision: `docs/decisions/0003-modular
 - **Security rules live in one place**: blocking, privacy levels, suspension and roles are
   checked synchronously through `identity` (`AccessPolicy`) on every request, never through
   events. Hidden resources return `AppError::NotFound`, not `Forbidden`.
+- **Authentication** (ADR 0013, spec `docs/superpowers/specs/2026-11-07-identity-auth-design.md`):
+  a handler takes `actor: kernel::Actor` (logged in) or `Option<Actor>` (anonymous allowed) and
+  never parses tokens. A handler taking `Actor` declares `security(("bearer" = []))` in its
+  `#[utoipa::path]`; a test calls every such route without a token and expects `401`.
 - **Errors**: handlers return `Result<_, kernel::AppError>`; clients always get
   `{"error": {"code": "...", "message": "..."}}`. Internal details are logged, never returned.
 - **Realtime**: one WebSocket per client (`/ws`), frames are `{"type": "...", "data": {...}}`.
@@ -117,6 +121,8 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 - Keep changes inside the area you were asked to work on. A change to `kernel`, the layer
   graph, another area's public service, or the API contract needs the owner's review: say so in
   the PR.
+- The kernel is closed (ADR 0016): apart from a new `DomainEvent` variant or id type, a kernel
+  change needs an ADR first.
 
 ## Documentation rules
 

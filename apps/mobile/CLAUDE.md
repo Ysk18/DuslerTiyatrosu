@@ -16,7 +16,12 @@ only). **Not scaffolded yet.**
 - Generate the Dart API client from `contracts/openapi.json` (e.g. `openapi-generator` with the
   `dart-dio` generator) into a generated folder that nobody edits by hand, and add the command
   to `yarn api:generate` so CI keeps it in sync.
-- Store tokens in secure storage (WBS-1.3), never in plain preferences.
+- Auth (ADR 0013): send `X-Client: mobile` on `/api/auth/*` calls, so the API returns the refresh
+  token in the JSON body instead of a cookie. Store both tokens in `flutter_secure_storage`
+  (WBS-1.3), never in plain preferences. Refresh is single-flight (one shared in-flight future):
+  refresh tokens rotate strictly and a second parallel refresh logs the user out.
+  `403 account_suspended` → suspended screen, stop refreshing. Google sign-in: `google_sign_in`
+  ID token → `POST /api/auth/google`. Passkeys and deep links wait for the project domain.
 - Organise by feature like the web app (`lib/features/<area>/`) and use the shared design tokens
   from WBS-16.5.
 - Update this file and the root `CLAUDE.md` with the real commands once the app exists.
