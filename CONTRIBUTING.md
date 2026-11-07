@@ -25,7 +25,7 @@ Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `buil
 ## Pull requests
 
 - Open PRs against `develop`.
-- PRs are **squash merged**, so the PR title becomes the commit on `develop` and must also follow Conventional Commits (CI checks it).
+- PRs are merged with a **merge commit** (`gh pr merge <n> --merge`), not squash or rebase ([ADR 0011](docs/decisions/0011-merge-commits.md)). `develop` then shows `Merge pull request #N from owner/branch` with the PR title as its body, so the PR title must follow Conventional Commits (CI checks it), and so must every commit on the branch. Tidy up noisy commits on your branch before merging.
 - CI must be green before merging.
 - `.github/CODEOWNERS` requests a review from the owner of every area the PR touches.
 - A feature is done only with its tests (Project Plan): unit tests for pure rules, `#[sqlx::test]`

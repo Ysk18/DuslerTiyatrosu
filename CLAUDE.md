@@ -95,8 +95,11 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
   receives `develop` at milestones.
 - Conventional Commits, enforced by commitlint (`feat(chat): add invite codes`). Use the crate
   or app name as the scope.
-- PRs target `develop`, are squash merged, and the PR title is the commit message. CI must be
-  green. `.github/CODEOWNERS` requests the area owner's review.
+- PRs target `develop` and are merged with a **merge commit** (`gh pr merge <n> --merge`), never
+  squash or rebase (ADR 0011). Every commit on the branch and the PR title follow Conventional
+  Commits; tidy noisy commits on the branch before merging. CI must be green.
+  `.github/CODEOWNERS` requests the area owner's review. Per-PR history:
+  `git log --first-parent develop`.
 - Before saying work is done: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test`, `yarn lint`, `yarn typecheck`, and `yarn api:generate` if any DTO or route
   changed. Report failures as they are; do not claim success without running them.
