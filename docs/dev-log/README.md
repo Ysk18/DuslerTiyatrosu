@@ -8,5 +8,6 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 
 | Date       | Entry                                                                         |
 | ---------- | ----------------------------------------------------------------------------- |
+| 2026-11-07 | [Identity authentication design](2026-11-07-identity-auth-design.md)          |
 | 2026-11-06 | [Aligning the repository with the Project Plan](2026-11-06-plan-alignment.md) |
 | 2026-10-17 | [Repository bootstrap](2026-10-17-repository-bootstrap.md)                    |
