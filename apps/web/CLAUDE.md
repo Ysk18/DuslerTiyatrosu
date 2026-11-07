@@ -22,6 +22,13 @@ admin and moderation screens (web only).
 - Organise code by feature, mirroring the crates and their owners:
   `src/features/<area>/` (`chat`, `profile`, `screenings`, …); shared UI in `src/design/`.
 - Handle the API error shape `{"error": {"code", "message"}}` in one place in the API client.
+- Auth (ADR 0013): keep the access token **in memory only** (never `localStorage`) and send it as
+  `Authorization: Bearer`. The refresh token is an `HttpOnly` cookie: call
+  `POST /api/auth/refresh` on startup and on `401`, single-flight across tabs with
+  `navigator.locks.request('solaris-refresh', …)` (rotation is strict). `403 account_suspended`
+  → suspended screen; `403 email_not_verified` → offer resend; `429` → honour `Retry-After`.
+  `/verify-email` and `/reset-password` read the token from `location.hash`. WebSocket: get a
+  ticket from `POST /api/auth/ws-ticket`, then open `/ws?ticket=…`.
 - Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR).
 - Everything in the bundle is public: `VITE_*` variables are not secrets.
 - Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
