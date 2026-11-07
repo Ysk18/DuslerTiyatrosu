@@ -25,7 +25,7 @@ db/migrations/       sqlx migrations, the only place the schema changes
 db/seed/             sample data loaded by `yarn db:reset`
 infra/caddy/         reverse proxy (single entry point http://localhost:8080)
 .devcontainer/       the development environment every member uses
-docs/                architecture, decisions, specs/plans, dev log
+docs/                architecture, decisions, specs/plans, dev log, security register
 ```
 
 ## Architecture in one page
@@ -134,6 +134,8 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
   use these paths).
 - After a working session that changed the repo's setup or uncovered a pitfall, add a short
   entry to `docs/dev-log/`.
+- A change that adds, changes or removes a security measure updates its row in
+  `docs/security.md` (the OWASP-mapped security register) in the same PR.
 - When a change makes a `CLAUDE.md` wrong (new command, moved folder, new rule), update that
   `CLAUDE.md` in the same PR.
 
