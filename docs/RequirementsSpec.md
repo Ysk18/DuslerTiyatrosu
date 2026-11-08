@@ -1,24 +1,5 @@
 # Software Engineering — Requirements Specification
 
-> **Template instructions:** Replace all text in `[square brackets]` with your project's information. Add or remove rows and repeatable subsections as needed. Keep task (`T-##`), deliverable (`D-##`), and work-breakdown (`WBS-#.#`) IDs consistent with your **Project Plan**; assign unique functional requirement (`FR-##`), non-functional requirement (`NFR-##`), user type (`UT-##`), persona (`P-##`), scenario (`SC-##`), user story (`US-##`), and use case (`UC-##`) IDs in this document. **Cover every planned feature/task with at least one corresponding requirement and use case.** The diagram and table entries below are placeholders, not completed project content.
->
-> **Course guideline note:** The supplied outline refers to requirements-writing rules in lecture notes, but those notes were not provided. Check the final wording and level of detail against your instructor's lecture guidelines before submission.
-
-<!--
-Team workflow (not rendered):
-- Create your own branch from docs/requirements-spec and open a PR into docs/requirements-spec.
-- Edit only the blocks marked "Owner: <your name>". Every feature has its own subsection and table, so merges do not conflict.
-- IDs carry the Project Plan task number: FR-07.1, FR-07.2 ... for T-07; SC-07.1; US-07.1; UC-07.1.
-- NFR-##, UT-## and P-## are shared and filled by the owners of those sections.
--->
-
-<!--
-Merge notes from Yavuz Selim Kara (not rendered):
-- 3.3.1 Whole-System Use Case Diagram: the use case names of the other features (UC-01.1, UC-05.1, ...) are placeholders. When each owner names their main use case in 3.4, update the same name in the whole-system diagram.
-- Extra use cases: UC-03.2 (Revoke a blue tick) and UC-10.2 (Get group recommendations) were added in 3.4.4 and 3.4.11. Ahmet Enes: add them to the 3.4.1 Use Case Coverage Matrix (T-03 and T-10 rows).
-- Ali Eren: US-10.4 and UC-10.2 refer to the Movie Night scenario SC-13.1 and use case UC-13.1. Keep these IDs in the T-13 sections, and use UC-10.2 for the group recommendation step of UC-13.1.
--->
-
 ## Cover Page
 
 | Field | Details |
@@ -29,7 +10,7 @@ Merge notes from Yavuz Selim Kara (not rendered):
 | **Group name / number** | Düşler Tiyatrosu |
 | **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
-| **Submission date** | [YYYY-MM-DD] |
+| **Submission date** | 2026-11-08 |
 | **Document version** | 1.0 |
 
 ---
@@ -55,8 +36,6 @@ Merge notes from Yavuz Selim Kara (not rendered):
 ## 2. System Requirements
 
 ### 2.1 Functional Requirements
-
-Link each requirement to the matching task(s); use multiple requirements for one task when necessary. Connect it to a deliverable.
 
 
 #### 2.1.1 T-01 — Authentication
@@ -126,8 +105,8 @@ Link each requirement to the matching task(s); use multiple requirements for one
 | FR-04.1 | T-04 | D-01, D-03 | The system shall allow only users with the Admin role to use the admin panel and the admin API; any other caller shall be refused. | Must | Role-matrix test: every admin route is refused for a guest, a User and a Moderator and allowed for an Admin. |
 | FR-04.2 | T-04 | D-01, D-03 | The system shall let an Admin list users and search them by username or e-mail address, showing each user's role, verification and suspension status and registration date, page by page. | Must | API test with seeded users: search by part of a username and by e-mail returns the right users with their status. |
 | FR-04.3 | T-04 | D-01, D-03 | The system shall let an Admin change another user's role to User, Moderator or Admin. The new role shall apply from the user's next request. An Admin cannot change their own role, so the platform always keeps at least one Admin. | Must | API tests: a promoted user can use moderator routes on the next request; a demoted user cannot; changing one's own role is refused. |
-| FR-04.4 | T-04 | D-01, D-03 | The system shall let an Admin suspend another user directly, with a reason and an optional end date (without one, the suspension lasts until it is lifted), and lift a suspension. A suspension ends automatically at its end date. Its effects are those of FR-02.10. An Admin cannot suspend themselves. | Must | API tests: a suspended user is refused from the next request; a suspension with a past end date no longer applies; lifting restores access; self-suspension is refused. |
-| FR-04.5 | T-04 | D-01, D-03 | The system shall record every role change and suspension with the Admin who made it and the time, and show this history on the user's page in the admin panel. | Should | API test: after a role change and a suspension, the user's history lists both with the Admin and the time. |
+| FR-04.4 | T-04 | D-01, D-03 | The system shall let an Admin suspend another user directly, with a reason and an optional end date (without one, the suspension lasts until it is lifted), and lift a suspension. A suspension ends automatically at its end date. Its effects are those of FR-02.10. An Admin cannot suspend themselves. Moderators can also suspend a user for up to 30 days from the moderator queue (FR-15.7). | Must | API tests: a suspended user is refused from the next request; a suspension with a past end date no longer applies; lifting restores access; self-suspension is refused. |
+| FR-04.5 | T-04 | D-01, D-03 | The system shall record every role change and suspension with the Admin or Moderator who made it and the time, and show this history on the user's page in the admin panel. | Should | API test: after a role change and a suspension, the user's history lists both with the Admin and the time. |
 | FR-04.6 | T-04 | D-01, D-03 | The system shall let an Admin list pending verification (blue tick) applications, open an application, approve or reject it, and revoke an existing blue tick, using the Verified Accounts rules of T-03. | Must | API and E2E tests: an approved applicant shows the blue tick; a rejected one does not; a revoked tick disappears. |
 | FR-04.7 | T-04 | D-01, D-03 | The system shall show an Admin platform statistics: the number of users, logged films, reviews, rooms, Movie Nights, Film Events and reports. | Must | API test with seeded data: every count equals the number of seeded records. |
 | FR-04.8 | T-04 | D-01 | The admin panel shall be part of the web application only; the mobile app shall have no admin screens. | Must | Review of the mobile navigation; the admin API still enforces FR-04.1 for every client. |
@@ -357,7 +336,7 @@ The quality attributes below come from the Project Plan (Section 1.4) and from t
 | NFR-17 | Usability | The web and mobile apps shall use the same cinema theme (shared design system). | D-01, D-02 | Review against the design system (WBS-16.5); short usability test with students. |
 | NFR-18 | Usability | The web application shall work on screens from 360 px wide up to desktop. | D-01 | E2E tests at 360 px and desktop widths; Lighthouse. |
 | NFR-19 | Usability | Text and controls shall meet the WCAG AA colour-contrast level. | D-01, D-02 | Lighthouse accessibility audit; contrast check of the design-system colours. |
-| NFR-20 | Portability | Every user-facing feature shall work in desktop and mobile browsers and in the iOS and Android app; admin and moderation screens are web only. | D-01, D-02 | Final regression on the web, Android and iOS (WBS-17.2, WBS-17.3). |
+| NFR-20 | Portability | Every user-facing feature shall work in desktop and mobile browsers and in the iOS and Android app; admin and moderation screens and the yearly statistics screen (FR-08.9) are web only. | D-01, D-02 | Final regression on the web, Android and iOS (WBS-17.2, WBS-17.3). |
 | NFR-21 | Reliability | Film pages shall keep working from the cached data when TMDB is unavailable. | T-05 | Integration test with TMDB turned off. |
 | NFR-22 | Reliability | When personal recommendations cannot be computed, the system shall show popular films instead. | T-10 | Integration test for a user without ratings. |
 | NFR-23 | Reliability | Chat messages shall be stored before they are delivered, so an accepted message is never lost. | T-11 | Integration test that stops delivery after a message is accepted and finds it stored. |
@@ -368,6 +347,12 @@ The quality attributes below come from the Project Plan (Section 1.4) and from t
 | NFR-28 | Legal compliance | Film and person pages shall show the TMDB attribution, and the "Where to watch" section shall show the JustWatch attribution, as the terms of use of these services require. | FR-05.3, FR-05.4, FR-05.7 | E2E check of the attributions on web and mobile; review against the TMDB terms of use. |
 | NFR-29 | Resource use | Posters and person photos shall be loaded from TMDB's image service and shall not be stored in Solaris's database or file storage. | T-05, T-06 | Review of the database schema and of Supabase Storage; image addresses on the pages point to TMDB's image service. |
 | NFR-30 | Reliability | Notifications shall be stored before they are delivered, so a notification is not lost when the recipient is offline or the real-time connection drops. | T-12 | Integration test that closes the recipient's WebSocket connection before delivery and then finds the notification in the list. |
+| NFR-31 | Performance | The content filter shall run in memory inside the API, without network calls, so that checking a chat message keeps its delivery within NFR-15. | FR-15.1, FR-15.3 | Unit benchmark of the filter; chat load test of NFR-15 with the filter on. |
+| NFR-32 | Reliability | A Movie Night vote shall be stored before it is counted or shown, and a repeated request shall not count a vote twice. | FR-13.5, FR-13.6 | Use-case test that sends the same vote twice and finds one vote. |
+| NFR-33 | Reliability | Scheduled Movie Night and Film Event steps (closing the vote, going live, reminders) shall run exactly once, also after an API restart. | FR-13.6, FR-13.9, FR-14.5 | Job tests with a controlled clock that run the job twice and after a restart. |
+| NFR-34 | Usability | Dates and times of Movie Nights and Film Events shall be stored in UTC and shown in the user's local time zone. | FR-13.1, FR-14.1 | Unit tests of the conversion; E2E check with a different device time zone. |
+| NFR-35 | Usability | Swipe voting shall also work with buttons and the keyboard, so that it can be used without a touch screen or swipe gestures. | FR-13.5, FR-13.13 | E2E test that votes with buttons only; Lighthouse accessibility audit. |
+| NFR-36 | Maintainability | The content filter shall be tested against a labelled set of Turkish and English examples in CI, and a change to the word lists in the code shall not lower its results on that set (risk R-04). | FR-15.1 | CI job result on every pull request that changes the filter. |
 
 **Non-functional requirement notes / assumptions:**
 
@@ -385,16 +370,16 @@ The quality attributes below come from the Project Plan (Section 1.4) and from t
 
 <!-- Owner: Yavuz Selim Kara -->
 
-List every relevant **user profile or external actor** of the software.
-
 | User type ID | User type / actor | Description and responsibilities | Goals / typical actions | Related requirement ID(s) |
 |---|---|---|---|---|
-| UT-01 | Registered user | A film enthusiast, student or member of a friend group with a Solaris account. Can be the owner or a moderator of the chat rooms they create or are appointed to | Log, rate and review films, build their cinema profile, find film twins, chat, plan Movie Nights and Film Events | FR-01.x, FR-02.x, FR-05.x–FR-14.x |
-| UT-02 | Verified user | A registered user with a blue tick: a film club, independent cinema, festival or critic | Everything a registered user does, plus opening public chat rooms | FR-03.x, FR-11.x |
-| UT-03 | Moderator | A user with the platform Moderator role | Review reported content in the moderator queue, remove content, suspend users | FR-02.x, FR-15.x |
-| UT-04 | Admin | A user with the platform Admin role | Manage users and roles, suspend users, review verification applications, revoke blue ticks, view platform statistics | FR-03.x, FR-04.x |
-| UT-05 | TMDB API | External film data service | Supplies films, people, credits, release dates and watch providers | FR-05.x, FR-06.x |
-| UT-06 | Google sign-in | External identity provider | Authenticates users who choose to sign in with Google | FR-01.x |
+| UT-01 | Guest | A visitor who is not logged in | Register or log in, browse and search films, view upcoming releases and public cinema profiles | FR-01.1–FR-01.8, FR-01.12, FR-02.4, FR-05.x, FR-06.x, FR-07.x |
+| UT-02 | Registered user | A film enthusiast, student or member of a friend group with a Solaris account. Can be the owner or a moderator of the chat rooms they create or are appointed to | Log, rate and review films, build their cinema profile, find film twins, chat, plan Movie Nights and Film Events, report content | FR-01.x, FR-02.x, FR-05.x–FR-14.x, FR-15.1 |
+| UT-03 | Verified user | A registered user with a blue tick: a film club, independent cinema, festival or critic | Everything a registered user does, plus opening public chat rooms | FR-03.x, FR-11.x |
+| UT-04 | Moderator | A user with the platform Moderator role | Review reported and flagged content in the moderator queue, remove content, suspend users for up to 30 days, manage the filter lists | FR-02.4, FR-15.x |
+| UT-05 | Admin | A user with the platform Admin role | Manage users and roles, suspend users, review verification applications, revoke blue ticks, view platform statistics, everything a Moderator does | FR-03.x, FR-04.x, FR-15.x |
+| UT-06 | Google Sign-In | External identity provider | Authenticates users who choose to sign in with Google | FR-01.8, FR-01.15 |
+| UT-07 | E-mail service | External e-mail delivery (SMTP) | Delivers verification, password-reset and notice e-mails | FR-01.1, FR-01.4, FR-01.6, FR-01.12 |
+| UT-08 | TMDB API | External film data service | Supplies films, people, credits, release dates and watch providers | FR-05.x, FR-06.x |
 
 **Access or role distinctions:**
 - User, Moderator and Admin are the platform roles (T-02). A verified user is a registered user with a blue tick, not a separate role.
@@ -404,18 +389,17 @@ List every relevant **user profile or external actor** of the software.
 
 ### 3.2 User Scenarios
 
-Write a **short narrative for each scenario** above. Describe the persona's situation, intention, actions, the system's response, and the resulting outcome. These are readable stories; the formal, step-by-step specifications belong in Section 3.4.
-
 #### Personas
 
 <!-- Owner: Yavuz Selim Kara -->
 
 | Persona ID | Persona name | User type ID | Short description |
 |---|---|---|---|
-| P-01 | Deniz | UT-01 | A university student who watches three or four films a week, logs every film and wants to meet people with a similar taste. Uses the mobile app most of the time. |
-| P-02 | Kadraj Film Club | UT-02 | A student film club that organizes screenings and festival visits. A club officer manages the account and wants a public room for the club's audience. |
-| P-03 | Can | UT-03 | A volunteer moderator who checks the moderator queue a few times a day on the web app. |
-| P-04 | Ece | UT-04 | The platform administrator, who manages users and reviews blue tick applications in the web admin panel. |
+| P-01 | Ada Yılmaz | UT-02 | A film student who logs every film she watches, uses Solaris on her laptop and her phone, and organizes film nights with her classmates. |
+| P-02 | Selin Aksoy | UT-05 | The platform administrator, who manages users and roles and reviews blue tick applications in the web admin panel. |
+| P-03 | Cem Demir | UT-04 | An active and fair member who becomes a volunteer moderator and checks the moderator queue a few times a day on the web app. |
+| P-04 | Deniz | UT-02 | A university student who watches three or four films a week, logs every film and wants to meet people with a similar taste. Uses the mobile app most of the time. |
+| P-05 | Kadraj Film Club | UT-03 | A student film club that organizes screenings and festival visits. A club officer manages the account and wants a public room for the club's audience. |
 
 #### SC-01.1 — Ada joins Solaris and signs in on her phone (T-01 Authentication)
 
@@ -461,10 +445,10 @@ While reading the reviews of a new release, Ada finds a "review" that only adver
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** P-02 — Kadraj Film Club
+**Persona:** P-05 — Kadraj Film Club
 **Related requirements:** FR-03.1, FR-03.2, FR-03.3, FR-03.4, FR-03.6
 
-The Kadraj Film Club wants to open a public room where anyone can join its screening discussions, but only verified users can open public rooms. The club officer opens the verification form in the web app, chooses "film club" as the account type, describes the club and adds a link to the club's website. The system saves the application as pending and shows its status in the account settings. Ece (P-04) reviews the application in the admin panel and approves it. The next time the club officer opens the app, the application shows "approved", and a blue tick appears next to the club's name on its profile and in chat rooms. The scenario ends when the club creates its first public room.
+The Kadraj Film Club wants to open a public room where anyone can join its screening discussions, but only verified users can open public rooms. The club officer opens the verification form in the web app, chooses "film club" as the account type, describes the club and adds a link to the club's website. The system saves the application as pending and shows its status in the account settings. Selin (P-02) reviews the application in the admin panel and approves it. The next time the club officer opens the app, the application shows "approved", and a blue tick appears next to the club's name on its profile and in chat rooms. The scenario ends when the club creates its first public room.
 
 #### SC-04.1 — Selin suspends an abusive account and appoints a moderator (T-04 Admin Panel)
 
@@ -510,7 +494,7 @@ Ada likes horror films and wants to know which ones are coming to cinemas in Tur
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-**Persona:** P-01 — Deniz
+**Persona:** P-04 — Deniz
 **Related requirements:** FR-07.1, FR-07.2, FR-07.4, FR-07.5, FR-07.6, FR-07.7, FR-07.8, FR-07.9
 
 Deniz has logged about forty films but their profile still shows an empty lobby, and a new film twin wants to see Deniz's taste. Deniz opens their own cinema on the web app, uploads a photo from the phone gallery and picks four favorite films for the lobby, dragging them into the right order. The system shows the posters on the lobby wall and the watched films on the shelves. Deniz creates a custom list called "Rainy Sunday films" and adds six films to it. Two films from Deniz's watchlist that are not released in Turkey yet appear on the "Coming Soon" wall. Then Deniz opens the cinema of the new match from the match list, sorts their shelves by rating and opens their lists; one section that the match keeps private is not shown. The scenario ends when Deniz adds a film from the match's list to their own watchlist.
@@ -520,7 +504,7 @@ Deniz has logged about forty films but their profile still shows an empty lobby,
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-**Persona:** P-01 — Deniz
+**Persona:** P-04 — Deniz
 **Related requirements:** FR-08.1, FR-08.2, FR-08.3, FR-08.4, FR-08.6, FR-08.8, FR-08.9
 
 Deniz has just left a cinema after a film that was on their watchlist and wants to write down their thoughts before they fade. Deniz opens the film in the mobile app and selects "Log". The system fills in today's date. Deniz gives the film 4.5 stars, writes a short review about the ending and marks it as a spoiler. The system checks the review, saves the diary entry and removes the film from the watchlist. On the film page, other users see Deniz's review hidden behind a spoiler warning. The next day Deniz notices a typo and edits the review. At the end of the year Deniz opens the statistics on the web app and sees how many films and hours they watched, their busiest month and their most-watched director. The scenario ends when Deniz shares the link of their statistics page with a friend.
@@ -530,7 +514,7 @@ Deniz has just left a cinema after a film that was on their watchlist and wants 
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** P-01 — Deniz
+**Persona:** P-04 — Deniz
 **Related requirements:** FR-09.1, FR-09.2, FR-09.3, FR-09.4, FR-09.5
 
 Deniz has rated about forty films and wants to find someone with a similar taste to talk about films with. Deniz opens the "Find your film twin" screen in the mobile app. The system lists the users with the highest similarity scores, each with the score. Deniz opens the first suggestion and sees the films they both put among their favorites, and a list of films the other user loved that Deniz has not seen yet. Deniz sends a match request. The other user approves it, and both users now see each other as a match. The scenario ends when Deniz sends the first private message to the new match.
@@ -539,7 +523,7 @@ Deniz has rated about forty films and wants to find someone with a similar taste
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** P-01 — Deniz
+**Persona:** P-04 — Deniz
 **Related requirements:** FR-10.1, FR-10.2, FR-10.4
 
 On a Friday evening, Deniz wants to pick a film to watch. Deniz opens the "For you" shelf in the web app. The system lists films Deniz has not watched, ranked by how much Deniz is predicted to like them, based on Deniz's ratings and the ratings of users with a similar taste. Deniz opens one of the films and scrolls to "People who liked this also liked", which shows related films. Deniz adds one of them to the watchlist. The scenario ends when Deniz chooses a film from the shelf for the evening.
@@ -548,16 +532,16 @@ On a Friday evening, Deniz wants to pick a film to watch. Deniz opens the "For y
 
 <!-- Owner: Taha Çali -->
 
-**Persona:** P-02 — Kadraj Film Club (with P-01 — Deniz)
+**Persona:** P-05 — Kadraj Film Club (with P-04 — Deniz)
 **Related requirements:** FR-11.1, FR-11.2, FR-11.4, FR-11.6, FR-11.8, FR-11.10, FR-11.11, FR-11.13, FR-11.16
 
-The Kadraj Film Club has just received its blue tick (SC-03.1) and wants one place where its audience can talk about the club's screenings. In the web app the club officer creates a public room called "Kadraj Screenings" with a short description. The system makes the club the room owner and lists the room among the public rooms, with the blue tick next to the club's name. Deniz (P-01) searches for "Kadraj" in the mobile app, finds the room and joins it directly; within a week the room has 64 of its 100 places filled. Because the officer cannot watch the room all day, the club appoints two active members as room moderators. After Thursday's screening, Deniz writes about the film's ending and tags the message as a spoiler for that film. Members who have not seen the film yet see a blurred message with the film's title, and each of them reveals it only when they choose. Later a member posts an advertisement that has nothing to do with films; a room moderator deletes it, and the other members see "message deleted". The scenario ends when the club announces the next screening in the room and the members who are online see the message immediately.
+The Kadraj Film Club has just received its blue tick (SC-03.1) and wants one place where its audience can talk about the club's screenings. In the web app the club officer creates a public room called "Kadraj Screenings" with a short description. The system makes the club the room owner and lists the room among the public rooms, with the blue tick next to the club's name. Deniz (P-04) searches for "Kadraj" in the mobile app, finds the room and joins it directly; within a week the room has 64 of its 100 places filled. Because the officer cannot watch the room all day, the club appoints two active members as room moderators. After Thursday's screening, Deniz writes about the film's ending and tags the message as a spoiler for that film. Members who have not seen the film yet see a blurred message with the film's title, and each of them reveals it only when they choose. Later a member posts an advertisement that has nothing to do with films; a room moderator deletes it, and the other members see "message deleted". The scenario ends when the club announces the next screening in the room and the members who are online see the message immediately.
 
 #### SC-11.2 — Deniz starts a private room and writes to a film twin (T-11 Chat Rooms & Private Messages)
 
 <!-- Owner: Taha Çali -->
 
-**Persona:** P-01 — Deniz
+**Persona:** P-04 — Deniz
 **Related requirements:** FR-11.1, FR-11.3, FR-11.9, FR-11.12, FR-11.13, FR-11.14, FR-11.16
 
 Deniz wants a place where eight classmates can talk about films without strangers joining. On the phone Deniz creates a private room called "Friday Film Club", creates an invite code and shares it in the class's group outside Solaris. In two days all eight classmates join with the code. Ten days later a stranger finds the old code and tries it, but the code has expired and the system answers "invalid invite code"; for the stranger the room does not exist. On the way home Deniz's phone loses its connection for half an hour. When the connection comes back, the app loads the missed messages from the history, and the room shows 12 unread messages. In the evening Deniz opens the private conversation with Mert, a film twin whose match request Deniz approved the day before (SC-09.1), and they talk about the films they both love. The scenario ends when they decide to watch a film together and Deniz plans a Movie Night in the Friday Film Club room (SC-13.1).
@@ -567,7 +551,7 @@ Deniz wants a place where eight classmates can talk about films without stranger
 
 <!-- Owner: Taha Çali -->
 
-**Persona:** P-01 — Deniz
+**Persona:** P-04 — Deniz
 **Related requirements:** FR-12.1, FR-12.2, FR-12.3, FR-12.4, FR-12.5, FR-12.7, FR-12.9
 
 Deniz does not open Solaris during a long day of lectures. Meanwhile a film twin approves Deniz's match request, Mert sends three private messages, a Movie Night is created in the Friday Film Club room, and a film on Deniz's watchlist is released in Turkey. A user whom Deniz blocked last week also tries to send a match request, but the request is refused and no notification is created. In the evening Deniz opens the app: the bell shows 4 unread notifications, and Mert's three messages appear as one notification, "3 new messages from Mert". Deniz opens the Movie Night notification; the app shows the night card in the room, so Deniz joins the night and votes, and the counter drops to 3. Later Deniz is on the laptop when the last participant votes and the night's winner is chosen; the bell in the web app shows the new notification without reloading the page. The scenario ends when Deniz chooses "mark all as read" and the counter shows 0 on both the web app and the phone.
@@ -597,7 +581,7 @@ A film festival in İstanbul announces a screening of a film Ada has been waitin
 
 <!-- Owner: Ali Eren Çiftçi -->
 
-**Persona:** P-03 — Cem Demir (proposed: Solaris moderator, UT-04)
+**Persona:** P-03 — Cem Demir
 **Related requirements:** FR-02.8, FR-15.1, FR-15.3, FR-15.5, FR-15.6, FR-15.7, FR-15.8, FR-15.9, FR-15.11
 
 Cem became a moderator last week (SC-04.1). On Sunday evening he opens the moderator queue on his laptop. At the top is the betting-site "review" that Ada and two other users reported (SC-02.2); the item shows the text, the author, the three reports and the reasons. Cem removes the review with the reason "spam". The author's account has no history, so Cem suspends it for seven days from the same item; from its next request the account is refused, and its other content is hidden. The next item was flagged by the filter: a message in a room contains a word from the Turkish list, but in this sentence it is used harmlessly, so Cem dismisses the item and the message stays. Cem then notices that several flagged messages link to the same phishing domain; he adds the domain to the blocked-domain list, and within a few minutes the older messages with that link are in the queue as well. Every decision appears in the decision history with his name and the time, and Ada sees that her report was reviewed. The scenario ends when the queue is empty.
@@ -605,7 +589,7 @@ Cem became a moderator last week (SC-04.1). On Sunday evening he opens the moder
 
 #### User Stories Linked to the Project Plan
 
-The **Project Plan Section 2** notes that user stories for WBS subtasks belong in the separate requirements document. Write a user story for each relevant user-facing WBS activity (or explain if an activity is purely internal/technical), and keep the original `WBS-#.#` IDs.
+Each user-facing WBS activity of the Project Plan (Section 2) has at least one user story with its original `WBS-#.#` ID. For the technical activities of T-16 to T-18 the tables give the reason why they have no user story.
 
 
 ##### T-01 — Authentication
@@ -825,7 +809,7 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 ### 3.3 Use Case Diagrams
 
-Include **one diagram for the entire system** and **additional diagrams for each major software functionality**. Show actors, system boundaries, and use cases; ensure naming agrees with Sections 2 and 3.4.
+Section 3.3.1 shows the whole system; Sections 3.3.2–3.3.16 show one diagram for each feature. Actor and use case names are the same as in Sections 3.1 and 3.4.
 
 #### 3.3.1 Whole-System Use Case Diagram
 
@@ -833,19 +817,21 @@ Include **one diagram for the entire system** and **additional diagrams for each
 
 ```mermaid
 flowchart LR
-    U["UT-01 Registered user"]
-    V["UT-02 Verified user"]
-    Mod["UT-03 Moderator"]
-    Adm["UT-04 Admin"]
+    Guest["UT-01 Guest"]
+    U["UT-02 Registered user"]
+    V["UT-03 Verified user"]
+    Mod["UT-04 Moderator"]
+    Adm["UT-05 Admin"]
 
     subgraph System["Solaris / system boundary"]
-        UC01(["UC-01.1: Register and log in"])
-        UC02(["UC-02.1: Manage privacy, block and report"])
+        UC01(["UC-01.1: Register and verify an account"])
+        UC02(["UC-02.1: Set privacy levels"])
         UC03(["UC-03.1: Apply for a verified account"])
-        UC04(["UC-04.1: Manage users and verification requests"])
+        UC04(["UC-04.1: Change a user's role"])
         UC05(["UC-05.1: Browse and search films"])
         UC06(["UC-06.1: Follow upcoming releases"])
-        UC07(["UC-07.1: Build and visit cinema profiles"])
+        UC07(["UC-07.1: Build my cinema profile"])
+        UC072(["UC-07.2: Visit another user's cinema"])
         UC08(["UC-08.1: Log and review a film"])
         UC09(["UC-09.1: Find a film twin"])
         UC10(["UC-10.1: Get film recommendations"])
@@ -853,20 +839,26 @@ flowchart LR
         UC112(["UC-11.2: Create a chat room"])
         UC12(["UC-12.1: Receive a notification"])
         UC13(["UC-13.1: Plan a Movie Night"])
-        UC14(["UC-14.1: Plan a Film Event"])
-        UC15(["UC-15.1: Review reported content"])
+        UC14(["UC-14.1: Organize a Film Event"])
+        UC15(["UC-15.1: Check content when it is posted"])
+        UC152(["UC-15.2: Review the moderator queue"])
     end
 
-    TMDB["UT-05 TMDB API"]
-    G["UT-06 Google sign-in"]
+    G["UT-06 Google Sign-In"]
+    Mail["UT-07 E-mail service"]
+    TMDB["UT-08 TMDB API"]
 
     V -->|is a| U
-    U --> UC01
+    Guest --> UC01
+    Guest --> UC05
+    Guest --> UC06
+    Guest --> UC072
     U --> UC02
     U --> UC03
     U --> UC05
     U --> UC06
     U --> UC07
+    U --> UC072
     U --> UC08
     U --> UC09
     U --> UC10
@@ -875,20 +867,23 @@ flowchart LR
     U --> UC12
     U --> UC13
     U --> UC14
+    U --> UC15
     V --> UC112
-    Mod --> UC15
+    Mod --> UC152
     Adm --> UC04
-    Adm --> UC15
+    Adm --> UC152
     UC01 --- G
+    UC01 --- Mail
     UC05 --- TMDB
     UC06 --- TMDB
 ```
 
 **Whole-system diagram notes:**
-- Every Project Plan feature task (T-01 to T-15) has one main use case in the diagram. T-11 also shows UC-11.2, because creating a public room is the only action that is reserved for verified users. The detailed use cases are in Section 3.4, and the feature diagrams in Sections 3.3.2–3.3.16 show their supporting use cases.
+- Every Project Plan feature task (T-01 to T-15) has its main use case in the diagram; the names are those of Section 3.4. T-07 also shows UC-07.2, because guests can visit public cinemas; T-11 shows UC-11.2, because creating a public room is reserved for verified users; T-15 shows UC-15.2, the moderators' and admins' side of moderation. The other use cases are in Section 3.4, and the feature diagrams in Sections 3.3.2–3.3.16 show their supporting use cases.
+- A guest becomes a registered user through UC-01.1 and can browse films, upcoming releases and public cinemas without an account (FR-02.4).
 - A verified user is a registered user with a blue tick ("is a"). The extra link from the verified user to UC-11.2 stands for creating public chat rooms (FR-03.6).
-- The admin can also suspend users from the moderation queue, so the admin is linked to UC-15.1 as well as UC-04.1.
-- TMDB and Google sign-in are external systems. They take part in a use case but never start one.
+- Every text a registered user posts goes through UC-15.1; flagged content and reports reach the moderator queue (UC-15.2), which moderators and admins work on.
+- Google Sign-In, the e-mail service and TMDB are external systems. They take part in a use case but never start one.
 
 #### 3.3.2 Functionality-Specific Use Case Diagram — T-01 Authentication
 
@@ -933,7 +928,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-01 / FR-01.1–FR-01.18 / UC-01.1–UC-01.5
-**Diagram notes:** A guest registers (UC-01.1), logs in (UC-01.2) or resets a forgotten password (UC-01.3); after logging in, the guest becomes a registered user, whose session is kept and ended in UC-01.4 and whose password, username, Google link and passkeys are managed in UC-01.5. "Continue with Google" extends both registration and login, because one Google sign-in either creates or opens an account; passkey login is an optional extension (FR-01.16, Could). Registration and password reset always send an e-mail through the e-mail service, and every public authentication step applies the rate limits of FR-02.9 (T-02).
+**Diagram notes:** A guest registers (UC-01.1), logs in (UC-01.2) or resets a forgotten password (UC-01.3); after logging in, the guest becomes a registered user, whose session is kept and ended in UC-01.4 and whose password, username, Google link and passkeys are managed in UC-01.5. "Continue with Google" extends both registration and login, because one Google Sign-In either creates or opens an account; passkey login is an optional extension (FR-01.16, Could). Registration and password reset always send an e-mail through the e-mail service, and every public authentication step applies the rate limits of FR-02.9 (T-02).
 
 
 #### 3.3.3 Functionality-Specific Use Case Diagram — T-02 Authorization & Security
@@ -978,9 +973,9 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    U["UT-01 Registered user"]
-    V["UT-02 Verified user"]
-    Adm["UT-04 Admin"]
+    U["UT-02 Registered user"]
+    V["UT-03 Verified user"]
+    Adm["UT-05 Admin"]
 
     subgraph System["Verified Accounts / system boundary"]
         UC1(["UC-03.1: Apply for a verified account"])
@@ -1111,8 +1106,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    U["UT-01 Registered user"]
-    V["UT-01 Visiting user (or guest)"]
+    U["UT-02 Registered user"]
+    V["UT-02 Registered user (visitor)<br/>or UT-01 Guest"]
 
     subgraph System["Cinema Profile / system boundary"]
         UC1(["UC-07.1: Build my cinema profile"])
@@ -1143,7 +1138,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    U["UT-01 Registered user"]
+    U["UT-02 Registered user"]
 
     subgraph System["Watch Diary & Reviews / system boundary"]
         UC1(["UC-08.1: Log and review a film"])
@@ -1176,8 +1171,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    U["UT-01 Registered user"]
-    O["UT-01 Other registered user"]
+    U["UT-02 Registered user"]
+    O["UT-02 Other registered user"]
 
     subgraph System["Taste Matching / system boundary"]
         UC1(["UC-09.1: Find a film twin"])
@@ -1203,7 +1198,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    U["UT-01 Registered user"]
+    U["UT-02 Registered user"]
 
     subgraph System["Recommendations / system boundary"]
         UC1(["UC-10.1: Get film recommendations"])
@@ -1229,9 +1224,9 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    U["UT-01 Registered user<br/>(room member or match)"]
-    V["UT-02 Verified user"]
-    O["UT-01 Registered user<br/>(room owner or room moderator)"]
+    U["UT-02 Registered user<br/>(room member or match)"]
+    V["UT-03 Verified user"]
+    O["UT-02 Registered user<br/>(room owner or room moderator)"]
 
     subgraph System["Chat Rooms & Private Messages / system boundary"]
         UC111(["UC-11.1: Chat in a room"])
@@ -1283,7 +1278,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    U["UT-01 Registered user"]
+    U["UT-02 Registered user"]
 
     subgraph System["Notifications / system boundary"]
         UC121(["UC-12.1: Receive a notification"])
@@ -1417,7 +1412,7 @@ flowchart LR
 
 ### 3.4 Use Cases
 
-Write **at least one detailed use case for each feature/functional requirement from the Project Plan**, including **alternative flows**. One use case may reference multiple requirements if they form a single user goal, but no planned feature should be left undocumented. Use matching IDs across tables, diagrams, and use case descriptions.
+Every feature task of the Project Plan has at least one detailed use case with its alternative and error flows. The coverage matrix (3.4.1) links each task to its functional requirements, use cases and scenarios.
 
 #### 3.4.1 Use Case Coverage Matrix
 
@@ -1853,7 +1848,7 @@ The report is in the moderator review queue; the reporter's identity is visible 
 | **Use case ID** | UC-03.1 |
 | **Use case name** | Apply for a verified account |
 | **Goal / Purpose** | A film club, independent cinema, festival or critic gets the blue tick, so that users can recognize the account and it can open public chat rooms |
-| **Actor(s)** | UT-01 — Registered user (primary); UT-04 — Admin (secondary) |
+| **Actor(s)** | UT-02 — Registered user (primary); UT-05 — Admin (secondary) |
 | **Related Project Plan task(s)** | T-03 |
 | **Related functional requirement(s)** | FR-03.1, FR-03.2, FR-03.3, FR-03.4, FR-03.6 |
 
@@ -1886,14 +1881,16 @@ The user is logged in, is not verified and has no pending application.
 **Post-condition(s):**
 The user has the blue tick on web and mobile and can create public chat rooms.
 
-##### UC-03.2 — Revoke a blue tick
+#### UC-03.2 — Revoke a blue tick (T-03 Verified Accounts)
+
+<!-- Owner: Yavuz Selim Kara -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-03.2 |
 | **Use case name** | Revoke a blue tick |
 | **Goal / Purpose** | The admin removes the blue tick from an account that should no longer be verified |
-| **Actor(s)** | UT-04 — Admin |
+| **Actor(s)** | UT-05 — Admin |
 | **Related Project Plan task(s)** | T-03, T-04 |
 | **Related functional requirement(s)** | FR-03.5 |
 
@@ -2207,7 +2204,7 @@ The film is on the user's watchlist, and on its release day the user has receive
 | **Use case ID** | UC-07.1 |
 | **Use case name** | Build my cinema profile |
 | **Goal / Purpose** | The user sets up their profile as their own cinema, so that visitors see their taste at a glance |
-| **Actor(s)** | UT-01 — Registered user |
+| **Actor(s)** | UT-02 — Registered user |
 | **Related Project Plan task(s)** | T-07 |
 | **Related functional requirement(s)** | FR-07.1, FR-07.2, FR-07.3, FR-07.4, FR-07.6, FR-07.7, FR-07.9 |
 
@@ -2247,14 +2244,16 @@ The user is logged in and is not suspended.
 **Post-condition(s):**
 The profile shows the new photo, the favorites in the chosen order and the new list, and visitors see them as the actor's privacy levels allow.
 
-##### UC-07.2 — Visit another user's cinema
+#### UC-07.2 — Visit another user's cinema (T-07 Cinema Profile)
+
+<!-- Owner: Ahmet Enes Çiğdem -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-07.2 |
 | **Use case name** | Visit another user's cinema |
 | **Goal / Purpose** | The visitor explores another user's taste through their lobby, shelves, lists and "Coming Soon" wall |
-| **Actor(s)** | UT-01 — Registered user (visitor); a guest can visit public profiles |
+| **Actor(s)** | UT-02 — Registered user (visitor); UT-01 — Guest (public profiles only) |
 | **Related Project Plan task(s)** | T-07 (privacy rules from T-02) |
 | **Related functional requirement(s)** | FR-07.1, FR-07.5, FR-07.6, FR-07.8, FR-07.9, FR-02.4, FR-02.5, FR-02.6 |
 
@@ -2296,7 +2295,7 @@ The visitor has seen only the content the owner's privacy levels allow, and noth
 | **Use case ID** | UC-08.1 |
 | **Use case name** | Log and review a film |
 | **Goal / Purpose** | The user records that they watched a film, with a rating and a review, so that their diary, shelves, statistics, matches and recommendations stay up to date |
-| **Actor(s)** | UT-01 — Registered user |
+| **Actor(s)** | UT-02 — Registered user |
 | **Related Project Plan task(s)** | T-08 |
 | **Related functional requirement(s)** | FR-08.1, FR-08.2, FR-08.3, FR-08.4, FR-08.6, FR-08.9 |
 
@@ -2343,7 +2342,7 @@ The diary has the new entry, the actor's current rating of the film is the new r
 | **Use case ID** | UC-09.1 |
 | **Use case name** | Find a film twin |
 | **Goal / Purpose** | The user finds people with a similar film taste and becomes a match with one of them, so that they can talk about films |
-| **Actor(s)** | UT-01 — Registered user (primary); UT-01 — Other registered user (secondary) |
+| **Actor(s)** | UT-02 — Registered user (primary); UT-02 — Other registered user (secondary) |
 | **Related Project Plan task(s)** | T-09 |
 | **Related functional requirement(s)** | FR-09.1, FR-09.2, FR-09.3, FR-09.4, FR-09.5, FR-09.6 |
 
@@ -2391,7 +2390,7 @@ The two users are a match and can send private messages to each other.
 | **Use case ID** | UC-10.1 |
 | **Use case name** | Get film recommendations |
 | **Goal / Purpose** | The user discovers films they are likely to enjoy |
-| **Actor(s)** | UT-01 — Registered user |
+| **Actor(s)** | UT-02 — Registered user |
 | **Related Project Plan task(s)** | T-10 |
 | **Related functional requirement(s)** | FR-10.1, FR-10.2, FR-10.4 |
 
@@ -2425,14 +2424,16 @@ The user is logged in.
 **Post-condition(s):**
 The actor sees a list of recommended films and can open them or add them to the watchlist.
 
-##### UC-10.2 — Get group recommendations
+#### UC-10.2 — Get group recommendations (T-10 Recommendations)
+
+<!-- Owner: Yavuz Selim Kara -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-10.2 |
 | **Use case name** | Get group recommendations |
 | **Goal / Purpose** | The participants of a Movie Night get candidate films that suit the whole group |
-| **Actor(s)** | UT-01 — Registered user (Movie Night creator) |
+| **Actor(s)** | UT-02 — Registered user (Movie Night creator) |
 | **Related Project Plan task(s)** | T-10, T-13 |
 | **Related functional requirement(s)** | FR-10.3, FR-10.4 |
 
@@ -2444,7 +2445,7 @@ A Movie Night has been created in a chat room or a private message, and its part
 1. **Actor:** Asks for candidate films while setting up the Movie Night.
 2. **System:** Predicts each participant's rating for films the participants have not logged as watched.
 3. **System:** Ranks the films by how well they suit the whole group and returns the candidate list.
-4. **System:** Shows the candidates to the participants for swipe voting, which continues in UC-13.1.
+4. **System:** Shows the candidates to the participants for swipe voting, which continues in UC-13.2.
 
 **Alternative flows:**
 
@@ -2464,7 +2465,7 @@ A ranked list of candidate films is ready for swipe voting.
 | **Use case ID** | UC-11.1 |
 | **Use case name** | Chat in a room |
 | **Goal / Purpose** | A room member talks with the other members in real time, so that the group can discuss films and plan what to watch. |
-| **Actor(s)** | UT-01 — Registered user (room member) |
+| **Actor(s)** | UT-02 — Registered user (room member) |
 | **Related Project Plan task(s)** | T-11; uses T-15 (content filter), T-02 (blocks and reports) and T-16 (WBS-16.6, real-time connection) |
 | **Related functional requirement(s)** | FR-11.8, FR-11.9, FR-11.10, FR-11.11, FR-11.13, FR-11.14, FR-11.15 |
 
@@ -2518,7 +2519,7 @@ The accepted message is stored in the room's history and has been delivered to t
 | **Use case ID** | UC-11.2 |
 | **Use case name** | Create a chat room |
 | **Goal / Purpose** | A user opens a room for a group, so that its members have one place to talk about films. |
-| **Actor(s)** | UT-01 — Registered user (private rooms); UT-02 — Verified user (also public rooms) |
+| **Actor(s)** | UT-02 — Registered user (private rooms); UT-03 — Verified user (also public rooms) |
 | **Related Project Plan task(s)** | T-11; uses T-03 (blue tick) and T-15 (content filter) |
 | **Related functional requirement(s)** | FR-11.1, FR-11.2, FR-11.3, FR-11.16, FR-03.6 |
 
@@ -2562,7 +2563,7 @@ The room exists with the user as its owner. A private room is visible only to it
 | **Use case ID** | UC-11.3 |
 | **Use case name** | Join a chat room |
 | **Goal / Purpose** | A user becomes a member of a public room or a private room, so that they can read and send its messages. |
-| **Actor(s)** | UT-01 — Registered user |
+| **Actor(s)** | UT-02 — Registered user |
 | **Related Project Plan task(s)** | T-11; uses T-02 (central access check) |
 | **Related functional requirement(s)** | FR-11.2, FR-11.3, FR-11.4, FR-11.5, FR-11.7 |
 
@@ -2605,7 +2606,7 @@ The user is a member of the room, sees its history and receives its new messages
 | **Use case ID** | UC-11.4 |
 | **Use case name** | Manage room members and moderators |
 | **Goal / Purpose** | The owner and the room moderators keep a room friendly, so that its members can talk without spam or abuse. |
-| **Actor(s)** | UT-01 — Registered user (room owner or room moderator) |
+| **Actor(s)** | UT-02 — Registered user (room owner or room moderator) |
 | **Related Project Plan task(s)** | T-11; uses T-12 (notifications) and T-15 (content filter) |
 | **Related functional requirement(s)** | FR-11.3, FR-11.5, FR-11.6, FR-11.7, FR-11.10, FR-12.1 |
 
@@ -2653,7 +2654,7 @@ The room's roles and members are updated; a removed user can no longer read or s
 | **Use case ID** | UC-11.5 |
 | **Use case name** | Send a private message to a match |
 | **Goal / Purpose** | Two matched users talk one to one, so that they can get to know each other and plan films together. |
-| **Actor(s)** | UT-01 — Registered user (match) |
+| **Actor(s)** | UT-02 — Registered user (match) |
 | **Related Project Plan task(s)** | T-11; uses T-09 (match check), T-02 (blocks), T-12 (notifications) and T-15 (content filter) |
 | **Related functional requirement(s)** | FR-11.8, FR-11.9, FR-11.11, FR-11.12, FR-11.14, FR-09.5, FR-12.1, FR-12.7 |
 
@@ -2697,7 +2698,7 @@ The message is stored in the conversation, and the other user has one notificati
 | **Use case ID** | UC-12.1 |
 | **Use case name** | Receive a notification |
 | **Goal / Purpose** | A user learns about an event that concerns them as soon as it happens, so that they do not miss a match, a message, a plan or a reminder. |
-| **Actor(s)** | UT-01 — Registered user (recipient) |
+| **Actor(s)** | UT-02 — Registered user (recipient) |
 | **Related Project Plan task(s)** | T-12; triggered by T-06, T-09, T-11, T-13, T-14 and T-15; uses T-02 (blocks and suspensions) |
 | **Related functional requirement(s)** | FR-12.1, FR-12.2, FR-12.3, FR-12.5, FR-12.6, FR-12.7, FR-12.9 |
 
@@ -2742,7 +2743,7 @@ The notification is stored exactly once and is shown as unread in the recipient'
 | **Use case ID** | UC-12.2 |
 | **Use case name** | Read and manage notifications |
 | **Goal / Purpose** | A user goes through their notifications and opens what each one is about, so that they can act on it. |
-| **Actor(s)** | UT-01 — Registered user |
+| **Actor(s)** | UT-02 — Registered user |
 | **Related Project Plan task(s)** | T-12 |
 | **Related functional requirement(s)** | FR-12.4, FR-12.5, FR-12.8, FR-12.9 |
 
@@ -2794,7 +2795,7 @@ The user is logged in and is a member of the chat room, or has a private convers
 1. **Actor:** Chooses "New Movie Night" in a room.
 2. **System:** Shows a form for the start date and time, the voting deadline and an optional title.
 3. **Actor:** Fills in the form and confirms.
-4. **System:** Checks that the start is in the future and the deadline is before it, creates the night with the user as the first participant, and fills the candidate list with group suggestions.
+4. **System:** Checks that the start is in the future and the deadline is before it, creates the night with the user as the first participant, and fills the candidate list with group suggestions (UC-10.2).
 5. **System:** Posts the night card in the room and notifies the room members.
 6. **Actor:** Other members join the night and add films from the film database.
 7. **System:** Adds each new participant and candidate, and refreshes the suggestions for the new group of participants.
