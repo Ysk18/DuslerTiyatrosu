@@ -31,7 +31,17 @@ Team workflow (not rendered):
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-Introduce the project briefly, explain the purpose of this document, provide information about the following sections.
+**Project.** Solaris is a social film platform for film enthusiasts, students and friend groups. Film lovers already log films on platforms like Letterboxd, but those platforms do not help them meet people with a similar taste or watch films together. In Solaris every user's profile is their own small cinema. Users log and review films, are matched with people who share their taste, talk in chat rooms, and plan online Movie Nights and real-world Film Events. The system is delivered as a React web application (D-01), a Flutter mobile application for iOS and Android (D-02), and a Rust (Axum) backend API (D-03) on a Supabase PostgreSQL database that is filled with film data from TMDB (D-04).
+
+**Purpose of this document.** This Requirements Specification states what Solaris shall do and how well it shall do it, at a level of detail that can be designed, built and tested. It turns the tasks of the Project Plan into functional requirements, non-functional requirements, scenarios, user stories and use cases. It is the reference for the Software Design Report, for the acceptance tests that are written before the code (NFR-24), and for the Software Test Report. All Project Plan IDs are kept: tasks (`T-##`), deliverables (`D-##`) and work-breakdown activities (`WBS-#.#`). The IDs defined here carry the task number, so FR-07.2 is the second functional requirement of T-07, and SC-07.1, US-07.1 and UC-07.1 belong to the same task. Every feature task (T-01 to T-15) is covered by at least one functional requirement, scenario, user story and use case.
+
+**Structure of the document.**
+
+- **Section 2 — System Requirements:** the functional requirements of each feature task, each linked to its task and deliverables, with a priority (Must / Should / Could) and an acceptance condition (2.1), and the system-wide non-functional requirements (2.2).
+- **Section 3.1 — User Types:** the users and external systems that interact with Solaris.
+- **Section 3.2 — User Scenarios:** the personas, a short scenario for each feature, and the user stories linked to the Project Plan WBS activities. The technical tasks T-16 to T-18 have no user stories; the reason is given for each activity.
+- **Section 3.3 — Use Case Diagrams:** a whole-system diagram and one diagram for each feature.
+- **Section 3.4 — Use Cases:** a coverage matrix that links every task to its requirements, use cases and scenarios, followed by the detailed use cases with their main, alternative and error flows.
 
 ---
 
@@ -108,8 +118,15 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-07.1 | T-07 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-07.2 | T-07 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
+| FR-07.1 | T-07 | D-01, D-02, D-03 | The system shall show each user's profile as a "cinema lobby" with their profile photo, display name, username, bio and the posters of their favorite films (at most four). | Must | E2E test on web and mobile: the lobby of a seeded profile shows the photo, name, bio and the favorite posters in the chosen order |
+| FR-07.2 | T-07 | D-01, D-02, D-03 | The system shall let a user choose at most four favorite films from the film database (T-05), change their order and remove them. | Must | API tests: a fifth favorite is refused; the new order is kept after a reorder; a removed film disappears from the lobby |
+| FR-07.3 | T-07 | D-01, D-02, D-03 | The system shall let a user change their display name (1–50 characters) and bio (at most 300 characters). Both texts shall pass the content filter (FR-15.1) before they are stored. | Should | API tests: valid values are saved; a text that is too long is refused with the reason; a text blocked by the filter is not saved |
+| FR-07.4 | T-07 | D-01, D-02, D-03 | The system shall let a user upload a profile photo in JPEG, PNG or WebP format of at most 5 MB, store it in Supabase Storage, and replace or remove it. A profile without a photo shall show a default image. | Must | API tests: a valid photo is stored and shown; another file type or a larger file is refused; after removal the default image is shown. Client compression is checked by NFR-16 |
+| FR-07.5 | T-07 | D-01, D-02, D-03 | The system shall show a "Coming Soon" wall on the profile with the films on the user's watchlist (FR-08.6) that are not yet released in Turkey, ordered by their Turkish release date (T-06). | Should | With a seeded watchlist, the wall shows only unreleased films in date order, and a film leaves the wall after its release date |
+| FR-07.6 | T-07 | D-01, D-02, D-03 | The system shall show the films a user logged as watched (T-08) as poster shelves that can be sorted by watch date, rating or release year and filtered by the year watched. | Must | With a seeded diary, each watched film is on the shelves once, and every sort and filter gives the expected order |
+| FR-07.7 | T-07 | D-01, D-02, D-03 | The system shall let a user create custom lists with a title (1–100 characters) and an optional description, add and remove films, change their order and delete a list. | Must | API tests for create, add, remove, reorder and delete; adding the same film to a list twice is refused |
+| FR-07.8 | T-07 | D-01, D-02, D-03 | The system shall let a visitor open another user's cinema from a username, search, a review, a chat room or a match, and shall show its lobby, shelves, lists and "Coming Soon" wall only as the owner's privacy levels and blocks allow (FR-02.4, FR-02.6). | Must | Table test: for every privacy level and visitor (guest, user, match, blocked user) each profile section is shown or hidden as FR-02.4 requires; a hidden profile answers "not found" (FR-02.5) |
+| FR-07.9 | T-07 | D-01, D-02 | The web and mobile apps shall provide the cinema lobby, "Coming Soon" wall, shelves and custom list screens for the user's own cinema and for visited cinemas. The web app shall show the lobby and shelves with the themed animations of the design system. | Must | E2E tests on the web (360 px and desktop) and on Android and iOS: edit the favorites, create a list, visit another cinema |
 
 
 #### 2.1.8 T-08 — Watch Diary & Reviews
@@ -118,8 +135,15 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-08.1 | T-08 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-08.2 | T-08 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
+| FR-08.1 | T-08 | D-01, D-02, D-03 | The system shall let a user log a film as watched with a watch date (today by default, never in the future) and, optionally, a rating, a review and a "rewatch" mark. The same film can be logged more than once. | Must | API tests: a valid log is saved; a future date is refused; a second log of the same film is saved as a separate entry |
+| FR-08.2 | T-08 | D-01, D-02, D-03 | The system shall let a user rate a film from 0.5 to 5 stars in half-star steps and keep one current rating for each user and film, which the user can change or remove. These ratings are the input of T-09 and T-10. | Must | API tests: a value outside the range or not a multiple of 0.5 is refused; a new rating replaces the older one |
+| FR-08.3 | T-08 | D-01, D-02, D-03 | The system shall let a user write a review of at most 5000 characters for a diary entry and mark it as containing spoilers. The review shall pass the content filter (FR-15.1) before it is stored. A spoiler review shall stay hidden until the reader chooses to show it. | Must | API tests: a review that is too long is refused; a review blocked by the filter is not saved. E2E test: a spoiler review stays hidden until "Show" is selected |
+| FR-08.4 | T-08 | D-01, D-02, D-03 | The system shall let a user edit and delete their own diary entries, ratings and reviews, and shall update the shelves (FR-07.6) and statistics (FR-08.8) after the change. | Must | API tests: the owner can edit and delete an entry; another user's request to do so answers "not found"; the shelves and statistics change after an edit or delete |
+| FR-08.5 | T-08 | D-01, D-02, D-03 | The system shall show a user's diary as a list of entries ordered by watch date (newest first) that can be filtered by year and month. Visitors see the diary only as the owner's diary privacy level allows (FR-02.3, FR-02.4). | Must | API test with a seeded diary: the order and filters give the expected entries; the privacy table test of FR-07.8 also covers the diary |
+| FR-08.6 | T-08 | D-01, D-02, D-03 | The system shall let a user add a film to their watchlist and remove it, and shall remove a film from the watchlist automatically when the user logs it as watched. | Must | API tests: add and remove; after the film is logged it is no longer on the watchlist |
+| FR-08.7 | T-08 | D-01, D-02, D-03 | The system shall show on each film page (T-05) the film's average Solaris rating and the reviews the viewer is allowed to see, newest first. Reviews of blocked users and removed reviews (FR-15.6) shall not be shown. | Should | With seeded reviews, the average matches the ratings, and private, blocked and removed reviews are missing from the list |
+| FR-08.8 | T-08 | D-01, D-03 | The system shall show a user their statistics for a chosen year: the number of films and hours watched, films per month, the rating distribution, and the most-watched genres and directors. | Should | Use-case test with a seeded diary: every figure matches the value calculated by hand |
+| FR-08.9 | T-08 | D-01, D-02 | The web app shall provide diary, log and review, watchlist and yearly statistics screens. The mobile app shall provide diary, log and review, and watchlist screens, and shall open the statistics page of the web app (the statistics screen is web only, WBS-8.3). | Must | E2E tests on the web and on Android and iOS: log a film with a rating and a review, edit it, add and remove a watchlist film; on the web, open the statistics |
 
 
 #### 2.1.9 T-09 — Taste Matching
@@ -305,24 +329,24 @@ Write a **short narrative for each scenario** above. Describe the persona's situ
 [At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
 
 
-#### SC-07.1 — [Scenario title] (T-07 Cinema Profile)
+#### SC-07.1 — Opening the doors of a new cinema (T-07 Cinema Profile)
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-07.1, [FR-##]
+**Persona:** P-01 — Deniz
+**Related requirements:** FR-07.1, FR-07.2, FR-07.4, FR-07.5, FR-07.6, FR-07.7, FR-07.8, FR-07.9
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Deniz has logged about forty films but their profile still shows an empty lobby, and a new film twin wants to see Deniz's taste. Deniz opens their own cinema on the web app, uploads a photo from the phone gallery and picks four favorite films for the lobby, dragging them into the right order. The system shows the posters on the lobby wall and the watched films on the shelves. Deniz creates a custom list called "Rainy Sunday films" and adds six films to it. Two films from Deniz's watchlist that are not released in Turkey yet appear on the "Coming Soon" wall. Then Deniz opens the cinema of the new match from the match list, sorts their shelves by rating and opens their lists; one section that the match keeps private is not shown. The scenario ends when Deniz adds a film from the match's list to their own watchlist.
 
 
-#### SC-08.1 — [Scenario title] (T-08 Watch Diary & Reviews)
+#### SC-08.1 — Logging the film of the night (T-08 Watch Diary & Reviews)
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-08.1, [FR-##]
+**Persona:** P-01 — Deniz
+**Related requirements:** FR-08.1, FR-08.2, FR-08.3, FR-08.4, FR-08.6, FR-08.8, FR-08.9
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Deniz has just left a cinema after a film that was on their watchlist and wants to write down their thoughts before they fade. Deniz opens the film in the mobile app and selects "Log". The system fills in today's date. Deniz gives the film 4.5 stars, writes a short review about the ending and marks it as a spoiler. The system checks the review, saves the diary entry and removes the film from the watchlist. On the film page, other users see Deniz's review hidden behind a spoiler warning. The next day Deniz notices a typo and edits the review. At the end of the year Deniz opens the statistics on the web app and sees how many films and hours they watched, their busiest month and their most-watched director. The scenario ends when Deniz shares the link of their statistics page with a friend.
 
 
 #### SC-09.1 — [Scenario title] (T-09 Taste Matching)
@@ -466,9 +490,9 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-07.1 | SC-07.1 | WBS-7.1 | As a [user type], [I want to ... so that ...]. | [FR-07.#] |
-| US-07.2 | SC-07.1 | WBS-7.2 | As a [user type], [I want to ... so that ...]. | [FR-07.#] |
-| US-07.3 | SC-07.1 | WBS-7.3 | As a [user type], [I want to ... so that ...]. | [FR-07.#] |
+| US-07.1 | SC-07.1 | WBS-7.1 | As a registered user, I want my favorites, shelves, lists and profile photo to be saved and shown to visitors only as my privacy settings allow, so that my cinema looks the same wherever it is opened and stays under my control. | FR-07.1–FR-07.8 |
+| US-07.2 | SC-07.1 | WBS-7.2 | As a registered user, I want to arrange my cinema lobby, "Coming Soon" wall, shelves and lists and visit other users' cinemas in the web app, so that I can show my taste and discover the taste of others. | FR-07.1, FR-07.2, FR-07.5, FR-07.6, FR-07.7, FR-07.8, FR-07.9 |
+| US-07.3 | SC-07.1 | WBS-7.3 | As a registered user, I want to see and edit my lobby, shelves and lists and visit other cinemas in the mobile app, so that I can show my cinema to friends wherever I am. | FR-07.1, FR-07.2, FR-07.4, FR-07.6, FR-07.7, FR-07.8, FR-07.9 |
 
 ##### T-08 — Watch Diary & Reviews
 
@@ -476,9 +500,9 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-08.1 | SC-08.1 | WBS-8.1 | As a [user type], [I want to ... so that ...]. | [FR-08.#] |
-| US-08.2 | SC-08.1 | WBS-8.2 | As a [user type], [I want to ... so that ...]. | [FR-08.#] |
-| US-08.3 | SC-08.1 | WBS-8.3 | As a [user type], [I want to ... so that ...]. | [FR-08.#] |
+| US-08.1 | SC-08.1 | WBS-8.1 | As a registered user, I want my logs, ratings, reviews and watchlist to be stored and my yearly statistics to be calculated, so that my film history is never lost and my ratings improve my matches and recommendations. | FR-08.1–FR-08.8 |
+| US-08.2 | SC-08.1 | WBS-8.2 | As a registered user, I want to log films, write reviews, manage my watchlist and see my yearly statistics in the web app, so that I can look back on my year in films. | FR-08.1–FR-08.9 |
+| US-08.3 | SC-08.1 | WBS-8.3 | As a registered user, I want to log, rate and review a film and manage my watchlist in the mobile app right after I watch it, so that I do not forget what I thought about it. | FR-08.1–FR-08.6, FR-08.9 |
 
 ##### T-09 — Taste Matching
 
@@ -570,10 +594,10 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| — | — | WBS-17.1 | [Test-first strategy: explanation of why this technical activity does not require a user story] | — |
-| — | — | WBS-17.2 | [E2E tests: explanation of why this technical activity does not require a user story] | — |
-| — | — | WBS-17.3 | [Integration testing: explanation of why this technical activity does not require a user story] | — |
-| — | — | WBS-17.4 | [Test & demo data: explanation of why this technical activity does not require a user story] | — |
+| — | — | WBS-17.1 | Test-first strategy: it sets the team's testing rules, definition of done, test levels and tools. It is used by the developers, adds no behavior to the system and has no end user; it is checked through NFR-24. | — |
+| — | — | WBS-17.2 | E2E tests: they check the user stories of T-01 to T-15 through their acceptance conditions. They add no new behavior, so they are covered by the stories they test. | — |
+| — | — | WBS-17.3 | Integration testing: it checks that the features work together through their API contracts (NFR-25). It is a developer activity without behavior that a user can see. | — |
+| — | — | WBS-17.4 | Test & demo data: seed users, ratings, diaries, rooms, Movie Nights and Film Events (D-04) are used by the tests and the demo. Their users are the team, not the users of Solaris. | — |
 
 ##### T-18 — Project Management & Documentation
 
@@ -581,12 +605,12 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| — | — | WBS-18.1 | [Project management: explanation of why this technical activity does not require a user story] | — |
-| — | — | WBS-18.2 | [Requirement reports: explanation of why this technical activity does not require a user story] | — |
-| — | — | WBS-18.3 | [Software Design Report: explanation of why this technical activity does not require a user story] | — |
-| — | — | WBS-18.4 | [Software Test Report: explanation of why this technical activity does not require a user story] | — |
-| — | — | WBS-18.5 | [API docs & README: explanation of why this technical activity does not require a user story] | — |
-| — | — | WBS-18.6 | [Demo & presentation prep: explanation of why this technical activity does not require a user story] | — |
+| — | — | WBS-18.1 | Project management: weekly syncs, progress tracking and report coordination organize the team's work. They are not part of the software. | — |
+| — | — | WBS-18.2 | Requirement reports: this document and the Requirement Analysis report describe the system for the course (D-06). They add no system behavior. | — |
+| — | — | WBS-18.3 | Software Design Report: it documents the architecture, database and UI design for the team and the instructors (D-06). It adds no system behavior. | — |
+| — | — | WBS-18.4 | Software Test Report: it collects the test plans and results of every feature (D-06). It reports on the user stories but adds none. | — |
+| — | — | WBS-18.5 | API docs & README: the API documentation (generated from the backend code, NFR-25) and the setup guide are for developers who run and integrate the system, not for its end users. | — |
+| — | — | WBS-18.6 | Demo & presentation prep: the demo script, rehearsal and slides prepare the course presentation. They are not part of the software. | — |
 
 ### 3.3 Use Case Diagrams
 
@@ -746,19 +770,30 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-01 Registered user"]
+    V["UT-01 Visiting user (or guest)"]
 
     subgraph System["Cinema Profile / system boundary"]
-        UC1(["UC-07.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC1(["UC-07.1: Build my cinema profile"])
+        Fav(["Choose favorite films"])
+        Photo(["Upload a profile photo"])
+        Lists(["Manage custom lists"])
+        UC2(["UC-07.2: Visit another user's cinema"])
+        Shelves(["Browse the shelves"])
+        Priv(["Apply privacy levels and blocks (T-02)"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    U --> UC1
+    Fav -.->|«extend»| UC1
+    Photo -.->|«extend»| UC1
+    Lists -.->|«extend»| UC1
+    V --> UC2
+    UC2 -.->|«include»| Priv
+    Shelves -.->|«extend»| UC2
 ```
 
-**Functionality covered:** T-07 / FR-07.1 / UC-07.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
+**Functionality covered:** T-07 / FR-07.1–FR-07.9 / UC-07.1, UC-07.2
+**Diagram notes:** The owner builds their cinema (UC-07.1); choosing favorites, uploading a photo and managing lists are optional steps of it. Any user, or a guest for a public profile, can visit another cinema (UC-07.2). Every visit always applies the owner's privacy levels and blocks from T-02, so that use case is included. The shelves and the "Coming Soon" wall are built automatically from the diary and the watchlist (T-08), so the owner does not fill them by hand. Supabase Storage is part of the system, so it is not shown as an actor.
 
 
 #### 3.3.9 Functionality-Specific Use Case Diagram — T-08 Watch Diary & Reviews
@@ -767,19 +802,31 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-01 Registered user"]
 
     subgraph System["Watch Diary & Reviews / system boundary"]
-        UC1(["UC-08.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC1(["UC-08.1: Log and review a film"])
+        Rate(["Rate the film"])
+        Review(["Write a review"])
+        Filter(["Check the text with the content filter (T-15)"])
+        Edit(["Edit or delete a diary entry"])
+        Watch(["Manage the watchlist"])
+        Diary(["Browse the diary"])
+        Stats(["View yearly statistics (web)"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    U --> UC1
+    Rate -.->|«extend»| UC1
+    Review -.->|«extend»| UC1
+    Review -.->|«include»| Filter
+    U --> Edit
+    U --> Watch
+    U --> Diary
+    U --> Stats
 ```
 
-**Functionality covered:** T-08 / FR-08.1 / UC-08.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
+**Functionality covered:** T-08 / FR-08.1–FR-08.9 / UC-08.1
+**Diagram notes:** The main use case is logging a watched film (UC-08.1). A rating and a review are optional parts of a log. Every review is checked by the content filter of T-15 before it is stored. Logging a film also removes it from the watchlist. Managing the watchlist, browsing the diary, editing an entry and viewing the yearly statistics are separate goals of the same user; the statistics screen is web only.
 
 
 #### 3.3.10 Functionality-Specific Use Case Diagram — T-09 Taste Matching
@@ -941,14 +988,14 @@ Write **at least one detailed use case for each feature/functional requirement f
 |---|---|---|---|
 | T-01 | FR-01.1, [FR-##] | UC-01.1 | SC-01.1 |
 | T-02 | FR-02.1, [FR-##] | UC-02.1 | SC-02.1 |
-| T-03 | FR-03.1, [FR-##] | UC-03.1 | SC-03.1 |
+| T-03 | FR-03.1–FR-03.6 | UC-03.1, UC-03.2 | SC-03.1 |
 | T-04 | FR-04.1, [FR-##] | UC-04.1 | SC-04.1 |
 | T-05 | FR-05.1, [FR-##] | UC-05.1 | SC-05.1 |
 | T-06 | FR-06.1, [FR-##] | UC-06.1 | SC-06.1 |
-| T-07 | FR-07.1, [FR-##] | UC-07.1 | SC-07.1 |
-| T-08 | FR-08.1, [FR-##] | UC-08.1 | SC-08.1 |
+| T-07 | FR-07.1–FR-07.9 | UC-07.1, UC-07.2 | SC-07.1 |
+| T-08 | FR-08.1–FR-08.9 | UC-08.1 | SC-08.1 |
 | T-09 | FR-09.1, [FR-##] | UC-09.1 | SC-09.1 |
-| T-10 | FR-10.1, [FR-##] | UC-10.1 | SC-10.1 |
+| T-10 | FR-10.1–FR-10.4 | UC-10.1, UC-10.2 | SC-10.1, SC-13.1 |
 | T-11 | FR-11.1, [FR-##] | UC-11.1 | SC-11.1 |
 | T-12 | FR-12.1, [FR-##] | UC-12.1 | SC-12.1 |
 | T-13 | FR-13.1, [FR-##] | UC-13.1 | SC-13.1 |
@@ -1208,88 +1255,140 @@ Write **at least one detailed use case for each feature/functional requirement f
 [Describe the observable conditions under which this use case is considered successfully implemented.]
 
 
-#### 3.4.8 UC-07.1 — [Use Case Name] (T-07 Cinema Profile)
+#### 3.4.8 UC-07.1 — Build my cinema profile (T-07 Cinema Profile)
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-07.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Build my cinema profile |
+| **Goal / Purpose** | The user sets up their profile as their own cinema, so that visitors see their taste at a glance |
+| **Actor(s)** | UT-01 — Registered user |
 | **Related Project Plan task(s)** | T-07 |
-| **Related functional requirement(s)** | FR-07.1, [FR-##] |
+| **Related functional requirement(s)** | FR-07.1, FR-07.2, FR-07.3, FR-07.4, FR-07.6, FR-07.7, FR-07.9 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in and is not suspended.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens their own cinema and selects "Edit lobby".
+2. **System:** Shows the current profile photo, display name, bio and the four favorite slots.
+3. **Actor:** Selects a new profile photo.
+4. **System:** Compresses the photo on the device (NFR-16), checks its type and size, stores it and shows it in the lobby.
+5. **Actor:** Searches for a film, puts it into a free favorite slot and drags the favorites into a new order.
+6. **System:** Saves the favorites in the chosen order and shows their posters on the lobby wall.
+7. **Actor:** Creates a custom list with a title and a description and adds films to it.
+8. **System:** Checks the texts with the content filter (FR-15.1), saves the list and shows it among the profile's lists.
+9. **System:** Shows the updated lobby with the shelves of watched films built from the diary.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — All four favorite slots are full (branches from step 5):**
+  1. The system asks the actor which favorite the new film replaces.
+  2. The actor chooses one, and the flow returns to step 6.
+- **A2 — The actor removes the photo (branches from step 3):**
+  1. The actor selects "Remove photo".
+  2. The system deletes the stored photo and shows the default image. The flow continues at step 5.
+- **A3 — The diary is empty (branches from step 9):**
+  1. The actor has not logged any film yet.
+  2. The system shows empty shelves with a link to log a film (UC-08.1). The flow ends.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Invalid photo (occurs at step 4):** The file is not JPEG, PNG or WebP, or it is larger than 5 MB. The system refuses it with the reason and keeps the previous photo.
+- **E2 — Text blocked by the content filter (occurs at step 8):** The system shows the reason and saves nothing. The actor can change the text and save again.
+- **E3 — Storage is unavailable (occurs at step 4):** The system shows an error and asks the actor to try again later. The previous photo is kept.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The profile shows the new photo, the favorites in the chosen order and the new list, and visitors see them as the actor's privacy levels allow.
+
+##### UC-07.2 — Visit another user's cinema
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-07.2 |
+| **Use case name** | Visit another user's cinema |
+| **Goal / Purpose** | The visitor explores another user's taste through their lobby, shelves, lists and "Coming Soon" wall |
+| **Actor(s)** | UT-01 — Registered user (visitor); a guest can visit public profiles |
+| **Related Project Plan task(s)** | T-07 (privacy rules from T-02) |
+| **Related functional requirement(s)** | FR-07.1, FR-07.5, FR-07.6, FR-07.8, FR-07.9, FR-02.4, FR-02.5, FR-02.6 |
+
+**Pre-condition(s):**
+The owner's account exists.
+
+**Main success flow:**
+
+1. **Actor:** Opens another user's cinema from search, a review, a chat room or the match list.
+2. **System:** Checks the owner's profile privacy level, blocks in both directions and the owner's suspension.
+3. **System:** Shows the lobby with the owner's photo, name, bio and favorite posters.
+4. **Actor:** Opens the shelves and sorts them by rating.
+5. **System:** Shows the watched films in the chosen order. Sections that the actor may not see are not shown.
+6. **Actor:** Opens a custom list or the "Coming Soon" wall.
+7. **System:** Shows the films of the list or the wall.
+
+**Alternative flows:**
+
+- **A1 — The visitor is a guest (branches from step 2):**
+  1. The system shows only the sections whose level is public.
+  2. Actions that need an account (match request, report, adding a film to a watchlist) ask the guest to log in. The flow continues at step 3.
+- **A2 — The visitor is a match (branches from step 2):**
+  1. The system also shows the sections whose level is "matches only". The flow continues at step 3.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — The profile is hidden (occurs at step 2):** The profile is private, one of the users blocked the other, or the owner is suspended. The system answers "not found" (FR-02.5) and the flow ends.
+
+**Post-condition(s):**
+The visitor has seen only the content the owner's privacy levels allow, and nothing about the visit is changed in the owner's cinema.
 
 
-#### 3.4.9 UC-08.1 — [Use Case Name] (T-08 Watch Diary & Reviews)
+#### 3.4.9 UC-08.1 — Log and review a film (T-08 Watch Diary & Reviews)
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-08.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Log and review a film |
+| **Goal / Purpose** | The user records that they watched a film, with a rating and a review, so that their diary, shelves, statistics, matches and recommendations stay up to date |
+| **Actor(s)** | UT-01 — Registered user |
 | **Related Project Plan task(s)** | T-08 |
-| **Related functional requirement(s)** | FR-08.1, [FR-##] |
+| **Related functional requirement(s)** | FR-08.1, FR-08.2, FR-08.3, FR-08.4, FR-08.6, FR-08.9 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in and is not suspended, and the film exists in the film database (T-05).
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the film page and selects "Log".
+2. **System:** Shows the log form with today's date, the rating stars, a review field, and the "spoiler" and "rewatch" marks.
+3. **Actor:** Sets the watch date, gives a rating, writes a review, marks it as a spoiler and submits the form.
+4. **System:** Checks the date, the rating and the review length, and checks the review with the content filter (FR-15.1).
+5. **System:** Saves the diary entry, sets the actor's current rating of the film, stores the review and removes the film from the actor's watchlist if it was there.
+6. **System:** Confirms the log, shows the entry at the top of the diary and adds the film to the shelves. The review appears on the film page behind a spoiler warning, as the actor's privacy levels allow.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Log without a rating or review (branches from step 3):**
+  1. The actor submits only the watch date.
+  2. The system saves the entry without a rating or review. The flow continues at step 5.
+- **A2 — The film was logged before (branches from step 2):**
+  1. The system pre-selects the "rewatch" mark.
+  2. A new entry is saved at step 5, and the new rating replaces the older rating (FR-08.2). The flow continues at step 3.
+- **A3 — The actor edits or deletes an entry later (branches from step 6):**
+  1. The actor opens the entry from the diary and changes or deletes it.
+  2. The system saves the change and updates the shelves and statistics (FR-08.4). The flow ends.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Invalid date or rating (occurs at step 4):** The date is in the future or the rating is not a valid half-star value. The system refuses the log with the reason and keeps the form filled in.
+- **E2 — Review blocked by the content filter (occurs at step 4):** The system shows the reason and saves nothing. The actor can change the review and submit again. In flag-only mode (FR-15.2) the review is saved and added to the moderator queue instead.
+- **E3 — Connection lost (occurs at step 5):** The app shows an error and keeps the form content, so the actor can submit it again.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The diary has the new entry, the actor's current rating of the film is the new rating, the film is not on the watchlist, and the statistics of that year include the film.
 
 
 #### 3.4.10 UC-09.1 — [Use Case Name] (T-09 Taste Matching)
