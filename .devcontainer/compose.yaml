@@ -10,9 +10,10 @@ services:
     # terminals do not leave zombie or orphaned dev servers holding ports.
     init: true
     volumes:
-      # Used when the repo is opened from a local folder (Linux / WSL / macOS).
-      # "Clone Repository in Container Volume" replaces this with a Docker volume.
-      - ..:/workspaces/DuslerTiyatrosu:cached
+      # Local folder (Linux / WSL / macOS): the repo's parent folder appears at /workspaces.
+      # "Clone Repository in Container Volume": VS Code mounts its own volume at /workspaces,
+      # which replaces this entry only because the target is the same. Keep it /workspaces.
+      - ../..:/workspaces:cached
     environment:
       DATABASE_URL: postgres://solaris:solaris@postgres:5432/solaris
     depends_on:
