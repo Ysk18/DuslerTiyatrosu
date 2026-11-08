@@ -48,8 +48,24 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-01.1 | T-01 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-01.2 | T-01 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
+| FR-01.1 | T-01 | D-01, D-02, D-03 | The system shall let a guest create an account with an e-mail address, a username and a password, and shall then send a verification link to that e-mail address. | Must | API test: a valid registration is accepted and exactly one verification e-mail containing a link is sent; the new account cannot log in yet. |
+| FR-01.2 | T-01 | D-01, D-02, D-03 | The system shall accept a password only if it is 10–128 characters long and the password-strength estimator (zxcvbn) rates it at least 3 out of 4, using the user's e-mail address and username as known words. A rejected password shall be returned with the reason. The rule applies to registration, password reset and password change. | Must | Unit tests with short, too long, common and e-mail-based passwords; API test that the error message contains the reason. |
+| FR-01.3 | T-01 | D-01, D-02, D-03 | The system shall require a unique username of 3–30 characters (lowercase letters, digits and underscore) that is not a reserved name (such as `admin`, `moderator`, `support`), and shall reject a malformed e-mail address. | Must | Unit tests for valid and invalid usernames, reserved names and e-mail formats; API test: a taken username is answered with "conflict". |
+| FR-01.4 | T-01 | D-01, D-02, D-03 | The system shall not let a password account log in until its e-mail address is verified through the link. The link shall be valid for 24 hours and usable once, and the user shall be able to request a new link, which makes older links invalid. | Must | API tests: login before verification is refused with "e-mail not verified"; an expired or used link is rejected; a resent link works and the older one does not. |
+| FR-01.5 | T-01 | D-03 | The system shall delete an account that is still unverified 7 days after registration, so its e-mail address and username become free again. | Should | Use-case test of the cleanup job with an 8-day-old unverified account (deleted) and a verified account (kept). |
+| FR-01.6 | T-01 | D-03 | When someone registers with the e-mail address of an existing verified account, the system shall create no account, give the same response as for a new registration, and send the owner of the address a notice e-mail. | Must | API test: the response is identical to a new registration, no account is created and the notice e-mail is sent. |
+| FR-01.7 | T-01 | D-01, D-02, D-03 | The system shall let a user with a verified e-mail address log in with e-mail and password and shall then start a session for that device. A wrong password and an unknown e-mail address shall get the same "invalid credentials" response. | Must | API tests: correct login returns a session; a wrong password and an unknown e-mail get identical responses. |
+| FR-01.8 | T-01 | D-01, D-02, D-03 | The system shall let a user sign up or log in with a Google account. If the Google e-mail address belongs to an existing verified account, the Google account shall be linked to it; otherwise a new account, verified by Google, shall be created. | Must | API tests with test ID tokens: new user (account created), existing verified account (linked, no second account), token with a wrong audience or an unverified Google e-mail (refused). |
+| FR-01.9 | T-01 | D-01, D-02, D-03 | The system shall keep a user logged in with an access token that is valid for 15 minutes and a refresh token that is replaced by a new one on every use. A session shall end 30 days after its last use, and at the latest 90 days after the login. | Must | Use-case tests with a controlled clock for rotation, the 30-day sliding expiry and the 90-day absolute expiry. |
+| FR-01.10 | T-01 | D-03 | When a refresh token that was already used is presented again, the system shall end the whole session it belongs to and require a new login on that device. | Must | Use-case test: reusing a replaced token ends the session, and the newest token of that session stops working too. |
+| FR-01.11 | T-01 | D-01, D-02, D-03 | The system shall let a user log out of the current device and log out of all devices. Ended sessions shall stop working from their next request, and their open real-time connections shall be closed. | Must | API tests: after logout and logout-all, refresh and API calls with the old tokens are refused; the WebSocket connections of the ended sessions are closed. |
+| FR-01.12 | T-01 | D-01, D-02, D-03 | The system shall let a user who forgot their password request a reset link by e-mail (valid for 30 minutes, usable once) and set a new password with it. The reset shall end all of the user's sessions and send a "your password was changed" notice. The request shall get the same response whether or not the e-mail address has an account. | Must | API tests: reset with a valid, an expired and a used link; all sessions ended after the reset; identical responses for known and unknown e-mail addresses. |
+| FR-01.13 | T-01 | D-01, D-02, D-03 | The system shall let a logged-in user change their password after entering the current one. The user's other sessions shall end; the current session stays. | Should | API test: a wrong current password is refused; after the change the other sessions are ended and the current one still works. |
+| FR-01.14 | T-01 | D-01, D-02, D-03 | The system shall let a logged-in user change their username under the rules of FR-01.3. | Should | API test: a change to a free name works; a taken or reserved name is refused. |
+| FR-01.15 | T-01 | D-01, D-02, D-03 | The system shall let a logged-in user link a Google account in the settings and unlink it, provided the account still has a password. | Should | API tests: link; linking a Google account that is linked to another user (conflict); unlinking from an account without a password (refused). |
+| FR-01.16 | T-01 | D-01, D-03 | The system shall let a logged-in web user add passkeys in the settings and log in with a passkey. | Could | API tests of passkey registration and login with a software authenticator. This goes beyond the Project Plan scope and is built only if time allows; mobile passkeys need the production domain. |
+| FR-01.17 | T-01 | D-01, D-02 | The web and mobile apps shall provide registration, login (including "Continue with Google"), e-mail verification, forgotten-password and password-reset screens connected to the API, and shall show the reason when an action fails (invalid input, e-mail not verified, account suspended, too many attempts). | Must | E2E tests of each flow on the web (Playwright) and on mobile (Flutter integration tests). |
+| FR-01.18 | T-01 | D-02 | The mobile app shall keep the user logged in between app starts and shall store its tokens only in the device's secure storage (iOS Keychain, Android Keystore). | Must | Flutter test: tokens are written only through the secure-storage plugin; after an app restart the session is restored without a new login. |
 
 
 #### 2.1.2 T-02 — Authorization & Security
@@ -58,8 +74,17 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-02.1 | T-02 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-02.2 | T-02 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
+| FR-02.1 | T-02 | D-03 | The system shall give every account exactly one platform role: User, Moderator or Admin. A new account shall get the User role; only an Admin can change a role (FR-04.3). | Must | Use-case tests: a new account has the User role; a role change by a non-admin is refused. |
+| FR-02.2 | T-02 | D-03 | The system shall check the caller's login, role and suspension on the server for every protected request and refuse a protected request without a valid login. Role changes, suspensions and logouts shall take effect from the next request, without waiting for a token to expire. | Must | An automated test calls every protected route of the API without a token and expects "unauthorized"; use-case tests for role change, suspension and ended sessions. |
+| FR-02.3 | T-02 | D-01, D-02, D-03 | The system shall let a user set a privacy level (public, matches only or private) for their whole profile and, separately, for their diary, reviews, lists and statistics. The default level shall be public. | Must | API tests for reading and changing each level; a new account has every level set to public. |
+| FR-02.4 | T-02 | D-03 | When anyone views a user's profile or content, the system shall apply the stricter of the section's level and the profile's level: public content is visible to everyone, including guests; matches-only content only to the owner and to users with a mutually approved match (T-09); private content only to the owner. Moderators and Admins can see all content for moderation. | Must | Table test that covers every combination of block × privacy level × match × role (risk R-03). |
+| FR-02.5 | T-02 | D-03 | When a requested profile, content item or user is hidden from the caller because of privacy, a block or a suspension, the system shall answer as if it did not exist ("not found"), never with "forbidden". | Must | The table test of FR-02.4 asserts "not found" for every hidden case. |
+| FR-02.6 | T-02 | D-01, D-02, D-03 | The system shall let a user block another user. While a block exists in either direction, neither user shall see the other's profile, content or messages anywhere on the platform (profiles, search, reviews, chat rooms, matches, recommendations), and neither shall be able to send the other private messages or invitations. The blocked user shall not be notified. | Must | Table test of FR-02.4 plus, in every area that shows other users' data, a test proving that blocked users are hidden. |
+| FR-02.7 | T-02 | D-01, D-02, D-03 | The system shall show a user the list of users they blocked and let them unblock a user. | Should | API test: a blocked user appears in the list; after unblocking, the normal privacy rules apply again. |
+| FR-02.8 | T-02 | D-01, D-02, D-03 | The system shall let a logged-in user report a user or a content item (profile, review, message, room, Movie Night or Film Event) with a reason and an optional comment. The report shall be added to the moderator review queue (T-15), and the reported user shall not see who reported them. | Must | API test: a report is created and appears in the moderator queue; the reported user cannot read the report or the reporter. |
+| FR-02.9 | T-02 | D-03 | The system shall limit requests to the authentication and account routes per client IP address and per account (for example 10 logins per minute per IP address and 5 failed logins per 15 minutes per e-mail address; the full list is in the notes of Section 2.2). Over the limit, the system shall answer "too many requests" with the waiting time. Accounts are slowed down, never locked. | Must | Rate-limit tests for each rule; the response contains a `Retry-After` header; the account can log in again after the waiting time. |
+| FR-02.10 | T-02 | D-01, D-02, D-03 | While a user is suspended, the system shall refuse their login and requests with "account suspended", close their open real-time connections, and hide their profile and content from everyone except Moderators and Admins. | Must | Use-case and API tests: login, token refresh and API calls of a suspended user are refused; the WebSocket is closed; the table test of FR-02.4 hides their content. |
+| FR-02.11 | T-02 | D-01, D-02 | The web and mobile apps shall provide a privacy settings screen, a blocked-users list, block and unblock actions on profiles and messages, and a report action on users and content items. | Must | E2E tests on the web and on mobile: change a level, block and unblock a user, submit a report. |
 
 
 #### 2.1.3 T-03 — Verified Accounts
@@ -78,8 +103,14 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-04.1 | T-04 | D-01, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-04.2 | T-04 | D-01, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
+| FR-04.1 | T-04 | D-01, D-03 | The system shall allow only users with the Admin role to use the admin panel and the admin API; any other caller shall be refused. | Must | Role-matrix test: every admin route is refused for a guest, a User and a Moderator and allowed for an Admin. |
+| FR-04.2 | T-04 | D-01, D-03 | The system shall let an Admin list users and search them by username or e-mail address, showing each user's role, verification and suspension status and registration date, page by page. | Must | API test with seeded users: search by part of a username and by e-mail returns the right users with their status. |
+| FR-04.3 | T-04 | D-01, D-03 | The system shall let an Admin change another user's role to User, Moderator or Admin. The new role shall apply from the user's next request. An Admin cannot change their own role, so the platform always keeps at least one Admin. | Must | API tests: a promoted user can use moderator routes on the next request; a demoted user cannot; changing one's own role is refused. |
+| FR-04.4 | T-04 | D-01, D-03 | The system shall let an Admin suspend another user directly, with a reason and an optional end date (without one, the suspension lasts until it is lifted), and lift a suspension. A suspension ends automatically at its end date. Its effects are those of FR-02.10. An Admin cannot suspend themselves. | Must | API tests: a suspended user is refused from the next request; a suspension with a past end date no longer applies; lifting restores access; self-suspension is refused. |
+| FR-04.5 | T-04 | D-01, D-03 | The system shall record every role change and suspension with the Admin who made it and the time, and show this history on the user's page in the admin panel. | Should | API test: after a role change and a suspension, the user's history lists both with the Admin and the time. |
+| FR-04.6 | T-04 | D-01, D-03 | The system shall let an Admin list pending verification (blue tick) applications, open an application, approve or reject it, and revoke an existing blue tick, using the Verified Accounts rules of T-03. | Must | API and E2E tests: an approved applicant shows the blue tick; a rejected one does not; a revoked tick disappears. |
+| FR-04.7 | T-04 | D-01, D-03 | The system shall show an Admin platform statistics: the number of users, logged films, reviews, rooms, Movie Nights, Film Events and reports. | Must | API test with seeded data: every count equals the number of seeded records. |
+| FR-04.8 | T-04 | D-01 | The admin panel shall be part of the web application only; the mobile app shall have no admin screens. | Must | Review of the mobile navigation; the admin API still enforces FR-04.1 for every client. |
 
 
 #### 2.1.5 T-05 — Film Database & Where to Watch
@@ -199,18 +230,44 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 <!-- Owner: Emre Yazıcı (collects the NFRs; each member sends the NFRs of their own features) -->
 
-Describe the **quality attributes** and system-wide constraints relevant to the project. Where possible, state measurable conditions and how they will be evaluated; do not invent thresholds that the team has not agreed upon.
+The quality attributes below come from the Project Plan (Section 1.4) and from the agreed authentication design (`docs/superpowers/specs/2026-11-07-identity-auth-design.md`, ADRs 0013–0015). Members add the NFRs of their own features as new rows; thresholds are only those the team has agreed on.
 
 | Requirement ID | Quality attribute | Non-functional requirement (natural language) | Applies to | Verification / measurement |
 |---|---|---|---|---|
-| NFR-01 | Security | The system shall [enforce a specific access or data-protection rule]. | [Whole system / FR-##] | [Security check or test] |
-| NFR-02 | Performance | The system shall [complete an operation within a defined limit under stated conditions]. | [Whole system / FR-##] | [Measured test and target] |
-| NFR-03 | Usability | The system shall [satisfy a specific usability or accessibility criterion]. | [Target user type(s)] | [Usability/accessibility evaluation] |
-| NFR-04 | Reliability | The system shall [handle a defined failure or availability condition]. | [Whole system / FR-##] | [Failure-recovery or reliability test] |
-| NFR-05 | Maintainability | The system shall [meet an additional verifiable quality requirement]. | [Scope] | [Verification method] |
+| NFR-01 | Security | The system shall store passwords only as argon2id hashes (OWASP-recommended parameters) and never store or log a password in plain text. | FR-01.1, FR-01.7, FR-01.12, FR-01.13 | Unit tests of hashing and verification; a test that captures the logs during register, login and reset and finds no password. |
+| NFR-02 | Security | The system shall store refresh, verification, reset and WebSocket tokens only as SHA-256 hashes of 32 random bytes, and shall sign access tokens with a fixed algorithm (HS256) and a secret of at least 32 bytes. | FR-01.4, FR-01.9, FR-01.12 | Token unit tests (unsigned token, wrong algorithm, wrong audience are refused); database check that no token is stored in plain text. |
+| NFR-03 | Security | All access rules (roles, privacy levels, blocks, suspensions and private-room access) shall be checked on the server in one central policy; clients are never trusted to enforce them. | FR-02.1–FR-02.6, FR-02.10, FR-04.1, T-11 | Tests for every role, privacy and block rule (table test of FR-02.4); private-room access tests of T-11. |
+| NFR-04 | Security | No response or response time of the API shall reveal whether an e-mail address has an account (registration, resend verification, forgotten password and login). | FR-01.6, FR-01.7, FR-01.12 | API tests that compare responses for known and unknown e-mail addresses; login with an unknown e-mail still runs a password hash. |
+| NFR-05 | Security | On the web, the refresh token shall be kept only in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie limited to the authentication routes, and the access token only in memory (never in `localStorage`). On mobile, tokens shall be kept only in the device's secure storage. | FR-01.9, FR-01.18 | HTTP test of the cookie attributes and of the response body; review of the web API client; Flutter test of FR-01.18. |
+| NFR-06 | Security | In production, all traffic shall use HTTPS. Requests that use the refresh cookie shall be accepted only from the Solaris origin. | Whole system | Check of the production Caddy configuration; HTTP test that a refresh with a foreign `Origin` is refused. |
+| NFR-07 | Security | The system shall be protected against the OWASP Top 10 (2021). Every measure shall be listed with the threat it answers and the test that proves it in the security register (`docs/security.md`). | Whole system | OWASP checklist review against the register before the final regression. |
+| NFR-08 | Security | Secrets (database URL, JWT secret, SMTP, TMDB and Google credentials) shall not be in the repository or shared with AI tools; the API shall refuse to start when a required secret is missing, and no secret shall have a default value in the code. | Whole system | Configuration unit tests; secret scanning and review of each PR. |
+| NFR-09 | Security | Logs shall never contain passwords, tokens, cookies, e-mail links or the request bodies of authentication routes; internal error details shall be logged but never returned to clients. | Whole system | Log-capture test of NFR-01; HTTP tests that error responses contain only a code and a message. |
+| NFR-10 | Security | The rate limits shall use the client IP address set by the reverse proxy, so a client cannot bypass them by sending a forged address header. | FR-02.9 | Test that a forged `X-Forwarded-For` or `X-Real-IP` header from an untrusted sender is ignored. |
+| NFR-11 | Security | Known-vulnerable dependencies shall be detected by dependency scanning in CI. | Whole system | CI job result on every pull request. |
+| NFR-12 | Privacy | The system shall store only the personal data its features need; client IP addresses are not stored in the database. | Whole system | Review of the database schema. |
+| NFR-13 | Performance | The API shall answer 95% of requests (p95) in under 300 ms. | Whole system | Load test on staging. |
+| NFR-14 | Performance | Recommendations shall be returned in under 1 second. | T-10 | Load test on staging. |
+| NFR-15 | Performance | Chat messages shall be delivered to the other room members in under 500 ms. | T-11 | Load test on staging. |
+| NFR-16 | Performance | Profile photos shall be compressed on the client before they are uploaded. | T-07 | Test that an uploaded photo is smaller than the original. |
+| NFR-17 | Usability | The web and mobile apps shall use the same cinema theme (shared design system). | D-01, D-02 | Review against the design system (WBS-16.5); short usability test with students. |
+| NFR-18 | Usability | The web application shall work on screens from 360 px wide up to desktop. | D-01 | E2E tests at 360 px and desktop widths; Lighthouse. |
+| NFR-19 | Usability | Text and controls shall meet the WCAG AA colour-contrast level. | D-01, D-02 | Lighthouse accessibility audit; contrast check of the design-system colours. |
+| NFR-20 | Portability | Every user-facing feature shall work in desktop and mobile browsers and in the iOS and Android app; admin and moderation screens are web only. | D-01, D-02 | Final regression on the web, Android and iOS (WBS-17.2, WBS-17.3). |
+| NFR-21 | Reliability | Film pages shall keep working from the cached data when TMDB is unavailable. | T-05 | Integration test with TMDB turned off. |
+| NFR-22 | Reliability | When personal recommendations cannot be computed, the system shall show popular films instead. | T-10 | Integration test for a user without ratings. |
+| NFR-23 | Reliability | Chat messages shall be stored before they are delivered, so an accepted message is never lost. | T-11 | Integration test that stops delivery after a message is accepted and finds it stored. |
+| NFR-24 | Maintainability | Every feature shall be developed test-first: its tests are written before the code from the acceptance criteria, and a pull request is merged only when it is reviewed and its tests, Rust lints (clippy) and web lint and type checks pass in CI. | Whole system | GitHub Actions results, branch protection and the quality owner's PR checks. |
+| NFR-25 | Maintainability | The API contract shall be documented as an OpenAPI document generated from the backend code, and the clients shall use types generated from it; CI shall fail when the contract or the types are out of date. | D-03, D-01 | CI job that regenerates the contract and compares it. |
+| NFR-26 | Maintainability | Each backend area shall read and write only its own database schema and reach other areas' data through their services. | D-03, D-04 | Schema-boundary check in CI (`scripts/check-schema-boundaries.sh`). |
 
 **Non-functional requirement notes / assumptions:**
-[Define ambiguous terms, supported environments, external constraints, and any conditions under which requirements must hold.]
+
+- **p95:** the response time that 95% of the requests in a load test stay under. The load-test conditions (number of simulated users, request mix) are set in the test strategy (WBS-17.1) and run on staging, not on developer machines.
+- **Supported environments:** current versions of common desktop and mobile browsers, and the Android and iOS test devices used for the demo; the exact list is set in the test strategy (WBS-17.1).
+- **Rate limits (FR-02.9, NFR-10):** login 10 per minute per IP address; failed logins 5 per 15 minutes per e-mail address; registration 5 per hour per IP address; forgotten-password and resend-verification requests 3 per hour per e-mail address and 10 per hour per IP address (over the limit the answer is the same and no e-mail is sent); token refresh and Google login 30 per minute per IP address; password change 5 per 15 minutes per user; username change 5 per day per user. Limits are counted in memory on a single API instance.
+- **Production environment:** one cloud VM running Docker Compose with Caddy (HTTPS); PostgreSQL and Storage on Supabase free tier (Project Plan, Section 1.1). E-mails are sent over SMTP; until the project has a domain, staging uses a project mail account.
+- **Security register:** `docs/security.md` maps every security NFR to OWASP Top 10 categories, the place where it is enforced and its test; it is the input of the OWASP checklist review (NFR-07) and of the final presentation.
 
 ---
 
@@ -245,24 +302,44 @@ Write a **short narrative for each scenario** above. Describe the persona's situ
 | P-02 | [Persona name] | UT-02 | [Background and goals] |
 
 
-#### SC-01.1 — [Scenario title] (T-01 Authentication)
+#### SC-01.1 — Ada joins Solaris and signs in on her phone (T-01 Authentication)
 
 <!-- Owner: Emre Yazıcı -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-01.1, [FR-##]
+**Persona:** P-01 — Ada Yılmaz
+**Related requirements:** FR-01.1, FR-01.2, FR-01.3, FR-01.4, FR-01.7, FR-01.8, FR-01.9, FR-01.17, FR-01.18
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Ada hears about Solaris from her classmates and wants her own cinema there. On her laptop she opens the web app, chooses **Sign up** and enters her Gmail address, the username `ada_watches` and the password `ada12345`. The system rejects the password, explains that it is too easy to guess and suggests a longer phrase, so she types a passphrase instead. The system tells her to check her inbox. On her phone she opens the e-mail and taps the link; the page confirms that her address is verified. Back on the laptop she logs in with her e-mail and password and lands in her empty cinema lobby. A few days later she installs the mobile app and taps **Continue with Google** with the same Gmail account. The system sees that this e-mail address already belongs to her verified account, links her Google account to it and opens the same cinema, not a second account. The next morning the app opens without asking her to log in again. The scenario ends with Ada logged in on both devices with one account.
 
 
-#### SC-02.1 — [Scenario title] (T-02 Authorization & Security)
+#### SC-01.2 — Ada gets her account back after losing her phone (T-01 Authentication)
 
 <!-- Owner: Emre Yazıcı -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-02.1, [FR-##]
+**Persona:** P-01 — Ada Yılmaz
+**Related requirements:** FR-01.11, FR-01.12, FR-02.9
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Ada loses her phone on the bus; the Solaris app on it is still logged in. On a library computer she tries to log in, but she cannot remember her password. After a few wrong attempts the system asks her to wait a little before trying again. She chooses **Forgot password** and enters her e-mail address; the system answers that a link has been sent if the address has an account. She opens the e-mail, follows the link within half an hour and sets a new password. The system ends all of her sessions, so the lost phone is logged out on its next request, and sends her a "your password was changed" e-mail. Ada logs in with the new password; at the end of the library session she uses **Log out**, so the shared computer is not left logged in.
+
+
+#### SC-02.1 — Ada keeps her diary for her matches and blocks a stranger (T-02 Authorization & Security)
+
+<!-- Owner: Emre Yazıcı -->
+
+**Persona:** P-01 — Ada Yılmaz
+**Related requirements:** FR-02.3, FR-02.4, FR-02.5, FR-02.6, FR-02.7, FR-02.11
+
+Ada is happy for everyone to visit her cinema lobby, but she wants only the people she matched with to read her watch diary. In the privacy settings she leaves her profile **public** and sets her diary to **matches only**. A stranger who has not matched with her now sees her lobby and her reviews but not her diary; for him the diary does not exist. A week later a user starts sending her room invitations and replying to her reviews with insulting comments. Ada opens his profile and chooses **Block**. The system does not tell him anything, but from then on her profile answers him as "not found", her reviews and messages disappear from everything he sees, and he can no longer invite or message her; his messages also disappear from what Ada sees. Ada's blocked-users list in the settings shows him, so she can unblock him later if she wants. The scenario ends with Ada no longer seeing or being reached by that user.
+
+
+#### SC-02.2 — Ada reports a spam review (T-02 Authorization & Security)
+
+<!-- Owner: Emre Yazıcı -->
+
+**Persona:** P-01 — Ada Yılmaz
+**Related requirements:** FR-02.8, FR-02.11
+
+While reading the reviews of a new release, Ada finds a "review" that only advertises a betting site with a link. She opens the review's menu and chooses **Report**, picks spam as the reason and adds a short comment. The system confirms that the report was received and adds it to the moderator review queue (T-15); the author of the review does not learn who reported it. A moderator later removes the review in the moderation queue. The scenario ends when Ada's report has reached the moderators.
 
 
 #### SC-03.1 — [Scenario title] (T-03 Verified Accounts)
@@ -275,14 +352,24 @@ Write a **short narrative for each scenario** above. Describe the persona's situ
 [At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
 
 
-#### SC-04.1 — [Scenario title] (T-04 Admin Panel)
+#### SC-04.1 — Selin suspends an abusive account and appoints a moderator (T-04 Admin Panel)
 
 <!-- Owner: Emre Yazıcı -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-04.1, [FR-##]
+**Persona:** P-02 — Selin Aksoy
+**Related requirements:** FR-04.1, FR-04.2, FR-04.3, FR-04.4, FR-04.5, FR-02.10
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Selin is one of the Solaris admins. The moderators tell her that one account keeps posting spam in several rooms even after its messages were removed. On her laptop she opens the admin panel, which only admins can open, searches for the username and opens the account's page. She suspends the account for seven days with the reason "repeated spam". From that moment the account's requests are refused with "account suspended", its open chat connections are closed and its content is hidden from other users. In the same session the team has decided that Cem, an active and fair member, should help with moderation. Selin finds Cem's account and changes his role from User to Moderator; on his next request Cem can open the moderator queue. Both actions now appear in the history of the two accounts with Selin's name and the time. The scenario ends with the spammer suspended and a new moderator in place.
+
+
+#### SC-04.2 — Selin reviews blue tick applications and checks the statistics (T-04 Admin Panel)
+
+<!-- Owner: Emre Yazıcı -->
+
+**Persona:** P-02 — Selin Aksoy
+**Related requirements:** FR-04.1, FR-04.6, FR-04.7
+
+Before the weekly team meeting, Selin opens the verification requests page of the admin panel. An independent cinema has applied for a blue tick with a link to its website; she checks the details and approves it, and the blue tick appears on the cinema's profile. A second application comes from a personal account that gives no reason, so she rejects it. Then she opens the statistics page and notes the number of users, logged films, reviews, rooms, Movie Nights, Film Events and reports for the meeting. The scenario ends when the pending applications are handled and Selin has the numbers.
 
 
 #### SC-05.1 — [Scenario title] (T-05 Film Database & Where to Watch)
@@ -406,9 +493,12 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-01.1 | SC-01.1 | WBS-1.1 | As a [user type], [I want to ... so that ...]. | [FR-01.#] |
-| US-01.2 | SC-01.1 | WBS-1.2 | As a [user type], [I want to ... so that ...]. | [FR-01.#] |
-| US-01.3 | SC-01.1 | WBS-1.3 | As a [user type], [I want to ... so that ...]. | [FR-01.#] |
+| US-01.1 | SC-01.1 | WBS-1.1 | As a guest, I want to create an account with my e-mail address and verify it, so that my cinema belongs only to me and nobody else can sign up with my address. | FR-01.1, FR-01.2, FR-01.3, FR-01.4, FR-01.5, FR-01.6 |
+| US-01.2 | SC-01.1 | WBS-1.1 | As a user, I want to sign up and log in with my Google account, so that I do not need another password. | FR-01.8, FR-01.15 |
+| US-01.3 | SC-01.1 | WBS-1.1 | As a user, I want to stay logged in on my devices without logging in every day, so that using Solaris is quick, while a stolen token stops working soon. | FR-01.7, FR-01.9, FR-01.10 |
+| US-01.4 | SC-01.2 | WBS-1.1 | As a user who forgot their password or lost a device, I want to reset my password by e-mail and end my sessions, so that I get my account back and nobody else stays logged in. | FR-01.11, FR-01.12, FR-01.13 |
+| US-01.5 | SC-01.1 | WBS-1.2 | As a web user, I want clear sign-up, login, verification and password-reset pages that tell me what went wrong, so that I can get into my account without help. | FR-01.14, FR-01.16, FR-01.17 |
+| US-01.6 | SC-01.1 | WBS-1.3 | As a mobile user, I want the same screens in the app and to stay logged in after restarting it, with my tokens kept in the phone's secure storage, so that the app is convenient and my account stays safe. | FR-01.17, FR-01.18 |
 
 ##### T-02 — Authorization & Security
 
@@ -416,9 +506,11 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-02.1 | SC-02.1 | WBS-2.1 | As a [user type], [I want to ... so that ...]. | [FR-02.#] |
-| US-02.2 | SC-02.1 | WBS-2.2 | As a [user type], [I want to ... so that ...]. | [FR-02.#] |
-| US-02.3 | SC-02.1 | WBS-2.3 | As a [user type], [I want to ... so that ...]. | [FR-02.#] |
+| US-02.1 | SC-02.1 | WBS-2.1 | As a user, I want my privacy levels and blocks to be enforced by the server everywhere on the platform, so that hidden content cannot be reached through any screen or through the API. | FR-02.1, FR-02.2, FR-02.3, FR-02.4, FR-02.5, FR-02.6, FR-02.7, FR-02.10 |
+| US-02.2 | SC-02.2 | WBS-2.1 | As a user, I want to report a user or a content item, so that moderators can remove spam and abuse. | FR-02.8 |
+| US-02.3 | SC-01.2 | WBS-2.1 | As a user, I want repeated login attempts on my account to be slowed down, so that nobody can guess my password by trying many passwords. | FR-02.9 |
+| US-02.4 | SC-02.1, SC-02.2 | WBS-2.2 | As a web user, I want a privacy settings page and block and report actions where I meet other users, so that I control who sees me without searching for these options. | FR-02.11 |
+| US-02.5 | SC-02.1, SC-02.2 | WBS-2.3 | As a mobile user, I want the same privacy, block and report actions in the app, so that I can protect myself wherever I use Solaris. | FR-02.11 |
 
 ##### T-03 — Verified Accounts
 
@@ -436,8 +528,10 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-04.1 | SC-04.1 | WBS-4.1 | As a [user type], [I want to ... so that ...]. | [FR-04.#] |
-| US-04.2 | SC-04.1 | WBS-4.2 | As a [user type], [I want to ... so that ...]. | [FR-04.#] |
+| US-04.1 | SC-04.1 | WBS-4.1 | As an admin, I want to suspend an abusive user directly, with a reason and an optional end date, so that they lose access at once without waiting for a moderator. | FR-04.1, FR-04.4, FR-04.5 |
+| US-04.2 | SC-04.1 | WBS-4.1 | As an admin, I want to find a user and change their role, so that trusted members can help with moderation and staff who leave lose their rights. | FR-04.2, FR-04.3, FR-04.5 |
+| US-04.3 | SC-04.2 | WBS-4.1 | As an admin, I want platform statistics, so that the team can see how Solaris is used. | FR-04.7 |
+| US-04.4 | SC-04.1, SC-04.2 | WBS-4.2 | As an admin, I want web screens for users, roles, suspensions, verification requests and statistics in one place, so that I can manage the platform from my browser. | FR-04.2, FR-04.3, FR-04.4, FR-04.5, FR-04.6, FR-04.7, FR-04.8 |
 
 ##### T-05 — Film Database & Where to Watch
 
@@ -620,19 +714,44 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    Guest["UT-01 Guest"]
+    User["UT-02 Registered user"]
+    Google["UT-06 Google Sign-In<br/>(external system)"]
+    Mail["UT-07 E-mail service<br/>(external system)"]
 
     subgraph System["Authentication / system boundary"]
-        UC1(["UC-01.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC011(["UC-01.1: Register and verify an account"])
+        UC012(["UC-01.2: Log in"])
+        UC013(["UC-01.3: Reset a forgotten password"])
+        UC014(["UC-01.4: Stay logged in and log out"])
+        UC015(["UC-01.5: Manage sign-in settings"])
+        GoogleIn(["Continue with Google"])
+        Passkey(["Log in with a passkey (Could)"])
+        SendMail(["Send account e-mail"])
+        Limit(["Apply rate limits"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    Guest --> UC011
+    Guest --> UC012
+    Guest --> UC013
+    User --> UC014
+    User --> UC015
+
+    GoogleIn -.->|«extend»| UC011
+    GoogleIn -.->|«extend»| UC012
+    Passkey -.->|«extend»| UC012
+    UC011 -.->|«include»| SendMail
+    UC013 -.->|«include»| SendMail
+    UC011 -.->|«include»| Limit
+    UC012 -.->|«include»| Limit
+    UC013 -.->|«include»| Limit
+
+    GoogleIn --- Google
+    SendMail --- Mail
 ```
 
-**Functionality covered:** T-01 / FR-01.1 / UC-01.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
+**Functionality covered:** T-01 / FR-01.1–FR-01.18 / UC-01.1–UC-01.5
+**Diagram notes:** A guest registers (UC-01.1), logs in (UC-01.2) or resets a forgotten password (UC-01.3); after logging in, the guest becomes a registered user, whose session is kept and ended in UC-01.4 and whose password, username, Google link and passkeys are managed in UC-01.5. "Continue with Google" extends both registration and login, because one Google sign-in either creates or opens an account; passkey login is an optional extension (FR-01.16, Could). Registration and password reset always send an e-mail through the e-mail service, and every public authentication step applies the rate limits of FR-02.9 (T-02).
 
 
 #### 3.3.3 Functionality-Specific Use Case Diagram — T-02 Authorization & Security
@@ -641,19 +760,34 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    Guest["UT-01 Guest"]
+    User["UT-02 Registered user"]
+    Mod["UT-04 Moderator"]
 
     subgraph System["Authorization & Security / system boundary"]
-        UC1(["UC-02.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC021(["UC-02.1: Set privacy levels"])
+        UC022(["UC-02.2: View another user's content"])
+        UC023(["UC-02.3: Block or unblock a user"])
+        UC024(["UC-02.4: Report a user or content"])
+        Check(["Check access rules<br/>(role, privacy, block, suspension)"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    Queue(["Review the moderation queue<br/>(T-15)"])
+
+    User --> UC021
+    User --> UC022
+    Guest --> UC022
+    User --> UC023
+    User --> UC024
+    Mod --> UC022
+    Mod --> Queue
+
+    UC022 -.->|«include»| Check
+    UC024 -.->|adds a report to| Queue
 ```
 
-**Functionality covered:** T-02 / FR-02.1 / UC-02.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
+**Functionality covered:** T-02 / FR-02.1–FR-02.11 / UC-02.1–UC-02.4
+**Diagram notes:** A registered user sets privacy levels (UC-02.1), blocks or unblocks other users (UC-02.3) and reports users or content (UC-02.4). Whenever anyone (a guest, a user or a moderator) views another user's content (UC-02.2), the system includes the central access check, which applies roles, privacy levels, blocks and suspensions; the same check is used by every feature that shows other users' data (T-07, T-08, T-09, T-11, T-13, T-14). A report is added to the moderation queue, which belongs to Content Moderation (T-15) and is outside this boundary. Rate limiting (FR-02.9) is shown in the T-01 diagram, where it applies.
 
 
 #### 3.3.4 Functionality-Specific Use Case Diagram — T-03 Verified Accounts
@@ -683,19 +817,33 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    Admin["UT-05 Admin"]
 
-    subgraph System["Admin Panel / system boundary"]
-        UC1(["UC-04.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+    subgraph System["Admin Panel (web only) / system boundary"]
+        UC041(["UC-04.1: Change a user's role"])
+        UC042(["UC-04.2: Suspend or unsuspend a user"])
+        UC043(["UC-04.3: Review verification requests"])
+        UC044(["UC-04.4: View platform statistics"])
+        Find(["Find a user"])
+        Audit(["Record in the user's history"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    Decide(["Approve, reject or revoke a blue tick<br/>(T-03 Verified Accounts)"])
+
+    Admin --> UC041
+    Admin --> UC042
+    Admin --> UC043
+    Admin --> UC044
+
+    UC041 -.->|«include»| Find
+    UC042 -.->|«include»| Find
+    UC041 -.->|«include»| Audit
+    UC042 -.->|«include»| Audit
+    UC043 -.->|«include»| Decide
 ```
 
-**Functionality covered:** T-04 / FR-04.1 / UC-04.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
+**Functionality covered:** T-04 / FR-04.1–FR-04.8 / UC-04.1–UC-04.4
+**Diagram notes:** Only the Admin role can reach these use cases (FR-04.1), and only in the web application (FR-04.8). Changing a role and suspending a user both start by finding the user (FR-04.2) and are always written to the user's history (FR-04.5). Reviewing verification requests uses the approval, rejection and revocation rules of Verified Accounts (T-03), which are specified with T-03 and lie outside this boundary.
 
 
 #### 3.3.6 Functionality-Specific Use Case Diagram — T-05 Film Database & Where to Watch
@@ -956,88 +1104,406 @@ Write **at least one detailed use case for each feature/functional requirement f
 | T-15 | FR-15.1, [FR-##] | UC-15.1 | SC-15.1 |
 | T-16, T-17, T-18 | — | — | — |
 
-#### 3.4.2 UC-01.1 — [Use Case Name] (T-01 Authentication)
+#### 3.4.2 UC-01.1 — Register and verify an account (T-01 Authentication)
 
 <!-- Owner: Emre Yazıcı -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-01.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Register and verify an account |
+| **Goal / Purpose** | A guest creates their own Solaris account and proves that the e-mail address is theirs, so that they can log in and build their cinema. |
+| **Actor(s)** | UT-01 — Guest; UT-07 — E-mail service (secondary) |
 | **Related Project Plan task(s)** | T-01 |
-| **Related functional requirement(s)** | FR-01.1, [FR-##] |
+| **Related functional requirement(s)** | FR-01.1, FR-01.2, FR-01.3, FR-01.4, FR-01.5, FR-01.6, FR-01.8, FR-01.17, FR-02.9 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The guest is not logged in and has access to the inbox of the e-mail address they enter.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the sign-up screen on the web or in the mobile app.
+2. **System:** Shows a form for e-mail address, username and password.
+3. **Actor:** Enters an e-mail address, a username and a password and submits the form.
+4. **System:** Checks the rate limit, the e-mail format, the username rules (FR-01.3) and the password rules (FR-01.2); creates an unverified account; sends a verification e-mail with a link valid for 24 hours.
+5. **System:** Tells the guest to open the link in the e-mail.
+6. **Actor:** Opens the link (on any device).
+7. **System:** Checks that the link is valid, unused and not expired, marks the e-mail address as verified and tells the user they can now log in.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Weak or invalid input (branches from step 4):**
+  1. The password breaks FR-01.2, the username is malformed or reserved, or the e-mail address is malformed.
+  2. The system shows the reason (with the strength estimator's suggestion for a weak password); nothing is created.
+  3. The flow returns to step 3.
+- **A2 — Username already taken (branches from step 4):**
+  1. Another account already uses the username.
+  2. The system answers "username taken" (usernames are public, so this reveals nothing private).
+  3. The flow returns to step 3.
+- **A3 — E-mail of an existing verified account (branches from step 4):**
+  1. The e-mail address already belongs to a verified account.
+  2. The system creates nothing, sends the address owner a notice ("someone tried to register with your e-mail; log in or reset your password"), and continues with step 5 as if the registration had been accepted (FR-01.6).
+  3. The use case ends without a new account.
+- **A4 — E-mail of a pending unverified account (branches from step 4):**
+  1. An unverified account with this e-mail address exists.
+  2. The system replaces the pending account with the new registration and sends a new link; the flow continues with step 5.
+- **A5 — Lost or expired e-mail (branches from step 6):**
+  1. The user did not receive the e-mail or the link expired.
+  2. The user asks for a new link; the system answers the same way whether or not the address has an unverified account, sends a new link when it has one and makes older links invalid (FR-01.4).
+  3. The flow returns to step 6.
+- **A6 — Sign up with Google (branches from step 2):**
+  1. The guest chooses "Continue with Google" and signs in at Google.
+  2. The system verifies the Google token and creates a verified account with a generated username, or links Google to an existing verified account with the same e-mail address (FR-01.8). No verification e-mail is needed.
+  3. The guest is logged in as in UC-01.2; the use case ends.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Too many registrations (occurs at step 4):** More than 5 registrations per hour come from the same IP address. The system answers "too many requests" with the waiting time and creates nothing; the guest can try again later.
+- **E2 — Invalid, used or expired link (occurs at step 7):** The system answers "invalid or expired link" and offers to send a new one (A5). The account stays unverified.
+- **E3 — Never verified (after step 5):** If the account is still unverified 7 days later, the system deletes it (FR-01.5); the e-mail address and username become free again.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+A verified account with the User role and default (public) privacy levels exists for the e-mail address; no session has been started yet; the verification link can no longer be used.
 
 
-#### 3.4.3 UC-02.1 — [Use Case Name] (T-02 Authorization & Security)
+#### UC-01.2 — Log in (T-01 Authentication)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-01.2 |
+| **Use case name** | Log in |
+| **Goal / Purpose** | A user with an account starts a session on a device so that they can use the features that need a login. |
+| **Actor(s)** | UT-01 — Guest (who owns an account); UT-06 — Google Sign-In (secondary) |
+| **Related Project Plan task(s)** | T-01 |
+| **Related functional requirement(s)** | FR-01.7, FR-01.8, FR-01.9, FR-01.16, FR-01.17, FR-02.9, FR-02.10 |
+
+**Pre-condition(s):**
+The user has an account and is not logged in on this device.
+
+**Main success flow:**
+
+1. **Actor:** Opens the login screen.
+2. **System:** Shows e-mail and password fields and the "Continue with Google" button.
+3. **Actor:** Enters the e-mail address and the password and submits.
+4. **System:** Checks the rate limits, verifies the password and checks that the e-mail address is verified and the account is not suspended.
+5. **System:** Starts a session for this device: issues an access token (15 minutes) and a refresh token (an `HttpOnly` cookie on the web, secure storage on mobile) and opens the user's home screen.
+
+**Alternative flows:**
+
+- **A1 — Continue with Google (branches from step 3):**
+  1. The user chooses "Continue with Google" and signs in at Google.
+  2. The system verifies the Google token (signature, issuer, audience, expiry, verified e-mail) and finds the linked account, links Google to the verified account with the same e-mail, or creates a new account (FR-01.8).
+  3. The flow continues with the suspension check of step 4 and then step 5.
+- **A2 — Log in with a passkey (branches from step 3, Could, web only):**
+  1. The user chooses "Log in with a passkey" and confirms on their device.
+  2. The system verifies the passkey assertion; the flow continues with step 4 (suspension check) and step 5.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Wrong credentials (occurs at step 4):** The e-mail address is unknown or the password is wrong. The system answers "invalid e-mail or password" in both cases with the same timing, and the failure counts towards the per-e-mail limit; the flow returns to step 3.
+- **E2 — E-mail not verified (occurs at step 4):** The password is correct but the e-mail address is not verified. The system answers "e-mail not verified" and the app offers to resend the link (UC-01.1, A5). No session is started.
+- **E3 — Account suspended (occurs at step 4):** The system answers "account suspended" and the app shows the suspended screen. No session is started.
+- **E4 — Too many attempts (occurs at step 4):** More than 10 logins per minute from the IP address or 5 failed logins in 15 minutes for the e-mail address. The system answers "too many requests" with the waiting time; the account is not locked.
+- **E5 — Invalid Google token (occurs at A1 step 2):** The token is forged, expired, issued for another application or has an unverified e-mail. The system answers "unauthorized" and starts no session.
+
+**Post-condition(s):**
+A new session exists for this device; the client holds a valid access token and refresh token; the user's role is read from the server on every request.
+
+
+#### UC-01.3 — Reset a forgotten password (T-01 Authentication)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-01.3 |
+| **Use case name** | Reset a forgotten password |
+| **Goal / Purpose** | A user who cannot log in sets a new password through their e-mail address and makes sure that no other device stays logged in. |
+| **Actor(s)** | UT-01 — Guest (who owns an account); UT-07 — E-mail service (secondary) |
+| **Related Project Plan task(s)** | T-01 |
+| **Related functional requirement(s)** | FR-01.2, FR-01.12, FR-01.17, FR-02.9 |
+
+**Pre-condition(s):**
+The user is not logged in on this device and can read the inbox of the e-mail address of their account.
+
+**Main success flow:**
+
+1. **Actor:** Chooses "Forgot password" on the login screen and enters the e-mail address.
+2. **System:** Checks the rate limits; if the address has an account, sends a reset link valid for 30 minutes; answers "if this address has an account, we sent a link" in every case.
+3. **Actor:** Opens the link and enters a new password.
+4. **System:** Checks that the link is valid, unused and not expired and that the new password meets FR-01.2; saves the new password; ends all of the user's sessions; marks the link used.
+5. **System:** Sends a "your password was changed" e-mail and asks the user to log in with the new password (UC-01.2).
+
+**Alternative flows:**
+
+- **A1 — Account without a password (branches from step 2):**
+  1. The account was created with Google and has no password.
+  2. The same flow sets its first password; the flow continues with step 3.
+- **A2 — Unknown e-mail address (branches from step 2):**
+  1. No account has this address.
+  2. The system sends nothing but gives the same answer as in step 2; the use case ends.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Invalid, used or expired link (occurs at step 4):** The system answers "invalid or expired link"; the password is not changed. The user can return to step 1.
+- **E2 — Weak new password (occurs at step 4):** The system shows the reason; the link stays valid until it expires; the flow returns to step 3.
+- **E3 — Too many requests (occurs at step 2):** More than 3 requests per hour for the address or 10 per hour from the IP address. The system gives the same answer as in step 2 but sends no e-mail.
+
+**Post-condition(s):**
+The account has the new password; every earlier session (including lost devices) is ended; the reset link cannot be used again; the user has been notified by e-mail.
+
+
+#### UC-01.4 — Stay logged in and log out (T-01 Authentication)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-01.4 |
+| **Use case name** | Stay logged in and log out |
+| **Goal / Purpose** | A logged-in user keeps using Solaris without logging in again, and ends one or all of their sessions when they want. |
+| **Actor(s)** | UT-02 — Registered user |
+| **Related Project Plan task(s)** | T-01 |
+| **Related functional requirement(s)** | FR-01.9, FR-01.10, FR-01.11, FR-01.18, FR-02.2 |
+
+**Pre-condition(s):**
+The user is logged in on the device (UC-01.2).
+
+**Main success flow:**
+
+1. **Actor:** Uses the app; after 15 minutes the access token expires.
+2. **System:** The client presents the refresh token; the system checks that the session is alive and the account not suspended, replaces the refresh token with a new one and issues a new access token. The user notices nothing.
+3. **Actor:** Later chooses "Log out".
+4. **System:** Ends the session of this device, removes the tokens from the client and closes its real-time connection.
+
+**Alternative flows:**
+
+- **A1 — Log out of all devices (branches from step 3):**
+  1. The user chooses "Log out of all devices" in the settings.
+  2. The system ends every session of the user; each device is refused on its next request and its real-time connection is closed. The use case ends.
+- **A2 — Mobile app restart (branches from step 1):**
+  1. The user closes and reopens the mobile app.
+  2. The app reads the tokens from secure storage and continues with step 2 if the access token has expired (FR-01.18).
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Refresh token reused (occurs at step 2):** A refresh token that was already replaced is presented again (for example, a stolen copy). The system ends the whole session, logs the event without the token, and the device must log in again (FR-01.10).
+- **E2 — Session expired (occurs at step 2):** The refresh token was not used for 30 days, or the session is older than 90 days. The system refuses the refresh and the app shows the login screen.
+- **E3 — Account suspended (occurs at step 2):** The system answers "account suspended" and the app shows the suspended screen instead of refreshing again.
+
+**Post-condition(s):**
+Either the session continues with a new pair of tokens, or the chosen sessions are ended and can no longer be used.
+
+
+#### UC-01.5 — Manage sign-in settings (T-01 Authentication)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-01.5 |
+| **Use case name** | Manage sign-in settings |
+| **Goal / Purpose** | A logged-in user changes their password or username, links or unlinks Google, or adds a passkey. |
+| **Actor(s)** | UT-02 — Registered user; UT-06 — Google Sign-In (secondary) |
+| **Related Project Plan task(s)** | T-01 |
+| **Related functional requirement(s)** | FR-01.2, FR-01.3, FR-01.13, FR-01.14, FR-01.15, FR-01.16 |
+
+**Pre-condition(s):**
+The user is logged in.
+
+**Main success flow:**
+
+1. **Actor:** Opens the account settings and chooses "Change password".
+2. **System:** Asks for the current password and the new password.
+3. **Actor:** Enters both and submits.
+4. **System:** Checks the current password and the rules of FR-01.2, saves the new password and ends all other sessions of the user; the current session stays.
+5. **System:** Confirms the change.
+
+**Alternative flows:**
+
+- **A1 — Change username (branches from step 1):**
+  1. The user enters a new username.
+  2. The system checks FR-01.3 and saves it; the old username becomes free immediately. The use case ends.
+- **A2 — Link or unlink Google (branches from step 1):**
+  1. The user links a Google account by signing in at Google, or unlinks it.
+  2. The system links the verified Google account; it refuses to link a Google account that is already linked to another user, and refuses to unlink when the account has no password (the user would be locked out). The use case ends.
+- **A3 — Add a passkey (branches from step 1, Could, web only):**
+  1. The user chooses "Add a passkey" and confirms on their device.
+  2. The system stores the passkey; the user can now log in with it (UC-01.2, A2). The use case ends.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Wrong current password (occurs at step 4):** The system answers "wrong password" and changes nothing; the flow returns to step 3.
+- **E2 — Too many changes (occurs at step 4 or A1):** More than 5 password changes in 15 minutes or 5 username changes per day. The system answers "too many requests" with the waiting time.
+
+**Post-condition(s):**
+The chosen setting is changed; after a password change only the current session remains.
+
+
+#### 3.4.3 UC-02.1 — Set privacy levels (T-02 Authorization & Security)
 
 <!-- Owner: Emre Yazıcı -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-02.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Set privacy levels |
+| **Goal / Purpose** | A user decides who can see their profile and each part of it, so that they share as much as they want. |
+| **Actor(s)** | UT-02 — Registered user |
 | **Related Project Plan task(s)** | T-02 |
-| **Related functional requirement(s)** | FR-02.1, [FR-##] |
+| **Related functional requirement(s)** | FR-02.3, FR-02.4, FR-02.11 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the privacy settings.
+2. **System:** Shows the current level (public, matches only or private) of the profile and of the diary, reviews, lists and statistics; a new account has every level set to public.
+3. **Actor:** Changes one or more levels and saves.
+4. **System:** Saves the levels and confirms.
+5. **System:** From the next request, applies the new levels wherever the content is shown (UC-02.2).
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Profile stricter than a section (branches from step 3):**
+  1. The user sets the profile to a stricter level than a section (for example, profile private, reviews public).
+  2. The system saves both and explains that the stricter level applies to every section (FR-02.4); the flow continues with step 4.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Saving fails (occurs at step 4):** The system shows an error and keeps the previous levels; the user can try again.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The new levels are stored and are applied to every viewer on their next request.
+
+
+#### UC-02.2 — View another user's content (T-02 Authorization & Security)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-02.2 |
+| **Use case name** | View another user's content |
+| **Goal / Purpose** | A visitor sees another user's cinema, diary, reviews, lists or statistics, while the owner's privacy levels, blocks and suspensions are respected. This is the access check that every feature showing other users' data relies on. |
+| **Actor(s)** | UT-01 — Guest; UT-02 — Registered user; UT-04 — Moderator; UT-05 — Admin |
+| **Related Project Plan task(s)** | T-02 (used by T-07, T-08, T-09, T-11, T-13, T-14) |
+| **Related functional requirement(s)** | FR-02.1, FR-02.2, FR-02.4, FR-02.5, FR-02.6, FR-02.10 |
+
+**Pre-condition(s):**
+The owner's account exists. The viewer is either a guest or logged in.
+
+**Main success flow:**
+
+1. **Actor:** Opens another user's profile or a section of it (for example, the diary).
+2. **System:** If the viewer is logged in, checks the login, the viewer's role and that the viewer is not suspended.
+3. **System:** Checks that there is no block between the viewer and the owner and that the owner is not suspended.
+4. **System:** Takes the stricter of the section's level and the profile's level and checks it against the viewer: public allows everyone, matches only allows users with a mutually approved match, private allows only the owner.
+5. **System:** Shows the content.
+
+**Alternative flows:**
+
+- **A1 — Own content (branches from step 3):**
+  1. The viewer is the owner.
+  2. The system shows all of the content; the flow continues with step 5.
+- **A2 — Moderator or admin (branches from step 3):**
+  1. The viewer has the Moderator or Admin role.
+  2. The system shows the content for moderation, whatever the privacy level or suspension; the flow continues with step 5.
+- **A3 — Lists and feeds (branches from step 1):**
+  1. The content is part of a list with many owners (search results, a room's messages, a feed).
+  2. The system applies steps 3–4 to every owner in one check and leaves out the content of owners the viewer may not see.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Hidden content (occurs at step 3 or 4):** A block exists in either direction, the owner is suspended, or the level does not allow the viewer. The system answers "not found", exactly as for content that does not exist, so the viewer cannot tell that they are blocked or that the content exists (FR-02.5).
+- **E2 — Invalid or expired login (occurs at step 2):** The system answers "unauthorized"; the client refreshes its token (UC-01.4) and repeats the request.
+- **E3 — Viewer suspended (occurs at step 2):** The system answers "account suspended".
+
+**Post-condition(s):**
+The viewer has seen only content they are allowed to see; nothing reveals hidden content or a block.
+
+
+#### UC-02.3 — Block or unblock a user (T-02 Authorization & Security)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-02.3 |
+| **Use case name** | Block or unblock a user |
+| **Goal / Purpose** | A user stops another user from seeing or contacting them anywhere on the platform. |
+| **Actor(s)** | UT-02 — Registered user |
+| **Related Project Plan task(s)** | T-02 |
+| **Related functional requirement(s)** | FR-02.6, FR-02.7, FR-02.11 |
+
+**Pre-condition(s):**
+The user is logged in and can see the other user (on a profile, in a room or in a message).
+
+**Main success flow:**
+
+1. **Actor:** Chooses "Block" on the other user's profile or message.
+2. **System:** Asks for confirmation and explains what blocking does.
+3. **Actor:** Confirms.
+4. **System:** Saves the block without notifying the blocked user.
+5. **System:** From the next request, hides each user's profile, content and messages from the other and refuses private messages and invitations between them (FR-02.6); the blocked user is added to the blocker's blocked-users list.
+
+**Alternative flows:**
+
+- **A1 — Unblock (branches from step 1):**
+  1. The user opens the blocked-users list in the settings and chooses "Unblock" for a user.
+  2. The system removes the block; the normal privacy levels apply again. Earlier matches, messages or invitations are not restored automatically.
+- **A2 — Already blocked (branches from step 4):**
+  1. The block already exists.
+  2. The system keeps the existing block and confirms; nothing else changes.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Blocking oneself (occurs at step 4):** The system refuses with an "invalid request" message.
+
+**Post-condition(s):**
+While the block exists, the two users cannot see or contact each other anywhere on the platform; the blocked user has not been told.
+
+
+#### UC-02.4 — Report a user or content (T-02 Authorization & Security)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-02.4 |
+| **Use case name** | Report a user or content |
+| **Goal / Purpose** | A user tells the moderators about a user or a content item that breaks the rules, so that it can be reviewed and removed. |
+| **Actor(s)** | UT-02 — Registered user; UT-04 — Moderator (receives the report, T-15) |
+| **Related Project Plan task(s)** | T-02 (report), T-15 (review) |
+| **Related functional requirement(s)** | FR-02.8, FR-02.11 |
+
+**Pre-condition(s):**
+The user is logged in and can see the user or content item they want to report.
+
+**Main success flow:**
+
+1. **Actor:** Chooses "Report" on a user, a review, a message, a room, a Movie Night or a Film Event.
+2. **System:** Shows a form with a list of reasons and an optional comment.
+3. **Actor:** Picks a reason, optionally writes a comment and sends the report.
+4. **System:** Stores the report with the reporter, the target and the reason and adds it to the moderator review queue (T-15).
+5. **System:** Confirms to the user that the report was received; the reported user is not told who reported them.
+
+**Alternative flows:**
+
+- **A1 — Report and block (branches from step 5):**
+  1. The user also wants to stop seeing the reported user.
+  2. The app offers "Block this user", which continues with UC-02.3.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Target no longer exists (occurs at step 4):** The content was removed or is now hidden from the reporter. The system answers "not found" and stores nothing.
+- **E2 — Missing reason (occurs at step 4):** The system asks for a reason and stores nothing; the flow returns to step 3.
+
+**Post-condition(s):**
+The report is in the moderator review queue; the reporter's identity is visible only to moderators and admins.
 
 
 #### 3.4.4 UC-03.1 — [Use Case Name] (T-03 Verified Accounts)
@@ -1082,46 +1548,166 @@ Write **at least one detailed use case for each feature/functional requirement f
 [Describe the observable conditions under which this use case is considered successfully implemented.]
 
 
-#### 3.4.5 UC-04.1 — [Use Case Name] (T-04 Admin Panel)
+#### 3.4.5 UC-04.1 — Change a user's role (T-04 Admin Panel)
 
 <!-- Owner: Emre Yazıcı -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-04.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Change a user's role |
+| **Goal / Purpose** | An admin gives a user the Moderator or Admin role, or takes it away, so that the right people can moderate and administer the platform. |
+| **Actor(s)** | UT-05 — Admin |
 | **Related Project Plan task(s)** | T-04 |
-| **Related functional requirement(s)** | FR-04.1, [FR-##] |
+| **Related functional requirement(s)** | FR-04.1, FR-04.2, FR-04.3, FR-04.5, FR-04.8, FR-02.1, FR-02.2 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The admin is logged in on the web application with the Admin role.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the users page of the admin panel and searches by username or e-mail address.
+2. **System:** Lists the matching users with their role, verification and suspension status and registration date.
+3. **Actor:** Opens a user's page and chooses a new role (User, Moderator or Admin).
+4. **System:** Asks for confirmation.
+5. **Actor:** Confirms.
+6. **System:** Saves the new role, records the change with the admin and the time in the user's history, and shows the updated role.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Admin cancels (branches from step 4):**
+  1. The admin cancels the confirmation.
+  2. Nothing changes; the flow returns to step 3.
+- **A2 — No matching user (branches from step 2):**
+  1. No user matches the search.
+  2. The system shows an empty result; the flow returns to step 1.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Own role (occurs at step 6):** The admin tries to change their own role. The system refuses, so the platform always keeps at least one admin.
+- **E2 — Caller is not an admin (occurs at step 1):** A user without the Admin role opens the admin panel or calls the admin API. The system refuses every admin request (FR-04.1).
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user has the new role, which applies from their next request (they gain or lose moderator or admin functions without logging in again); the change is in the user's history.
+
+
+#### UC-04.2 — Suspend or unsuspend a user (T-04 Admin Panel)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-04.2 |
+| **Use case name** | Suspend or unsuspend a user |
+| **Goal / Purpose** | An admin stops an abusive account from using Solaris at once, and gives access back when the suspension should end. |
+| **Actor(s)** | UT-05 — Admin |
+| **Related Project Plan task(s)** | T-04 |
+| **Related functional requirement(s)** | FR-04.1, FR-04.2, FR-04.4, FR-04.5, FR-02.10 |
+
+**Pre-condition(s):**
+The admin is logged in on the web application with the Admin role; the target account exists.
+
+**Main success flow:**
+
+1. **Actor:** Finds the user as in UC-04.1, steps 1–2, and opens the user's page.
+2. **System:** Shows the account, its current status and its history.
+3. **Actor:** Chooses "Suspend", enters a reason and optionally an end date, and confirms.
+4. **System:** Saves the suspension and records it with the admin and the time in the user's history.
+5. **System:** From the user's next request, refuses their requests with "account suspended", closes their open real-time connections and hides their profile and content from everyone except moderators and admins.
+
+**Alternative flows:**
+
+- **A1 — Lift a suspension (branches from step 3):**
+  1. The user is suspended and the admin chooses "Lift suspension".
+  2. The system ends the suspension and records it in the history; the user can log in and use the platform again. The use case ends.
+- **A2 — Suspension ends by itself (after step 5):**
+  1. The suspension has an end date and that date passes.
+  2. The suspension no longer applies; the user can log in again without an admin action.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Self-suspension (occurs at step 4):** The admin tries to suspend their own account. The system refuses.
+- **E2 — Missing reason (occurs at step 4):** The reason is empty. The system asks for it and saves nothing; the flow returns to step 3.
+
+**Post-condition(s):**
+The account is suspended (or no longer suspended); the effect is immediate on every device and connection; the action is in the user's history.
+
+
+#### UC-04.3 — Review verification requests (T-04 Admin Panel)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-04.3 |
+| **Use case name** | Review verification requests |
+| **Goal / Purpose** | An admin decides on blue tick applications and removes a blue tick that should no longer be shown. |
+| **Actor(s)** | UT-05 — Admin |
+| **Related Project Plan task(s)** | T-04 (screens), T-03 (verification rules) |
+| **Related functional requirement(s)** | FR-04.1, FR-04.6, FR-04.8 |
+
+**Pre-condition(s):**
+The admin is logged in on the web application with the Admin role; at least one user has applied for a blue tick (T-03).
+
+**Main success flow:**
+
+1. **Actor:** Opens the verification requests page of the admin panel.
+2. **System:** Lists the pending applications with the applicant and the date.
+3. **Actor:** Opens an application and reads its details.
+4. **Actor:** Chooses "Approve".
+5. **System:** Applies the approval through the Verified Accounts service (T-03): the applicant gets the blue tick, and the application leaves the pending list.
+
+**Alternative flows:**
+
+- **A1 — Reject (branches from step 4):**
+  1. The admin chooses "Reject".
+  2. The system records the rejection through T-03; no blue tick is given, and the application leaves the pending list.
+- **A2 — Revoke a blue tick (branches from step 1):**
+  1. The admin opens a verified user's page and chooses "Revoke blue tick".
+  2. The system removes the blue tick through T-03.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Already decided (occurs at step 5):** Another admin decided on the same application in the meantime. The system shows the current decision and changes nothing.
+
+**Post-condition(s):**
+Every application the admin handled is approved or rejected; the blue tick on profiles matches the decisions. The rules for applying and for what a verified user may do are specified with T-03 (Section 3.4.4).
+
+
+#### UC-04.4 — View platform statistics (T-04 Admin Panel)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-04.4 |
+| **Use case name** | View platform statistics |
+| **Goal / Purpose** | An admin sees how Solaris is used, to report to the team and to notice problems such as a rise in reports. |
+| **Actor(s)** | UT-05 — Admin |
+| **Related Project Plan task(s)** | T-04 |
+| **Related functional requirement(s)** | FR-04.1, FR-04.7, FR-04.8 |
+
+**Pre-condition(s):**
+The admin is logged in on the web application with the Admin role.
+
+**Main success flow:**
+
+1. **Actor:** Opens the statistics page of the admin panel.
+2. **System:** Collects the counts from the areas that own the data.
+3. **System:** Shows the number of users, logged films, reviews, rooms, Movie Nights, Film Events and reports.
+
+**Alternative flows:**
+
+- **A1 — Empty platform (branches from step 3):**
+  1. An area has no records yet.
+  2. The system shows 0 for it; the other counts are shown normally.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — A count cannot be read (occurs at step 2):** The system shows an error message for the page and logs the internal error without returning its details; the admin can reload the page.
+
+**Post-condition(s):**
+The admin has seen the current counts; no data has changed.
 
 
 #### 3.4.6 UC-05.1 — [Use Case Name] (T-05 Film Database & Where to Watch)
