@@ -59,8 +59,7 @@ Film lovers log films on platforms like Letterboxd, but these platforms do not h
   - Development and testing run from 2026-10-26 to 2026-12-11 (7 weeks). Feature work is frozen on 2026-12-10; the final regression test runs on 2026-12-10 and 2026-12-11.
   - The last two weeks before the codebase deadline (2026-12-14 to 2026-12-25) are a **buffer**. Only the Software Test Report, demo and presentation preparation, and bug fixes are done in them.
   - Four course reports are due in this period.
-- **Team:** six students. During development, the planned load is on average 0.85–0.96 FTE per member.
-- **Ownership:** each member owns their features end to end. They design the feature's UI/UX and build its backend, web and mobile parts. The shared design system is built by the whole team. The order is API → web → mobile, and the mobile part follows the web part within two weeks.
+- **Team:** six students. During development, the planned load is on average 0.85–0.96 FTE per member.- **Ownership:** each member owns their features end to end. They design the feature's UI/UX and build its backend, web and mobile parts. The shared design system is built by the whole team. The order is API → web → mobile, and the mobile part follows the web part within two weeks.
 - **Test-first:**
   - For every activity, the owner writes the tests before the code, based on the acceptance criteria: unit and API tests, and E2E scenarios for user flows.
   - A pull request is merged only when it contains these tests, they pass in CI and the PR is reviewed.
@@ -179,7 +178,7 @@ Film lovers log films on platforms like Letterboxd, but these platforms do not h
 | WBS-16.6 | T-16 | WebSocket base & room contract | Axum WebSocket server with token authentication and room subscriptions; room API contract shared with Movie Night and Film Event | M |
 | WBS-16.7 | T-16 | Production deployment | Production stack on the VM with Docker Compose and Caddy (HTTPS), using the staging setup. Done when the main branch runs in production | T |
 | WBS-16.8 | T-16 | Mobile release builds | Signed Android APK and iOS build installed on the test devices for the demo | T |
-| WBS-17.1 | T-17 | Test-first strategy | Written in week 1, before feature code: test-first rules, definition of done, test levels and tools for Rust, React and Flutter. Led by the quality owner | S |
+| WBS-17.1 | T-17 | Test-first strategy | Written by 2026-11-12, before the feature code it covers: test-first rules, definition of done, test levels and tools for Rust, React and Flutter. Led by the quality owner | S |
 | WBS-17.2 | T-17 | E2E tests | Each member writes the E2E scenarios of their own flows before the screens and runs them as each part is merged. The full suite runs on web, Android and iOS after the feature freeze (2026-12-10). Results go into the Test Report | M |
 | WBS-17.3 | T-17 | Integration testing | Cross-feature integration tests written from the API contracts before the features are merged, run on staging as features land, and a final regression on all three platforms on 2026-12-10 and 2026-12-11 | M |
 | WBS-17.4 | T-17 | Test & demo data | Seed users, ratings, diaries, rooms, Movie Nights and Film Events, used by the tests from week 2 and by the demo | S |
@@ -313,63 +312,63 @@ Each member designs the UI/UX of their own features, builds their backend, web a
 
 | WBS activity ID | Assigned member | Responsibility | Allocation to activity (FTE) |
 |---|---|---|---|
-| WBS-1.1 | Emre Yazıcı | Auth API | 0.75 |
-| WBS-1.2 | Emre Yazıcı | Auth web screens | 0.45 |
-| WBS-1.3 | Emre Yazıcı | Auth mobile screens | 0.36 |
-| WBS-2.1 | Emre Yazıcı | Authorization API and rules | 0.56 |
-| WBS-2.2 | Emre Yazıcı | Privacy, block and report web screens | 0.45 |
+| WBS-1.1 | Emre Yazıcı | Auth API | 0.32 |
+| WBS-1.2 | Emre Yazıcı | Auth web screens | 0.23 |
+| WBS-1.3 | Emre Yazıcı | Auth mobile screens | 0.9 |
+| WBS-2.1 | Emre Yazıcı | Authorization API and rules | 0.5 |
+| WBS-2.2 | Emre Yazıcı | Privacy, block and report web screens | 0.6 |
 | WBS-2.3 | Emre Yazıcı | Privacy, block and report mobile screens | 0.36 |
-| WBS-4.1 | Emre Yazıcı | Admin API | 0.28 |
+| WBS-4.1 | Emre Yazıcı | Admin API | 0.56 |
 | WBS-4.2 | Emre Yazıcı | Admin web screens | 0.51 |
 | WBS-3.1 | Yavuz Selim Kara | Verification API | 0.32 |
 | WBS-3.2 | Yavuz Selim Kara | Verification web | 0.45 |
 | WBS-3.3 | Yavuz Selim Kara | Verification mobile | 0.3 |
-| WBS-9.1 | Yavuz Selim Kara | Rust matching engine and API | 0.6 |
+| WBS-9.1 | Yavuz Selim Kara | Rust matching engine and API | 0.64 |
 | WBS-9.2 | Yavuz Selim Kara | Matching web | 0.26 |
 | WBS-9.3 | Yavuz Selim Kara | Matching mobile | 0.45 |
 | WBS-10.1 | Yavuz Selim Kara | Recommendation API (incl. group) | 0.64 |
 | WBS-10.2 | Yavuz Selim Kara | Recommendation web | 0.45 |
 | WBS-10.3 | Yavuz Selim Kara | Recommendation mobile | 0.36 |
-| WBS-17.4 | Yavuz Selim Kara | Test and demo data | 0.22 |
+| WBS-17.4 | Yavuz Selim Kara | Test and demo data | 0.13 |
 | WBS-5.1 | Mehmet Akif Dündar | TMDB import and sync | 0.64 |
-| WBS-5.2 | Mehmet Akif Dündar | Film, search and provider API | 0.56 |
-| WBS-5.3 | Mehmet Akif Dündar | Film web pages | 0.6 |
-| WBS-5.4 | Mehmet Akif Dündar | Film mobile screens | 0.72 |
+| WBS-5.2 | Mehmet Akif Dündar | Film, search and provider API | 0.64 |
+| WBS-5.3 | Mehmet Akif Dündar | Film web pages | 0.51 |
+| WBS-5.4 | Mehmet Akif Dündar | Film mobile screens | 0.9 |
 | WBS-6.1 | Mehmet Akif Dündar | Upcoming releases API and reminder job | 0.37 |
-| WBS-6.2 | Mehmet Akif Dündar | "Coming Soon" web page | 0.36 |
+| WBS-6.2 | Mehmet Akif Dündar | "Coming Soon" web page | 0.45 |
 | WBS-6.3 | Mehmet Akif Dündar | "Coming Soon" mobile screen | 0.3 |
-| WBS-16.1 | Mehmet Akif Dündar | Core schema and migrations | 0.51 |
+| WBS-16.1 | Mehmet Akif Dündar | Core schema and migrations | 0.26 |
 | WBS-16.2 | Mehmet Akif Dündar | CI/CD and staging | 0.24 |
 | WBS-16.7 | Mehmet Akif Dündar | Production deployment | 0.45 |
-| WBS-7.1 | Ahmet Enes Çiğdem | Profile API and photo upload | 0.45 |
-| WBS-7.2 | Ahmet Enes Çiğdem | Cinema lobby web | 0.36 |
-| WBS-7.3 | Ahmet Enes Çiğdem | Cinema lobby mobile | 0.33 |
-| WBS-8.1 | Ahmet Enes Çiğdem | Diary API | 0.38 |
-| WBS-8.2 | Ahmet Enes Çiğdem | Diary web | 0.45 |
-| WBS-8.3 | Ahmet Enes Çiğdem | Diary mobile | 0.3 |
-| WBS-16.3 | Ahmet Enes Çiğdem | Web app shell | 0.36 |
+| WBS-7.1 | Ahmet Enes Çiğdem | Profile API and photo upload | 0.38 |
+| WBS-7.2 | Ahmet Enes Çiğdem | Cinema lobby web | 0.72 |
+| WBS-7.3 | Ahmet Enes Çiğdem | Cinema lobby mobile | 0.45 |
+| WBS-8.1 | Ahmet Enes Çiğdem | Diary API | 0.35 |
+| WBS-8.2 | Ahmet Enes Çiğdem | Diary web | 0.51 |
+| WBS-8.3 | Ahmet Enes Çiğdem | Diary mobile | 0.36 |
+| WBS-16.3 | Ahmet Enes Çiğdem | Web app shell | 0.13 |
 | WBS-17.3 | Ahmet Enes Çiğdem | Cross-feature integration testing | 0.12 |
 | WBS-18.1 | Ahmet Enes Çiğdem | Project management | 0.08 |
-| WBS-11.1 | Taha Çali | Chat API | 0.82 |
+| WBS-11.1 | Taha Çali | Chat API | 0.69 |
 | WBS-11.2 | Taha Çali | Chat web | 0.9 |
 | WBS-11.3 | Taha Çali | Chat mobile | 0.9 |
 | WBS-12.1 | Taha Çali | Notification service | 0.75 |
-| WBS-12.2 | Taha Çali | Notification center web | 0.9 |
-| WBS-12.3 | Taha Çali | Notification center mobile | 0.6 |
-| WBS-16.6 | Taha Çali | WebSocket base and room contract | 0.75 |
+| WBS-12.2 | Taha Çali | Notification center web | 0.6 |
+| WBS-12.3 | Taha Çali | Notification center mobile | 0.9 |
+| WBS-16.6 | Taha Çali | WebSocket base and room contract | 0.32 |
 | WBS-18.5 | Taha Çali | API docs and README | 0.36 |
-| WBS-13.1 | Ali Eren Çiftçi | Movie Night API | 0.45 |
-| WBS-13.2 | Ali Eren Çiftçi | Movie Night web | 0.72 |
+| WBS-13.1 | Ali Eren Çiftçi | Movie Night API | 0.37 |
+| WBS-13.2 | Ali Eren Çiftçi | Movie Night web | 0.9 |
 | WBS-13.3 | Ali Eren Çiftçi | Movie Night mobile | 0.72 |
-| WBS-14.1 | Ali Eren Çiftçi | Film Event API | 0.38 |
-| WBS-14.2 | Ali Eren Çiftçi | Film Event web | 0.3 |
+| WBS-14.1 | Ali Eren Çiftçi | Film Event API | 0.28 |
+| WBS-14.2 | Ali Eren Çiftçi | Film Event web | 0.6 |
 | WBS-14.3 | Ali Eren Çiftçi | Film Event mobile | 0.45 |
-| WBS-15.1 | Ali Eren Çiftçi | Rust filter and moderation API | 0.38 |
+| WBS-15.1 | Ali Eren Çiftçi | Rust filter and moderation API | 0.32 |
 | WBS-15.2 | Ali Eren Çiftçi | Moderator queue web | 0.3 |
-| WBS-16.4 | Ali Eren Çiftçi | Flutter app shell | 0.36 |
+| WBS-16.4 | Ali Eren Çiftçi | Flutter app shell | 0.13 |
 | WBS-16.8 | Ali Eren Çiftçi | Mobile release builds | 0.45 |
-| WBS-16.5 | All members | Design system for web and mobile | 0.06 each |
-| WBS-17.1 | All members | Test-first rules and tooling for own area (led by Ahmet Enes) | 0.06 each |
+| WBS-16.5 | All members | Design system for web and mobile | 0.04 each |
+| WBS-17.1 | All members | Test-first rules and tooling for own area (led by Ahmet Enes) | 0.02 each |
 | WBS-17.2 | All members | E2E tests of own flows | 0.02 each |
 | WBS-18.2 | All members | Requirement reports for own features | 0.06 each |
 | WBS-18.3 | All members | Design report for own features | 0.06 each |
@@ -390,7 +389,8 @@ Each member designs the UI/UX of their own features, builds their backend, web a
 
 **Availability or allocation constraints:**  
 - All members are part-time students.
-- In W1–W7, the average planned load per member is 0.85–0.96 FTE. The highest load in any single week is 1.07 FTE (Ahmet Enes, week 5).
+- In W1–W7, the average planned load per member is 0.85–0.96 FTE.
+- The highest load in any single week is 1.10 FTE (Mehmet Akif, week 4).
 - In the buffer weeks, the planned load is about 0.1–0.2 FTE. The rest is kept free for bug fixes and slips.
 - Report deadline weeks add documentation work (WBS-18.x).
 - Ahmet Enes carries project management and integration testing on top of two features, and has the highest total load.
@@ -408,25 +408,25 @@ Each member designs the UI/UX of their own features, builds their backend, web a
 
 ```mermaid
 flowchart LR
-    S((Start)) --> DB["WBS-16.1<br/>Core DB schema<br/>1.4w"]
-    S --> SH["WBS-16.3 / 16.4 / 16.5<br/>App shells, design system<br/>W1–W2"]
-    S --> WS["WBS-16.6<br/>WebSocket base & room contract<br/>W1–W2"]
-    S --> TS["WBS-17.1<br/>Test-first strategy<br/>W1"]
+    S((Start)) --> DB["WBS-16.1<br/>Core DB schema<br/>W1–W3"]
+    S --> SH["WBS-16.3 / 16.4 / 16.5<br/>App shells, design system<br/>W1–W3"]
+    S --> WS["WBS-16.6<br/>WebSocket base & room contract<br/>W1–W3"]
+    S --> TS["WBS-17.1<br/>Test-first strategy<br/>W1–W3"]
     S --> CI["WBS-16.2<br/>CI/CD & staging<br/>W1–W3"]
-    S --> TD["WBS-17.4<br/>Test & demo data<br/>W1–W2"]
+    S --> TD["WBS-17.4<br/>Test & demo data<br/>W1–W3"]
     S --> DOC["WBS-18.1–18.3<br/>PM & reports"]
 
-    S --> AU["WBS-1.1–1.3<br/>Authentication<br/>W1–W3"]
+    S --> AU["WBS-1.1–1.3<br/>Authentication<br/>W1–W4"]
     AU --> AZ["WBS-2.1–2.3<br/>Authorization<br/>W2–W7"]
     AU --> VA["WBS-3.1–3.3<br/>Verified Accounts<br/>W2–W7"]
-    AU --> AD["WBS-4.1–4.2<br/>Admin Panel<br/>W4–W6"]
+    AU --> AD["WBS-4.1–4.2<br/>Admin Panel<br/>W4–W7"]
     VA -. "4.2" .-> AD
 
-    DB --> TM["WBS-5.1<br/>TMDB import<br/>1.4w"]
-    TM --> FA["WBS-5.2<br/>Film API<br/>1.6w"]
-    FA --> FW["WBS-5.3<br/>Film web<br/>1.2w"]
-    FW --> FM["WBS-5.4<br/>Film mobile<br/>1w"]
-    TM --> UR["WBS-6.1–6.3<br/>Upcoming Releases<br/>W3–W7"]
+    DB --> TM["WBS-5.1<br/>TMDB import<br/>W2–W3"]
+    TM --> FA["WBS-5.2<br/>Film API<br/>W4–W5"]
+    FA --> FW["WBS-5.3<br/>Film web<br/>W5–W6"]
+    FW --> FM["WBS-5.4<br/>Film mobile<br/>W6–W7"]
+    TM --> UR["WBS-6.1–6.3<br/>Upcoming Releases<br/>W4–W7"]
     S --> PR["WBS-7.1–7.3<br/>Cinema Profile<br/>W1–W7"]
     DB --> DI["WBS-8.1–8.3<br/>Watch Diary<br/>W2–W7"]
 
@@ -434,15 +434,15 @@ flowchart LR
     ME --> MA["WBS-9.2–9.3<br/>Matching web & mobile<br/>W4–W6"]
     ME --> RE["WBS-10.1–10.3<br/>Recommendations<br/>W4–W7"]
 
-    WS --> CB["WBS-11.1<br/>Chat backend<br/>W2–W4"]
-    CB --> CW["WBS-11.2<br/>Chat web<br/>W4–W5"]
-    CW --> CM["WBS-11.3<br/>Chat mobile<br/>W5–W6"]
+    WS --> CB["WBS-11.1<br/>Chat backend<br/>2.6w"]
+    CB --> CW["WBS-11.2<br/>Chat web<br/>0.8w"]
+    CW --> CM["WBS-11.3<br/>Chat mobile<br/>W6"]
     WS --> NO["WBS-12.1–12.3<br/>Notifications<br/>W5–W7"]
-    WS --> MB["WBS-13.1<br/>Movie Night backend<br/>W3–W4"]
-    MB --> MW["WBS-13.2<br/>Movie Night web<br/>W5–W6"]
+    WS --> MB["WBS-13.1<br/>Movie Night backend<br/>W2–W5"]
+    MB --> MW["WBS-13.2<br/>Movie Night web<br/>0.8w"]
     CW --> MW
     RE --> MW
-    MW --> MM["WBS-13.3<br/>Movie Night mobile<br/>W6–W7"]
+    MW --> MM["WBS-13.3<br/>Movie Night mobile<br/>1w"]
     WS --> FE["WBS-14.1–14.3<br/>Film Events<br/>W2–W5"]
     S --> MO["WBS-15.1–15.2<br/>Moderation<br/>W1–W6"]
 
@@ -472,13 +472,21 @@ flowchart LR
     BUF --> F((Codebase<br/>2026-12-25))
 
     classDef critical fill:#ffe1e1,stroke:#d33,stroke-width:3px;
-    class DB,TM,FA,FW,FM,FRZ,REG,DONE critical;
+    class WS,CB,CW,MW,MM,FRZ,REG,DONE critical;
 ```
 
 **PERT notes (activity durations and dependencies):**  
-- Duration = effort ÷ allocation. For example, WBS-11.1 is 1.8 man-weeks at 0.82 FTE, which takes about 2.2 weeks.
+- Duration = effort ÷ allocation. For example, WBS-11.1 is 1.8 man-weeks at 0.69 FTE, which takes about 2.6 weeks.
 - Every web activity depends on the web app shell (WBS-16.3). Every mobile activity depends on the Flutter shell (WBS-16.4). All UI activities use the design system (WBS-16.5). Every feature's tests follow the test-first strategy (WBS-17.1) and run in CI (WBS-16.2). These edges are left out of the chart to keep it readable.
 - The users table is created at the start of WBS-1.1, and all features use it.
+- The setup activities deliver a first usable version before they are finished. Their successors depend on that version:
+
+| Setup activity | Early version | Date | Activities that start on it |
+|---|---|---|---|
+| WBS-16.3 Web app shell | Routing and API client running | 2026-11-02 | WBS-1.2 |
+| WBS-1.1 Auth backend | Users table and login endpoint | 2026-11-03 | WBS-1.2, WBS-2.1, WBS-3.1 |
+| WBS-16.6 WebSocket base | Token handshake and room API contract | 2026-11-03 | WBS-11.1, WBS-13.1, WBS-14.1 |
+| WBS-16.1 Core DB schema | First migration (films, people, credits) | 2026-11-04 | WBS-5.1, WBS-8.1 |
 - Movie Night and Film Event backends are built against the room API contract from WBS-16.6. They do not wait for the full chat backend.
 - The matching engine starts with the seeded ratings from WBS-17.4 and switches to real diary data when WBS-8.1 is ready.
 - Integration testing (WBS-17.3) runs from week 2 to the end of week 7. Its tests are written from the API contracts before the features are merged.
@@ -486,15 +494,15 @@ flowchart LR
 ### 5.2 Critical Path and Total Project Duration
 
 **Critical path (in activity order):**  
-`WBS-16.1 → WBS-5.1 → WBS-5.2 → WBS-5.3 → WBS-5.4 → Feature freeze → WBS-17.2 / WBS-17.3 final regression`
+`WBS-16.6 (room contract) → WBS-11.1 → WBS-11.2 → WBS-13.2 → WBS-13.3 → Feature freeze → WBS-17.2 / WBS-17.3 final regression`
 
 | Critical-path activity ID | Duration (weeks) | Reason it is critical |
 |---|---|---|
-| WBS-16.1 | 1.4 | The TMDB import needs the core tables |
-| WBS-5.1 | 1.4 | The film API and Upcoming Releases need the imported catalogue |
-| WBS-5.2 | 1.6 | Film web needs the film, search and provider API |
-| WBS-5.3 | 1.2 | The mobile part follows the web part |
-| WBS-5.4 | 1 | Last feature activity before the feature freeze |
+| WBS-16.6 (room contract) | 1.2 | Chat cannot start without the WebSocket handshake and room contract; the full WebSocket base is due on 2026-11-12 |
+| WBS-11.1 | 2.6 | Largest Rust activity; Movie Nights and Film Events live inside chat rooms |
+| WBS-11.2 | 0.8 | Movie Night web reuses the chat room screen for its live chat |
+| WBS-13.2 | 0.8 | The mobile part follows the web part |
+| WBS-13.3 | 1 | Last activity of the chain; ends on 2026-12-08 |
 | WBS-17.2 / WBS-17.3 (final regression) | 0.4 | The full E2E and integration regression must pass on all three platforms before 2026-12-11 |
 
 **Total project schedule:**
@@ -503,11 +511,11 @@ flowchart LR
 
 **Critical-path explanation:**  
 - The critical path is the longest chain of dependent activities in the PERT network, and its activities have zero slack.
-- It runs through the Film Database chain, which every film-related screen depends on, so any delay there moves the feature freeze.
-- These chains end with very little slack and are watched as near-critical:
-  - WBS-9.1 → WBS-10.1 → WBS-13.2 → WBS-13.3 (Movie Night needs group recommendations; 0.2 weeks of slack)
-  - WBS-16.6 → WBS-11.1 → WBS-11.2 → WBS-13.2 (Movie Night needs the chat room screen; 0.2 weeks of slack)
-  - WBS-7.1 → WBS-7.2 → WBS-7.3 and WBS-8.3, which end on the feature freeze because of Ahmet Enes's load
+- It runs through the real-time chain WebSocket → Chat → Movie Night. It ends on 2026-12-08, which leaves 0.2 weeks before the fixed feature freeze.
+- Two other chains have the same length and are watched in the same way:
+  - WBS-1.1 (users table) → WBS-2.1 → WBS-2.2 → WBS-2.3 (Authorization)
+  - WBS-16.1 (first migration) → WBS-5.1 → WBS-5.2 → WBS-5.3 → WBS-5.4 (Film Database)
+- WBS-9.1 → WBS-10.1 → WBS-13.2 is near-critical, because Movie Night web also needs the group recommendations.
 - A slip on the critical path is first absorbed by the buffer weeks. The codebase deadline moves only if more than two weeks are lost.
 
 ### 5.3 Gantt Chart — Project Timeline
@@ -528,18 +536,18 @@ gantt
     Codebase                  :milestone, 2026-12-25, 0d
 
     section Emre
-    WBS-1.1 Auth backend      :2026-10-26, 2026-11-03
-    WBS-1.2 Auth web          :2026-11-03, 2026-11-09
-    WBS-2.1 Authz backend     :2026-11-04, 2026-11-26
-    WBS-1.3 Auth mobile       :2026-11-09, 2026-11-16
-    WBS-4.1 Admin backend     :2026-11-16, 2026-11-26
-    WBS-2.2 Authz web         :2026-11-26, 2026-12-02
-    WBS-4.2 Admin web         :2026-11-26, 2026-12-07
+    WBS-1.1 Auth backend      :2026-10-26, 2026-11-13
+    WBS-1.2 Auth web          :2026-11-03, 2026-11-13
+    WBS-2.1 Authz backend     :2026-11-03, 2026-11-27
+    WBS-1.3 Auth mobile       :2026-11-16, 2026-11-18
+    WBS-4.1 Admin backend     :2026-11-20, 2026-11-26
+    WBS-2.2 Authz web         :2026-11-27, 2026-12-02
+    WBS-4.2 Admin web         :2026-11-27, 2026-12-08
     WBS-2.3 Authz mobile      :2026-12-02, 2026-12-09
 
     section Yavuz
-    WBS-9.1 Matching engine   :2026-10-26, 2026-11-16
-    WBS-17.4 Test & demo data :2026-10-26, 2026-11-05
+    WBS-9.1 Matching engine   :2026-10-26, 2026-11-13
+    WBS-17.4 Test & demo data :2026-10-26, 2026-11-13
     WBS-3.1 Verified backend  :2026-11-05, 2026-11-16
     WBS-10.1 Recs backend     :2026-11-16, 2026-11-25
     WBS-9.2 Matching web      :2026-11-16, 2026-11-25
@@ -550,55 +558,55 @@ gantt
     WBS-3.3 Verified mobile   :2026-12-04, 2026-12-09
 
     section Mehmet
-    WBS-16.1 DB schema        :crit, 2026-10-26, 2026-11-04
+    WBS-16.1 DB schema        :2026-10-26, 2026-11-13
     WBS-16.2 CI/CD & staging  :2026-10-26, 2026-11-16
-    WBS-5.1 TMDB import       :crit, 2026-11-04, 2026-11-13
-    WBS-5.2 Film API          :crit, 2026-11-13, 2026-11-25
-    WBS-6.1 Upcoming backend  :2026-11-13, 2026-11-23
-    WBS-6.2 Upcoming web      :2026-11-23, 2026-11-30
-    WBS-5.3 Film web          :crit, 2026-11-25, 2026-12-03
+    WBS-5.1 TMDB import       :2026-11-04, 2026-11-13
+    WBS-5.2 Film API          :2026-11-16, 2026-11-25
+    WBS-6.1 Upcoming backend  :2026-11-16, 2026-11-24
+    WBS-6.2 Upcoming web      :2026-11-24, 2026-11-30
+    WBS-5.3 Film web          :2026-11-25, 2026-12-04
     WBS-6.3 Upcoming mobile   :2026-11-30, 2026-12-08
-    WBS-5.4 Film mobile       :crit, 2026-12-03, 2026-12-10
-    WBS-16.7 Production       :2026-12-10, 2026-12-12
+    WBS-5.4 Film mobile       :2026-12-04, 2026-12-10
+    WBS-16.7 Production       :2026-12-10, 2026-12-14
 
     section Ahmet
-    WBS-16.3 Web shell        :2026-10-26, 2026-11-02
-    WBS-7.1 Profile backend   :2026-10-28, 2026-11-11
-    WBS-8.1 Diary backend     :2026-11-04, 2026-11-20
-    WBS-7.2 Profile web       :2026-11-11, 2026-11-25
-    WBS-8.2 Diary web         :2026-11-20, 2026-12-02
-    WBS-7.3 Profile mobile    :2026-11-25, 2026-12-10
-    WBS-8.3 Diary mobile      :2026-12-02, 2026-12-10
-    WBS-17.3 Integration testing :2026-11-02, 2026-12-12
+    WBS-16.3 Web shell        :2026-10-26, 2026-11-13
+    WBS-7.1 Profile backend   :2026-10-28, 2026-11-13
+    WBS-8.1 Diary backend     :2026-11-04, 2026-11-23
+    WBS-7.2 Profile web       :2026-11-18, 2026-11-25
+    WBS-8.2 Diary web         :2026-11-23, 2026-12-02
+    WBS-7.3 Profile mobile    :2026-11-30, 2026-12-10
+    WBS-8.3 Diary mobile      :2026-12-03, 2026-12-10
+    WBS-17.3 Integration testing :2026-11-02, 2026-12-14
     WBS-18.1 Project management :2026-10-26, 2026-12-26
 
     section Taha
-    WBS-16.6 WebSocket base   :2026-10-26, 2026-11-03
-    WBS-11.1 Chat backend     :2026-11-03, 2026-11-18
-    WBS-11.2 Chat web         :2026-11-18, 2026-11-24
+    WBS-16.6 WebSocket base   :crit, 2026-10-26, 2026-11-13
+    WBS-11.1 Chat backend     :crit, 2026-11-03, 2026-11-20
+    WBS-11.2 Chat web         :crit, 2026-11-20, 2026-11-26
     WBS-12.1 Notif backend    :2026-11-24, 2026-11-27
-    WBS-11.3 Chat mobile      :2026-11-27, 2026-12-03
-    WBS-12.2 Notif web        :2026-12-03, 2026-12-07
-    WBS-12.3 Notif mobile     :2026-12-07, 2026-12-10
-    WBS-18.5 API docs & README :2026-12-07, 2026-12-12
+    WBS-11.3 Chat mobile      :2026-11-30, 2026-12-04
+    WBS-12.2 Notif web        :2026-12-03, 2026-12-08
+    WBS-12.3 Notif mobile     :2026-12-08, 2026-12-10
+    WBS-18.5 API docs & README :2026-12-07, 2026-12-14
 
     section Ali Eren
-    WBS-16.4 Flutter shell    :2026-10-26, 2026-11-02
-    WBS-15.1 Moderation backend :2026-10-26, 2026-11-11
-    WBS-14.1 Film Event backend :2026-11-03, 2026-11-11
-    WBS-13.1 Movie Night backend :2026-11-09, 2026-11-23
-    WBS-14.2 Film Event web   :2026-11-11, 2026-11-19
+    WBS-16.4 Flutter shell    :2026-10-26, 2026-11-13
+    WBS-15.1 Moderation backend :2026-10-26, 2026-11-13
+    WBS-14.1 Film Event backend :2026-11-03, 2026-11-13
+    WBS-13.1 Movie Night backend :2026-11-06, 2026-11-24
+    WBS-14.2 Film Event web   :2026-11-16, 2026-11-19
     WBS-14.3 Film Event mobile :2026-11-19, 2026-11-25
     WBS-15.2 Moderation web   :2026-11-23, 2026-12-01
-    WBS-13.2 Movie Night web  :2026-11-25, 2026-12-02
-    WBS-13.3 Movie Night mobile :2026-12-02, 2026-12-09
-    WBS-16.8 Mobile builds    :2026-12-10, 2026-12-12
+    WBS-13.2 Movie Night web  :crit, 2026-11-26, 2026-12-02
+    WBS-13.3 Movie Night mobile :crit, 2026-12-02, 2026-12-09
+    WBS-16.8 Mobile builds    :2026-12-10, 2026-12-14
 
     section Whole team
-    WBS-16.5 Design system    :2026-10-26, 2026-11-09
-    WBS-17.1 Test-first strategy :2026-10-26, 2026-11-02
+    WBS-16.5 Design system    :2026-10-26, 2026-11-13
+    WBS-17.1 Test-first strategy :2026-10-26, 2026-11-13
     WBS-18.2 Requirement reports :2026-10-26, 2026-11-23
-    WBS-17.2 E2E tests        :2026-11-02, 2026-12-12
+    WBS-17.2 E2E tests        :2026-11-02, 2026-12-14
     WBS-18.3 Design report    :2026-11-23, 2026-12-07
     Final regression          :crit, 2026-12-10, 2026-12-12
 
@@ -610,10 +618,10 @@ gantt
 
 **Schedule consistency check:**  
 - **Effort and duration match:** for every activity, effort = allocation × duration. For example, WBS-2.1: 0.56 FTE × 3.2 weeks = 1.8 man-weeks.
-- **Dependencies hold:** every activity starts after its predecessors in Section 5.1.
+- **Dependencies hold:** every activity starts after its predecessors in Section 5.1, or after their early versions listed in the PERT notes.
 - **Mobile timing holds:** every mobile activity starts within two weeks of the end of its web activity.
 - **Feature freeze holds:** every feature activity ends by 2026-12-09. After the freeze, only the final regression, release and documentation activities run.
-- **Load stays within limits:** the average load per member in W1–W7 is 0.85–0.96 FTE, with a single-week peak of 1.07 FTE.
+- **Load stays within limits:** the average load per member in W1–W7 is 0.85–0.96 FTE, with a single-week peak of 1.10 FTE.
 - **Totals agree:** Section 3 and Section 4.2 both total 38.97 man-weeks.
 - **Reports on time:** each report activity ends before its milestone.
 - **Buffer is kept:** development and testing end on 2026-12-11, two weeks before the codebase deadline.
@@ -631,8 +639,8 @@ gantt
 | R-03 | A security or privacy flaw (blocking, privacy levels, private-room access) | 2 | 5 | 10 | WBS-1.1, WBS-2.1, WBS-11.1 |
 | R-04 | The moderation filter misjudges Turkish text, or harmful links are shared | 3 | 2 | 6 | WBS-15.1, WBS-14.1 |
 | R-05 | Too few ratings, so matching and recommendations perform poorly in the demo (cold start) | 3 | 3 | 9 | WBS-9.1, WBS-10.1, WBS-17.4 |
-| R-06 | Uneven workload (Ahmet Enes carries PM and integration testing; Mehmet Akif has the critical path) | 3 | 3 | 9 | WBS-5.x, WBS-7.x, WBS-8.x, WBS-17.3, WBS-18.1 |
-| R-07 | A delay in the Film Database chain moves the feature freeze (critical path) | 3 | 4 | 12 | WBS-16.1, WBS-5.1–5.4 |
+| R-06 | Uneven workload (Ahmet Enes carries PM and integration testing; Mehmet Akif has the highest weekly loads) | 3 | 3 | 9 | WBS-5.x, WBS-7.x, WBS-8.x, WBS-17.3, WBS-18.1 |
+| R-07 | A chat delay blocks Movie Nights and Film Events (critical path) | 3 | 4 | 12 | WBS-16.6, WBS-11.1, WBS-11.2, WBS-13.x, WBS-14.x |
 | R-08 | Flutter is new to some members, which slows down the mobile parts | 4 | 3 | 12 | WBS-16.4, all mobile activities |
 | R-09 | No member has used Rust before; borrow checker, async code and compile errors slow down all backend work | 4 | 4 | 16 | All backend activities (WBS-x.1, WBS-5.2, WBS-15.1, WBS-16.6) |
 | R-10 | Schedule slips because of report deadlines and other courses | 4 | 4 | 16 | All; mainly WBS-17.2, WBS-17.3, WBS-18.x |
@@ -657,7 +665,7 @@ gantt
 | R-04 | WBS-15.1, WBS-14.1 | <ul><li>Labelled test set.</li><li>Moderator queue as a second check.</li><li>HTTPS-only links.</li></ul> | Ali Eren Çiftçi | Switch the filter to flag-only mode |
 | R-05 | WBS-9.1, WBS-10.1, WBS-17.4 | <ul><li>Seed demo users with ratings (WBS-17.4).</li><li>Popular-films fallback.</li></ul> | Yavuz Selim Kara | Show popular and top-rated films instead |
 | R-06 | WBS-5.x, WBS-7.x, WBS-8.x, WBS-17.3, WBS-18.1 | <ul><li>Weekly progress check.</li><li>Members with lower loads (Emre, Ali Eren) are the first backup.</li></ul> | Ahmet Enes Çiğdem | Move late web or mobile activities to a backup member |
-| R-07 | WBS-16.1, WBS-5.1–5.4 | <ul><li>The core schema is the first task of week 1.</li><li>Throttled import with a seed dump, so the film API does not wait for a full import.</li><li>Weekly critical-path check.</li></ul> | Mehmet Akif Dündar | A backup member takes over WBS-5.4; the buffer weeks absorb the delay |
+| R-07 | WBS-16.6, WBS-11.1, WBS-11.2, WBS-13.x, WBS-14.x | <ul><li>The room API contract is delivered on 2026-11-03 as part of WBS-16.6.</li><li>Ali Eren develops against the contract until the chat backend is ready.</li><li>Weekly critical-path check.</li></ul> | Taha Çali | Ali Eren helps with the chat backend; Movie Night chat falls back to the basic room screen; the buffer weeks absorb the delay |
 | R-08 | WBS-16.4, mobile activities | <ul><li>The Flutter shell and shared components are ready in week 1.</li><li>Mobile parts start after the web part, when the screens and the API are already settled.</li></ul> | Ali Eren Çiftçi | Members with free capacity (Section 4.2) take over late mobile activities |
 | R-09 | All backend activities | <ul><li>A 25% learning overhead is included in every Rust estimate (Section 3).</li><li>The Axum base (WBS-16.6) gives a common project structure and example endpoints that every owner follows.</li><li>Clippy and tests run in CI.</li><li>AI assistants help with Rust syntax and compiler errors.</li></ul> | Taha Çali | Use the buffer weeks; keep backend code simple, with fewer custom abstractions; the Product Owner decides which parts are reduced |
 | R-10 | All; mainly WBS-17.2, WBS-17.3, WBS-18.x | <ul><li>Report work is planned as activities.</li><li>Two buffer weeks before the codebase deadline.</li><li>Weekly critical-path check.</li><li>AI tools are used for routine work.</li></ul> | Ahmet Enes Çiğdem | The Product Owner decides which parts are reduced |
