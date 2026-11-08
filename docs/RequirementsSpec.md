@@ -305,24 +305,24 @@ Write a **short narrative for each scenario** above. Describe the persona's situ
 [At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
 
 
-#### SC-05.1 — Finding a film and where to watch it (T-05 Film Database & Where to Watch)
+#### SC-05.1 — Ada finds a film and where to watch it (T-05 Film Database & Where to Watch)
 
 <!-- Owner: Mehmet Akif Dündar -->
 
-**Persona:** P-01 — Deniz
+**Persona:** P-01 — Ada Yılmaz
 **Related requirements:** FR-05.3, FR-05.4, FR-05.5, FR-05.6, FR-05.7, FR-05.9, FR-05.10, FR-05.11
 
-After a class, a friend tells Deniz about a Korean director whose films Deniz has never seen. On the bus home, Deniz opens the mobile app and types the director's name into the search. The system lists the director among the people and shows the films with that name in their title. Deniz opens the director's page and sees the photo, a short biography and the filmography ordered by year. Deniz filters the list to dramas after 2015 and opens one of the films. The film page shows the poster, the overview, the runtime and the cast, and a "Where to watch" section for Turkey with the platforms grouped as stream, rent and buy. The film is on a streaming platform Deniz already pays for. Deniz taps the platform's icon, and the platform's app opens on a search for the film. The scenario ends when Deniz starts the film in the platform's app. A month later Deniz spends a semester in Germany, changes the country in the settings, and the film pages now show the German platforms; for a film that has no platform in Germany, the "Where to watch" section is not shown.
+After a class, a friend tells Ada about a Korean director whose films she has never seen. On the bus home, she opens the mobile app and types the director's name into the search. The system lists the director among the people and shows the films with that name in their title. Ada opens the director's page and sees the photo, a short biography and the filmography ordered by year. She filters the list to dramas released after 2015 and opens one of the films. The film page shows the poster, the overview, the runtime and the cast, and a "Where to watch" section for Turkey with the platforms grouped as stream, rent and buy. The film is on a streaming platform she already pays for. She taps the platform's icon, and the platform's app opens on a search for the film. A month later Ada spends a semester in Germany. She changes her country in the settings, and the film pages now show the German platforms; for a film that has no platform in Germany, the "Where to watch" section is not shown. The scenario ends when Ada starts a film in the platform's app.
 
 
-#### SC-06.1 — Waiting for a new release (T-06 Upcoming Releases)
+#### SC-06.1 — Ada waits for a new release (T-06 Upcoming Releases)
 
 <!-- Owner: Mehmet Akif Dündar -->
 
-**Persona:** P-01 — Deniz
+**Persona:** P-01 — Ada Yılmaz
 **Related requirements:** FR-06.1, FR-06.2, FR-06.3, FR-06.4, FR-06.6, FR-06.7, FR-06.8
 
-Deniz likes horror films and wants to know which ones are coming to cinemas in Turkey this season. Deniz opens the "Coming Soon" page in the web app and selects the horror genre. The system lists the upcoming horror films, nearest release date first, each with its poster and its Turkish release date; one film has no Turkish date yet, so its worldwide date is shown with a label. Deniz adds a film releasing next month to the watchlist directly from the page. Two weeks later the distributor moves the film's release date one week later; the nightly sync updates the date. On the new release day, Deniz receives an in-app notification that the film is out in Turkey. The scenario ends when Deniz opens the film page from the notification and starts planning a Film Event with friends.
+Ada likes horror films and wants to know which ones are coming to cinemas in Turkey this season. She opens the "Coming Soon" page in the web app and selects the horror genre. The system lists the upcoming horror films, nearest release date first, each with its poster and its Turkish release date; one film has no Turkish date yet, so its worldwide date is shown with a label. Ada adds a film releasing next month to her watchlist directly from the page. Two weeks later the distributor moves the film's release one week later, and the nightly sync updates the date. On the new release day, Ada receives an in-app notification that the film is out in Turkey. The scenario ends when she opens the film page from the notification and starts planning a Film Event with her friends.
 
 
 #### SC-07.1 — [Scenario title] (T-07 Cinema Profile)
@@ -724,7 +724,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    U["UT-01 Registered user"]
+    Guest["UT-01 Guest"]
+    U["UT-02 Registered user"]
 
     subgraph System["Film Database & Where to Watch / system boundary"]
         UC1(["UC-05.1: Browse and search films"])
@@ -737,8 +738,9 @@ flowchart LR
         Sync(["Sync the catalogue"])
     end
 
-    TMDB["UT-05 TMDB API"]
+    TMDB["UT-08 TMDB API"]
 
+    Guest --> UC1
     U --> UC1
     Filter -.->|«extend»| UC1
     UC1 -.->|«include»| Film
@@ -750,7 +752,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-05 / FR-05.1–FR-05.12 / UC-05.1
-**Diagram notes:** The user searches and browses the catalogue (UC-05.1); filtering and opening a director or actor page are optional steps. Viewing a film page always includes its "Where to watch" section for the user's country (hidden when there is no data), and the user may open the film on a platform's website or app. The user can change the country in the settings. "Sync the catalogue" is run by the nightly job inside the system and reads from the TMDB API, which is an external system; it is not started by a user. The film summaries given to other features (FR-05.12) are an internal service and are not shown.
+**Diagram notes:** Film, director and actor pages are public, so both guests and registered users can search and browse the catalogue (UC-05.1); only a registered user can change the country, and guests always see Turkey. Filtering and opening a director or actor page are optional steps. Viewing a film page always includes its "Where to watch" section for the user's country (hidden when there is no data), and the user may open the film on a platform's website or app. The user can change the country in the settings. "Sync the catalogue" is run by the nightly job inside the system and reads from the TMDB API, which is an external system; it is not started by a user. The film summaries given to other features (FR-05.12) are an internal service and are not shown.
 
 
 #### 3.3.7 Functionality-Specific Use Case Diagram — T-06 Upcoming Releases
@@ -759,7 +761,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    U["UT-01 Registered user"]
+    Guest["UT-01 Guest"]
+    U["UT-02 Registered user"]
 
     subgraph System["Upcoming Releases / system boundary"]
         UC1(["UC-06.1: Follow upcoming releases"])
@@ -769,8 +772,9 @@ flowchart LR
         Sync(["Sync upcoming films and Turkish release dates"])
     end
 
-    TMDB["UT-05 TMDB API"]
+    TMDB["UT-08 TMDB API"]
 
+    Guest --> UC1
     U --> UC1
     Genre -.->|«extend»| UC1
     Watch -.->|«extend»| UC1
@@ -779,7 +783,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-06 / FR-06.1–FR-06.8 / UC-06.1
-**Diagram notes:** The user opens the "Coming Soon" page (UC-06.1), may filter it by genre, and may add a film to the watchlist, which belongs to the watch diary (T-08). For films on the watchlist, the user later receives a release reminder on the release day; the reminder is created by a daily job and delivered through the notifications feature (T-12). The upcoming films and their Turkish release dates come from the TMDB API through the nightly sync, which is not started by a user.
+**Diagram notes:** The "Coming Soon" page is public, so guests and registered users can open it (UC-06.1) and filter it by genre. Only a registered user can add a film to the watchlist, which belongs to the watch diary (T-08). For films on the watchlist, the user later receives a release reminder on the release day; the reminder is created by a daily job and delivered through the notifications feature (T-12). The upcoming films and their Turkish release dates come from the TMDB API through the nightly sync, which is not started by a user.
 
 
 #### 3.3.8 Functionality-Specific Use Case Diagram — T-07 Cinema Profile
@@ -1175,12 +1179,12 @@ Write **at least one detailed use case for each feature/functional requirement f
 | **Use case ID** | UC-05.1 |
 | **Use case name** | Browse and search films |
 | **Goal / Purpose** | The user finds a film by searching and filtering the catalogue, reads about it and its people, and learns where it can be watched in their country, so that they can start watching it |
-| **Actor(s)** | UT-01 — Registered user (primary); UT-05 — TMDB API (secondary, through the nightly sync) |
-| **Related Project Plan task(s)** | T-05; uses T-01 (logged-in user) |
+| **Actor(s)** | UT-02 — Registered user (primary); UT-01 — Guest (browsing only); UT-08 — TMDB API (secondary, through the nightly sync) |
+| **Related Project Plan task(s)** | T-05; uses T-01 (the logged-in user's country setting) |
 | **Related functional requirement(s)** | FR-05.1, FR-05.2, FR-05.3, FR-05.4, FR-05.5, FR-05.6, FR-05.7, FR-05.8, FR-05.9, FR-05.10, FR-05.11 |
 
 **Pre-condition(s):**
-The user is logged in. The film catalogue has been imported from TMDB (FR-05.1), and the user's country is set (Turkey by default).
+The film catalogue has been imported from TMDB (FR-05.1). Film, director and actor pages are public, so the user does not need to be logged in; a logged-in user's country comes from their settings (Turkey by default), and a guest always gets Turkey.
 
 **Main success flow:**
 
@@ -1211,7 +1215,7 @@ The user is logged in. The film catalogue has been imported from TMDB (FR-05.1),
 - **A4 — The user changes the country (branches from step 7):**
   1. The user opens the settings and selects another country.
   2. The system saves the country for the user and shows the platforms of the new country on every film page, on web and mobile.
-  3. The flow returns to step 7.
+  3. The flow returns to step 7. A guest who tries to change the country is asked to log in first.
 - **A5 — The platform's app is not installed or has no search (branches from step 9, mobile only):**
   1. The platform's app cannot be opened on a search for the film.
   2. The system opens the platform's website on a search for the film instead.
@@ -1235,12 +1239,12 @@ The user has seen the film's details and the platforms where it is available in 
 | **Use case ID** | UC-06.1 |
 | **Use case name** | Follow upcoming releases |
 | **Goal / Purpose** | The user sees which films are coming soon in Turkey, keeps the ones they want on their watchlist and is reminded when they are released, so that they do not miss them |
-| **Actor(s)** | UT-01 — Registered user (primary); UT-05 — TMDB API (secondary, through the nightly sync) |
+| **Actor(s)** | UT-02 — Registered user (primary); UT-01 — Guest (viewing the page only); UT-08 — TMDB API (secondary, through the nightly sync) |
 | **Related Project Plan task(s)** | T-06; uses T-05 (film data), T-08 (watchlist), T-12 (notifications) |
 | **Related functional requirement(s)** | FR-06.1, FR-06.2, FR-06.3, FR-06.4, FR-06.5, FR-06.6, FR-06.7, FR-06.8 |
 
 **Pre-condition(s):**
-The user is logged in. The upcoming films and their Turkish release dates have been imported by the nightly sync (FR-06.1).
+The upcoming films and their Turkish release dates have been imported by the nightly sync (FR-06.1). The "Coming Soon" page is public; adding to the watchlist and receiving reminders (steps 5–8) need a logged-in user.
 
 **Main success flow:**
 
@@ -1271,6 +1275,10 @@ The user is logged in. The upcoming films and their Turkish release dates have b
   1. No upcoming film has the selected genre.
   2. The system shows an empty list with a message, and the user can select another genre.
   3. The flow returns to step 3.
+- **A5 — A guest tries to add a film (branches from step 5):**
+  1. The actor is not logged in.
+  2. The system asks the actor to log in or sign up (T-01); after logging in, the actor returns to the "Coming Soon" page.
+  3. The flow returns to step 5.
 
 **Exception / error flows (if applicable):**
 
