@@ -164,7 +164,9 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
 
 - Dev container: files are baked into images where a bind mount would break with _Clone
   Repository in Container Volume_ (see `infra/caddy/Dockerfile.dev`). Do not add host bind
-  mounts to `.devcontainer/compose.yaml` services other than `workspace`.
+  mounts to `.devcontainer/compose.yaml` services other than `workspace`. The `workspace`
+  source mount must target exactly `/workspaces` (`../..:/workspaces`): VS Code's volume
+  replaces it only on the same target (dev log 2026-11-08).
 - `workspace` runs with `init: true`; without it, dev servers from closed terminals linger and
   hold ports.
 - `cargo run -p api` runs the server (`default-run`); the contract printer is
