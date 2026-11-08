@@ -12,6 +12,13 @@ Team workflow (not rendered):
 - NFR-##, UT-## and P-## are shared and filled by the owners of those sections.
 -->
 
+<!--
+Merge notes from Yavuz Selim Kara (not rendered):
+- 3.3.1 Whole-System Use Case Diagram: the use case names of the other features (UC-01.1, UC-05.1, ...) are placeholders. When each owner names their main use case in 3.4, update the same name in the whole-system diagram.
+- Extra use cases: UC-03.2 (Revoke a blue tick) and UC-10.2 (Get group recommendations) were added in 3.4.4 and 3.4.11. Ahmet Enes: add them to the 3.4.1 Use Case Coverage Matrix (T-03 and T-10 rows).
+- Ali Eren: US-10.4 and UC-10.2 refer to the Movie Night scenario SC-13.1 and use case UC-13.1. Keep these IDs in the T-13 sections, and use UC-10.2 for the group recommendation step of UC-13.1.
+-->
+
 ## Cover Page
 
 | Field | Details |
@@ -93,9 +100,12 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-03.1 | T-03 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-03.2 | T-03 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
-
+| FR-03.1 | T-03 | D-01, D-02, D-03 | The system shall let a registered user submit a verification application with an account type (film club, independent cinema, festival or critic), a description and a supporting link, from the web or mobile app. | Must | An application submitted on web and on mobile is stored as pending and listed in the admin panel |
+| FR-03.2 | T-03 | D-01, D-02, D-03 | The system shall show the applicant the status of their application (pending, approved or rejected). | Should | The status shown to the user matches the admin's decision after an approval and after a rejection |
+| FR-03.3 | T-03 | D-01, D-03 | The system shall let an admin approve or reject a pending verification application. | Must | API tests: approval makes the user verified; rejection leaves the user unverified; the same request from a non-admin is refused |
+| FR-03.4 | T-03 | D-01, D-02, D-03 | The system shall display a blue tick next to a verified user's name on their profile and in chat rooms. | Must | After approval the blue tick appears on the profile and in a chat room on web and mobile |
+| FR-03.5 | T-03 | D-01, D-03 | The system shall let an admin revoke a user's blue tick. | Must | After revocation the blue tick disappears on web and mobile and the user can no longer create a public room |
+| FR-03.6 | T-03 | D-03 | The system shall allow only verified users to create public chat rooms. | Must | API test: a public-room request from an unverified user is refused; the same request from a verified user succeeds |
 
 #### 2.1.4 T-04 — Admin Panel
 
@@ -159,9 +169,12 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-09.1 | T-09 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-09.2 | T-09 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
-
+| FR-09.1 | T-09 | D-03 | The system shall periodically compute a similarity score between users from their film ratings. | Must | Unit tests on known rating sets give the expected scores; scores are refreshed after each run of the job |
+| FR-09.2 | T-09 | D-01, D-02, D-03 | The system shall show a user a "Find your film twin" list of the users with the highest similarity scores, together with each score. | Must | The list is ordered by score and matches the computed scores |
+| FR-09.3 | T-09 | D-01, D-02, D-03 | The system shall show, for a suggested user, their shared favorite films and the films the suggested user rated highly that the viewing user has not watched. | Must | With seeded data, the films shown match the two users' ratings and diaries |
+| FR-09.4 | T-09 | D-01, D-02, D-03 | The system shall create a match between two users only after one user sends a match request and the other user approves it. | Must | A match exists after approval; no match exists while the request is pending or after it is declined |
+| FR-09.5 | T-09 | D-03 | The system shall allow private messages only between matched users. | Must | API test: a private message to a user who is not a match is refused |
+| FR-09.6 | T-09 | D-03 | The system shall not suggest a user to someone they have blocked or have been blocked by. | Must | With a block in place, neither user appears in the other's "Find your film twin" list |
 
 #### 2.1.10 T-10 — Recommendations
 
@@ -169,9 +182,10 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-10.1 | T-10 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-10.2 | T-10 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
-
+| FR-10.1 | T-10 | D-01, D-02, D-03 | The system shall show each user a "For you" list of films they have not logged as watched, ranked by their predicted rating, computed from their own ratings and the ratings of users with a similar taste. | Must | With seeded data, the list contains no watched films and follows the predicted ratings |
+| FR-10.2 | T-10 | D-01, D-02, D-03 | The system shall show on each film page a "People who liked this also liked" list of films. | Must | The list appears on web and mobile film pages and is built from the ratings of users who rated that film highly |
+| FR-10.3 | T-10 | D-03 | The system shall produce, for a Movie Night, a ranked list of candidate films that suit all of its participants. | Must | With seeded participants, the candidates are ranked by the group's predicted ratings |
+| FR-10.4 | T-10 | D-01, D-02, D-03 | The system shall show popular films instead of personalized recommendations when a user has too few ratings or the recommendation engine is unavailable. | Must | A new user, and a test with the engine turned off, both receive the popular-films list |
 
 #### 2.1.11 T-11 — Chat Rooms & Private Messages
 
@@ -307,12 +321,18 @@ List every relevant **user profile or external actor** of the software.
 
 | User type ID | User type / actor | Description and responsibilities | Goals / typical actions | Related requirement ID(s) |
 |---|---|---|---|---|
-| UT-01 | [User type 1] | [Who this user is and their role] | [Actions/goals] | [FR-##] |
-| UT-02 | [User type 2] | [Who this user is and their role] | [Actions/goals] | [FR-##] |
-| UT-03 | [External system or additional role, if applicable] | [How it interacts with the software] | [Actions/goals] | [FR-##] |
+| UT-01 | Registered user | A film enthusiast, student or member of a friend group with a Solaris account. Can be the owner or a moderator of the chat rooms they create or are appointed to | Log, rate and review films, build their cinema profile, find film twins, chat, plan Movie Nights and Film Events | FR-01.x, FR-02.x, FR-05.x–FR-14.x |
+| UT-02 | Verified user | A registered user with a blue tick: a film club, independent cinema, festival or critic | Everything a registered user does, plus opening public chat rooms | FR-03.x, FR-11.x |
+| UT-03 | Moderator | A user with the platform Moderator role | Review reported content in the moderator queue, remove content, suspend users | FR-02.x, FR-15.x |
+| UT-04 | Admin | A user with the platform Admin role | Manage users and roles, suspend users, review verification applications, revoke blue ticks, view platform statistics | FR-03.x, FR-04.x |
+| UT-05 | TMDB API | External film data service | Supplies films, people, credits, release dates and watch providers | FR-05.x, FR-06.x |
+| UT-06 | Google sign-in | External identity provider | Authenticates users who choose to sign in with Google | FR-01.x |
 
 **Access or role distinctions:**
-[Explain differences in permissions, knowledge, frequency of use, or other role-specific needs, if relevant.]
+- User, Moderator and Admin are the platform roles (T-02). A verified user is a registered user with a blue tick, not a separate role.
+- Room owner and room moderator are roles inside a single chat room, held by registered users.
+- Admin and moderation screens are available on the web app only. Every other feature is available on web and mobile.
+- Profile privacy levels (public, matches only, private) and blocking limit what other users can see.
 
 ### 3.2 User Scenarios
 
@@ -324,9 +344,10 @@ Write a **short narrative for each scenario** above. Describe the persona's situ
 
 | Persona ID | Persona name | User type ID | Short description |
 |---|---|---|---|
-| P-01 | [Persona name] | UT-01 | [Background and goals] |
-| P-02 | [Persona name] | UT-02 | [Background and goals] |
-
+| P-01 | Deniz | UT-01 | A university student who watches three or four films a week, logs every film and wants to meet people with a similar taste. Uses the mobile app most of the time. |
+| P-02 | Kadraj Film Club | UT-02 | A student film club that organizes screenings and festival visits. A club officer manages the account and wants a public room for the club's audience. |
+| P-03 | Can | UT-03 | A volunteer moderator who checks the moderator queue a few times a day on the web app. |
+| P-04 | Ece | UT-04 | The platform administrator, who manages users and reviews blue tick applications in the web admin panel. |
 
 #### SC-01.1 — Ada joins Solaris and signs in on her phone (T-01 Authentication)
 
@@ -368,15 +389,14 @@ Ada is happy for everyone to visit her cinema lobby, but she wants only the peop
 While reading the reviews of a new release, Ada finds a "review" that only advertises a betting site with a link. She opens the review's menu and chooses **Report**, picks spam as the reason and adds a short comment. The system confirms that the report was received and adds it to the moderator review queue (T-15); the author of the review does not learn who reported it. A moderator later removes the review in the moderation queue. The scenario ends when Ada's report has reached the moderators.
 
 
-#### SC-03.1 — [Scenario title] (T-03 Verified Accounts)
+#### SC-03.1 — A film club gets the blue tick (T-03 Verified Accounts)
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-03.1, [FR-##]
+**Persona:** P-02 — Kadraj Film Club
+**Related requirements:** FR-03.1, FR-03.2, FR-03.3, FR-03.4, FR-03.6
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
-
+The Kadraj Film Club wants to open a public room where anyone can join its screening discussions, but only verified users can open public rooms. The club officer opens the verification form in the web app, chooses "film club" as the account type, describes the club and adds a link to the club's website. The system saves the application as pending and shows its status in the account settings. Ece (P-04) reviews the application in the admin panel and approves it. The next time the club officer opens the app, the application shows "approved", and a blue tick appears next to the club's name on its profile and in chat rooms. The scenario ends when the club creates its first public room.
 
 #### SC-04.1 — Selin suspends an abusive account and appoints a moderator (T-04 Admin Panel)
 
@@ -438,25 +458,23 @@ Before the weekly team meeting, Selin opens the verification requests page of th
 [At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
 
 
-#### SC-09.1 — [Scenario title] (T-09 Taste Matching)
+#### SC-09.1 — Finding a film twin (T-09 Taste Matching)
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-09.1, [FR-##]
+**Persona:** P-01 — Deniz
+**Related requirements:** FR-09.1, FR-09.2, FR-09.3, FR-09.4, FR-09.5
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Deniz has rated about forty films and wants to find someone with a similar taste to talk about films with. Deniz opens the "Find your film twin" screen in the mobile app. The system lists the users with the highest similarity scores, each with the score. Deniz opens the first suggestion and sees the films they both put among their favorites, and a list of films the other user loved that Deniz has not seen yet. Deniz sends a match request. The other user approves it, and both users now see each other as a match. The scenario ends when Deniz sends the first private message to the new match.
 
-
-#### SC-10.1 — [Scenario title] (T-10 Recommendations)
+#### SC-10.1 — Picking a film for the evening (T-10 Recommendations)
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-10.1, [FR-##]
+**Persona:** P-01 — Deniz
+**Related requirements:** FR-10.1, FR-10.2, FR-10.4
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
-
+On a Friday evening, Deniz wants to pick a film to watch. Deniz opens the "For you" shelf in the web app. The system lists films Deniz has not watched, ranked by how much Deniz is predicted to like them, based on Deniz's ratings and the ratings of users with a similar taste. Deniz opens one of the films and scrolls to "People who liked this also liked", which shows related films. Deniz adds one of them to the watchlist. The scenario ends when Deniz chooses a film from the shelf for the evening.
 
 #### SC-11.1 — [Scenario title] (T-11 Chat Rooms & Private Messages)
 
@@ -544,9 +562,9 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-03.1 | SC-03.1 | WBS-3.1 | As a [user type], [I want to ... so that ...]. | [FR-03.#] |
-| US-03.2 | SC-03.1 | WBS-3.2 | As a [user type], [I want to ... so that ...]. | [FR-03.#] |
-| US-03.3 | SC-03.1 | WBS-3.3 | As a [user type], [I want to ... so that ...]. | [FR-03.#] |
+| US-03.1 | SC-03.1 | WBS-3.1 | As an admin, I want to approve, reject and revoke verification applications so that only real film organizations and critics carry the blue tick. | FR-03.3, FR-03.5, FR-03.6 |
+| US-03.2 | SC-03.1 | WBS-3.2 | As a film club, I want to apply for a blue tick and follow my application in the web app so that I can open a public room for my audience. | FR-03.1, FR-03.2, FR-03.4 |
+| US-03.3 | SC-03.1 | WBS-3.3 | As a critic using the mobile app, I want to apply for a blue tick and see the blue tick on verified accounts so that users can recognize official accounts. | FR-03.1, FR-03.4 |
 
 ##### T-04 — Admin Panel
 
@@ -606,9 +624,9 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-09.1 | SC-09.1 | WBS-9.1 | As a [user type], [I want to ... so that ...]. | [FR-09.#] |
-| US-09.2 | SC-09.1 | WBS-9.2 | As a [user type], [I want to ... so that ...]. | [FR-09.#] |
-| US-09.3 | SC-09.1 | WBS-9.3 | As a [user type], [I want to ... so that ...]. | [FR-09.#] |
+| US-09.1 | SC-09.1 | WBS-9.1 | As a registered user, I want the system to calculate how similar my film taste is to other users' taste so that my match suggestions are meaningful. | FR-09.1, FR-09.4, FR-09.5, FR-09.6 |
+| US-09.2 | SC-09.1 | WBS-9.2 | As a registered user, I want to see my film twins with our shared favorites and send a match request in the web app so that I can meet people with a similar taste. | FR-09.2, FR-09.3, FR-09.4 |
+| US-09.3 | SC-09.1 | WBS-9.3 | As a registered user, I want to see my film twins and approve match requests in the mobile app so that I can match with people wherever I am. | FR-09.2, FR-09.3, FR-09.4 |
 
 ##### T-10 — Recommendations
 
@@ -616,9 +634,10 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-10.1 | SC-10.1 | WBS-10.1 | As a [user type], [I want to ... so that ...]. | [FR-10.#] |
-| US-10.2 | SC-10.1 | WBS-10.2 | As a [user type], [I want to ... so that ...]. | [FR-10.#] |
-| US-10.3 | SC-10.1 | WBS-10.3 | As a [user type], [I want to ... so that ...]. | [FR-10.#] |
+| US-10.1 | SC-10.1 | WBS-10.1 | As a registered user, I want recommendations based on my ratings and on users with a similar taste so that I find films I am likely to enjoy. | FR-10.1, FR-10.2, FR-10.4 |
+| US-10.2 | SC-10.1 | WBS-10.2 | As a registered user, I want a "For you" shelf and an "also liked" list on film pages in the web app so that I can choose my next film quickly. | FR-10.1, FR-10.2 |
+| US-10.3 | SC-10.1 | WBS-10.3 | As a registered user, I want the same recommendations in the mobile app so that I can choose a film on my phone. | FR-10.1, FR-10.2 |
+| US-10.4 | SC-13.1 | WBS-10.1 | As a Movie Night participant, I want candidate films that suit the whole group so that we can agree on a film quickly. | FR-10.3 |
 
 ##### T-11 — Chat Rooms & Private Messages
 
@@ -730,21 +749,60 @@ Include **one diagram for the entire system** and **additional diagrams for each
 
 ```mermaid
 flowchart LR
-    Actor1["User type 1"]
-    Actor2["User type 2"]
+    U["UT-01 Registered user"]
+    V["UT-02 Verified user"]
+    Mod["UT-03 Moderator"]
+    Adm["UT-04 Admin"]
 
     subgraph System["Solaris / system boundary"]
-        UC01(["UC-01.1: Feature 1"])
-        UC02(["UC-02.1: Feature 2"])
+        UC01(["UC-01.1: Register and log in"])
+        UC02(["UC-02.1: Manage privacy, block and report"])
+        UC03(["UC-03.1: Apply for a verified account"])
+        UC04(["UC-04.1: Manage users and verification requests"])
+        UC05(["UC-05.1: Browse and search films"])
+        UC06(["UC-06.1: Follow upcoming releases"])
+        UC07(["UC-07.1: Build and visit cinema profiles"])
+        UC08(["UC-08.1: Log and review a film"])
+        UC09(["UC-09.1: Find a film twin"])
+        UC10(["UC-10.1: Get film recommendations"])
+        UC11(["UC-11.1: Chat in rooms and private messages"])
+        UC12(["UC-12.1: Receive notifications"])
+        UC13(["UC-13.1: Plan a Movie Night"])
+        UC14(["UC-14.1: Plan a Film Event"])
+        UC15(["UC-15.1: Review reported content"])
     end
 
-    Actor1 --> UC01
-    Actor2 --> UC02
+    TMDB["UT-05 TMDB API"]
+    G["UT-06 Google sign-in"]
+
+    V -->|is a| U
+    U --> UC01
+    U --> UC02
+    U --> UC03
+    U --> UC05
+    U --> UC06
+    U --> UC07
+    U --> UC08
+    U --> UC09
+    U --> UC10
+    U --> UC11
+    U --> UC12
+    U --> UC13
+    U --> UC14
+    V --> UC11
+    Mod --> UC15
+    Adm --> UC04
+    Adm --> UC15
+    UC01 --- G
+    UC05 --- TMDB
+    UC06 --- TMDB
 ```
 
 **Whole-system diagram notes:**
-[Explain the actors, major use cases, and any include/extend relationships, if they exist. Verify that every planned feature is represented.]
-
+- Every Project Plan feature task (T-01 to T-15) has one main use case in the diagram. The detailed use cases are in Section 3.4, and the feature diagrams in Sections 3.3.2–3.3.16 show their supporting use cases.
+- A verified user is a registered user with a blue tick ("is a"). The extra link from the verified user to UC-11.1 stands for opening public chat rooms.
+- The admin can also suspend users from the moderation queue, so the admin is linked to UC-15.1 as well as UC-04.1.
+- TMDB and Google sign-in are external systems. They take part in a use case but never start one.
 
 #### 3.3.2 Functionality-Specific Use Case Diagram — T-01 Authentication
 
@@ -834,20 +892,29 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-01 Registered user"]
+    V["UT-02 Verified user"]
+    Adm["UT-04 Admin"]
 
     subgraph System["Verified Accounts / system boundary"]
-        UC1(["UC-03.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC1(["UC-03.1: Apply for a verified account"])
+        Status(["View application status"])
+        Review(["Approve or reject an application"])
+        UC2(["UC-03.2: Revoke a blue tick"])
+        Public(["Open a public chat room (T-11)"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    U --> UC1
+    U --> Status
+    Status -.->|«extend»| UC1
+    Adm --> Review
+    UC1 -.->|«include»| Review
+    Adm --> UC2
+    V --> Public
 ```
 
-**Functionality covered:** T-03 / FR-03.1 / UC-03.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
-
+**Functionality covered:** T-03 / FR-03.1–FR-03.6 / UC-03.1, UC-03.2
+**Diagram notes:** A registered user applies (UC-03.1) and can check the status of the application. Every application is completed by an admin's approval or rejection. After approval the user becomes a verified user, who can open public chat rooms; the room itself belongs to T-11. The admin can later revoke the blue tick (UC-03.2).
 
 #### 3.3.5 Functionality-Specific Use Case Diagram — T-04 Admin Panel
 
@@ -974,20 +1041,26 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-01 Registered user"]
+    O["UT-01 Other registered user"]
 
     subgraph System["Taste Matching / system boundary"]
-        UC1(["UC-09.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC1(["UC-09.1: Find a film twin"])
+        Compare(["Compare shared favorites and unseen films"])
+        Request(["Send a match request"])
+        Approve(["Approve or decline a match request"])
+        Message(["Send a private message (T-11)"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    U --> UC1
+    UC1 -.->|«include»| Compare
+    Request -.->|«extend»| UC1
+    O --> Approve
+    U --> Message
 ```
 
-**Functionality covered:** T-09 / FR-09.1 / UC-09.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
-
+**Functionality covered:** T-09 / FR-09.1–FR-09.6 / UC-09.1
+**Diagram notes:** The user opens the film twin list (UC-09.1), which always shows the shared favorites and unseen films of a suggestion. Sending a match request is optional. The other user approves or declines it. Private messages (T-11) are possible only after approval. The similarity scores come from a periodic job inside the system, so the job is not shown as an actor.
 
 #### 3.3.11 Functionality-Specific Use Case Diagram — T-10 Recommendations
 
@@ -995,20 +1068,25 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-01 Registered user"]
 
     subgraph System["Recommendations / system boundary"]
-        UC1(["UC-10.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC1(["UC-10.1: Get film recommendations"])
+        Also(["View 'also liked' films"])
+        Popular(["Show popular films"])
+        Night(["Plan a Movie Night (UC-13.1)"])
+        UC2(["UC-10.2: Get group recommendations"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    U --> UC1
+    U --> Also
+    Popular -.->|«extend»| UC1
+    U --> Night
+    Night -.->|«include»| UC2
 ```
 
-**Functionality covered:** T-10 / FR-10.1 / UC-10.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
-
+**Functionality covered:** T-10 / FR-10.1–FR-10.4 / UC-10.1, UC-10.2
+**Diagram notes:** The user gets a personalized "For you" list (UC-10.1) and sees "also liked" films on film pages. When the user has too few ratings or the engine is unavailable, popular films are shown instead. Planning a Movie Night (T-13) always includes group recommendations (UC-10.2).
 
 #### 3.3.12 Functionality-Specific Use Case Diagram — T-11 Chat Rooms & Private Messages
 
@@ -1584,47 +1662,78 @@ The user is logged in and can see the user or content item they want to report.
 The report is in the moderator review queue; the reporter's identity is visible only to moderators and admins.
 
 
-#### 3.4.4 UC-03.1 — [Use Case Name] (T-03 Verified Accounts)
+#### 3.4.4 UC-03.1 — Apply for a verified account (T-03 Verified Accounts)
 
 <!-- Owner: Yavuz Selim Kara -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-03.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Apply for a verified account |
+| **Goal / Purpose** | A film club, independent cinema, festival or critic gets the blue tick, so that users can recognize the account and it can open public chat rooms |
+| **Actor(s)** | UT-01 — Registered user (primary); UT-04 — Admin (secondary) |
 | **Related Project Plan task(s)** | T-03 |
-| **Related functional requirement(s)** | FR-03.1, [FR-##] |
+| **Related functional requirement(s)** | FR-03.1, FR-03.2, FR-03.3, FR-03.4, FR-03.6 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in, is not verified and has no pending application.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the verification form from the account settings on web or mobile.
+2. **System:** Shows the form with the account types (film club, independent cinema, festival, critic), a description field and a supporting link field.
+3. **Actor:** Fills in the form and submits it.
+4. **System:** Validates the fields, saves the application as pending and shows the status "pending" in the account settings.
+5. **Admin:** Opens the verification requests in the admin panel and approves the application.
+6. **System:** Marks the user as verified, shows the blue tick on the user's profile and in chat rooms on web and mobile, and changes the status to "approved".
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — The admin rejects the application (branches from step 5):**
+  1. The admin rejects the application.
+  2. The system sets the status to "rejected" and shows it to the user.
+  3. The flow ends without a blue tick. The user can submit a new application later.
+- **A2 — The user already has a pending application (branches from step 1):**
+  1. The system shows the status of the pending application instead of the form.
+  2. The flow ends.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Invalid input (occurs at step 4):** A required field is empty or the link is not a valid URL. The system marks the field, saves nothing and returns to step 3.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user has the blue tick on web and mobile and can create public chat rooms.
 
+##### UC-03.2 — Revoke a blue tick
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-03.2 |
+| **Use case name** | Revoke a blue tick |
+| **Goal / Purpose** | The admin removes the blue tick from an account that should no longer be verified |
+| **Actor(s)** | UT-04 — Admin |
+| **Related Project Plan task(s)** | T-03, T-04 |
+| **Related functional requirement(s)** | FR-03.5 |
+
+**Pre-condition(s):**
+The admin is logged in to the web admin panel, and the target user is verified.
+
+**Main success flow:**
+
+1. **Actor:** Opens the target user in the admin panel.
+2. **System:** Shows the user's details, including the verified status.
+3. **Actor:** Selects "Revoke blue tick" and confirms.
+4. **System:** Removes the verified status and the blue tick on web and mobile.
+5. **System:** Shows the updated status of the user.
+
+**Alternative flows:**
+
+- **A1 — The admin cancels (branches from step 3):**
+  1. The admin cancels the confirmation.
+  2. Nothing changes, and the flow ends.
+
+**Post-condition(s):**
+The user has no blue tick and can no longer create public chat rooms.
 
 #### 3.4.5 UC-04.1 — Change a user's role (T-04 Admin Panel)
 
@@ -1956,89 +2065,126 @@ The admin has seen the current counts; no data has changed.
 [Describe the observable conditions under which this use case is considered successfully implemented.]
 
 
-#### 3.4.10 UC-09.1 — [Use Case Name] (T-09 Taste Matching)
+#### 3.4.10 UC-09.1 — Find a film twin (T-09 Taste Matching)
 
 <!-- Owner: Yavuz Selim Kara -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-09.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Find a film twin |
+| **Goal / Purpose** | The user finds people with a similar film taste and becomes a match with one of them, so that they can talk about films |
+| **Actor(s)** | UT-01 — Registered user (primary); UT-01 — Other registered user (secondary) |
 | **Related Project Plan task(s)** | T-09 |
-| **Related functional requirement(s)** | FR-09.1, [FR-##] |
+| **Related functional requirement(s)** | FR-09.1, FR-09.2, FR-09.3, FR-09.4, FR-09.5, FR-09.6 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in, and the periodic job has computed similarity scores for the user.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the "Find your film twin" screen.
+2. **System:** Lists the users with the highest similarity scores, with each score. Users who blocked the actor or were blocked by the actor are not listed.
+3. **Actor:** Selects a suggested user.
+4. **System:** Shows the similarity score, the shared favorite films and the films the suggested user rated highly that the actor has not watched. What is shown follows the suggested user's privacy level.
+5. **Actor:** Sends a match request.
+6. **System:** Saves the request as pending and notifies the other user.
+7. **Other user:** Approves the request.
+8. **System:** Creates the match, shows each user in the other's matches and allows private messages between them.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Not enough ratings (branches from step 2):**
+  1. The actor has rated too few films for a similarity score.
+  2. The system asks the actor to rate more films and links to the watch diary.
+  3. The flow ends.
+- **A2 — The other user declines (branches from step 7):**
+  1. The other user declines the request.
+  2. The system removes the request. No match is created, and private messages stay disabled.
+  3. The flow ends.
+- **A3 — The users are already matched (branches from step 4):**
+  1. The system shows a "Message" action instead of "Send match request".
+  2. The flow continues in the chat feature (T-11).
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — The other user blocks the actor (occurs at step 7):** The system removes the pending request, and each user disappears from the other's list. No match is created.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The two users are a match and can send private messages to each other.
 
-
-#### 3.4.11 UC-10.1 — [Use Case Name] (T-10 Recommendations)
+#### 3.4.11 UC-10.1 — Get film recommendations (T-10 Recommendations)
 
 <!-- Owner: Yavuz Selim Kara -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-10.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Get film recommendations |
+| **Goal / Purpose** | The user discovers films they are likely to enjoy |
+| **Actor(s)** | UT-01 — Registered user |
 | **Related Project Plan task(s)** | T-10 |
-| **Related functional requirement(s)** | FR-10.1, [FR-##] |
+| **Related functional requirement(s)** | FR-10.1, FR-10.2, FR-10.4 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the "For you" shelf on web or mobile.
+2. **System:** Finds films the actor has not logged as watched and ranks them by the actor's predicted rating.
+3. **System:** Shows the films as a shelf of posters.
+4. **Actor:** Opens one of the films.
+5. **System:** Shows the film page with a "People who liked this also liked" list.
+6. **Actor:** Adds a film to the watchlist or opens another recommended film.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Too few ratings (branches from step 2):**
+  1. The actor has too few ratings for personalized recommendations.
+  2. The system selects popular films instead and asks the actor to rate more films.
+  3. The flow returns to step 3.
+- **A2 — Starting from a film page (branches from step 1):**
+  1. The actor opens any film page.
+  2. The system shows the "People who liked this also liked" list.
+  3. The flow continues from step 6.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — The recommendation engine is unavailable (occurs at step 2):** The system shows popular films instead, without an error message, and the flow continues from step 3.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The actor sees a list of recommended films and can open them or add them to the watchlist.
 
+##### UC-10.2 — Get group recommendations
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-10.2 |
+| **Use case name** | Get group recommendations |
+| **Goal / Purpose** | The participants of a Movie Night get candidate films that suit the whole group |
+| **Actor(s)** | UT-01 — Registered user (Movie Night creator) |
+| **Related Project Plan task(s)** | T-10, T-13 |
+| **Related functional requirement(s)** | FR-10.3, FR-10.4 |
+
+**Pre-condition(s):**
+A Movie Night has been created in a chat room or a private message, and its participants have joined (UC-13.1).
+
+**Main success flow:**
+
+1. **Actor:** Asks for candidate films while setting up the Movie Night.
+2. **System:** Predicts each participant's rating for films the participants have not logged as watched.
+3. **System:** Ranks the films by how well they suit the whole group and returns the candidate list.
+4. **System:** Shows the candidates to the participants for swipe voting, which continues in UC-13.1.
+
+**Alternative flows:**
+
+- **A1 — The participants have too few ratings (branches from step 2):**
+  1. The system fills the candidate list with popular films.
+  2. The flow continues from step 4.
+
+**Post-condition(s):**
+A ranked list of candidate films is ready for swipe voting.
 
 #### 3.4.12 UC-11.1 — [Use Case Name] (T-11 Chat Rooms & Private Messages)
 
