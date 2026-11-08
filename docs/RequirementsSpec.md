@@ -12,6 +12,13 @@ Team workflow (not rendered):
 - NFR-##, UT-## and P-## are shared and filled by the owners of those sections.
 -->
 
+<!--
+Merge notes from Yavuz Selim Kara (not rendered):
+- 3.3.1 Whole-System Use Case Diagram: the use case names of the other features (UC-01.1, UC-05.1, ...) are placeholders. When each owner names their main use case in 3.4, update the same name in the whole-system diagram.
+- Extra use cases: UC-03.2 (Revoke a blue tick) and UC-10.2 (Get group recommendations) were added in 3.4.4 and 3.4.11. Ahmet Enes: add them to the 3.4.1 Use Case Coverage Matrix (T-03 and T-10 rows).
+- Ali Eren: US-10.4 and UC-10.2 refer to the Movie Night scenario SC-13.1 and use case UC-13.1. Keep these IDs in the T-13 sections, and use UC-10.2 for the group recommendation step of UC-13.1.
+-->
+
 ## Cover Page
 
 | Field | Details |
@@ -48,8 +55,24 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-01.1 | T-01 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-01.2 | T-01 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
+| FR-01.1 | T-01 | D-01, D-02, D-03 | The system shall let a guest create an account with an e-mail address, a username and a password, and shall then send a verification link to that e-mail address. | Must | API test: a valid registration is accepted and exactly one verification e-mail containing a link is sent; the new account cannot log in yet. |
+| FR-01.2 | T-01 | D-01, D-02, D-03 | The system shall accept a password only if it is 10–128 characters long and the password-strength estimator (zxcvbn) rates it at least 3 out of 4, using the user's e-mail address and username as known words. A rejected password shall be returned with the reason. The rule applies to registration, password reset and password change. | Must | Unit tests with short, too long, common and e-mail-based passwords; API test that the error message contains the reason. |
+| FR-01.3 | T-01 | D-01, D-02, D-03 | The system shall require a unique username of 3–30 characters (lowercase letters, digits and underscore) that is not a reserved name (such as `admin`, `moderator`, `support`), and shall reject a malformed e-mail address. | Must | Unit tests for valid and invalid usernames, reserved names and e-mail formats; API test: a taken username is answered with "conflict". |
+| FR-01.4 | T-01 | D-01, D-02, D-03 | The system shall not let a password account log in until its e-mail address is verified through the link. The link shall be valid for 24 hours and usable once, and the user shall be able to request a new link, which makes older links invalid. | Must | API tests: login before verification is refused with "e-mail not verified"; an expired or used link is rejected; a resent link works and the older one does not. |
+| FR-01.5 | T-01 | D-03 | The system shall delete an account that is still unverified 7 days after registration, so its e-mail address and username become free again. | Should | Use-case test of the cleanup job with an 8-day-old unverified account (deleted) and a verified account (kept). |
+| FR-01.6 | T-01 | D-03 | When someone registers with the e-mail address of an existing verified account, the system shall create no account, give the same response as for a new registration, and send the owner of the address a notice e-mail. | Must | API test: the response is identical to a new registration, no account is created and the notice e-mail is sent. |
+| FR-01.7 | T-01 | D-01, D-02, D-03 | The system shall let a user with a verified e-mail address log in with e-mail and password and shall then start a session for that device. A wrong password and an unknown e-mail address shall get the same "invalid credentials" response. | Must | API tests: correct login returns a session; a wrong password and an unknown e-mail get identical responses. |
+| FR-01.8 | T-01 | D-01, D-02, D-03 | The system shall let a user sign up or log in with a Google account. If the Google e-mail address belongs to an existing verified account, the Google account shall be linked to it; otherwise a new account, verified by Google, shall be created. | Must | API tests with test ID tokens: new user (account created), existing verified account (linked, no second account), token with a wrong audience or an unverified Google e-mail (refused). |
+| FR-01.9 | T-01 | D-01, D-02, D-03 | The system shall keep a user logged in with an access token that is valid for 15 minutes and a refresh token that is replaced by a new one on every use. A session shall end 30 days after its last use, and at the latest 90 days after the login. | Must | Use-case tests with a controlled clock for rotation, the 30-day sliding expiry and the 90-day absolute expiry. |
+| FR-01.10 | T-01 | D-03 | When a refresh token that was already used is presented again, the system shall end the whole session it belongs to and require a new login on that device. | Must | Use-case test: reusing a replaced token ends the session, and the newest token of that session stops working too. |
+| FR-01.11 | T-01 | D-01, D-02, D-03 | The system shall let a user log out of the current device and log out of all devices. Ended sessions shall stop working from their next request, and their open real-time connections shall be closed. | Must | API tests: after logout and logout-all, refresh and API calls with the old tokens are refused; the WebSocket connections of the ended sessions are closed. |
+| FR-01.12 | T-01 | D-01, D-02, D-03 | The system shall let a user who forgot their password request a reset link by e-mail (valid for 30 minutes, usable once) and set a new password with it. The reset shall end all of the user's sessions and send a "your password was changed" notice. The request shall get the same response whether or not the e-mail address has an account. | Must | API tests: reset with a valid, an expired and a used link; all sessions ended after the reset; identical responses for known and unknown e-mail addresses. |
+| FR-01.13 | T-01 | D-01, D-02, D-03 | The system shall let a logged-in user change their password after entering the current one. The user's other sessions shall end; the current session stays. | Should | API test: a wrong current password is refused; after the change the other sessions are ended and the current one still works. |
+| FR-01.14 | T-01 | D-01, D-02, D-03 | The system shall let a logged-in user change their username under the rules of FR-01.3. | Should | API test: a change to a free name works; a taken or reserved name is refused. |
+| FR-01.15 | T-01 | D-01, D-02, D-03 | The system shall let a logged-in user link a Google account in the settings and unlink it, provided the account still has a password. | Should | API tests: link; linking a Google account that is linked to another user (conflict); unlinking from an account without a password (refused). |
+| FR-01.16 | T-01 | D-01, D-03 | The system shall let a logged-in web user add passkeys in the settings and log in with a passkey. | Could | API tests of passkey registration and login with a software authenticator. This goes beyond the Project Plan scope and is built only if time allows; mobile passkeys need the production domain. |
+| FR-01.17 | T-01 | D-01, D-02 | The web and mobile apps shall provide registration, login (including "Continue with Google"), e-mail verification, forgotten-password and password-reset screens connected to the API, and shall show the reason when an action fails (invalid input, e-mail not verified, account suspended, too many attempts). | Must | E2E tests of each flow on the web (Playwright) and on mobile (Flutter integration tests). |
+| FR-01.18 | T-01 | D-02 | The mobile app shall keep the user logged in between app starts and shall store its tokens only in the device's secure storage (iOS Keychain, Android Keystore). | Must | Flutter test: tokens are written only through the secure-storage plugin; after an app restart the session is restored without a new login. |
 
 
 #### 2.1.2 T-02 — Authorization & Security
@@ -58,8 +81,17 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-02.1 | T-02 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-02.2 | T-02 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
+| FR-02.1 | T-02 | D-03 | The system shall give every account exactly one platform role: User, Moderator or Admin. A new account shall get the User role; only an Admin can change a role (FR-04.3). | Must | Use-case tests: a new account has the User role; a role change by a non-admin is refused. |
+| FR-02.2 | T-02 | D-03 | The system shall check the caller's login, role and suspension on the server for every protected request and refuse a protected request without a valid login. Role changes, suspensions and logouts shall take effect from the next request, without waiting for a token to expire. | Must | An automated test calls every protected route of the API without a token and expects "unauthorized"; use-case tests for role change, suspension and ended sessions. |
+| FR-02.3 | T-02 | D-01, D-02, D-03 | The system shall let a user set a privacy level (public, matches only or private) for their whole profile and, separately, for their diary, reviews, lists and statistics. The default level shall be public. | Must | API tests for reading and changing each level; a new account has every level set to public. |
+| FR-02.4 | T-02 | D-03 | When anyone views a user's profile or content, the system shall apply the stricter of the section's level and the profile's level: public content is visible to everyone, including guests; matches-only content only to the owner and to users with a mutually approved match (T-09); private content only to the owner. Moderators and Admins can see all content for moderation. | Must | Table test that covers every combination of block × privacy level × match × role (risk R-03). |
+| FR-02.5 | T-02 | D-03 | When a requested profile, content item or user is hidden from the caller because of privacy, a block or a suspension, the system shall answer as if it did not exist ("not found"), never with "forbidden". | Must | The table test of FR-02.4 asserts "not found" for every hidden case. |
+| FR-02.6 | T-02 | D-01, D-02, D-03 | The system shall let a user block another user. While a block exists in either direction, neither user shall see the other's profile, content or messages anywhere on the platform (profiles, search, reviews, chat rooms, matches, recommendations), and neither shall be able to send the other private messages or invitations. The blocked user shall not be notified. | Must | Table test of FR-02.4 plus, in every area that shows other users' data, a test proving that blocked users are hidden. |
+| FR-02.7 | T-02 | D-01, D-02, D-03 | The system shall show a user the list of users they blocked and let them unblock a user. | Should | API test: a blocked user appears in the list; after unblocking, the normal privacy rules apply again. |
+| FR-02.8 | T-02 | D-01, D-02, D-03 | The system shall let a logged-in user report a user or a content item (profile, review, message, room, Movie Night or Film Event) with a reason and an optional comment. The report shall be added to the moderator review queue (T-15), and the reported user shall not see who reported them. | Must | API test: a report is created and appears in the moderator queue; the reported user cannot read the report or the reporter. |
+| FR-02.9 | T-02 | D-03 | The system shall limit requests to the authentication and account routes per client IP address and per account (for example 10 logins per minute per IP address and 5 failed logins per 15 minutes per e-mail address; the full list is in the notes of Section 2.2). Over the limit, the system shall answer "too many requests" with the waiting time. Accounts are slowed down, never locked. | Must | Rate-limit tests for each rule; the response contains a `Retry-After` header; the account can log in again after the waiting time. |
+| FR-02.10 | T-02 | D-01, D-02, D-03 | While a user is suspended, the system shall refuse their login and requests with "account suspended", close their open real-time connections, and hide their profile and content from everyone except Moderators and Admins. | Must | Use-case and API tests: login, token refresh and API calls of a suspended user are refused; the WebSocket is closed; the table test of FR-02.4 hides their content. |
+| FR-02.11 | T-02 | D-01, D-02 | The web and mobile apps shall provide a privacy settings screen, a blocked-users list, block and unblock actions on profiles and messages, and a report action on users and content items. | Must | E2E tests on the web and on mobile: change a level, block and unblock a user, submit a report. |
 
 
 #### 2.1.3 T-03 — Verified Accounts
@@ -68,9 +100,12 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-03.1 | T-03 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-03.2 | T-03 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
-
+| FR-03.1 | T-03 | D-01, D-02, D-03 | The system shall let a registered user submit a verification application with an account type (film club, independent cinema, festival or critic), a description and a supporting link, from the web or mobile app. | Must | An application submitted on web and on mobile is stored as pending and listed in the admin panel |
+| FR-03.2 | T-03 | D-01, D-02, D-03 | The system shall show the applicant the status of their application (pending, approved or rejected). | Should | The status shown to the user matches the admin's decision after an approval and after a rejection |
+| FR-03.3 | T-03 | D-01, D-03 | The system shall let an admin approve or reject a pending verification application. | Must | API tests: approval makes the user verified; rejection leaves the user unverified; the same request from a non-admin is refused |
+| FR-03.4 | T-03 | D-01, D-02, D-03 | The system shall display a blue tick next to a verified user's name on their profile and in chat rooms. | Must | After approval the blue tick appears on the profile and in a chat room on web and mobile |
+| FR-03.5 | T-03 | D-01, D-03 | The system shall let an admin revoke a user's blue tick. | Must | After revocation the blue tick disappears on web and mobile and the user can no longer create a public room |
+| FR-03.6 | T-03 | D-03 | The system shall allow only verified users to create public chat rooms. | Must | API test: a public-room request from an unverified user is refused; the same request from a verified user succeeds |
 
 #### 2.1.4 T-04 — Admin Panel
 
@@ -78,8 +113,14 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-04.1 | T-04 | D-01, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-04.2 | T-04 | D-01, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
+| FR-04.1 | T-04 | D-01, D-03 | The system shall allow only users with the Admin role to use the admin panel and the admin API; any other caller shall be refused. | Must | Role-matrix test: every admin route is refused for a guest, a User and a Moderator and allowed for an Admin. |
+| FR-04.2 | T-04 | D-01, D-03 | The system shall let an Admin list users and search them by username or e-mail address, showing each user's role, verification and suspension status and registration date, page by page. | Must | API test with seeded users: search by part of a username and by e-mail returns the right users with their status. |
+| FR-04.3 | T-04 | D-01, D-03 | The system shall let an Admin change another user's role to User, Moderator or Admin. The new role shall apply from the user's next request. An Admin cannot change their own role, so the platform always keeps at least one Admin. | Must | API tests: a promoted user can use moderator routes on the next request; a demoted user cannot; changing one's own role is refused. |
+| FR-04.4 | T-04 | D-01, D-03 | The system shall let an Admin suspend another user directly, with a reason and an optional end date (without one, the suspension lasts until it is lifted), and lift a suspension. A suspension ends automatically at its end date. Its effects are those of FR-02.10. An Admin cannot suspend themselves. | Must | API tests: a suspended user is refused from the next request; a suspension with a past end date no longer applies; lifting restores access; self-suspension is refused. |
+| FR-04.5 | T-04 | D-01, D-03 | The system shall record every role change and suspension with the Admin who made it and the time, and show this history on the user's page in the admin panel. | Should | API test: after a role change and a suspension, the user's history lists both with the Admin and the time. |
+| FR-04.6 | T-04 | D-01, D-03 | The system shall let an Admin list pending verification (blue tick) applications, open an application, approve or reject it, and revoke an existing blue tick, using the Verified Accounts rules of T-03. | Must | API and E2E tests: an approved applicant shows the blue tick; a rejected one does not; a revoked tick disappears. |
+| FR-04.7 | T-04 | D-01, D-03 | The system shall show an Admin platform statistics: the number of users, logged films, reviews, rooms, Movie Nights, Film Events and reports. | Must | API test with seeded data: every count equals the number of seeded records. |
+| FR-04.8 | T-04 | D-01 | The admin panel shall be part of the web application only; the mobile app shall have no admin screens. | Must | Review of the mobile navigation; the admin API still enforces FR-04.1 for every client. |
 
 
 #### 2.1.5 T-05 — Film Database & Where to Watch
@@ -144,9 +185,12 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-09.1 | T-09 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-09.2 | T-09 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
-
+| FR-09.1 | T-09 | D-03 | The system shall periodically compute a similarity score between users from their film ratings. | Must | Unit tests on known rating sets give the expected scores; scores are refreshed after each run of the job |
+| FR-09.2 | T-09 | D-01, D-02, D-03 | The system shall show a user a "Find your film twin" list of the users with the highest similarity scores, together with each score. | Must | The list is ordered by score and matches the computed scores |
+| FR-09.3 | T-09 | D-01, D-02, D-03 | The system shall show, for a suggested user, their shared favorite films and the films the suggested user rated highly that the viewing user has not watched. | Must | With seeded data, the films shown match the two users' ratings and diaries |
+| FR-09.4 | T-09 | D-01, D-02, D-03 | The system shall create a match between two users only after one user sends a match request and the other user approves it. | Must | A match exists after approval; no match exists while the request is pending or after it is declined |
+| FR-09.5 | T-09 | D-03 | The system shall allow private messages only between matched users. | Must | API test: a private message to a user who is not a match is refused |
+| FR-09.6 | T-09 | D-03 | The system shall not suggest a user to someone they have blocked or have been blocked by. | Must | With a block in place, neither user appears in the other's "Find your film twin" list |
 
 #### 2.1.10 T-10 — Recommendations
 
@@ -154,9 +198,10 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-10.1 | T-10 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-10.2 | T-10 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
-
+| FR-10.1 | T-10 | D-01, D-02, D-03 | The system shall show each user a "For you" list of films they have not logged as watched, ranked by their predicted rating, computed from their own ratings and the ratings of users with a similar taste. | Must | With seeded data, the list contains no watched films and follows the predicted ratings |
+| FR-10.2 | T-10 | D-01, D-02, D-03 | The system shall show on each film page a "People who liked this also liked" list of films. | Must | The list appears on web and mobile film pages and is built from the ratings of users who rated that film highly |
+| FR-10.3 | T-10 | D-03 | The system shall produce, for a Movie Night, a ranked list of candidate films that suit all of its participants. | Must | With seeded participants, the candidates are ranked by the group's predicted ratings |
+| FR-10.4 | T-10 | D-01, D-02, D-03 | The system shall show popular films instead of personalized recommendations when a user has too few ratings or the recommendation engine is unavailable. | Must | A new user, and a test with the engine turned off, both receive the popular-films list |
 
 #### 2.1.11 T-11 — Chat Rooms & Private Messages
 
@@ -184,8 +229,19 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-13.1 | T-13 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-13.2 | T-13 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
+| FR-13.1 | T-13 | D-01, D-02, D-03 | The system shall let a member of a chat room (T-11) create a Movie Night in that room with a start date and time in the future, a voting deadline before the start, and an optional title. The creator becomes its first participant. | Must | Use-case tests: a room member creates a night; a non-member, a start time in the past and a voting deadline after the start are refused. |
+| FR-13.2 | T-13 | D-01, D-02, D-03 | The system shall let a user create a Movie Night from a private conversation with a match (T-09, T-11); such a night is visible only to the two users of the conversation. | Must | Use-case test: a night created in a private conversation is listed for both users and for nobody else. |
+| FR-13.3 | T-13 | D-01, D-02, D-03 | The system shall let room members join a Movie Night as participants and leave it until the voting deadline. Only participants can suggest films and vote. | Must | Use-case tests: join and leave before the deadline; joining after the deadline and voting as a non-participant are refused. |
+| FR-13.4 | T-13 | D-01, D-02, D-03 | The system shall fill the candidate list with group film suggestions for the current participants (T-10), falling back to popular films (NFR-22), and shall let participants add films from the film database (T-05) until the voting deadline. A night has at most 10 candidates, and a film appears only once. | Must | Use-case tests: a new night has suggested candidates; a participant adds a film; the 11th candidate and a duplicate film are refused; with no ratings, popular films are suggested. |
+| FR-13.5 | T-13 | D-01, D-02, D-03 | The system shall show each participant the candidates as cards (poster, title, year, runtime, short summary) and record a "yes" (swipe right) or "no" (swipe left) for each card. A participant has one vote per candidate and can change it until voting closes. | Must | Unit tests of the vote rules; API test: a second vote on the same candidate replaces the first. |
+| FR-13.6 | T-13 | D-01, D-02, D-03 | Voting shall close at the voting deadline, or earlier when every participant has voted on every candidate. While voting is open, participants see how many have voted but not the votes. | Must | Use-case tests: voting closes at the deadline and when the last vote is cast; the tally is not returned while voting is open. |
+| FR-13.7 | T-13 | D-01, D-02, D-03 | When voting closes, the system shall choose the candidate with the most "yes" votes. A tie is broken by the higher group-suggestion score, then by the candidate added first. If no candidate has a "yes" vote, the creator chooses the film. | Must | Table-driven unit test of the winner rule, including ties and the no-"yes" case. |
+| FR-13.8 | T-13 | D-01, D-02, D-03 | After the winner is chosen, the system shall show the participants the winning film, the start time, a countdown to the start and the film's "Where to watch" links (T-05). Films are watched on the users' own platforms; Solaris does not play them. | Must | API test: a closed night returns the winner, the start time and the platform links; E2E check of the countdown. |
+| FR-13.9 | T-13 | D-01, D-02, D-03 | At the start time the system shall mark the Movie Night as live, notify the participants (T-12) and keep it live for the film's runtime, while the room chat (T-11) is used for the live chat. After that the night ends and stays in the room's history. | Must | Job test with a controlled clock: a night becomes live at its start time, a notification is created and the night ends after the runtime. |
+| FR-13.10 | T-13 | D-01, D-02, D-03 | The creator and the room's moderators (T-11) shall be able to change the start time or cancel a Movie Night before it is live; participants are notified (T-12) of the change. | Should | Use-case tests: a change by the creator or a room moderator is accepted, by another member refused; participants receive a notification. |
+| FR-13.11 | T-13 | D-01, D-02, D-03 | A Movie Night shall be visible only to the members of its room (or the two users of its private conversation); for anyone else it does not exist ("not found", FR-02.5). Block and suspension rules (FR-02.6, FR-02.10) apply to its suggestions and participants. | Must | Use-case tests: a non-member gets "not found"; a blocked user's suggestion and participation are hidden from the user who blocked them. |
+| FR-13.12 | T-13 | D-01, D-02, D-03 | The system shall notify the participants (T-12) when a Movie Night is created in their room, one hour before voting closes if they have not voted, and when the winner is chosen. | Should | Use-case tests: each event creates the expected notification for the expected users only. |
+| FR-13.13 | T-13 | D-01, D-02 | The web and mobile apps shall provide the Movie Night screens: creating a night in a room or a private conversation, the candidate list with adding a film, the swipe voting cards (with buttons as an alternative to swiping), the result with the countdown, and the night card in the room. | Must | E2E tests on the web (Playwright) and on mobile (Flutter integration tests): create, vote, see the winner. |
 
 
 #### 2.1.14 T-14 — Film Events
@@ -194,8 +250,14 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-14.1 | T-14 | D-01, D-02, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-14.2 | T-14 | D-01, D-02, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
+| FR-14.1 | T-14 | D-01, D-02, D-03 | The system shall let a member of a chat room (T-11) create a Film Event in that room: a film from the film database (T-05), a date and time in the future, a venue (name and address) and optionally a festival link, a ticket link and a short note. Links must use HTTPS and pass the link check (FR-15.3). Solaris does not sell tickets; links open the external site. | Must | Use-case tests: a member creates an event; a date in the past, a missing venue, an `http://` link and a blocked domain are refused. |
+| FR-14.2 | T-14 | D-01, D-02, D-03 | The system shall show the event as a card in the room with the film poster and title, date, time, venue, links and the number and names of participants. | Must | API test: the room's event list returns all card fields; E2E check of the card. |
+| FR-14.3 | T-14 | D-01, D-02, D-03 | The system shall let room members join an event ("Going") and leave it until it starts. | Must | Use-case tests: join and leave before the start; joining after the start is refused. |
+| FR-14.4 | T-14 | D-01, D-02, D-03 | The system shall let a participant mark that they have a ticket and undo it. For each such event the participant's home screen shows a ticket card (poster, title, date, time, venue, ticket link), ordered by date, until the end of the event's day. | Must | Use-case tests: marking a ticket adds the card to the participant's home data, undoing removes it, and it disappears after the event's day; the card is shown only to that participant. |
+| FR-14.5 | T-14 | D-01, D-02, D-03 | The system shall send each participant a reminder (T-12) on the day before the event. | Should | Job test with a controlled clock: participants get one reminder the day before; others get none. |
+| FR-14.6 | T-14 | D-01, D-02, D-03 | The creator and the room's moderators (T-11) shall be able to change the date, time, venue or links, or cancel the event before it starts; participants are notified (T-12) and ticket cards are updated or removed. | Should | Use-case tests: a change by the creator or a room moderator is accepted, by another member refused; ticket cards show the new data; a cancelled event's cards are removed. |
+| FR-14.7 | T-14 | D-01, D-02, D-03 | A Film Event shall be visible only to the members of its room; for anyone else it does not exist ("not found", FR-02.5). Block and suspension rules (FR-02.6, FR-02.10) apply to its participant list. | Must | Use-case tests: a non-member gets "not found"; a blocked user is hidden from the participant list of the user who blocked them. |
+| FR-14.8 | T-14 | D-01, D-02 | The web and mobile apps shall provide the Film Event screens: creating an event in a room, the event card, joining and leaving, marking a ticket, and the ticket cards on the home screen. | Must | E2E tests on the web and on mobile: create an event, join it, mark a ticket and see the card on the home screen. |
 
 
 #### 2.1.15 T-15 — Content Moderation
@@ -204,8 +266,17 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-15.1 | T-15 | D-01, D-03 | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
-| FR-15.2 | T-15 | D-01, D-03 | The system shall [perform another action] when [actor/condition]. | [Must/Should/Could] | [Expected result or test] |
+| FR-15.1 | T-15 | D-03 | Before user text is stored (chat and private messages, reviews, room names and descriptions, Movie Night and Film Event texts, profile texts), the system shall check it against Turkish and English profanity and spam word lists and spam patterns (such as the same text sent repeatedly). The result is **allow**, **flag** (stored, and added to the moderator queue) or **block** (refused with the reason; nothing is stored). | Must | Unit tests against a labelled set of Turkish and English examples (R-04); API tests: blocked text is refused with a reason code, flagged text is stored and appears in the queue. |
+| FR-15.2 | T-15 | D-01, D-03 | An Admin shall be able to switch the filter to flag-only mode, in which nothing is blocked and every match is flagged instead (R-04 contingency). | Should | Use-case test: in flag-only mode text that was blocked is stored and queued. |
+| FR-15.3 | T-15 | D-03 | The system shall accept links in shared content only with HTTPS and shall block content with a link to a domain on the blocked-domain list. | Must | Unit tests: `http://`, `javascript:` and other schemes and a blocked domain are refused; an `https://` link to another domain is allowed. |
+| FR-15.4 | T-15 | D-03 | When a domain is added to the blocked-domain list, the system shall find already stored content with links to it and add that content to the moderator queue within 5 minutes. | Should | Job test: after a domain is blocked, the next run queues every stored item that links to it. |
+| FR-15.5 | T-15 | D-01, D-03 | The system shall show Moderators and Admins a review queue of open items from filter flags (FR-15.1, FR-15.4) and user reports (FR-02.8). Reports and flags on the same target form one item that shows the content, its author, the reasons, the number of reports and the time; the oldest item comes first and the queue can be filtered by content type. | Must | API tests: a flag and two reports on one review form one item with a report count of 2; the order and the filter work. |
+| FR-15.6 | T-15 | D-01, D-03 | A Moderator or Admin shall be able to close a queue item by dismissing it (the content stays) or by removing the content. Removed content is hidden from everyone except Moderators and Admins; a removed Movie Night or Film Event is cancelled. The author is notified with the reason (T-12). | Must | Use-case tests: after removal the content returns "not found" for users and stays visible to staff; the author gets a notification; a dismissed item leaves the content unchanged. |
+| FR-15.7 | T-15 | D-01, D-03 | From a queue item, a Moderator shall be able to suspend the author with a reason for at most 30 days; a longer or indefinite suspension is done by an Admin (FR-04.4). A Moderator cannot suspend a Moderator or an Admin. The effects are those of FR-02.10, and the suspension is stored by identity. | Must | Use-case tests: a moderator's 7-day suspension applies from the author's next request; 31 days, indefinite and suspending staff are refused. |
+| FR-15.8 | T-15 | D-01, D-03 | The system shall record every decision with the Moderator or Admin who made it, the time and the reason, and shall show the decision history of a user and of a content item to Moderators and Admins. The reporter sees that their report was reviewed, but not the decision details. | Should | API test: after a removal and a suspension, the history lists both with the staff member and the time; the reporter's view shows only "reviewed". |
+| FR-15.9 | T-15 | D-01, D-03 | Moderators and Admins shall be able to add and remove words in the word lists and domains in the blocked-domain list; changes apply to new content immediately. | Should | Use-case test: after adding a word, new text containing it is flagged or blocked. |
+| FR-15.10 | T-15 | D-01, D-03 | Only Moderators and Admins shall be able to use the moderation API and screens; any other caller is refused. The moderation screens exist only in the web application. | Must | Role-matrix test: every moderation route is refused for a guest and a User and allowed for a Moderator and an Admin. |
+| FR-15.11 | T-15 | D-01 | The web application shall provide a moderator queue screen with dismiss, remove and suspend actions, a decision history view, and screens to manage the word lists and the blocked-domain list. | Must | E2E test on the web: a moderator removes a reported review and suspends its author. |
 
 
 **Functional requirement notes:**
@@ -216,21 +287,47 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 <!-- Owner: Emre Yazıcı (collects the NFRs; each member sends the NFRs of their own features) -->
 
-Describe the **quality attributes** and system-wide constraints relevant to the project. Where possible, state measurable conditions and how they will be evaluated; do not invent thresholds that the team has not agreed upon.
+The quality attributes below come from the Project Plan (Section 1.4) and from the agreed authentication design (`docs/superpowers/specs/2026-11-07-identity-auth-design.md`, ADRs 0013–0015). Members add the NFRs of their own features as new rows; thresholds are only those the team has agreed on.
 
 | Requirement ID | Quality attribute | Non-functional requirement (natural language) | Applies to | Verification / measurement |
 |---|---|---|---|---|
-| NFR-01 | Security | The system shall [enforce a specific access or data-protection rule]. | [Whole system / FR-##] | [Security check or test] |
-| NFR-02 | Performance | The system shall [complete an operation within a defined limit under stated conditions]. | [Whole system / FR-##] | [Measured test and target] |
-| NFR-03 | Usability | The system shall [satisfy a specific usability or accessibility criterion]. | [Target user type(s)] | [Usability/accessibility evaluation] |
-| NFR-04 | Reliability | The system shall [handle a defined failure or availability condition]. | [Whole system / FR-##] | [Failure-recovery or reliability test] |
-| NFR-05 | Maintainability | The system shall [meet an additional verifiable quality requirement]. | [Scope] | [Verification method] |
+| NFR-01 | Security | The system shall store passwords only as argon2id hashes (OWASP-recommended parameters) and never store or log a password in plain text. | FR-01.1, FR-01.7, FR-01.12, FR-01.13 | Unit tests of hashing and verification; a test that captures the logs during register, login and reset and finds no password. |
+| NFR-02 | Security | The system shall store refresh, verification, reset and WebSocket tokens only as SHA-256 hashes of 32 random bytes, and shall sign access tokens with a fixed algorithm (HS256) and a secret of at least 32 bytes. | FR-01.4, FR-01.9, FR-01.12 | Token unit tests (unsigned token, wrong algorithm, wrong audience are refused); database check that no token is stored in plain text. |
+| NFR-03 | Security | All access rules (roles, privacy levels, blocks, suspensions and private-room access) shall be checked on the server in one central policy; clients are never trusted to enforce them. | FR-02.1–FR-02.6, FR-02.10, FR-04.1, T-11 | Tests for every role, privacy and block rule (table test of FR-02.4); private-room access tests of T-11. |
+| NFR-04 | Security | No response or response time of the API shall reveal whether an e-mail address has an account (registration, resend verification, forgotten password and login). | FR-01.6, FR-01.7, FR-01.12 | API tests that compare responses for known and unknown e-mail addresses; login with an unknown e-mail still runs a password hash. |
+| NFR-05 | Security | On the web, the refresh token shall be kept only in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie limited to the authentication routes, and the access token only in memory (never in `localStorage`). On mobile, tokens shall be kept only in the device's secure storage. | FR-01.9, FR-01.18 | HTTP test of the cookie attributes and of the response body; review of the web API client; Flutter test of FR-01.18. |
+| NFR-06 | Security | In production, all traffic shall use HTTPS. Requests that use the refresh cookie shall be accepted only from the Solaris origin. | Whole system | Check of the production Caddy configuration; HTTP test that a refresh with a foreign `Origin` is refused. |
+| NFR-07 | Security | The system shall be protected against the OWASP Top 10 (2021). Every measure shall be listed with the threat it answers and the test that proves it in the security register (`docs/security.md`). | Whole system | OWASP checklist review against the register before the final regression. |
+| NFR-08 | Security | Secrets (database URL, JWT secret, SMTP, TMDB and Google credentials) shall not be in the repository or shared with AI tools; the API shall refuse to start when a required secret is missing, and no secret shall have a default value in the code. | Whole system | Configuration unit tests; secret scanning and review of each PR. |
+| NFR-09 | Security | Logs shall never contain passwords, tokens, cookies, e-mail links or the request bodies of authentication routes; internal error details shall be logged but never returned to clients. | Whole system | Log-capture test of NFR-01; HTTP tests that error responses contain only a code and a message. |
+| NFR-10 | Security | The rate limits shall use the client IP address set by the reverse proxy, so a client cannot bypass them by sending a forged address header. | FR-02.9 | Test that a forged `X-Forwarded-For` or `X-Real-IP` header from an untrusted sender is ignored. |
+| NFR-11 | Security | Known-vulnerable dependencies shall be detected by dependency scanning in CI. | Whole system | CI job result on every pull request. |
+| NFR-12 | Privacy | The system shall store only the personal data its features need; client IP addresses are not stored in the database. | Whole system | Review of the database schema. |
+| NFR-13 | Performance | The API shall answer 95% of requests (p95) in under 300 ms. | Whole system | Load test on staging. |
+| NFR-14 | Performance | Recommendations shall be returned in under 1 second. | T-10 | Load test on staging. |
+| NFR-15 | Performance | Chat messages shall be delivered to the other room members in under 500 ms. | T-11 | Load test on staging. |
+| NFR-16 | Performance | Profile photos shall be compressed on the client before they are uploaded. | T-07 | Test that an uploaded photo is smaller than the original. |
+| NFR-17 | Usability | The web and mobile apps shall use the same cinema theme (shared design system). | D-01, D-02 | Review against the design system (WBS-16.5); short usability test with students. |
+| NFR-18 | Usability | The web application shall work on screens from 360 px wide up to desktop. | D-01 | E2E tests at 360 px and desktop widths; Lighthouse. |
+| NFR-19 | Usability | Text and controls shall meet the WCAG AA colour-contrast level. | D-01, D-02 | Lighthouse accessibility audit; contrast check of the design-system colours. |
+| NFR-20 | Portability | Every user-facing feature shall work in desktop and mobile browsers and in the iOS and Android app; admin and moderation screens are web only. | D-01, D-02 | Final regression on the web, Android and iOS (WBS-17.2, WBS-17.3). |
+| NFR-21 | Reliability | Film pages shall keep working from the cached data when TMDB is unavailable. | T-05 | Integration test with TMDB turned off. |
+| NFR-22 | Reliability | When personal recommendations cannot be computed, the system shall show popular films instead. | T-10 | Integration test for a user without ratings. |
+| NFR-23 | Reliability | Chat messages shall be stored before they are delivered, so an accepted message is never lost. | T-11 | Integration test that stops delivery after a message is accepted and finds it stored. |
+| NFR-24 | Maintainability | Every feature shall be developed test-first: its tests are written before the code from the acceptance criteria, and a pull request is merged only when it is reviewed and its tests, Rust lints (clippy) and web lint and type checks pass in CI. | Whole system | GitHub Actions results, branch protection and the quality owner's PR checks. |
+| NFR-25 | Maintainability | The API contract shall be documented as an OpenAPI document generated from the backend code, and the clients shall use types generated from it; CI shall fail when the contract or the types are out of date. | D-03, D-01 | CI job that regenerates the contract and compares it. |
+| NFR-26 | Maintainability | Each backend area shall read and write only its own database schema and reach other areas' data through their services. | D-03, D-04 | Schema-boundary check in CI (`scripts/check-schema-boundaries.sh`). |
 | NFR-27 | Security | The TMDB API key shall be used only by the backend; it shall never be sent to, or built into, the web or mobile app. | T-05, T-06 | Search of the built web bundle and the mobile app for the key; review of the API responses. |
 | NFR-28 | Legal compliance | Film and person pages shall show the TMDB attribution, and the "Where to watch" section shall show the JustWatch attribution, as the terms of use of these services require. | FR-05.3, FR-05.4, FR-05.7 | E2E check of the attributions on web and mobile; review against the TMDB terms of use. |
 | NFR-29 | Resource use | Posters and person photos shall be loaded from TMDB's image service and shall not be stored in Solaris's database or file storage. | T-05, T-06 | Review of the database schema and of Supabase Storage; image addresses on the pages point to TMDB's image service. |
 
 **Non-functional requirement notes / assumptions:**
-[Define ambiguous terms, supported environments, external constraints, and any conditions under which requirements must hold.]
+
+- **p95:** the response time that 95% of the requests in a load test stay under. The load-test conditions (number of simulated users, request mix) are set in the test strategy (WBS-17.1) and run on staging, not on developer machines.
+- **Supported environments:** current versions of common desktop and mobile browsers, and the Android and iOS test devices used for the demo; the exact list is set in the test strategy (WBS-17.1).
+- **Rate limits (FR-02.9, NFR-10):** login 10 per minute per IP address; failed logins 5 per 15 minutes per e-mail address; registration 5 per hour per IP address; forgotten-password and resend-verification requests 3 per hour per e-mail address and 10 per hour per IP address (over the limit the answer is the same and no e-mail is sent); token refresh and Google login 30 per minute per IP address; password change 5 per 15 minutes per user; username change 5 per day per user. Limits are counted in memory on a single API instance.
+- **Production environment:** one cloud VM running Docker Compose with Caddy (HTTPS); PostgreSQL and Storage on Supabase free tier (Project Plan, Section 1.1). E-mails are sent over SMTP; until the project has a domain, staging uses a project mail account.
+- **Security register:** `docs/security.md` maps every security NFR to OWASP Top 10 categories, the place where it is enforced and its test; it is the input of the OWASP checklist review (NFR-07) and of the final presentation.
 
 ---
 
@@ -244,12 +341,18 @@ List every relevant **user profile or external actor** of the software.
 
 | User type ID | User type / actor | Description and responsibilities | Goals / typical actions | Related requirement ID(s) |
 |---|---|---|---|---|
-| UT-01 | [User type 1] | [Who this user is and their role] | [Actions/goals] | [FR-##] |
-| UT-02 | [User type 2] | [Who this user is and their role] | [Actions/goals] | [FR-##] |
-| UT-03 | [External system or additional role, if applicable] | [How it interacts with the software] | [Actions/goals] | [FR-##] |
+| UT-01 | Registered user | A film enthusiast, student or member of a friend group with a Solaris account. Can be the owner or a moderator of the chat rooms they create or are appointed to | Log, rate and review films, build their cinema profile, find film twins, chat, plan Movie Nights and Film Events | FR-01.x, FR-02.x, FR-05.x–FR-14.x |
+| UT-02 | Verified user | A registered user with a blue tick: a film club, independent cinema, festival or critic | Everything a registered user does, plus opening public chat rooms | FR-03.x, FR-11.x |
+| UT-03 | Moderator | A user with the platform Moderator role | Review reported content in the moderator queue, remove content, suspend users | FR-02.x, FR-15.x |
+| UT-04 | Admin | A user with the platform Admin role | Manage users and roles, suspend users, review verification applications, revoke blue ticks, view platform statistics | FR-03.x, FR-04.x |
+| UT-05 | TMDB API | External film data service | Supplies films, people, credits, release dates and watch providers | FR-05.x, FR-06.x |
+| UT-06 | Google sign-in | External identity provider | Authenticates users who choose to sign in with Google | FR-01.x |
 
 **Access or role distinctions:**
-[Explain differences in permissions, knowledge, frequency of use, or other role-specific needs, if relevant.]
+- User, Moderator and Admin are the platform roles (T-02). A verified user is a registered user with a blue tick, not a separate role.
+- Room owner and room moderator are roles inside a single chat room, held by registered users.
+- Admin and moderation screens are available on the web app only. Every other feature is available on web and mobile.
+- Profile privacy levels (public, matches only, private) and blocking limit what other users can see.
 
 ### 3.2 User Scenarios
 
@@ -261,48 +364,78 @@ Write a **short narrative for each scenario** above. Describe the persona's situ
 
 | Persona ID | Persona name | User type ID | Short description |
 |---|---|---|---|
-| P-01 | [Persona name] | UT-01 | [Background and goals] |
-| P-02 | [Persona name] | UT-02 | [Background and goals] |
+| P-01 | Deniz | UT-01 | A university student who watches three or four films a week, logs every film and wants to meet people with a similar taste. Uses the mobile app most of the time. |
+| P-02 | Kadraj Film Club | UT-02 | A student film club that organizes screenings and festival visits. A club officer manages the account and wants a public room for the club's audience. |
+| P-03 | Can | UT-03 | A volunteer moderator who checks the moderator queue a few times a day on the web app. |
+| P-04 | Ece | UT-04 | The platform administrator, who manages users and reviews blue tick applications in the web admin panel. |
 
-
-#### SC-01.1 — [Scenario title] (T-01 Authentication)
-
-<!-- Owner: Emre Yazıcı -->
-
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-01.1, [FR-##]
-
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
-
-
-#### SC-02.1 — [Scenario title] (T-02 Authorization & Security)
+#### SC-01.1 — Ada joins Solaris and signs in on her phone (T-01 Authentication)
 
 <!-- Owner: Emre Yazıcı -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-02.1, [FR-##]
+**Persona:** P-01 — Ada Yılmaz
+**Related requirements:** FR-01.1, FR-01.2, FR-01.3, FR-01.4, FR-01.7, FR-01.8, FR-01.9, FR-01.17, FR-01.18
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Ada hears about Solaris from her classmates and wants her own cinema there. On her laptop she opens the web app, chooses **Sign up** and enters her Gmail address, the username `ada_watches` and the password `ada12345`. The system rejects the password, explains that it is too easy to guess and suggests a longer phrase, so she types a passphrase instead. The system tells her to check her inbox. On her phone she opens the e-mail and taps the link; the page confirms that her address is verified. Back on the laptop she logs in with her e-mail and password and lands in her empty cinema lobby. A few days later she installs the mobile app and taps **Continue with Google** with the same Gmail account. The system sees that this e-mail address already belongs to her verified account, links her Google account to it and opens the same cinema, not a second account. The next morning the app opens without asking her to log in again. The scenario ends with Ada logged in on both devices with one account.
 
 
-#### SC-03.1 — [Scenario title] (T-03 Verified Accounts)
+#### SC-01.2 — Ada gets her account back after losing her phone (T-01 Authentication)
+
+<!-- Owner: Emre Yazıcı -->
+
+**Persona:** P-01 — Ada Yılmaz
+**Related requirements:** FR-01.11, FR-01.12, FR-02.9
+
+Ada loses her phone on the bus; the Solaris app on it is still logged in. On a library computer she tries to log in, but she cannot remember her password. After a few wrong attempts the system asks her to wait a little before trying again. She chooses **Forgot password** and enters her e-mail address; the system answers that a link has been sent if the address has an account. She opens the e-mail, follows the link within half an hour and sets a new password. The system ends all of her sessions, so the lost phone is logged out on its next request, and sends her a "your password was changed" e-mail. Ada logs in with the new password; at the end of the library session she uses **Log out**, so the shared computer is not left logged in.
+
+
+#### SC-02.1 — Ada keeps her diary for her matches and blocks a stranger (T-02 Authorization & Security)
+
+<!-- Owner: Emre Yazıcı -->
+
+**Persona:** P-01 — Ada Yılmaz
+**Related requirements:** FR-02.3, FR-02.4, FR-02.5, FR-02.6, FR-02.7, FR-02.11
+
+Ada is happy for everyone to visit her cinema lobby, but she wants only the people she matched with to read her watch diary. In the privacy settings she leaves her profile **public** and sets her diary to **matches only**. A stranger who has not matched with her now sees her lobby and her reviews but not her diary; for him the diary does not exist. A week later a user starts sending her room invitations and replying to her reviews with insulting comments. Ada opens his profile and chooses **Block**. The system does not tell him anything, but from then on her profile answers him as "not found", her reviews and messages disappear from everything he sees, and he can no longer invite or message her; his messages also disappear from what Ada sees. Ada's blocked-users list in the settings shows him, so she can unblock him later if she wants. The scenario ends with Ada no longer seeing or being reached by that user.
+
+
+#### SC-02.2 — Ada reports a spam review (T-02 Authorization & Security)
+
+<!-- Owner: Emre Yazıcı -->
+
+**Persona:** P-01 — Ada Yılmaz
+**Related requirements:** FR-02.8, FR-02.11
+
+While reading the reviews of a new release, Ada finds a "review" that only advertises a betting site with a link. She opens the review's menu and chooses **Report**, picks spam as the reason and adds a short comment. The system confirms that the report was received and adds it to the moderator review queue (T-15); the author of the review does not learn who reported it. A moderator later removes the review in the moderation queue. The scenario ends when Ada's report has reached the moderators.
+
+
+#### SC-03.1 — A film club gets the blue tick (T-03 Verified Accounts)
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-03.1, [FR-##]
+**Persona:** P-02 — Kadraj Film Club
+**Related requirements:** FR-03.1, FR-03.2, FR-03.3, FR-03.4, FR-03.6
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+The Kadraj Film Club wants to open a public room where anyone can join its screening discussions, but only verified users can open public rooms. The club officer opens the verification form in the web app, chooses "film club" as the account type, describes the club and adds a link to the club's website. The system saves the application as pending and shows its status in the account settings. Ece (P-04) reviews the application in the admin panel and approves it. The next time the club officer opens the app, the application shows "approved", and a blue tick appears next to the club's name on its profile and in chat rooms. The scenario ends when the club creates its first public room.
 
-
-#### SC-04.1 — [Scenario title] (T-04 Admin Panel)
+#### SC-04.1 — Selin suspends an abusive account and appoints a moderator (T-04 Admin Panel)
 
 <!-- Owner: Emre Yazıcı -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-04.1, [FR-##]
+**Persona:** P-02 — Selin Aksoy
+**Related requirements:** FR-04.1, FR-04.2, FR-04.3, FR-04.4, FR-04.5, FR-02.10
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Selin is one of the Solaris admins. The moderators tell her that one account keeps posting spam in several rooms even after its messages were removed. On her laptop she opens the admin panel, which only admins can open, searches for the username and opens the account's page. She suspends the account for seven days with the reason "repeated spam". From that moment the account's requests are refused with "account suspended", its open chat connections are closed and its content is hidden from other users. In the same session the team has decided that Cem, an active and fair member, should help with moderation. Selin finds Cem's account and changes his role from User to Moderator; on his next request Cem can open the moderator queue. Both actions now appear in the history of the two accounts with Selin's name and the time. The scenario ends with the spammer suspended and a new moderator in place.
+
+
+#### SC-04.2 — Selin reviews blue tick applications and checks the statistics (T-04 Admin Panel)
+
+<!-- Owner: Emre Yazıcı -->
+
+**Persona:** P-02 — Selin Aksoy
+**Related requirements:** FR-04.1, FR-04.6, FR-04.7
+
+Before the weekly team meeting, Selin opens the verification requests page of the admin panel. An independent cinema has applied for a blue tick with a link to its website; she checks the details and approves it, and the blue tick appears on the cinema's profile. A second application comes from a personal account that gives no reason, so she rejects it. Then she opens the statistics page and notes the number of users, logged films, reviews, rooms, Movie Nights, Film Events and reports for the meeting. The scenario ends when the pending applications are handled and Selin has the numbers.
 
 
 #### SC-05.1 — Ada finds a film and where to watch it (T-05 Film Database & Where to Watch)
@@ -345,25 +478,23 @@ Ada likes horror films and wants to know which ones are coming to cinemas in Tur
 [At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
 
 
-#### SC-09.1 — [Scenario title] (T-09 Taste Matching)
+#### SC-09.1 — Finding a film twin (T-09 Taste Matching)
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-09.1, [FR-##]
+**Persona:** P-01 — Deniz
+**Related requirements:** FR-09.1, FR-09.2, FR-09.3, FR-09.4, FR-09.5
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Deniz has rated about forty films and wants to find someone with a similar taste to talk about films with. Deniz opens the "Find your film twin" screen in the mobile app. The system lists the users with the highest similarity scores, each with the score. Deniz opens the first suggestion and sees the films they both put among their favorites, and a list of films the other user loved that Deniz has not seen yet. Deniz sends a match request. The other user approves it, and both users now see each other as a match. The scenario ends when Deniz sends the first private message to the new match.
 
-
-#### SC-10.1 — [Scenario title] (T-10 Recommendations)
+#### SC-10.1 — Picking a film for the evening (T-10 Recommendations)
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-10.1, [FR-##]
+**Persona:** P-01 — Deniz
+**Related requirements:** FR-10.1, FR-10.2, FR-10.4
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
-
+On a Friday evening, Deniz wants to pick a film to watch. Deniz opens the "For you" shelf in the web app. The system lists films Deniz has not watched, ranked by how much Deniz is predicted to like them, based on Deniz's ratings and the ratings of users with a similar taste. Deniz opens one of the films and scrolls to "People who liked this also liked", which shows related films. Deniz adds one of them to the watchlist. The scenario ends when Deniz chooses a film from the shelf for the evening.
 
 #### SC-11.1 — [Scenario title] (T-11 Chat Rooms & Private Messages)
 
@@ -385,34 +516,34 @@ Ada likes horror films and wants to know which ones are coming to cinemas in Tur
 [At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
 
 
-#### SC-13.1 — [Scenario title] (T-13 Movie Nights)
+#### SC-13.1 — Ada's film club picks a film for Friday night (T-13 Movie Nights)
 
 <!-- Owner: Ali Eren Çiftçi -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-13.1, [FR-##]
+**Persona:** P-01 — Ada Yılmaz
+**Related requirements:** FR-13.1, FR-13.3, FR-13.4, FR-13.5, FR-13.6, FR-13.7, FR-13.8, FR-13.9, FR-13.12, FR-13.13
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
-
-
-#### SC-14.1 — [Scenario title] (T-14 Film Events)
-
-<!-- Owner: Ali Eren Çiftçi -->
-
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-14.1, [FR-##]
-
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Ada is in a private room called "Friday Film Club" with eight classmates. On Tuesday she wants to plan a film for Friday at 21:00, but the group always argues about what to watch. In the room she chooses **New Movie Night**, sets the start to Friday 21:00 and the voting deadline to Thursday 23:00. The system posts a Movie Night card in the room, notifies the members and fills the candidate list with films the group is likely to enjoy together. Five classmates join; one of them adds a Turkish film that is not in the list. On her phone Ada swipes through the cards: right for the two films she wants, left for the rest. On Thursday morning the card shows that six of seven participants have voted; the last one gets a reminder and votes. Voting closes early, the system picks the film with the most "yes" votes, and the card now shows the film, a countdown to Friday 21:00 and the platforms where it can be watched. On Friday at 21:00 everyone gets a "starting now" notification, starts the film on their own platform and chats in the room while watching. The scenario ends when the film is over and the night moves to the room's history.
 
 
-#### SC-15.1 — [Scenario title] (T-15 Content Moderation)
+#### SC-14.1 — Ada and her friends go to a festival screening (T-14 Film Events)
 
 <!-- Owner: Ali Eren Çiftçi -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-15.1, [FR-##]
+**Persona:** P-01 — Ada Yılmaz
+**Related requirements:** FR-14.1, FR-14.2, FR-14.3, FR-14.4, FR-14.5, FR-14.8, FR-15.3
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+A film festival in İstanbul announces a screening of a film Ada has been waiting for. She wants to go with people from her "Friday Film Club" room. In the room she chooses **New Film Event**, picks the film from the film database and enters the date, the time, the cinema's name and address, the festival page and the ticket page. She first pastes the ticket page with `http://`; the system asks for a secure (HTTPS) link, so she copies the right address. The room now shows an event card with the poster, the details and the links. Three friends tap **Going**. Ada buys her ticket on the festival site and marks **I have a ticket** in Solaris; a ticket card appears at the top of her home screen. The day before the screening every participant gets a reminder. On the day, Ada opens the app on the way, sees the time and the address on the ticket card and opens the ticket page from it. The scenario ends when the screening day is over and the ticket card disappears from her home screen.
+
+
+#### SC-15.1 — Cem clears the moderator queue (T-15 Content Moderation)
+
+<!-- Owner: Ali Eren Çiftçi -->
+
+**Persona:** P-03 — Cem Demir (proposed: Solaris moderator, UT-04)
+**Related requirements:** FR-02.8, FR-15.1, FR-15.3, FR-15.5, FR-15.6, FR-15.7, FR-15.8, FR-15.9, FR-15.11
+
+Cem became a moderator last week (SC-04.1). On Sunday evening he opens the moderator queue on his laptop. At the top is the betting-site "review" that Ada and two other users reported (SC-02.2); the item shows the text, the author, the three reports and the reasons. Cem removes the review with the reason "spam". The author's account has no history, so Cem suspends it for seven days from the same item; from its next request the account is refused, and its other content is hidden. The next item was flagged by the filter: a message in a room contains a word from the Turkish list, but in this sentence it is used harmlessly, so Cem dismisses the item and the message stays. Cem then notices that several flagged messages link to the same phishing domain; he adds the domain to the blocked-domain list, and within a few minutes the older messages with that link are in the queue as well. Every decision appears in the decision history with his name and the time, and Ada sees that her report was reviewed. The scenario ends when the queue is empty.
 
 
 #### User Stories Linked to the Project Plan
@@ -426,9 +557,12 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-01.1 | SC-01.1 | WBS-1.1 | As a [user type], [I want to ... so that ...]. | [FR-01.#] |
-| US-01.2 | SC-01.1 | WBS-1.2 | As a [user type], [I want to ... so that ...]. | [FR-01.#] |
-| US-01.3 | SC-01.1 | WBS-1.3 | As a [user type], [I want to ... so that ...]. | [FR-01.#] |
+| US-01.1 | SC-01.1 | WBS-1.1 | As a guest, I want to create an account with my e-mail address and verify it, so that my cinema belongs only to me and nobody else can sign up with my address. | FR-01.1, FR-01.2, FR-01.3, FR-01.4, FR-01.5, FR-01.6 |
+| US-01.2 | SC-01.1 | WBS-1.1 | As a user, I want to sign up and log in with my Google account, so that I do not need another password. | FR-01.8, FR-01.15 |
+| US-01.3 | SC-01.1 | WBS-1.1 | As a user, I want to stay logged in on my devices without logging in every day, so that using Solaris is quick, while a stolen token stops working soon. | FR-01.7, FR-01.9, FR-01.10 |
+| US-01.4 | SC-01.2 | WBS-1.1 | As a user who forgot their password or lost a device, I want to reset my password by e-mail and end my sessions, so that I get my account back and nobody else stays logged in. | FR-01.11, FR-01.12, FR-01.13 |
+| US-01.5 | SC-01.1 | WBS-1.2 | As a web user, I want clear sign-up, login, verification and password-reset pages that tell me what went wrong, so that I can get into my account without help. | FR-01.14, FR-01.16, FR-01.17 |
+| US-01.6 | SC-01.1 | WBS-1.3 | As a mobile user, I want the same screens in the app and to stay logged in after restarting it, with my tokens kept in the phone's secure storage, so that the app is convenient and my account stays safe. | FR-01.17, FR-01.18 |
 
 ##### T-02 — Authorization & Security
 
@@ -436,9 +570,11 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-02.1 | SC-02.1 | WBS-2.1 | As a [user type], [I want to ... so that ...]. | [FR-02.#] |
-| US-02.2 | SC-02.1 | WBS-2.2 | As a [user type], [I want to ... so that ...]. | [FR-02.#] |
-| US-02.3 | SC-02.1 | WBS-2.3 | As a [user type], [I want to ... so that ...]. | [FR-02.#] |
+| US-02.1 | SC-02.1 | WBS-2.1 | As a user, I want my privacy levels and blocks to be enforced by the server everywhere on the platform, so that hidden content cannot be reached through any screen or through the API. | FR-02.1, FR-02.2, FR-02.3, FR-02.4, FR-02.5, FR-02.6, FR-02.7, FR-02.10 |
+| US-02.2 | SC-02.2 | WBS-2.1 | As a user, I want to report a user or a content item, so that moderators can remove spam and abuse. | FR-02.8 |
+| US-02.3 | SC-01.2 | WBS-2.1 | As a user, I want repeated login attempts on my account to be slowed down, so that nobody can guess my password by trying many passwords. | FR-02.9 |
+| US-02.4 | SC-02.1, SC-02.2 | WBS-2.2 | As a web user, I want a privacy settings page and block and report actions where I meet other users, so that I control who sees me without searching for these options. | FR-02.11 |
+| US-02.5 | SC-02.1, SC-02.2 | WBS-2.3 | As a mobile user, I want the same privacy, block and report actions in the app, so that I can protect myself wherever I use Solaris. | FR-02.11 |
 
 ##### T-03 — Verified Accounts
 
@@ -446,9 +582,9 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-03.1 | SC-03.1 | WBS-3.1 | As a [user type], [I want to ... so that ...]. | [FR-03.#] |
-| US-03.2 | SC-03.1 | WBS-3.2 | As a [user type], [I want to ... so that ...]. | [FR-03.#] |
-| US-03.3 | SC-03.1 | WBS-3.3 | As a [user type], [I want to ... so that ...]. | [FR-03.#] |
+| US-03.1 | SC-03.1 | WBS-3.1 | As an admin, I want to approve, reject and revoke verification applications so that only real film organizations and critics carry the blue tick. | FR-03.3, FR-03.5, FR-03.6 |
+| US-03.2 | SC-03.1 | WBS-3.2 | As a film club, I want to apply for a blue tick and follow my application in the web app so that I can open a public room for my audience. | FR-03.1, FR-03.2, FR-03.4 |
+| US-03.3 | SC-03.1 | WBS-3.3 | As a critic using the mobile app, I want to apply for a blue tick and see the blue tick on verified accounts so that users can recognize official accounts. | FR-03.1, FR-03.4 |
 
 ##### T-04 — Admin Panel
 
@@ -456,8 +592,10 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-04.1 | SC-04.1 | WBS-4.1 | As a [user type], [I want to ... so that ...]. | [FR-04.#] |
-| US-04.2 | SC-04.1 | WBS-4.2 | As a [user type], [I want to ... so that ...]. | [FR-04.#] |
+| US-04.1 | SC-04.1 | WBS-4.1 | As an admin, I want to suspend an abusive user directly, with a reason and an optional end date, so that they lose access at once without waiting for a moderator. | FR-04.1, FR-04.4, FR-04.5 |
+| US-04.2 | SC-04.1 | WBS-4.1 | As an admin, I want to find a user and change their role, so that trusted members can help with moderation and staff who leave lose their rights. | FR-04.2, FR-04.3, FR-04.5 |
+| US-04.3 | SC-04.2 | WBS-4.1 | As an admin, I want platform statistics, so that the team can see how Solaris is used. | FR-04.7 |
+| US-04.4 | SC-04.1, SC-04.2 | WBS-4.2 | As an admin, I want web screens for users, roles, suspensions, verification requests and statistics in one place, so that I can manage the platform from my browser. | FR-04.2, FR-04.3, FR-04.4, FR-04.5, FR-04.6, FR-04.7, FR-04.8 |
 
 ##### T-05 — Film Database & Where to Watch
 
@@ -506,9 +644,9 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-09.1 | SC-09.1 | WBS-9.1 | As a [user type], [I want to ... so that ...]. | [FR-09.#] |
-| US-09.2 | SC-09.1 | WBS-9.2 | As a [user type], [I want to ... so that ...]. | [FR-09.#] |
-| US-09.3 | SC-09.1 | WBS-9.3 | As a [user type], [I want to ... so that ...]. | [FR-09.#] |
+| US-09.1 | SC-09.1 | WBS-9.1 | As a registered user, I want the system to calculate how similar my film taste is to other users' taste so that my match suggestions are meaningful. | FR-09.1, FR-09.4, FR-09.5, FR-09.6 |
+| US-09.2 | SC-09.1 | WBS-9.2 | As a registered user, I want to see my film twins with our shared favorites and send a match request in the web app so that I can meet people with a similar taste. | FR-09.2, FR-09.3, FR-09.4 |
+| US-09.3 | SC-09.1 | WBS-9.3 | As a registered user, I want to see my film twins and approve match requests in the mobile app so that I can match with people wherever I am. | FR-09.2, FR-09.3, FR-09.4 |
 
 ##### T-10 — Recommendations
 
@@ -516,9 +654,10 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-10.1 | SC-10.1 | WBS-10.1 | As a [user type], [I want to ... so that ...]. | [FR-10.#] |
-| US-10.2 | SC-10.1 | WBS-10.2 | As a [user type], [I want to ... so that ...]. | [FR-10.#] |
-| US-10.3 | SC-10.1 | WBS-10.3 | As a [user type], [I want to ... so that ...]. | [FR-10.#] |
+| US-10.1 | SC-10.1 | WBS-10.1 | As a registered user, I want recommendations based on my ratings and on users with a similar taste so that I find films I am likely to enjoy. | FR-10.1, FR-10.2, FR-10.4 |
+| US-10.2 | SC-10.1 | WBS-10.2 | As a registered user, I want a "For you" shelf and an "also liked" list on film pages in the web app so that I can choose my next film quickly. | FR-10.1, FR-10.2 |
+| US-10.3 | SC-10.1 | WBS-10.3 | As a registered user, I want the same recommendations in the mobile app so that I can choose a film on my phone. | FR-10.1, FR-10.2 |
+| US-10.4 | SC-13.1 | WBS-10.1 | As a Movie Night participant, I want candidate films that suit the whole group so that we can agree on a film quickly. | FR-10.3 |
 
 ##### T-11 — Chat Rooms & Private Messages
 
@@ -546,9 +685,14 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-13.1 | SC-13.1 | WBS-13.1 | As a [user type], [I want to ... so that ...]. | [FR-13.#] |
-| US-13.2 | SC-13.1 | WBS-13.2 | As a [user type], [I want to ... so that ...]. | [FR-13.#] |
-| US-13.3 | SC-13.1 | WBS-13.3 | As a [user type], [I want to ... so that ...]. | [FR-13.#] |
+| US-13.1 | SC-13.1 | WBS-13.1 | As a room member, I want to plan a Movie Night in the room with a start time and a voting deadline, so that my friends and I can watch a film together online. | FR-13.1, FR-13.3, FR-13.10, FR-13.11 |
+| US-13.2 | — | WBS-13.1 | As a user, I want to plan a Movie Night with a match from our private conversation, so that the two of us can watch a film together. | FR-13.2, FR-13.11 |
+| US-13.3 | SC-13.1 | WBS-13.1 | As a participant, I want film suggestions that suit the whole group and the option to add my own, so that we do not start from an empty list. | FR-13.4 |
+| US-13.4 | SC-13.1 | WBS-13.1 | As a participant, I want to vote yes or no on each candidate and get a winner by a clear rule, so that the group decides fairly and quickly. | FR-13.5, FR-13.6, FR-13.7, FR-13.12 |
+| US-13.5 | SC-13.1 | WBS-13.1 | As a participant, I want a countdown, a "starting now" notification and the platforms where the film is available, so that we all start the film at the same time. | FR-13.8, FR-13.9, FR-13.12 |
+| US-13.6 | SC-13.1 | WBS-13.2 | As a web user, I want candidate cards I can swipe or click, a countdown and the night card in the room, so that I can take part from my browser. | FR-13.13 |
+| US-13.7 | SC-13.1 | WBS-13.3 | As a mobile user, I want the same Movie Night flow with swipe gestures in the app, so that I can vote and join from my phone. | FR-13.13 |
+
 
 ##### T-14 — Film Events
 
@@ -556,9 +700,12 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-14.1 | SC-14.1 | WBS-14.1 | As a [user type], [I want to ... so that ...]. | [FR-14.#] |
-| US-14.2 | SC-14.1 | WBS-14.2 | As a [user type], [I want to ... so that ...]. | [FR-14.#] |
-| US-14.3 | SC-14.1 | WBS-14.3 | As a [user type], [I want to ... so that ...]. | [FR-14.#] |
+| US-14.1 | SC-14.1 | WBS-14.1 | As a room member, I want to create a Film Event for a screening with its date, time, venue and festival and ticket links, so that people in my room can join me at the cinema. | FR-14.1, FR-14.2, FR-14.6, FR-14.7 |
+| US-14.2 | SC-14.1 | WBS-14.1 | As a room member, I want to say that I am going and that I have a ticket, so that the group knows who is coming. | FR-14.3, FR-14.4 |
+| US-14.3 | SC-14.1 | WBS-14.1 | As a participant, I want a ticket card on my home screen and a reminder the day before, so that I do not forget the screening and find its details quickly. | FR-14.4, FR-14.5 |
+| US-14.4 | SC-14.1 | WBS-14.2 | As a web user, I want the event card in the room and the ticket cards on my home page, so that I can plan and check events in my browser. | FR-14.8 |
+| US-14.5 | SC-14.1 | WBS-14.3 | As a mobile user, I want the same event and ticket cards in the app, so that I have the details with me on the way to the cinema. | FR-14.8 |
+
 
 ##### T-15 — Content Moderation
 
@@ -566,8 +713,12 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-15.1 | SC-15.1 | WBS-15.1 | As a [user type], [I want to ... so that ...]. | [FR-15.#] |
-| US-15.2 | SC-15.1 | WBS-15.2 | As a [user type], [I want to ... so that ...]. | [FR-15.#] |
+| US-15.1 | SC-15.1 | WBS-15.1 | As a user, I want profanity, spam and harmful links to be stopped before they reach me, so that rooms and reviews stay pleasant and safe. | FR-15.1, FR-15.3 |
+| US-15.2 | SC-15.1 | WBS-15.1 | As a moderator, I want one queue with the reports and the filter's flags, grouped by content, so that I can handle each case once and the oldest first. | FR-15.4, FR-15.5, FR-15.10 |
+| US-15.3 | SC-15.1 | WBS-15.1 | As a moderator, I want to remove content, dismiss false alarms and suspend authors for a limited time, with every decision recorded, so that I can act quickly and the team can check my decisions. | FR-15.6, FR-15.7, FR-15.8 |
+| US-15.4 | SC-15.1 | WBS-15.1 | As a moderator or admin, I want to edit the word lists and blocked domains and to switch the filter to flag-only mode, so that we can correct it when it misjudges Turkish text. | FR-15.2, FR-15.9 |
+| US-15.5 | SC-15.1 | WBS-15.2 | As a moderator, I want web screens for the queue, the decision history and the lists, so that I can moderate from my browser. | FR-15.11 |
+
 
 ##### T-16 — Setup, Infrastructure & Release
 
@@ -618,21 +769,60 @@ Include **one diagram for the entire system** and **additional diagrams for each
 
 ```mermaid
 flowchart LR
-    Actor1["User type 1"]
-    Actor2["User type 2"]
+    U["UT-01 Registered user"]
+    V["UT-02 Verified user"]
+    Mod["UT-03 Moderator"]
+    Adm["UT-04 Admin"]
 
     subgraph System["Solaris / system boundary"]
-        UC01(["UC-01.1: Feature 1"])
-        UC02(["UC-02.1: Feature 2"])
+        UC01(["UC-01.1: Register and log in"])
+        UC02(["UC-02.1: Manage privacy, block and report"])
+        UC03(["UC-03.1: Apply for a verified account"])
+        UC04(["UC-04.1: Manage users and verification requests"])
+        UC05(["UC-05.1: Browse and search films"])
+        UC06(["UC-06.1: Follow upcoming releases"])
+        UC07(["UC-07.1: Build and visit cinema profiles"])
+        UC08(["UC-08.1: Log and review a film"])
+        UC09(["UC-09.1: Find a film twin"])
+        UC10(["UC-10.1: Get film recommendations"])
+        UC11(["UC-11.1: Chat in rooms and private messages"])
+        UC12(["UC-12.1: Receive notifications"])
+        UC13(["UC-13.1: Plan a Movie Night"])
+        UC14(["UC-14.1: Plan a Film Event"])
+        UC15(["UC-15.1: Review reported content"])
     end
 
-    Actor1 --> UC01
-    Actor2 --> UC02
+    TMDB["UT-05 TMDB API"]
+    G["UT-06 Google sign-in"]
+
+    V -->|is a| U
+    U --> UC01
+    U --> UC02
+    U --> UC03
+    U --> UC05
+    U --> UC06
+    U --> UC07
+    U --> UC08
+    U --> UC09
+    U --> UC10
+    U --> UC11
+    U --> UC12
+    U --> UC13
+    U --> UC14
+    V --> UC11
+    Mod --> UC15
+    Adm --> UC04
+    Adm --> UC15
+    UC01 --- G
+    UC05 --- TMDB
+    UC06 --- TMDB
 ```
 
 **Whole-system diagram notes:**
-[Explain the actors, major use cases, and any include/extend relationships, if they exist. Verify that every planned feature is represented.]
-
+- Every Project Plan feature task (T-01 to T-15) has one main use case in the diagram. The detailed use cases are in Section 3.4, and the feature diagrams in Sections 3.3.2–3.3.16 show their supporting use cases.
+- A verified user is a registered user with a blue tick ("is a"). The extra link from the verified user to UC-11.1 stands for opening public chat rooms.
+- The admin can also suspend users from the moderation queue, so the admin is linked to UC-15.1 as well as UC-04.1.
+- TMDB and Google sign-in are external systems. They take part in a use case but never start one.
 
 #### 3.3.2 Functionality-Specific Use Case Diagram — T-01 Authentication
 
@@ -640,19 +830,44 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    Guest["UT-01 Guest"]
+    User["UT-02 Registered user"]
+    Google["UT-06 Google Sign-In<br/>(external system)"]
+    Mail["UT-07 E-mail service<br/>(external system)"]
 
     subgraph System["Authentication / system boundary"]
-        UC1(["UC-01.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC011(["UC-01.1: Register and verify an account"])
+        UC012(["UC-01.2: Log in"])
+        UC013(["UC-01.3: Reset a forgotten password"])
+        UC014(["UC-01.4: Stay logged in and log out"])
+        UC015(["UC-01.5: Manage sign-in settings"])
+        GoogleIn(["Continue with Google"])
+        Passkey(["Log in with a passkey (Could)"])
+        SendMail(["Send account e-mail"])
+        Limit(["Apply rate limits"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    Guest --> UC011
+    Guest --> UC012
+    Guest --> UC013
+    User --> UC014
+    User --> UC015
+
+    GoogleIn -.->|«extend»| UC011
+    GoogleIn -.->|«extend»| UC012
+    Passkey -.->|«extend»| UC012
+    UC011 -.->|«include»| SendMail
+    UC013 -.->|«include»| SendMail
+    UC011 -.->|«include»| Limit
+    UC012 -.->|«include»| Limit
+    UC013 -.->|«include»| Limit
+
+    GoogleIn --- Google
+    SendMail --- Mail
 ```
 
-**Functionality covered:** T-01 / FR-01.1 / UC-01.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
+**Functionality covered:** T-01 / FR-01.1–FR-01.18 / UC-01.1–UC-01.5
+**Diagram notes:** A guest registers (UC-01.1), logs in (UC-01.2) or resets a forgotten password (UC-01.3); after logging in, the guest becomes a registered user, whose session is kept and ended in UC-01.4 and whose password, username, Google link and passkeys are managed in UC-01.5. "Continue with Google" extends both registration and login, because one Google sign-in either creates or opens an account; passkey login is an optional extension (FR-01.16, Could). Registration and password reset always send an e-mail through the e-mail service, and every public authentication step applies the rate limits of FR-02.9 (T-02).
 
 
 #### 3.3.3 Functionality-Specific Use Case Diagram — T-02 Authorization & Security
@@ -661,19 +876,34 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    Guest["UT-01 Guest"]
+    User["UT-02 Registered user"]
+    Mod["UT-04 Moderator"]
 
     subgraph System["Authorization & Security / system boundary"]
-        UC1(["UC-02.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC021(["UC-02.1: Set privacy levels"])
+        UC022(["UC-02.2: View another user's content"])
+        UC023(["UC-02.3: Block or unblock a user"])
+        UC024(["UC-02.4: Report a user or content"])
+        Check(["Check access rules<br/>(role, privacy, block, suspension)"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    Queue(["Review the moderation queue<br/>(T-15)"])
+
+    User --> UC021
+    User --> UC022
+    Guest --> UC022
+    User --> UC023
+    User --> UC024
+    Mod --> UC022
+    Mod --> Queue
+
+    UC022 -.->|«include»| Check
+    UC024 -.->|adds a report to| Queue
 ```
 
-**Functionality covered:** T-02 / FR-02.1 / UC-02.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
+**Functionality covered:** T-02 / FR-02.1–FR-02.11 / UC-02.1–UC-02.4
+**Diagram notes:** A registered user sets privacy levels (UC-02.1), blocks or unblocks other users (UC-02.3) and reports users or content (UC-02.4). Whenever anyone (a guest, a user or a moderator) views another user's content (UC-02.2), the system includes the central access check, which applies roles, privacy levels, blocks and suspensions; the same check is used by every feature that shows other users' data (T-07, T-08, T-09, T-11, T-13, T-14). A report is added to the moderation queue, which belongs to Content Moderation (T-15) and is outside this boundary. Rate limiting (FR-02.9) is shown in the T-01 diagram, where it applies.
 
 
 #### 3.3.4 Functionality-Specific Use Case Diagram — T-03 Verified Accounts
@@ -682,20 +912,29 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-01 Registered user"]
+    V["UT-02 Verified user"]
+    Adm["UT-04 Admin"]
 
     subgraph System["Verified Accounts / system boundary"]
-        UC1(["UC-03.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC1(["UC-03.1: Apply for a verified account"])
+        Status(["View application status"])
+        Review(["Approve or reject an application"])
+        UC2(["UC-03.2: Revoke a blue tick"])
+        Public(["Open a public chat room (T-11)"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    U --> UC1
+    U --> Status
+    Status -.->|«extend»| UC1
+    Adm --> Review
+    UC1 -.->|«include»| Review
+    Adm --> UC2
+    V --> Public
 ```
 
-**Functionality covered:** T-03 / FR-03.1 / UC-03.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
-
+**Functionality covered:** T-03 / FR-03.1–FR-03.6 / UC-03.1, UC-03.2
+**Diagram notes:** A registered user applies (UC-03.1) and can check the status of the application. Every application is completed by an admin's approval or rejection. After approval the user becomes a verified user, who can open public chat rooms; the room itself belongs to T-11. The admin can later revoke the blue tick (UC-03.2).
 
 #### 3.3.5 Functionality-Specific Use Case Diagram — T-04 Admin Panel
 
@@ -703,19 +942,33 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    Admin["UT-05 Admin"]
 
-    subgraph System["Admin Panel / system boundary"]
-        UC1(["UC-04.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+    subgraph System["Admin Panel (web only) / system boundary"]
+        UC041(["UC-04.1: Change a user's role"])
+        UC042(["UC-04.2: Suspend or unsuspend a user"])
+        UC043(["UC-04.3: Review verification requests"])
+        UC044(["UC-04.4: View platform statistics"])
+        Find(["Find a user"])
+        Audit(["Record in the user's history"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    Decide(["Approve, reject or revoke a blue tick<br/>(T-03 Verified Accounts)"])
+
+    Admin --> UC041
+    Admin --> UC042
+    Admin --> UC043
+    Admin --> UC044
+
+    UC041 -.->|«include»| Find
+    UC042 -.->|«include»| Find
+    UC041 -.->|«include»| Audit
+    UC042 -.->|«include»| Audit
+    UC043 -.->|«include»| Decide
 ```
 
-**Functionality covered:** T-04 / FR-04.1 / UC-04.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
+**Functionality covered:** T-04 / FR-04.1–FR-04.8 / UC-04.1–UC-04.4
+**Diagram notes:** Only the Admin role can reach these use cases (FR-04.1), and only in the web application (FR-04.8). Changing a role and suspending a user both start by finding the user (FR-04.2) and are always written to the user's history (FR-04.5). Reviewing verification requests uses the approval, rejection and revocation rules of Verified Accounts (T-03), which are specified with T-03 and lie outside this boundary.
 
 
 #### 3.3.6 Functionality-Specific Use Case Diagram — T-05 Film Database & Where to Watch
@@ -834,20 +1087,26 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-01 Registered user"]
+    O["UT-01 Other registered user"]
 
     subgraph System["Taste Matching / system boundary"]
-        UC1(["UC-09.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC1(["UC-09.1: Find a film twin"])
+        Compare(["Compare shared favorites and unseen films"])
+        Request(["Send a match request"])
+        Approve(["Approve or decline a match request"])
+        Message(["Send a private message (T-11)"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    U --> UC1
+    UC1 -.->|«include»| Compare
+    Request -.->|«extend»| UC1
+    O --> Approve
+    U --> Message
 ```
 
-**Functionality covered:** T-09 / FR-09.1 / UC-09.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
-
+**Functionality covered:** T-09 / FR-09.1–FR-09.6 / UC-09.1
+**Diagram notes:** The user opens the film twin list (UC-09.1), which always shows the shared favorites and unseen films of a suggestion. Sending a match request is optional. The other user approves or declines it. Private messages (T-11) are possible only after approval. The similarity scores come from a periodic job inside the system, so the job is not shown as an actor.
 
 #### 3.3.11 Functionality-Specific Use Case Diagram — T-10 Recommendations
 
@@ -855,20 +1114,25 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-01 Registered user"]
 
     subgraph System["Recommendations / system boundary"]
-        UC1(["UC-10.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC1(["UC-10.1: Get film recommendations"])
+        Also(["View 'also liked' films"])
+        Popular(["Show popular films"])
+        Night(["Plan a Movie Night (UC-13.1)"])
+        UC2(["UC-10.2: Get group recommendations"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    U --> UC1
+    U --> Also
+    Popular -.->|«extend»| UC1
+    U --> Night
+    Night -.->|«include»| UC2
 ```
 
-**Functionality covered:** T-10 / FR-10.1 / UC-10.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
-
+**Functionality covered:** T-10 / FR-10.1–FR-10.4 / UC-10.1, UC-10.2
+**Diagram notes:** The user gets a personalized "For you" list (UC-10.1) and sees "also liked" films on film pages. When the user has too few ratings or the engine is unavailable, popular films are shown instead. Planning a Movie Night (T-13) always includes group recommendations (UC-10.2).
 
 #### 3.3.12 Functionality-Specific Use Case Diagram — T-11 Chat Rooms & Private Messages
 
@@ -918,19 +1182,33 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    User["UT-02 Registered user<br/>(room member or match)"]
 
     subgraph System["Movie Nights / system boundary"]
-        UC1(["UC-13.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC131(["UC-13.1: Plan a Movie Night"])
+        UC132(["UC-13.2: Vote on candidates"])
+        UC133(["UC-13.3: Watch together"])
+        Suggest(["Get group suggestions"])
+        Pick(["Choose the winner"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    Recs(["Group recommendations<br/>(T-10 Recommendations)"])
+    Chat(["Room chat<br/>(T-11 Chat Rooms)"])
+    Notify(["Send a notification<br/>(T-12 Notifications)"])
+
+    User --> UC131
+    User --> UC132
+    User --> UC133
+
+    UC131 -.->|«include»| Suggest
+    Suggest -.->|«include»| Recs
+    UC132 -.->|«include»| Pick
+    UC133 -.->|«include»| Chat
+    UC133 -.->|«include»| Notify
 ```
 
-**Functionality covered:** T-13 / FR-13.1 / UC-13.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
+**Functionality covered:** T-13 / FR-13.1–FR-13.13 / UC-13.1–UC-13.3
+**Diagram notes:** Any registered user can take part, but only inside a chat room they belong to or a private conversation with a match (FR-13.1, FR-13.2, FR-13.11). Planning a night always fills the candidate list from group recommendations (T-10, outside this boundary). Closing the vote always chooses the winner by the rule of FR-13.7. Watching together uses the existing room chat (T-11) and notifications (T-12), which are specified with those tasks.
 
 
 #### 3.3.15 Functionality-Specific Use Case Diagram — T-14 Film Events
@@ -939,19 +1217,29 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    User["UT-02 Registered user<br/>(room member)"]
 
     subgraph System["Film Events / system boundary"]
-        UC1(["UC-14.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+        UC141(["UC-14.1: Organize a Film Event"])
+        UC142(["UC-14.2: Join an event and keep a ticket card"])
+        Film(["Choose a film"])
+        Links(["Check the links"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    Catalog(["Film database<br/>(T-05 Film Database)"])
+    Notify(["Send a reminder<br/>(T-12 Notifications)"])
+
+    User --> UC141
+    User --> UC142
+
+    UC141 -.->|«include»| Film
+    Film -.->|«include»| Catalog
+    UC141 -.->|«include»| Links
+    UC142 -.->|«include»| Notify
 ```
 
-**Functionality covered:** T-14 / FR-14.1 / UC-14.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
+**Functionality covered:** T-14 / FR-14.1–FR-14.8 / UC-14.1–UC-14.2
+**Diagram notes:** Events exist only inside chat rooms and are visible only to the room's members (FR-14.7). Every event is for a film from the film database (T-05), and its festival and ticket links always go through the link check of Content Moderation (FR-15.3). Joining an event leads to the day-before reminder sent through Notifications (T-12).
 
 
 #### 3.3.16 Functionality-Specific Use Case Diagram — T-15 Content Moderation
@@ -960,19 +1248,35 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    User["UT-02 Registered user"]
+    Mod["UT-04 Moderator"]
+    Admin["UT-05 Admin"]
 
-    subgraph System["Content Moderation / system boundary"]
-        UC1(["UC-15.1: Main user goal"])
-        Support(["Supporting use case, if relevant"])
+    subgraph System["Content Moderation (screens web only) / system boundary"]
+        UC151(["UC-15.1: Check content when it is posted"])
+        UC152(["UC-15.2: Review the moderator queue"])
+        UC153(["UC-15.3: Manage the filter lists"])
+        Record(["Record the decision"])
     end
 
-    Actor1 --> UC1
-    UC1 -.->|«include»| Support
+    Report(["Report a user or content<br/>(UC-02.4, T-02)"])
+    Suspend(["Suspend a user<br/>(identity, FR-02.10)"])
+
+    User --> UC151
+    User --> Report
+    Mod --> UC152
+    Mod --> UC153
+    Admin --> UC152
+    Admin --> UC153
+
+    Report -.->|feeds| UC152
+    UC151 -.->|feeds flags| UC152
+    UC152 -.->|«include»| Record
+    UC152 -.->|«extend»| Suspend
 ```
 
-**Functionality covered:** T-15 / FR-15.1 / UC-15.1
-**Diagram notes:** [Explain what is shown. Remove the illustrative `<<include>>` relationship unless it is accurate for your project.]
+**Functionality covered:** T-15 / FR-15.1–FR-15.11 / UC-15.1–UC-15.3
+**Diagram notes:** Every registered user meets the filter when they post text or links (UC-15.1). Its flags and the users' reports (UC-02.4, specified with T-02) both end up in the moderator queue. Only Moderators and Admins reach the queue and the lists, and only in the web application (FR-15.10). Every queue decision is recorded (FR-15.8); suspending the author is an optional extension, and the suspension itself is stored and enforced by identity (FR-02.10).
 
 
 ### 3.4 Use Cases
@@ -1002,172 +1306,641 @@ Write **at least one detailed use case for each feature/functional requirement f
 | T-15 | FR-15.1, [FR-##] | UC-15.1 | SC-15.1 |
 | T-16, T-17, T-18 | — | — | — |
 
-#### 3.4.2 UC-01.1 — [Use Case Name] (T-01 Authentication)
+#### 3.4.2 UC-01.1 — Register and verify an account (T-01 Authentication)
 
 <!-- Owner: Emre Yazıcı -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-01.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Register and verify an account |
+| **Goal / Purpose** | A guest creates their own Solaris account and proves that the e-mail address is theirs, so that they can log in and build their cinema. |
+| **Actor(s)** | UT-01 — Guest; UT-07 — E-mail service (secondary) |
 | **Related Project Plan task(s)** | T-01 |
-| **Related functional requirement(s)** | FR-01.1, [FR-##] |
+| **Related functional requirement(s)** | FR-01.1, FR-01.2, FR-01.3, FR-01.4, FR-01.5, FR-01.6, FR-01.8, FR-01.17, FR-02.9 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The guest is not logged in and has access to the inbox of the e-mail address they enter.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the sign-up screen on the web or in the mobile app.
+2. **System:** Shows a form for e-mail address, username and password.
+3. **Actor:** Enters an e-mail address, a username and a password and submits the form.
+4. **System:** Checks the rate limit, the e-mail format, the username rules (FR-01.3) and the password rules (FR-01.2); creates an unverified account; sends a verification e-mail with a link valid for 24 hours.
+5. **System:** Tells the guest to open the link in the e-mail.
+6. **Actor:** Opens the link (on any device).
+7. **System:** Checks that the link is valid, unused and not expired, marks the e-mail address as verified and tells the user they can now log in.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Weak or invalid input (branches from step 4):**
+  1. The password breaks FR-01.2, the username is malformed or reserved, or the e-mail address is malformed.
+  2. The system shows the reason (with the strength estimator's suggestion for a weak password); nothing is created.
+  3. The flow returns to step 3.
+- **A2 — Username already taken (branches from step 4):**
+  1. Another account already uses the username.
+  2. The system answers "username taken" (usernames are public, so this reveals nothing private).
+  3. The flow returns to step 3.
+- **A3 — E-mail of an existing verified account (branches from step 4):**
+  1. The e-mail address already belongs to a verified account.
+  2. The system creates nothing, sends the address owner a notice ("someone tried to register with your e-mail; log in or reset your password"), and continues with step 5 as if the registration had been accepted (FR-01.6).
+  3. The use case ends without a new account.
+- **A4 — E-mail of a pending unverified account (branches from step 4):**
+  1. An unverified account with this e-mail address exists.
+  2. The system replaces the pending account with the new registration and sends a new link; the flow continues with step 5.
+- **A5 — Lost or expired e-mail (branches from step 6):**
+  1. The user did not receive the e-mail or the link expired.
+  2. The user asks for a new link; the system answers the same way whether or not the address has an unverified account, sends a new link when it has one and makes older links invalid (FR-01.4).
+  3. The flow returns to step 6.
+- **A6 — Sign up with Google (branches from step 2):**
+  1. The guest chooses "Continue with Google" and signs in at Google.
+  2. The system verifies the Google token and creates a verified account with a generated username, or links Google to an existing verified account with the same e-mail address (FR-01.8). No verification e-mail is needed.
+  3. The guest is logged in as in UC-01.2; the use case ends.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Too many registrations (occurs at step 4):** More than 5 registrations per hour come from the same IP address. The system answers "too many requests" with the waiting time and creates nothing; the guest can try again later.
+- **E2 — Invalid, used or expired link (occurs at step 7):** The system answers "invalid or expired link" and offers to send a new one (A5). The account stays unverified.
+- **E3 — Never verified (after step 5):** If the account is still unverified 7 days later, the system deletes it (FR-01.5); the e-mail address and username become free again.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+A verified account with the User role and default (public) privacy levels exists for the e-mail address; no session has been started yet; the verification link can no longer be used.
 
 
-#### 3.4.3 UC-02.1 — [Use Case Name] (T-02 Authorization & Security)
+#### UC-01.2 — Log in (T-01 Authentication)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-01.2 |
+| **Use case name** | Log in |
+| **Goal / Purpose** | A user with an account starts a session on a device so that they can use the features that need a login. |
+| **Actor(s)** | UT-01 — Guest (who owns an account); UT-06 — Google Sign-In (secondary) |
+| **Related Project Plan task(s)** | T-01 |
+| **Related functional requirement(s)** | FR-01.7, FR-01.8, FR-01.9, FR-01.16, FR-01.17, FR-02.9, FR-02.10 |
+
+**Pre-condition(s):**
+The user has an account and is not logged in on this device.
+
+**Main success flow:**
+
+1. **Actor:** Opens the login screen.
+2. **System:** Shows e-mail and password fields and the "Continue with Google" button.
+3. **Actor:** Enters the e-mail address and the password and submits.
+4. **System:** Checks the rate limits, verifies the password and checks that the e-mail address is verified and the account is not suspended.
+5. **System:** Starts a session for this device: issues an access token (15 minutes) and a refresh token (an `HttpOnly` cookie on the web, secure storage on mobile) and opens the user's home screen.
+
+**Alternative flows:**
+
+- **A1 — Continue with Google (branches from step 3):**
+  1. The user chooses "Continue with Google" and signs in at Google.
+  2. The system verifies the Google token (signature, issuer, audience, expiry, verified e-mail) and finds the linked account, links Google to the verified account with the same e-mail, or creates a new account (FR-01.8).
+  3. The flow continues with the suspension check of step 4 and then step 5.
+- **A2 — Log in with a passkey (branches from step 3, Could, web only):**
+  1. The user chooses "Log in with a passkey" and confirms on their device.
+  2. The system verifies the passkey assertion; the flow continues with step 4 (suspension check) and step 5.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Wrong credentials (occurs at step 4):** The e-mail address is unknown or the password is wrong. The system answers "invalid e-mail or password" in both cases with the same timing, and the failure counts towards the per-e-mail limit; the flow returns to step 3.
+- **E2 — E-mail not verified (occurs at step 4):** The password is correct but the e-mail address is not verified. The system answers "e-mail not verified" and the app offers to resend the link (UC-01.1, A5). No session is started.
+- **E3 — Account suspended (occurs at step 4):** The system answers "account suspended" and the app shows the suspended screen. No session is started.
+- **E4 — Too many attempts (occurs at step 4):** More than 10 logins per minute from the IP address or 5 failed logins in 15 minutes for the e-mail address. The system answers "too many requests" with the waiting time; the account is not locked.
+- **E5 — Invalid Google token (occurs at A1 step 2):** The token is forged, expired, issued for another application or has an unverified e-mail. The system answers "unauthorized" and starts no session.
+
+**Post-condition(s):**
+A new session exists for this device; the client holds a valid access token and refresh token; the user's role is read from the server on every request.
+
+
+#### UC-01.3 — Reset a forgotten password (T-01 Authentication)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-01.3 |
+| **Use case name** | Reset a forgotten password |
+| **Goal / Purpose** | A user who cannot log in sets a new password through their e-mail address and makes sure that no other device stays logged in. |
+| **Actor(s)** | UT-01 — Guest (who owns an account); UT-07 — E-mail service (secondary) |
+| **Related Project Plan task(s)** | T-01 |
+| **Related functional requirement(s)** | FR-01.2, FR-01.12, FR-01.17, FR-02.9 |
+
+**Pre-condition(s):**
+The user is not logged in on this device and can read the inbox of the e-mail address of their account.
+
+**Main success flow:**
+
+1. **Actor:** Chooses "Forgot password" on the login screen and enters the e-mail address.
+2. **System:** Checks the rate limits; if the address has an account, sends a reset link valid for 30 minutes; answers "if this address has an account, we sent a link" in every case.
+3. **Actor:** Opens the link and enters a new password.
+4. **System:** Checks that the link is valid, unused and not expired and that the new password meets FR-01.2; saves the new password; ends all of the user's sessions; marks the link used.
+5. **System:** Sends a "your password was changed" e-mail and asks the user to log in with the new password (UC-01.2).
+
+**Alternative flows:**
+
+- **A1 — Account without a password (branches from step 2):**
+  1. The account was created with Google and has no password.
+  2. The same flow sets its first password; the flow continues with step 3.
+- **A2 — Unknown e-mail address (branches from step 2):**
+  1. No account has this address.
+  2. The system sends nothing but gives the same answer as in step 2; the use case ends.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Invalid, used or expired link (occurs at step 4):** The system answers "invalid or expired link"; the password is not changed. The user can return to step 1.
+- **E2 — Weak new password (occurs at step 4):** The system shows the reason; the link stays valid until it expires; the flow returns to step 3.
+- **E3 — Too many requests (occurs at step 2):** More than 3 requests per hour for the address or 10 per hour from the IP address. The system gives the same answer as in step 2 but sends no e-mail.
+
+**Post-condition(s):**
+The account has the new password; every earlier session (including lost devices) is ended; the reset link cannot be used again; the user has been notified by e-mail.
+
+
+#### UC-01.4 — Stay logged in and log out (T-01 Authentication)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-01.4 |
+| **Use case name** | Stay logged in and log out |
+| **Goal / Purpose** | A logged-in user keeps using Solaris without logging in again, and ends one or all of their sessions when they want. |
+| **Actor(s)** | UT-02 — Registered user |
+| **Related Project Plan task(s)** | T-01 |
+| **Related functional requirement(s)** | FR-01.9, FR-01.10, FR-01.11, FR-01.18, FR-02.2 |
+
+**Pre-condition(s):**
+The user is logged in on the device (UC-01.2).
+
+**Main success flow:**
+
+1. **Actor:** Uses the app; after 15 minutes the access token expires.
+2. **System:** The client presents the refresh token; the system checks that the session is alive and the account not suspended, replaces the refresh token with a new one and issues a new access token. The user notices nothing.
+3. **Actor:** Later chooses "Log out".
+4. **System:** Ends the session of this device, removes the tokens from the client and closes its real-time connection.
+
+**Alternative flows:**
+
+- **A1 — Log out of all devices (branches from step 3):**
+  1. The user chooses "Log out of all devices" in the settings.
+  2. The system ends every session of the user; each device is refused on its next request and its real-time connection is closed. The use case ends.
+- **A2 — Mobile app restart (branches from step 1):**
+  1. The user closes and reopens the mobile app.
+  2. The app reads the tokens from secure storage and continues with step 2 if the access token has expired (FR-01.18).
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Refresh token reused (occurs at step 2):** A refresh token that was already replaced is presented again (for example, a stolen copy). The system ends the whole session, logs the event without the token, and the device must log in again (FR-01.10).
+- **E2 — Session expired (occurs at step 2):** The refresh token was not used for 30 days, or the session is older than 90 days. The system refuses the refresh and the app shows the login screen.
+- **E3 — Account suspended (occurs at step 2):** The system answers "account suspended" and the app shows the suspended screen instead of refreshing again.
+
+**Post-condition(s):**
+Either the session continues with a new pair of tokens, or the chosen sessions are ended and can no longer be used.
+
+
+#### UC-01.5 — Manage sign-in settings (T-01 Authentication)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-01.5 |
+| **Use case name** | Manage sign-in settings |
+| **Goal / Purpose** | A logged-in user changes their password or username, links or unlinks Google, or adds a passkey. |
+| **Actor(s)** | UT-02 — Registered user; UT-06 — Google Sign-In (secondary) |
+| **Related Project Plan task(s)** | T-01 |
+| **Related functional requirement(s)** | FR-01.2, FR-01.3, FR-01.13, FR-01.14, FR-01.15, FR-01.16 |
+
+**Pre-condition(s):**
+The user is logged in.
+
+**Main success flow:**
+
+1. **Actor:** Opens the account settings and chooses "Change password".
+2. **System:** Asks for the current password and the new password.
+3. **Actor:** Enters both and submits.
+4. **System:** Checks the current password and the rules of FR-01.2, saves the new password and ends all other sessions of the user; the current session stays.
+5. **System:** Confirms the change.
+
+**Alternative flows:**
+
+- **A1 — Change username (branches from step 1):**
+  1. The user enters a new username.
+  2. The system checks FR-01.3 and saves it; the old username becomes free immediately. The use case ends.
+- **A2 — Link or unlink Google (branches from step 1):**
+  1. The user links a Google account by signing in at Google, or unlinks it.
+  2. The system links the verified Google account; it refuses to link a Google account that is already linked to another user, and refuses to unlink when the account has no password (the user would be locked out). The use case ends.
+- **A3 — Add a passkey (branches from step 1, Could, web only):**
+  1. The user chooses "Add a passkey" and confirms on their device.
+  2. The system stores the passkey; the user can now log in with it (UC-01.2, A2). The use case ends.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Wrong current password (occurs at step 4):** The system answers "wrong password" and changes nothing; the flow returns to step 3.
+- **E2 — Too many changes (occurs at step 4 or A1):** More than 5 password changes in 15 minutes or 5 username changes per day. The system answers "too many requests" with the waiting time.
+
+**Post-condition(s):**
+The chosen setting is changed; after a password change only the current session remains.
+
+
+#### 3.4.3 UC-02.1 — Set privacy levels (T-02 Authorization & Security)
 
 <!-- Owner: Emre Yazıcı -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-02.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Set privacy levels |
+| **Goal / Purpose** | A user decides who can see their profile and each part of it, so that they share as much as they want. |
+| **Actor(s)** | UT-02 — Registered user |
 | **Related Project Plan task(s)** | T-02 |
-| **Related functional requirement(s)** | FR-02.1, [FR-##] |
+| **Related functional requirement(s)** | FR-02.3, FR-02.4, FR-02.11 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the privacy settings.
+2. **System:** Shows the current level (public, matches only or private) of the profile and of the diary, reviews, lists and statistics; a new account has every level set to public.
+3. **Actor:** Changes one or more levels and saves.
+4. **System:** Saves the levels and confirms.
+5. **System:** From the next request, applies the new levels wherever the content is shown (UC-02.2).
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Profile stricter than a section (branches from step 3):**
+  1. The user sets the profile to a stricter level than a section (for example, profile private, reviews public).
+  2. The system saves both and explains that the stricter level applies to every section (FR-02.4); the flow continues with step 4.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Saving fails (occurs at step 4):** The system shows an error and keeps the previous levels; the user can try again.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The new levels are stored and are applied to every viewer on their next request.
 
 
-#### 3.4.4 UC-03.1 — [Use Case Name] (T-03 Verified Accounts)
+#### UC-02.2 — View another user's content (T-02 Authorization & Security)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-02.2 |
+| **Use case name** | View another user's content |
+| **Goal / Purpose** | A visitor sees another user's cinema, diary, reviews, lists or statistics, while the owner's privacy levels, blocks and suspensions are respected. This is the access check that every feature showing other users' data relies on. |
+| **Actor(s)** | UT-01 — Guest; UT-02 — Registered user; UT-04 — Moderator; UT-05 — Admin |
+| **Related Project Plan task(s)** | T-02 (used by T-07, T-08, T-09, T-11, T-13, T-14) |
+| **Related functional requirement(s)** | FR-02.1, FR-02.2, FR-02.4, FR-02.5, FR-02.6, FR-02.10 |
+
+**Pre-condition(s):**
+The owner's account exists. The viewer is either a guest or logged in.
+
+**Main success flow:**
+
+1. **Actor:** Opens another user's profile or a section of it (for example, the diary).
+2. **System:** If the viewer is logged in, checks the login, the viewer's role and that the viewer is not suspended.
+3. **System:** Checks that there is no block between the viewer and the owner and that the owner is not suspended.
+4. **System:** Takes the stricter of the section's level and the profile's level and checks it against the viewer: public allows everyone, matches only allows users with a mutually approved match, private allows only the owner.
+5. **System:** Shows the content.
+
+**Alternative flows:**
+
+- **A1 — Own content (branches from step 3):**
+  1. The viewer is the owner.
+  2. The system shows all of the content; the flow continues with step 5.
+- **A2 — Moderator or admin (branches from step 3):**
+  1. The viewer has the Moderator or Admin role.
+  2. The system shows the content for moderation, whatever the privacy level or suspension; the flow continues with step 5.
+- **A3 — Lists and feeds (branches from step 1):**
+  1. The content is part of a list with many owners (search results, a room's messages, a feed).
+  2. The system applies steps 3–4 to every owner in one check and leaves out the content of owners the viewer may not see.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Hidden content (occurs at step 3 or 4):** A block exists in either direction, the owner is suspended, or the level does not allow the viewer. The system answers "not found", exactly as for content that does not exist, so the viewer cannot tell that they are blocked or that the content exists (FR-02.5).
+- **E2 — Invalid or expired login (occurs at step 2):** The system answers "unauthorized"; the client refreshes its token (UC-01.4) and repeats the request.
+- **E3 — Viewer suspended (occurs at step 2):** The system answers "account suspended".
+
+**Post-condition(s):**
+The viewer has seen only content they are allowed to see; nothing reveals hidden content or a block.
+
+
+#### UC-02.3 — Block or unblock a user (T-02 Authorization & Security)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-02.3 |
+| **Use case name** | Block or unblock a user |
+| **Goal / Purpose** | A user stops another user from seeing or contacting them anywhere on the platform. |
+| **Actor(s)** | UT-02 — Registered user |
+| **Related Project Plan task(s)** | T-02 |
+| **Related functional requirement(s)** | FR-02.6, FR-02.7, FR-02.11 |
+
+**Pre-condition(s):**
+The user is logged in and can see the other user (on a profile, in a room or in a message).
+
+**Main success flow:**
+
+1. **Actor:** Chooses "Block" on the other user's profile or message.
+2. **System:** Asks for confirmation and explains what blocking does.
+3. **Actor:** Confirms.
+4. **System:** Saves the block without notifying the blocked user.
+5. **System:** From the next request, hides each user's profile, content and messages from the other and refuses private messages and invitations between them (FR-02.6); the blocked user is added to the blocker's blocked-users list.
+
+**Alternative flows:**
+
+- **A1 — Unblock (branches from step 1):**
+  1. The user opens the blocked-users list in the settings and chooses "Unblock" for a user.
+  2. The system removes the block; the normal privacy levels apply again. Earlier matches, messages or invitations are not restored automatically.
+- **A2 — Already blocked (branches from step 4):**
+  1. The block already exists.
+  2. The system keeps the existing block and confirms; nothing else changes.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Blocking oneself (occurs at step 4):** The system refuses with an "invalid request" message.
+
+**Post-condition(s):**
+While the block exists, the two users cannot see or contact each other anywhere on the platform; the blocked user has not been told.
+
+
+#### UC-02.4 — Report a user or content (T-02 Authorization & Security)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-02.4 |
+| **Use case name** | Report a user or content |
+| **Goal / Purpose** | A user tells the moderators about a user or a content item that breaks the rules, so that it can be reviewed and removed. |
+| **Actor(s)** | UT-02 — Registered user; UT-04 — Moderator (receives the report, T-15) |
+| **Related Project Plan task(s)** | T-02 (report), T-15 (review) |
+| **Related functional requirement(s)** | FR-02.8, FR-02.11 |
+
+**Pre-condition(s):**
+The user is logged in and can see the user or content item they want to report.
+
+**Main success flow:**
+
+1. **Actor:** Chooses "Report" on a user, a review, a message, a room, a Movie Night or a Film Event.
+2. **System:** Shows a form with a list of reasons and an optional comment.
+3. **Actor:** Picks a reason, optionally writes a comment and sends the report.
+4. **System:** Stores the report with the reporter, the target and the reason and adds it to the moderator review queue (T-15).
+5. **System:** Confirms to the user that the report was received; the reported user is not told who reported them.
+
+**Alternative flows:**
+
+- **A1 — Report and block (branches from step 5):**
+  1. The user also wants to stop seeing the reported user.
+  2. The app offers "Block this user", which continues with UC-02.3.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Target no longer exists (occurs at step 4):** The content was removed or is now hidden from the reporter. The system answers "not found" and stores nothing.
+- **E2 — Missing reason (occurs at step 4):** The system asks for a reason and stores nothing; the flow returns to step 3.
+
+**Post-condition(s):**
+The report is in the moderator review queue; the reporter's identity is visible only to moderators and admins.
+
+
+#### 3.4.4 UC-03.1 — Apply for a verified account (T-03 Verified Accounts)
 
 <!-- Owner: Yavuz Selim Kara -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-03.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Apply for a verified account |
+| **Goal / Purpose** | A film club, independent cinema, festival or critic gets the blue tick, so that users can recognize the account and it can open public chat rooms |
+| **Actor(s)** | UT-01 — Registered user (primary); UT-04 — Admin (secondary) |
 | **Related Project Plan task(s)** | T-03 |
-| **Related functional requirement(s)** | FR-03.1, [FR-##] |
+| **Related functional requirement(s)** | FR-03.1, FR-03.2, FR-03.3, FR-03.4, FR-03.6 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in, is not verified and has no pending application.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the verification form from the account settings on web or mobile.
+2. **System:** Shows the form with the account types (film club, independent cinema, festival, critic), a description field and a supporting link field.
+3. **Actor:** Fills in the form and submits it.
+4. **System:** Validates the fields, saves the application as pending and shows the status "pending" in the account settings.
+5. **Admin:** Opens the verification requests in the admin panel and approves the application.
+6. **System:** Marks the user as verified, shows the blue tick on the user's profile and in chat rooms on web and mobile, and changes the status to "approved".
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — The admin rejects the application (branches from step 5):**
+  1. The admin rejects the application.
+  2. The system sets the status to "rejected" and shows it to the user.
+  3. The flow ends without a blue tick. The user can submit a new application later.
+- **A2 — The user already has a pending application (branches from step 1):**
+  1. The system shows the status of the pending application instead of the form.
+  2. The flow ends.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Invalid input (occurs at step 4):** A required field is empty or the link is not a valid URL. The system marks the field, saves nothing and returns to step 3.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user has the blue tick on web and mobile and can create public chat rooms.
 
+##### UC-03.2 — Revoke a blue tick
 
-#### 3.4.5 UC-04.1 — [Use Case Name] (T-04 Admin Panel)
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-03.2 |
+| **Use case name** | Revoke a blue tick |
+| **Goal / Purpose** | The admin removes the blue tick from an account that should no longer be verified |
+| **Actor(s)** | UT-04 — Admin |
+| **Related Project Plan task(s)** | T-03, T-04 |
+| **Related functional requirement(s)** | FR-03.5 |
+
+**Pre-condition(s):**
+The admin is logged in to the web admin panel, and the target user is verified.
+
+**Main success flow:**
+
+1. **Actor:** Opens the target user in the admin panel.
+2. **System:** Shows the user's details, including the verified status.
+3. **Actor:** Selects "Revoke blue tick" and confirms.
+4. **System:** Removes the verified status and the blue tick on web and mobile.
+5. **System:** Shows the updated status of the user.
+
+**Alternative flows:**
+
+- **A1 — The admin cancels (branches from step 3):**
+  1. The admin cancels the confirmation.
+  2. Nothing changes, and the flow ends.
+
+**Post-condition(s):**
+The user has no blue tick and can no longer create public chat rooms.
+
+#### 3.4.5 UC-04.1 — Change a user's role (T-04 Admin Panel)
 
 <!-- Owner: Emre Yazıcı -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-04.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Change a user's role |
+| **Goal / Purpose** | An admin gives a user the Moderator or Admin role, or takes it away, so that the right people can moderate and administer the platform. |
+| **Actor(s)** | UT-05 — Admin |
 | **Related Project Plan task(s)** | T-04 |
-| **Related functional requirement(s)** | FR-04.1, [FR-##] |
+| **Related functional requirement(s)** | FR-04.1, FR-04.2, FR-04.3, FR-04.5, FR-04.8, FR-02.1, FR-02.2 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The admin is logged in on the web application with the Admin role.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the users page of the admin panel and searches by username or e-mail address.
+2. **System:** Lists the matching users with their role, verification and suspension status and registration date.
+3. **Actor:** Opens a user's page and chooses a new role (User, Moderator or Admin).
+4. **System:** Asks for confirmation.
+5. **Actor:** Confirms.
+6. **System:** Saves the new role, records the change with the admin and the time in the user's history, and shows the updated role.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Admin cancels (branches from step 4):**
+  1. The admin cancels the confirmation.
+  2. Nothing changes; the flow returns to step 3.
+- **A2 — No matching user (branches from step 2):**
+  1. No user matches the search.
+  2. The system shows an empty result; the flow returns to step 1.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Own role (occurs at step 6):** The admin tries to change their own role. The system refuses, so the platform always keeps at least one admin.
+- **E2 — Caller is not an admin (occurs at step 1):** A user without the Admin role opens the admin panel or calls the admin API. The system refuses every admin request (FR-04.1).
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user has the new role, which applies from their next request (they gain or lose moderator or admin functions without logging in again); the change is in the user's history.
+
+
+#### UC-04.2 — Suspend or unsuspend a user (T-04 Admin Panel)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-04.2 |
+| **Use case name** | Suspend or unsuspend a user |
+| **Goal / Purpose** | An admin stops an abusive account from using Solaris at once, and gives access back when the suspension should end. |
+| **Actor(s)** | UT-05 — Admin |
+| **Related Project Plan task(s)** | T-04 |
+| **Related functional requirement(s)** | FR-04.1, FR-04.2, FR-04.4, FR-04.5, FR-02.10 |
+
+**Pre-condition(s):**
+The admin is logged in on the web application with the Admin role; the target account exists.
+
+**Main success flow:**
+
+1. **Actor:** Finds the user as in UC-04.1, steps 1–2, and opens the user's page.
+2. **System:** Shows the account, its current status and its history.
+3. **Actor:** Chooses "Suspend", enters a reason and optionally an end date, and confirms.
+4. **System:** Saves the suspension and records it with the admin and the time in the user's history.
+5. **System:** From the user's next request, refuses their requests with "account suspended", closes their open real-time connections and hides their profile and content from everyone except moderators and admins.
+
+**Alternative flows:**
+
+- **A1 — Lift a suspension (branches from step 3):**
+  1. The user is suspended and the admin chooses "Lift suspension".
+  2. The system ends the suspension and records it in the history; the user can log in and use the platform again. The use case ends.
+- **A2 — Suspension ends by itself (after step 5):**
+  1. The suspension has an end date and that date passes.
+  2. The suspension no longer applies; the user can log in again without an admin action.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Self-suspension (occurs at step 4):** The admin tries to suspend their own account. The system refuses.
+- **E2 — Missing reason (occurs at step 4):** The reason is empty. The system asks for it and saves nothing; the flow returns to step 3.
+
+**Post-condition(s):**
+The account is suspended (or no longer suspended); the effect is immediate on every device and connection; the action is in the user's history.
+
+
+#### UC-04.3 — Review verification requests (T-04 Admin Panel)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-04.3 |
+| **Use case name** | Review verification requests |
+| **Goal / Purpose** | An admin decides on blue tick applications and removes a blue tick that should no longer be shown. |
+| **Actor(s)** | UT-05 — Admin |
+| **Related Project Plan task(s)** | T-04 (screens), T-03 (verification rules) |
+| **Related functional requirement(s)** | FR-04.1, FR-04.6, FR-04.8 |
+
+**Pre-condition(s):**
+The admin is logged in on the web application with the Admin role; at least one user has applied for a blue tick (T-03).
+
+**Main success flow:**
+
+1. **Actor:** Opens the verification requests page of the admin panel.
+2. **System:** Lists the pending applications with the applicant and the date.
+3. **Actor:** Opens an application and reads its details.
+4. **Actor:** Chooses "Approve".
+5. **System:** Applies the approval through the Verified Accounts service (T-03): the applicant gets the blue tick, and the application leaves the pending list.
+
+**Alternative flows:**
+
+- **A1 — Reject (branches from step 4):**
+  1. The admin chooses "Reject".
+  2. The system records the rejection through T-03; no blue tick is given, and the application leaves the pending list.
+- **A2 — Revoke a blue tick (branches from step 1):**
+  1. The admin opens a verified user's page and chooses "Revoke blue tick".
+  2. The system removes the blue tick through T-03.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Already decided (occurs at step 5):** Another admin decided on the same application in the meantime. The system shows the current decision and changes nothing.
+
+**Post-condition(s):**
+Every application the admin handled is approved or rejected; the blue tick on profiles matches the decisions. The rules for applying and for what a verified user may do are specified with T-03 (Section 3.4.4).
+
+
+#### UC-04.4 — View platform statistics (T-04 Admin Panel)
+
+<!-- Owner: Emre Yazıcı -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-04.4 |
+| **Use case name** | View platform statistics |
+| **Goal / Purpose** | An admin sees how Solaris is used, to report to the team and to notice problems such as a rise in reports. |
+| **Actor(s)** | UT-05 — Admin |
+| **Related Project Plan task(s)** | T-04 |
+| **Related functional requirement(s)** | FR-04.1, FR-04.7, FR-04.8 |
+
+**Pre-condition(s):**
+The admin is logged in on the web application with the Admin role.
+
+**Main success flow:**
+
+1. **Actor:** Opens the statistics page of the admin panel.
+2. **System:** Collects the counts from the areas that own the data.
+3. **System:** Shows the number of users, logged films, reviews, rooms, Movie Nights, Film Events and reports.
+
+**Alternative flows:**
+
+- **A1 — Empty platform (branches from step 3):**
+  1. An area has no records yet.
+  2. The system shows 0 for it; the other counts are shown normally.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — A count cannot be read (occurs at step 2):** The system shows an error message for the page and logs the internal error without returning its details; the admin can reload the page.
+
+**Post-condition(s):**
+The admin has seen the current counts; no data has changed.
 
 
 #### 3.4.6 UC-05.1 — Browse and search films (T-05 Film Database & Where to Watch)
@@ -1373,89 +2146,126 @@ The film is on the user's watchlist, and on its release day the user has receive
 [Describe the observable conditions under which this use case is considered successfully implemented.]
 
 
-#### 3.4.10 UC-09.1 — [Use Case Name] (T-09 Taste Matching)
+#### 3.4.10 UC-09.1 — Find a film twin (T-09 Taste Matching)
 
 <!-- Owner: Yavuz Selim Kara -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-09.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Find a film twin |
+| **Goal / Purpose** | The user finds people with a similar film taste and becomes a match with one of them, so that they can talk about films |
+| **Actor(s)** | UT-01 — Registered user (primary); UT-01 — Other registered user (secondary) |
 | **Related Project Plan task(s)** | T-09 |
-| **Related functional requirement(s)** | FR-09.1, [FR-##] |
+| **Related functional requirement(s)** | FR-09.1, FR-09.2, FR-09.3, FR-09.4, FR-09.5, FR-09.6 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in, and the periodic job has computed similarity scores for the user.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the "Find your film twin" screen.
+2. **System:** Lists the users with the highest similarity scores, with each score. Users who blocked the actor or were blocked by the actor are not listed.
+3. **Actor:** Selects a suggested user.
+4. **System:** Shows the similarity score, the shared favorite films and the films the suggested user rated highly that the actor has not watched. What is shown follows the suggested user's privacy level.
+5. **Actor:** Sends a match request.
+6. **System:** Saves the request as pending and notifies the other user.
+7. **Other user:** Approves the request.
+8. **System:** Creates the match, shows each user in the other's matches and allows private messages between them.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Not enough ratings (branches from step 2):**
+  1. The actor has rated too few films for a similarity score.
+  2. The system asks the actor to rate more films and links to the watch diary.
+  3. The flow ends.
+- **A2 — The other user declines (branches from step 7):**
+  1. The other user declines the request.
+  2. The system removes the request. No match is created, and private messages stay disabled.
+  3. The flow ends.
+- **A3 — The users are already matched (branches from step 4):**
+  1. The system shows a "Message" action instead of "Send match request".
+  2. The flow continues in the chat feature (T-11).
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — The other user blocks the actor (occurs at step 7):** The system removes the pending request, and each user disappears from the other's list. No match is created.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The two users are a match and can send private messages to each other.
 
-
-#### 3.4.11 UC-10.1 — [Use Case Name] (T-10 Recommendations)
+#### 3.4.11 UC-10.1 — Get film recommendations (T-10 Recommendations)
 
 <!-- Owner: Yavuz Selim Kara -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-10.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Get film recommendations |
+| **Goal / Purpose** | The user discovers films they are likely to enjoy |
+| **Actor(s)** | UT-01 — Registered user |
 | **Related Project Plan task(s)** | T-10 |
-| **Related functional requirement(s)** | FR-10.1, [FR-##] |
+| **Related functional requirement(s)** | FR-10.1, FR-10.2, FR-10.4 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Opens the "For you" shelf on web or mobile.
+2. **System:** Finds films the actor has not logged as watched and ranks them by the actor's predicted rating.
+3. **System:** Shows the films as a shelf of posters.
+4. **Actor:** Opens one of the films.
+5. **System:** Shows the film page with a "People who liked this also liked" list.
+6. **Actor:** Adds a film to the watchlist or opens another recommended film.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Too few ratings (branches from step 2):**
+  1. The actor has too few ratings for personalized recommendations.
+  2. The system selects popular films instead and asks the actor to rate more films.
+  3. The flow returns to step 3.
+- **A2 — Starting from a film page (branches from step 1):**
+  1. The actor opens any film page.
+  2. The system shows the "People who liked this also liked" list.
+  3. The flow continues from step 6.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — The recommendation engine is unavailable (occurs at step 2):** The system shows popular films instead, without an error message, and the flow continues from step 3.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The actor sees a list of recommended films and can open them or add them to the watchlist.
 
+##### UC-10.2 — Get group recommendations
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-10.2 |
+| **Use case name** | Get group recommendations |
+| **Goal / Purpose** | The participants of a Movie Night get candidate films that suit the whole group |
+| **Actor(s)** | UT-01 — Registered user (Movie Night creator) |
+| **Related Project Plan task(s)** | T-10, T-13 |
+| **Related functional requirement(s)** | FR-10.3, FR-10.4 |
+
+**Pre-condition(s):**
+A Movie Night has been created in a chat room or a private message, and its participants have joined (UC-13.1).
+
+**Main success flow:**
+
+1. **Actor:** Asks for candidate films while setting up the Movie Night.
+2. **System:** Predicts each participant's rating for films the participants have not logged as watched.
+3. **System:** Ranks the films by how well they suit the whole group and returns the candidate list.
+4. **System:** Shows the candidates to the participants for swipe voting, which continues in UC-13.1.
+
+**Alternative flows:**
+
+- **A1 — The participants have too few ratings (branches from step 2):**
+  1. The system fills the candidate list with popular films.
+  2. The flow continues from step 4.
+
+**Post-condition(s):**
+A ranked list of candidate films is ready for swipe voting.
 
 #### 3.4.12 UC-11.1 — [Use Case Name] (T-11 Chat Rooms & Private Messages)
 
@@ -1541,127 +2351,332 @@ The film is on the user's watchlist, and on its release day the user has receive
 [Describe the observable conditions under which this use case is considered successfully implemented.]
 
 
-#### 3.4.14 UC-13.1 — [Use Case Name] (T-13 Movie Nights)
+#### 3.4.14 UC-13.1 — Plan a Movie Night (T-13 Movie Nights)
 
 <!-- Owner: Ali Eren Çiftçi -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-13.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
-| **Related Project Plan task(s)** | T-13 |
-| **Related functional requirement(s)** | FR-13.1, [FR-##] |
+| **Use case name** | Plan a Movie Night |
+| **Goal / Purpose** | A user sets up an online film night with a group, so that they can agree on a film and a time. |
+| **Actor(s)** | UT-02 — Registered user (room member or match) |
+| **Related Project Plan task(s)** | T-13; uses T-10 (group suggestions), T-11 (rooms), T-12 (notifications) |
+| **Related functional requirement(s)** | FR-13.1, FR-13.2, FR-13.3, FR-13.4, FR-13.10, FR-13.11, FR-13.12 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in and is a member of the chat room, or has a private conversation with a match.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Chooses "New Movie Night" in a room.
+2. **System:** Shows a form for the start date and time, the voting deadline and an optional title.
+3. **Actor:** Fills in the form and confirms.
+4. **System:** Checks that the start is in the future and the deadline is before it, creates the night with the user as the first participant, and fills the candidate list with group suggestions.
+5. **System:** Posts the night card in the room and notifies the room members.
+6. **Actor:** Other members join the night and add films from the film database.
+7. **System:** Adds each new participant and candidate, and refreshes the suggestions for the new group of participants.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — From a private conversation (branches from step 1):**
+  1. The user chooses "New Movie Night" in a private conversation with a match.
+  2. The flow continues at step 2; the night is visible only to the two users, and both are participants.
+- **A2 — Change or cancel (branches from step 7):**
+  1. The creator or a room moderator changes the start time or cancels the night before it is live.
+  2. The system saves the change, notifies the participants and the use case ends.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Invalid times (occurs at step 4):** The start is in the past or the deadline is not before the start. The system names the field, creates nothing and returns to step 3.
+- **E2 — Candidate limit or duplicate film (occurs at step 7):** The night already has 10 candidates or the film is already in the list. The system refuses the addition and the list stays as it was.
+- **E3 — Not a member (occurs at step 4 or 7):** The user is not a member of the room (or was removed). The system answers "not found" and changes nothing.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+A Movie Night with participants and up to 10 candidates exists in the room; only the room members can see it.
 
 
-#### 3.4.15 UC-14.1 — [Use Case Name] (T-14 Film Events)
+#### UC-13.2 — Vote on candidates (T-13 Movie Nights)
+
+<!-- Owner: Ali Eren Çiftçi -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-13.2 |
+| **Use case name** | Vote on candidates |
+| **Goal / Purpose** | A participant says which candidate films they want to watch, so that the group gets a winner it agrees on. |
+| **Actor(s)** | UT-02 — Registered user (participant) |
+| **Related Project Plan task(s)** | T-13 |
+| **Related functional requirement(s)** | FR-13.5, FR-13.6, FR-13.7, FR-13.12, FR-13.13 |
+
+**Pre-condition(s):**
+The user is a participant of a Movie Night whose voting is open.
+
+**Main success flow:**
+
+1. **Actor:** Opens the voting from the night card.
+2. **System:** Shows the candidates one by one as cards with poster, title, year, runtime and a short summary.
+3. **Actor:** Swipes right ("yes") or left ("no") on each card, or uses the buttons.
+4. **System:** Stores each vote and shows how many participants have voted, without showing the votes.
+5. **System:** When the deadline passes or every participant has voted on every candidate, closes the voting and chooses the winner by the rule of FR-13.7.
+6. **System:** Shows the winning film, the countdown to the start and the "Where to watch" links, and notifies the participants.
+
+**Alternative flows:**
+
+- **A1 — Change a vote (branches from step 4):**
+  1. The participant goes back to a card and changes the vote while voting is open.
+  2. The new vote replaces the old one; the flow returns to step 4.
+- **A2 — No "yes" votes (branches from step 5):**
+  1. No candidate received a "yes" vote.
+  2. The system asks the creator to choose a film from the candidates; the flow continues at step 6.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Voting already closed (occurs at step 4):** The vote arrives after the voting closed. The system refuses it and shows the result.
+- **E2 — Not a participant (occurs at step 4):** The system refuses the vote; the user can still see the night card.
+
+**Post-condition(s):**
+The Movie Night has one winning film and a start time; the participants see the countdown.
+
+
+#### UC-13.3 — Watch together (T-13 Movie Nights)
+
+<!-- Owner: Ali Eren Çiftçi -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-13.3 |
+| **Use case name** | Watch together |
+| **Goal / Purpose** | The participants start the chosen film at the same time and talk about it while they watch. |
+| **Actor(s)** | UT-02 — Registered user (participant) |
+| **Related Project Plan task(s)** | T-13; uses T-05 (platform links), T-11 (room chat), T-12 (notifications) |
+| **Related functional requirement(s)** | FR-13.8, FR-13.9 |
+
+**Pre-condition(s):**
+The Movie Night has a winning film and its start time has not passed.
+
+**Main success flow:**
+
+1. **System:** Shows the participants the countdown to the start.
+2. **System:** At the start time, marks the night as live and sends a "starting now" notification.
+3. **Actor:** Opens the room from the notification and starts the film on their own platform from the "Where to watch" links.
+4. **Actor:** Chats with the others in the room during the film.
+5. **System:** After the film's runtime, marks the night as ended and keeps it in the room's history.
+
+**Alternative flows:**
+
+- **A1 — Late participant (branches from step 3):**
+  1. A participant opens the room after the start.
+  2. The night card shows "now playing" and the chat; the flow continues at step 4.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Night cancelled (occurs before step 2):** The creator or a room moderator cancelled the night. No "starting now" notification is sent and the card shows that it was cancelled.
+
+**Post-condition(s):**
+The night is in the room's history with its film; the chat messages remain in the room.
+
+
+#### 3.4.15 UC-14.1 — Organize a Film Event (T-14 Film Events)
 
 <!-- Owner: Ali Eren Çiftçi -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-14.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
-| **Related Project Plan task(s)** | T-14 |
-| **Related functional requirement(s)** | FR-14.1, [FR-##] |
+| **Use case name** | Organize a Film Event |
+| **Goal / Purpose** | A room member invites the room to an in-person screening, so that they can go to the cinema or a festival together. |
+| **Actor(s)** | UT-02 — Registered user (room member) |
+| **Related Project Plan task(s)** | T-14; uses T-05 (film database), T-15 (link check) |
+| **Related functional requirement(s)** | FR-14.1, FR-14.2, FR-14.6, FR-14.7 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in and is a member of the chat room.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Chooses "New Film Event" in a room.
+2. **System:** Shows a form for the film, the date, the time, the venue and the optional festival link, ticket link and note.
+3. **Actor:** Picks the film from the film database, fills in the details and confirms.
+4. **System:** Checks that the date is in the future, that a venue is given and that every link uses HTTPS and passes the link check, then creates the event.
+5. **System:** Shows the event card in the room.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Change or cancel (branches from step 5):**
+  1. The creator or a room moderator changes the details or cancels the event before it starts.
+  2. The system saves the change, notifies the participants, updates or removes their ticket cards and the use case ends.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Invalid details (occurs at step 4):** The date is in the past or the venue is missing. The system names the field and returns to step 3.
+- **E2 — Link refused (occurs at step 4):** A link does not use HTTPS or points to a blocked domain. The system names the link and returns to step 3.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The event card is in the room; only the room members can see it.
 
 
-#### 3.4.16 UC-15.1 — [Use Case Name] (T-15 Content Moderation)
+#### UC-14.2 — Join an event and keep a ticket card (T-14 Film Events)
+
+<!-- Owner: Ali Eren Çiftçi -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-14.2 |
+| **Use case name** | Join an event and keep a ticket card |
+| **Goal / Purpose** | A room member joins a screening and keeps its details at hand until the day. |
+| **Actor(s)** | UT-02 — Registered user (room member) |
+| **Related Project Plan task(s)** | T-14; uses T-12 (reminder) |
+| **Related functional requirement(s)** | FR-14.3, FR-14.4, FR-14.5, FR-14.8 |
+
+**Pre-condition(s):**
+The user is a member of the room and the event has not started.
+
+**Main success flow:**
+
+1. **Actor:** Taps "Going" on the event card.
+2. **System:** Adds the user to the participants and updates the card.
+3. **Actor:** After buying a ticket on the external site, marks "I have a ticket".
+4. **System:** Shows a ticket card with the poster, title, date, time, venue and ticket link on the user's home screen.
+5. **System:** Sends a reminder on the day before the event.
+6. **System:** Removes the ticket card after the event's day.
+
+**Alternative flows:**
+
+- **A1 — Leave the event (branches from step 2):**
+  1. The user taps "Not going" before the event starts.
+  2. The system removes them from the participants and removes their ticket card; the use case ends.
+- **A2 — Undo the ticket (branches from step 4):**
+  1. The user removes the "I have a ticket" mark.
+  2. The ticket card disappears; the user stays a participant.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Event already started (occurs at step 2):** The system refuses to add the user and shows that the event has started.
+- **E2 — Event cancelled (occurs at any step):** The system notifies the participant and removes the ticket card.
+
+**Post-condition(s):**
+The user is a participant; if they marked a ticket, the ticket card is on their home screen until the end of the event's day.
+
+
+#### 3.4.16 UC-15.1 — Check content when it is posted (T-15 Content Moderation)
 
 <!-- Owner: Ali Eren Çiftçi -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-15.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
-| **Related Project Plan task(s)** | T-15 |
-| **Related functional requirement(s)** | FR-15.1, [FR-##] |
+| **Use case name** | Check content when it is posted |
+| **Goal / Purpose** | Profanity, spam and harmful links are stopped or sent to moderators before other users are exposed to them. |
+| **Actor(s)** | UT-02 — Registered user (author) |
+| **Related Project Plan task(s)** | T-15; runs inside the posting flows of T-07, T-08, T-11, T-13 and T-14 |
+| **Related functional requirement(s)** | FR-15.1, FR-15.2, FR-15.3 |
 
 **Pre-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The user is logged in and is allowed to post the text where they are posting it.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
-3. **Actor:** [Provides input or selects an option.]
-4. **System:** [Validates/processes the input and performs the expected behavior.]
-5. **System:** [Confirms the result or presents the completed outcome.]
+1. **Actor:** Sends a message, a review or another text.
+2. **System:** Checks the text against the word lists and spam patterns and checks every link.
+3. **System:** Finds nothing and lets the posting flow store the text.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [Describe actor/system interactions on this path.]
-  3. [State whether the flow returns to main step [N] or ends with a different outcome.]
-- **A2 — [Second alternative path title] (branches from step [N]):**
-  1. [Explain the alternative condition and the resulting behavior.]
-  2. [Specify the next step or termination condition.]
+- **A1 — Flagged (branches from step 3):**
+  1. The text matches a list entry that needs a human decision.
+  2. The text is stored and shown as usual, and an item is added to the moderator queue (UC-15.2).
+- **A2 — Flag-only mode (branches from step 3):**
+  1. An Admin has switched the filter to flag-only mode.
+  2. Text that would be blocked is stored and flagged as in A1.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Blocked (occurs at step 3):** The text contains clear profanity or spam, a link without HTTPS or a link to a blocked domain. The system refuses it with the reason, nothing is stored, and the user can edit the text and send it again.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+Only allowed or flagged text is stored; every flagged text has an item in the moderator queue.
+
+
+#### UC-15.2 — Review the moderator queue (T-15 Content Moderation)
+
+<!-- Owner: Ali Eren Çiftçi -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-15.2 |
+| **Use case name** | Review the moderator queue |
+| **Goal / Purpose** | A moderator decides on reported and flagged content, so that rule-breaking content is removed and abusive users are stopped. |
+| **Actor(s)** | UT-04 — Moderator; UT-05 — Admin |
+| **Related Project Plan task(s)** | T-15; receives reports from T-02 (UC-02.4) |
+| **Related functional requirement(s)** | FR-15.4, FR-15.5, FR-15.6, FR-15.7, FR-15.8, FR-15.10, FR-15.11 |
+
+**Pre-condition(s):**
+The user is logged in with the Moderator or Admin role and uses the web application.
+
+**Main success flow:**
+
+1. **Actor:** Opens the moderator queue.
+2. **System:** Lists the open items, oldest first, each with the content, the author, the reasons and the number of reports.
+3. **Actor:** Opens an item and chooses "Remove" with a reason.
+4. **System:** Hides the content from everyone except staff, records the decision, closes the item and notifies the author with the reason.
+5. **System:** Marks the reports of the item as reviewed for their reporters.
+
+**Alternative flows:**
+
+- **A1 — Dismiss (branches from step 3):**
+  1. The moderator finds that the content does not break the rules and dismisses the item.
+  2. The content stays, the decision is recorded and the flow continues at step 5.
+- **A2 — Suspend the author (branches from step 4):**
+  1. The moderator also suspends the author with a reason and an end date of at most 30 days.
+  2. Identity stores the suspension; from the author's next request it applies (FR-02.10). The decision is recorded.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Not allowed (occurs at step 1):** The user is not a Moderator or Admin. The system refuses the request.
+- **E2 — Suspension not allowed (occurs at A2 step 1):** The end date is more than 30 days away or missing, or the author is a Moderator or Admin. The system refuses the suspension and suggests asking an Admin (FR-04.4); the removal stays.
+- **E3 — Already decided (occurs at step 4):** Another moderator closed the item a moment earlier. The system shows that decision and changes nothing.
+
+**Post-condition(s):**
+The item is closed with a recorded decision; removed content is hidden from users; a suspended author is refused from their next request.
+
+
+#### UC-15.3 — Manage the filter lists (T-15 Content Moderation)
+
+<!-- Owner: Ali Eren Çiftçi -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-15.3 |
+| **Use case name** | Manage the filter lists |
+| **Goal / Purpose** | Staff keep the word lists and the blocked-domain list up to date, so that the filter catches new abuse and stops misjudging harmless text. |
+| **Actor(s)** | UT-04 — Moderator; UT-05 — Admin |
+| **Related Project Plan task(s)** | T-15 |
+| **Related functional requirement(s)** | FR-15.2, FR-15.4, FR-15.9, FR-15.11 |
+
+**Pre-condition(s):**
+The user is logged in with the Moderator or Admin role and uses the web application.
+
+**Main success flow:**
+
+1. **Actor:** Opens the filter lists.
+2. **System:** Shows the Turkish and English word lists and the blocked-domain list.
+3. **Actor:** Adds a domain to the blocked-domain list.
+4. **System:** Saves it; new content with links to the domain is blocked from now on.
+5. **System:** Within 5 minutes, adds already stored content with links to that domain to the moderator queue.
+
+**Alternative flows:**
+
+- **A1 — Change a word list (branches from step 3):**
+  1. The actor adds or removes a word and chooses whether it flags or blocks.
+  2. The system saves it and applies it to new content; the use case ends.
+- **A2 — Flag-only mode (branches from step 3, Admin only):**
+  1. The filter misjudges too much text, so an Admin switches it to flag-only mode.
+  2. From now on nothing is blocked by the word lists; matches are flagged (UC-15.1 A2).
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Invalid entry (occurs at step 4):** The domain is malformed or the entry already exists. The system names the problem and saves nothing.
+
+**Post-condition(s):**
+The lists contain the change and the filter uses it for new content.
