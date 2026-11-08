@@ -88,18 +88,18 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-05.1 | T-05 | D-03, D-04 | The system shall import films, people (directors and actors), credits, genres and watch providers from the TMDB API into its own database, keep the import within TMDB's rate limits, and record the result of each import run. | Must | After the seed import, the seed catalogue is in the database and can be searched; each run is recorded with its start and end time, the number of imported records and its errors; an importer test with a mocked TMDB that answers "too many requests" slows down and retries |
-| FR-05.2 | T-05 | D-03, D-04 | The system shall refresh the imported films, people and watch providers from TMDB once a night and add the films that are new on TMDB. | Must | Integration test with a mocked TMDB: after a sync run, a changed film title is updated and a new film is in the catalogue |
-| FR-05.3 | T-05 | D-01, D-02, D-03 | The system shall show, for each film, a film page with its poster, title, original title, release year, runtime, genres, overview, director(s) and main cast, together with the TMDB attribution. | Must | E2E test on web and mobile: the page of a seeded film shows every field with the values in the database; director and cast names link to their person pages |
-| FR-05.4 | T-05 | D-01, D-02, D-03 | The system shall show, for each director or actor, a person page with their photo, short biography and filmography, grouped by role (director, actor) and ordered by release year. | Must | The page of a seeded person lists every film in their credits in year order, and each film links to its film page |
-| FR-05.5 | T-05 | D-01, D-02, D-03 | The system shall let a user search the catalogue by film title and by person name, and return the matching films and people. | Must | API tests: a full title, a part of a title and a person's name return the expected films and people; a query with no match returns an empty result |
-| FR-05.6 | T-05 | D-01, D-02, D-03 | The system shall let a user filter films by genre, release year (a single year or a range), director and actor, and combine these filters with a search. | Must | API table test: each filter, and a combination of filters with a search query, return only the films that meet all of them |
-| FR-05.7 | T-05 | D-01, D-02, D-03 | The system shall show on each film page a "Where to watch" section that lists the platforms where the film is available in the user's selected country, grouped as stream, rent and buy, with each platform's icon and the JustWatch attribution. | Must | For a seeded film with provider data, the listed platforms and groups match the database for the selected country |
-| FR-05.8 | T-05 | D-01, D-03 | The system shall open, when a user selects a platform icon on the web app, the platform's website on a search for the film's title in a new browser tab. | Must | E2E test: selecting the icon opens the expected platform address with the film title in the search |
-| FR-05.9 | T-05 | D-02, D-03 | The system shall open, when a user selects a platform icon in the mobile app, the platform's app on a search for the film where the platform supports it, and otherwise the platform's website on a search for the film. | Must | Test on the Android and iOS test devices, with and without the platform's app installed |
-| FR-05.10 | T-05 | D-01, D-02, D-03 | The system shall show "Where to watch" for Turkey by default and let a registered user change their country in their settings; the chosen country shall be used on every film page on web and mobile. | Must | A new user sees the Turkish platforms; after changing the country, the same film shows that country's platforms on web and mobile, also after logging out and in again |
-| FR-05.11 | T-05 | D-01, D-02, D-03 | The system shall hide the "Where to watch" section when there is no provider data for the film in the selected country. | Must | A seeded film without provider data for the selected country shows no "Where to watch" section and no error |
-| FR-05.12 | T-05 | D-03 | The system shall give the other features (cinema profile, watch diary, recommendations, Movie Nights) the title, release year and poster of a list of films in a single request, so they do not read the film tables themselves. | Should | Service test: a list of film IDs returns one summary for each film in the catalogue and leaves out unknown IDs |
+| FR-05.1 | T-05 | D-03, D-04 | The system shall import films, people (directors and actors), credits, genres and watch providers from the TMDB API into its own database, keep the import within TMDB's rate limits, and record the result of each import run. | Must | After the seed import, the seed catalogue is in the database and can be searched; each run is recorded with its start and end time, the number of imported records and its errors; an importer test with a mocked TMDB that answers "too many requests" slows down and retries. |
+| FR-05.2 | T-05 | D-03, D-04 | The system shall refresh the imported films, people and watch providers from TMDB once a night and add the films that are new on TMDB. | Must | Integration test with a mocked TMDB: after a sync run, a changed film title is updated and a new film is in the catalogue. |
+| FR-05.3 | T-05 | D-01, D-02, D-03 | The system shall show, for each film, a film page with its poster, title, original title, release year, runtime, genres, overview, director(s) and main cast, together with the TMDB attribution. | Must | E2E test on web and mobile: the page of a seeded film shows every field with the values in the database; director and cast names link to their person pages. |
+| FR-05.4 | T-05 | D-01, D-02, D-03 | The system shall show, for each director or actor, a person page with their photo, short biography and filmography, grouped by role (director, actor) and ordered by release year. | Must | The page of a seeded person lists every film in their credits in year order, and each film links to its film page. |
+| FR-05.5 | T-05 | D-01, D-02, D-03 | The system shall let a user search the catalogue by film title and by person name, and return the matching films and people. | Must | API tests: a full title, a part of a title and a person's name return the expected films and people; a query with no match returns an empty result. |
+| FR-05.6 | T-05 | D-01, D-02, D-03 | The system shall let a user filter films by genre, release year (a single year or a range), director and actor, and combine these filters with a search. | Must | API table test: each filter, and a combination of filters with a search query, return only the films that meet all of them. |
+| FR-05.7 | T-05 | D-01, D-02, D-03 | The system shall show on each film page a "Where to watch" section that lists the platforms where the film is available in the user's selected country, grouped as stream, rent and buy, with each platform's icon and the JustWatch attribution. | Must | For a seeded film with provider data, the listed platforms and groups match the database for the selected country. |
+| FR-05.8 | T-05 | D-01, D-03 | The system shall open, when a user selects a platform icon on the web app, the platform's website on a search for the film's title in a new browser tab. | Must | E2E test: selecting the icon opens the expected platform address with the film title in the search. |
+| FR-05.9 | T-05 | D-02, D-03 | The system shall open, when a user selects a platform icon in the mobile app, the platform's app on a search for the film where the platform supports it, and otherwise the platform's website on a search for the film. | Must | Test on the Android and iOS test devices, with and without the platform's app installed. |
+| FR-05.10 | T-05 | D-01, D-02, D-03 | The system shall show "Where to watch" for Turkey by default and let a registered user change their country in their settings; the chosen country shall be used on every film page on web and mobile. | Must | A new user sees the Turkish platforms; after changing the country, the same film shows that country's platforms on web and mobile, also after logging out and in again. |
+| FR-05.11 | T-05 | D-01, D-02, D-03 | The system shall hide the "Where to watch" section when there is no provider data for the film in the selected country. | Must | A seeded film without provider data for the selected country shows no "Where to watch" section and no error. |
+| FR-05.12 | T-05 | D-03 | The system shall give the other features (cinema profile, watch diary, recommendations, Movie Nights) the title, release year and poster of a list of films in a single request, so they do not read the film tables themselves. | Should | Service test: a list of film IDs returns one summary for each film in the catalogue and leaves out unknown IDs. |
 
 
 #### 2.1.6 T-06 — Upcoming Releases
@@ -108,14 +108,14 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-06.1 | T-06 | D-03, D-04 | The system shall import the upcoming films (films whose release date has not passed) from TMDB together with their Turkish release dates, as part of the nightly sync (FR-05.2). | Must | Sync test with a mocked TMDB: upcoming films and their Turkish release dates are stored, and a changed release date is updated |
-| FR-06.2 | T-06 | D-01, D-02, D-03 | The system shall show a "Coming Soon" page that lists the upcoming films ordered by release date, nearest first, each with its poster, title, release date and genres. | Must | E2E test on web and mobile with seeded data: only films with a future release date are listed, in date order |
-| FR-06.3 | T-06 | D-01, D-02, D-03 | The system shall show the Turkish release date of a film when it is known, and otherwise the film's primary release date, marked as not being the Turkish date. | Must | Two seeded films, one with and one without a Turkish release date, show the correct date and label |
-| FR-06.4 | T-06 | D-01, D-02, D-03 | The system shall let a user filter the "Coming Soon" page by genre. | Must | API and E2E tests: with a genre selected, only films of that genre are listed |
-| FR-06.5 | T-06 | D-01, D-02, D-03 | The system shall remove a film from the "Coming Soon" page once its release date has passed. | Must | Test with a fixed clock: the film is listed on its release day and is no longer listed the day after |
-| FR-06.6 | T-06, T-08 | D-01, D-02, D-03 | The system shall let a registered user add an upcoming film to their watchlist (T-08) from the "Coming Soon" page. | Should | E2E test: after the user adds a film from the "Coming Soon" page, the film is in their watchlist |
-| FR-06.7 | T-06, T-12 | D-03 | The system shall, once a day, create a release reminder for every user who has on their watchlist a film released that day (its Turkish release date, or its primary release date when there is no Turkish date), and deliver it as an in-app notification (T-12). | Must | Job test with a fixed clock: each user with the film on their watchlist gets one reminder; users without it get none |
-| FR-06.8 | T-06 | D-03 | The system shall create at most one release reminder per user and film, and shall use the new date when a film's release date changes before the reminder is created. | Must | Running the job twice on the same day creates one reminder; after a release date is moved, the reminder is created on the new date |
+| FR-06.1 | T-06 | D-03, D-04 | The system shall import the upcoming films (films whose release date has not passed) from TMDB together with their Turkish release dates, as part of the nightly sync (FR-05.2). | Must | Sync test with a mocked TMDB: upcoming films and their Turkish release dates are stored, and a changed release date is updated. |
+| FR-06.2 | T-06 | D-01, D-02, D-03 | The system shall show a "Coming Soon" page that lists the upcoming films ordered by release date, nearest first, each with its poster, title, release date and genres. | Must | E2E test on web and mobile with seeded data: only films with a future release date are listed, in date order. |
+| FR-06.3 | T-06 | D-01, D-02, D-03 | The system shall show the Turkish release date of a film when it is known, and otherwise the film's primary release date, marked as not being the Turkish date. | Must | Two seeded films, one with and one without a Turkish release date, show the correct date and label. |
+| FR-06.4 | T-06 | D-01, D-02, D-03 | The system shall let a user filter the "Coming Soon" page by genre. | Must | API and E2E tests: with a genre selected, only films of that genre are listed. |
+| FR-06.5 | T-06 | D-01, D-02, D-03 | The system shall remove a film from the "Coming Soon" page once its release date has passed. | Must | Test with a fixed clock: the film is listed on its release day and is no longer listed the day after. |
+| FR-06.6 | T-06, T-08 | D-01, D-02, D-03 | The system shall let a registered user add an upcoming film to their watchlist (T-08) from the "Coming Soon" page. | Should | E2E test: after the user adds a film from the "Coming Soon" page, the film is in their watchlist. |
+| FR-06.7 | T-06, T-12 | D-03 | The system shall, once a day, create a release reminder for every user who has on their watchlist a film released that day (its Turkish release date, or its primary release date when there is no Turkish date), and deliver it as an in-app notification (T-12). | Must | Job test with a fixed clock: each user with the film on their watchlist gets one reminder; users without it get none. |
+| FR-06.8 | T-06 | D-03 | The system shall create at most one release reminder per user and film, and shall use the new date when a film's release date changes before the reminder is created. | Must | Running the job twice on the same day creates one reminder; after a release date is moved, the reminder is created on the new date. |
 
 
 #### 2.1.7 T-07 — Cinema Profile
@@ -209,7 +209,8 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 
 **Functional requirement notes:**
-[State relevant business rules, input/output expectations, or dependencies that clarify the requirements. Give each additional behavior its own requirement ID if it needs independent verification.]
+
+- **T-05 and T-06 (Film Database, Upcoming Releases):** TMDB is the only source of film data; users cannot add or edit film metadata (out of scope). Films and people keep their TMDB IDs, so the other features refer to them by these IDs. Search and filters cover only the films already imported; a film added on TMDB appears after the next nightly sync. The countries a user can choose for "Where to watch" are the countries for which TMDB provides watch-provider data. The watchlist belongs to T-08 and the delivery of notifications to T-12; T-06 only decides when a release reminder is due.
 
 ### 2.2 Non-functional Requirements
 
@@ -224,6 +225,9 @@ Describe the **quality attributes** and system-wide constraints relevant to the 
 | NFR-03 | Usability | The system shall [satisfy a specific usability or accessibility criterion]. | [Target user type(s)] | [Usability/accessibility evaluation] |
 | NFR-04 | Reliability | The system shall [handle a defined failure or availability condition]. | [Whole system / FR-##] | [Failure-recovery or reliability test] |
 | NFR-05 | Maintainability | The system shall [meet an additional verifiable quality requirement]. | [Scope] | [Verification method] |
+| NFR-27 | Security | The TMDB API key shall be used only by the backend; it shall never be sent to, or built into, the web or mobile app. | T-05, T-06 | Search of the built web bundle and the mobile app for the key; review of the API responses. |
+| NFR-28 | Legal compliance | Film and person pages shall show the TMDB attribution, and the "Where to watch" section shall show the JustWatch attribution, as the terms of use of these services require. | FR-05.3, FR-05.4, FR-05.7 | E2E check of the attributions on web and mobile; review against the TMDB terms of use. |
+| NFR-29 | Resource use | Posters and person photos shall be loaded from TMDB's image service and shall not be stored in Solaris's database or file storage. | T-05, T-06 | Review of the database schema and of Supabase Storage; image addresses on the pages point to TMDB's image service. |
 
 **Non-functional requirement notes / assumptions:**
 [Define ambiguous terms, supported environments, external constraints, and any conditions under which requirements must hold.]
@@ -981,8 +985,8 @@ Write **at least one detailed use case for each feature/functional requirement f
 | T-02 | FR-02.1, [FR-##] | UC-02.1 | SC-02.1 |
 | T-03 | FR-03.1, [FR-##] | UC-03.1 | SC-03.1 |
 | T-04 | FR-04.1, [FR-##] | UC-04.1 | SC-04.1 |
-| T-05 | FR-05.1, [FR-##] | UC-05.1 | SC-05.1 |
-| T-06 | FR-06.1, [FR-##] | UC-06.1 | SC-06.1 |
+| T-05 | FR-05.1–FR-05.12 | UC-05.1 | SC-05.1 |
+| T-06 | FR-06.1–FR-06.8 | UC-06.1 | SC-06.1 |
 | T-07 | FR-07.1, [FR-##] | UC-07.1 | SC-07.1 |
 | T-08 | FR-08.1, [FR-##] | UC-08.1 | SC-08.1 |
 | T-09 | FR-09.1, [FR-##] | UC-09.1 | SC-09.1 |
@@ -1172,7 +1176,7 @@ Write **at least one detailed use case for each feature/functional requirement f
 | **Use case name** | Browse and search films |
 | **Goal / Purpose** | The user finds a film by searching and filtering the catalogue, reads about it and its people, and learns where it can be watched in their country, so that they can start watching it |
 | **Actor(s)** | UT-01 — Registered user (primary); UT-05 — TMDB API (secondary, through the nightly sync) |
-| **Related Project Plan task(s)** | T-05 |
+| **Related Project Plan task(s)** | T-05; uses T-01 (logged-in user) |
 | **Related functional requirement(s)** | FR-05.1, FR-05.2, FR-05.3, FR-05.4, FR-05.5, FR-05.6, FR-05.7, FR-05.8, FR-05.9, FR-05.10, FR-05.11 |
 
 **Pre-condition(s):**
@@ -1232,7 +1236,7 @@ The user has seen the film's details and the platforms where it is available in 
 | **Use case name** | Follow upcoming releases |
 | **Goal / Purpose** | The user sees which films are coming soon in Turkey, keeps the ones they want on their watchlist and is reminded when they are released, so that they do not miss them |
 | **Actor(s)** | UT-01 — Registered user (primary); UT-05 — TMDB API (secondary, through the nightly sync) |
-| **Related Project Plan task(s)** | T-06 |
+| **Related Project Plan task(s)** | T-06; uses T-05 (film data), T-08 (watchlist), T-12 (notifications) |
 | **Related functional requirement(s)** | FR-06.1, FR-06.2, FR-06.3, FR-06.4, FR-06.5, FR-06.6, FR-06.7, FR-06.8 |
 
 **Pre-condition(s):**
