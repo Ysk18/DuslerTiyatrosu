@@ -16,7 +16,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `catalog` (planned tables: films, people, credits, genres, film_genres, providers, film_providers, releases_tr, import_runs). Migrations: `db/migrations/*_catalog_*.sql`.
+- Schema `catalog` (tables: films, film_details, people, credits, genres, providers, film_providers, releases_tr, import_runs). Migrations: `db/migrations/*_catalog_*.sql`.
 - Routes: `/api/films/*`, `/api/people/*`, `/api/releases/*`
 - Jobs: TMDB sync (nightly), release reminders (daily → `ReleaseUpcoming`)
 - Events: publishes `ReleaseUpcoming`
@@ -34,6 +34,21 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Pages must work from the cache when TMDB is down (reliability NFR): never call TMDB inside a user request.
 - Posters and images are served from TMDB's CDN, not stored by us (R-01).
 - "Where to watch" defaults to Turkey; hide the section when there is no provider data (R-02).
+
+## Film list and details
+
+- `films` is the film list (~100k films: title, year, poster, genres, votes). It is never
+  deleted; search, genre and year filters and film cards read only this table.
+- `film_details` holds full details; `credits` and `film_providers` hang off it and go with it
+  (`ON DELETE CASCADE`). A film has details exactly when it has a `film_details` row.
+- `permanent = true` for the top films, Turkish films and every film the nightly sync adds
+  (new and upcoming releases). Any other film gets `permanent = false` details when its page
+  is first opened.
+- Write a film's details in one transaction and upsert (`ON CONFLICT (film_id) DO UPDATE`),
+  so two users opening the same film at once cannot fail or leave half-written details.
+- Update `last_viewed_at` at most once a day per film.
+- Nightly clean-up: delete `film_details` rows with `NOT permanent` and `last_viewed_at`
+  older than 30 days, then delete `people` rows that no longer have any credits.
 
 ## Using identity
 
