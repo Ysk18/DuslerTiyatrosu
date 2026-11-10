@@ -10,19 +10,17 @@ INSERT INTO catalog.genres (id, name) VALUES
     (37, 'Western')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO catalog.films (id, title, original_title, original_language, overview, release_date, runtime_minutes) VALUES
-    (27205, 'Inception', 'Inception', 'en',
-     'A thief who steals secrets through dream-sharing technology is given the inverse task of planting an idea.',
-     '2010-07-15', 148),
-    (157336, 'Interstellar', 'Interstellar', 'en',
-     'A team of explorers travels through a wormhole in space to ensure humanity''s survival.',
-     '2014-11-05', 169)
+INSERT INTO catalog.films (id, title, original_title, release_date, genre_ids) VALUES
+    (27205,  'Inception',    'Inception',    '2010-07-15', '{28,878,12}'),
+    (157336, 'Interstellar', 'Interstellar', '2014-11-05', '{12,18,878}')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO catalog.film_genres (film_id, genre_id) VALUES
-    (27205, 28), (27205, 878), (27205, 12),
-    (157336, 12), (157336, 18), (157336, 878)
-ON CONFLICT DO NOTHING;
+INSERT INTO catalog.film_details (film_id, overview, runtime_minutes, original_language, permanent) VALUES
+    (27205, 'A thief who steals secrets through dream-sharing technology is given the inverse task of planting an idea.',
+     148, 'en', true),
+    (157336, 'A team of explorers travels through a wormhole in space to ensure humanity''s survival.',
+     169, 'en', true)
+ON CONFLICT (film_id) DO NOTHING;
 
 INSERT INTO catalog.people (id, name, known_for_department) VALUES
     (525, 'Christopher Nolan', 'Directing'),
@@ -31,8 +29,8 @@ INSERT INTO catalog.people (id, name, known_for_department) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO catalog.credits (id, film_id, person_id, kind, character, department, job, position) VALUES
-    ('seed-27205-525',   27205,  525,   'crew', NULL,          'Directing', 'Director', 0),
-    ('seed-27205-6193',  27205,  6193,  'cast', 'Cobb',        NULL,        NULL,       0),
-    ('seed-157336-525',  157336, 525,   'crew', NULL,          'Directing', 'Director', 0),
-    ('seed-157336-10297', 157336, 10297, 'cast', 'Cooper',     NULL,        NULL,       0)
+    ('seed-27205-525',    27205,  525,   'crew', NULL,     'Directing', 'Director', 0),
+    ('seed-27205-6193',   27205,  6193,  'cast', 'Cobb',   NULL,        NULL,       0),
+    ('seed-157336-525',   157336, 525,   'crew', NULL,     'Directing', 'Director', 0),
+    ('seed-157336-10297', 157336, 10297, 'cast', 'Cooper', NULL,        NULL,       0)
 ON CONFLICT (id) DO NOTHING;
