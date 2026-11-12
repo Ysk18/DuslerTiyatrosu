@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use kernel::{AppError, UserId};
@@ -27,12 +28,12 @@ impl RatingsSource for HashMap<UserId, Ratings> {
 /// Use cases of the recommender area. Other crates reach recommender data only through this type.
 #[derive(Clone)]
 pub struct RecommenderService {
-    #[expect(dead_code, reason = "read by the first use case (WBS-9.1)")]
-    db: PgPool,
+    pub(crate) db: PgPool,
+    pub(crate) ratings: Arc<dyn RatingsSource>,
 }
 
 impl RecommenderService {
-    pub fn new(db: PgPool) -> Self {
-        Self { db }
+    pub fn new(db: PgPool, ratings: Arc<dyn RatingsSource>) -> Self {
+        Self { db, ratings }
     }
 }

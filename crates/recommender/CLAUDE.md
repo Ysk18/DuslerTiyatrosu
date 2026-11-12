@@ -18,7 +18,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 - Schema `recommender`: `similarities` (stored twin lists), `match_requests`, `matches`, `dirty_users`; planned: `suggestions` (T-10). Migrations: `db/migrations/*_recommender_*.sql`. Foreign keys to `identity.users` follow in a later migration, once identity's tables are on `develop`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
-- Jobs: similarity and suggestion recompute (every 15 minutes, only for users marked dirty)
+- Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): similarity and suggestion recompute every 15 minutes, only when a user is marked dirty; then every user's list is rewritten, because the SVD is global
 - Events: publishes `MatchApproved`; listens to `RatingLogged` (marks the user dirty), `UserBlocked` (hides the match)
 
 ## Public API (planned)
