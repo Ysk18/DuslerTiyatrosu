@@ -6,8 +6,12 @@
 
 /// Fewest ratings a user needs to get, and to appear in, a "Find your film twin" list.
 ///
+/// Changeable design decision (raised from 5): on synthetic data with 4 taste groups, the twin
+/// lists of users with 5–9 ratings were right for only 65–73% of their entries, and keeping
+/// those users out raised the precision of everyone else's list from 86–90% to 89–92%.
+///
 /// Provisional — to be reconsidered later.
-pub const MIN_RATINGS: usize = 5;
+pub const MIN_RATINGS: usize = 10;
 
 /// Longest "Find your film twin" list returned to a user (FR-09.2).
 ///
@@ -29,3 +33,13 @@ pub const SVD_K: usize = 20;
 ///
 /// Provisional — to be reconsidered later.
 pub const NEIGHBORS_L: usize = 20;
+
+// To be evaluated with real data (not implemented): shrink a twin score by the number of films
+// both users rated, e.g. `score × n / (n + λ)` with λ around 5. Cosine similarity does not see
+// how many films two users have in common, so a few shared films can already give a high score.
+// Measure it with `evaluation` first.
+
+// To be evaluated with real data (T-10, not implemented): a film nobody similar has rated gets
+// the user's own mean as its prediction, so unknown niche films can still enter a short "For
+// you" list with a neutral score. Consider a minimum number of raters per film or blending with
+// popularity, together with the cold-start fallback (FR-10.4, risk R-05).

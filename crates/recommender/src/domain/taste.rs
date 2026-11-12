@@ -1,8 +1,11 @@
 //! Taste model: truncated SVD of the normalized rating matrix and the "Find your film twin"
 //! list (FR-09.1, FR-09.2).
 //!
-//! User similarity is the cosine of the users' rows of `U·√S` (approved for WBS-9.1). Film
-//! vectors (`√S·Vᵀ`) come from the same decomposition and are used by recommendations (T-10).
+//! User similarity is the cosine of the users' rows of `U·S` (approved for WBS-9.1). Because
+//! `U·S = A·V` and `V` only rotates, this is the cosine of the users' normalized rating rows in
+//! the k-dimensional space. `U·√S` was tried first, but its dot products are `(A·Aᵀ)^½`, which
+//! squeezed every score towards zero when k was close to the number of users. Film vectors
+//! (`√S·Vᵀ`, as in the Python prototype) come from the same decomposition and drive predictions.
 
 use std::collections::HashMap;
 
@@ -29,8 +32,10 @@ pub struct Twin {
 #[derive(Debug, Clone)]
 pub struct TasteModel {
     matrix: RatingMatrix,
-    /// `U_k·√S_k`: one row per user (`users × k`).
+    /// `U_k·√S_k`: one row per user (`users × k`); with `film_factors` it rebuilds `U·S·Vᵀ`.
     user_factors: DMatrix<f64>,
+    /// `U_k·S_k`: one row per user (`users × k`); used only for user similarity.
+    user_taste: DMatrix<f64>,
     /// `√S_k·V_kᵀ`: one column per film (`k × films`).
     film_factors: DMatrix<f64>,
 }
@@ -50,6 +55,7 @@ impl TasteModel {
         let empty = |matrix| Self {
             matrix,
             user_factors: DMatrix::zeros(users, 0),
+            user_taste: DMatrix::zeros(users, 0),
             film_factors: DMatrix::zeros(0, films),
         };
         if k == 0 {
@@ -74,12 +80,14 @@ impl TasteModel {
         order.truncate(k);
 
         let user_factors = DMatrix::from_fn(users, k, |i, c| u[(i, order[c])] * s[order[c]].sqrt());
+        let user_taste = DMatrix::from_fn(users, k, |i, c| u[(i, order[c])] * s[order[c]]);
         let film_factors =
             DMatrix::from_fn(k, films, |c, j| s[order[c]].sqrt() * v_t[(order[c], j)]);
 
         Self {
             matrix,
             user_factors,
+            user_taste,
             film_factors,
         }
     }
@@ -186,9 +194,9 @@ impl TasteModel {
         Some((prediction as f32).clamp(MIN_STARS, MAX_STARS))
     }
 
-    /// Cosine of two users' rows of `U·√S`; `0.0` when either row is zero.
+    /// Cosine of two users' rows of `U·S`; `0.0` when either row is zero.
     fn user_similarity(&self, a: usize, b: usize) -> f32 {
-        let (a, b) = (self.user_factors.row(a), self.user_factors.row(b));
+        let (a, b) = (self.user_taste.row(a), self.user_taste.row(b));
         let norms = a.norm() * b.norm();
         if norms == 0.0 {
             return 0.0;
@@ -216,25 +224,47 @@ mod tests {
             .collect()
     }
 
-    /// A and B like the first three films, C likes the last three, D rated too few films.
+    /// Films in the test club; enough for every full user to pass `MIN_RATINGS`.
+    const CLUB_FILMS: usize = 12;
+
+    /// A and B like the first half of the films, C likes the second half, D rated too few.
     fn club() -> HashMap<UserId, Ratings> {
+        let half = |liked: [f32; 3], disliked: [f32; 3]| -> Vec<f32> {
+            let mut v = Vec::new();
+            for _ in 0..CLUB_FILMS / 6 {
+                v.extend(liked);
+            }
+            for _ in 0..CLUB_FILMS / 6 {
+                v.extend(disliked);
+            }
+            v
+        };
+        let c: Vec<f32> = half([1.0, 1.0, 2.0], [5.0, 5.0, 4.0]);
         HashMap::from([
-            (user(1), ratings(&[5.0, 5.0, 4.0, 1.0, 1.0, 2.0])),
-            (user(2), ratings(&[5.0, 4.0, 5.0, 1.0, 2.0, 1.0])),
-            (user(3), ratings(&[1.0, 1.0, 2.0, 5.0, 5.0, 4.0])),
+            (user(1), ratings(&half([5.0, 5.0, 4.0], [1.0, 1.0, 2.0]))),
+            (user(2), ratings(&half([5.0, 4.0, 5.0], [1.0, 2.0, 1.0]))),
+            (user(3), ratings(&c)),
             (user(4), ratings(&[5.0, 5.0, 4.0])),
         ])
     }
 
     #[test]
+    fn the_test_club_fits_the_rating_threshold() {
+        let club = club();
+        assert!(club[&user(1)].len() >= MIN_RATINGS);
+        assert!(club[&user(3)].len() >= MIN_RATINGS);
+        assert!(club[&user(4)].len() < MIN_RATINGS);
+    }
+
+    #[test]
     fn k_is_clamped_to_the_matrix_size() {
         let model = TasteModel::fit(&club());
-        assert_eq!(model.k(), SVD_K.min(4).min(6));
+        assert_eq!(model.k(), SVD_K.min(4).min(CLUB_FILMS));
     }
 
     #[test]
     fn full_rank_reconstruction_gives_back_the_normalized_matrix() {
-        let model = TasteModel::fit_with_k(&club(), 6);
+        let model = TasteModel::fit_with_k(&club(), CLUB_FILMS);
         let original = model.matrix().normalized();
         for (row, want) in model.reconstruct().iter().zip(&original) {
             for (got, want) in row.iter().zip(want) {
@@ -260,7 +290,6 @@ mod tests {
 
     #[test]
     fn users_with_too_few_ratings_are_not_listed() {
-        assert!(club()[&user(4)].len() < MIN_RATINGS);
         let twins = TasteModel::fit(&club()).twins(user(1));
         assert!(twins.iter().all(|t| t.user != user(4)));
     }
@@ -280,10 +309,8 @@ mod tests {
         let mut all = HashMap::new();
         for n in 1..=(TWIN_LIST_LEN as u128 + 5) {
             let shift = (n % 3) as f32 * 0.5;
-            all.insert(
-                user(n),
-                ratings(&[5.0, 4.5 - shift, 4.0, 1.0 + shift, 1.5, 2.0]),
-            );
+            let pattern = [5.0, 4.5 - shift, 4.0, 1.0 + shift, 1.5, 2.0];
+            all.insert(user(n), ratings(&pattern.repeat(CLUB_FILMS / 6)));
         }
         let twins = TasteModel::fit(&all).twins(user(1));
         assert_eq!(twins.len(), TWIN_LIST_LEN);
