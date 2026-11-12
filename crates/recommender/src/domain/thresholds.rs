@@ -23,3 +23,9 @@ pub const HIGH_RATING: f32 = 4.0;
 ///
 /// Provisional — to be reconsidered later.
 pub const SVD_K: usize = 20;
+
+/// Most similar films used to predict a rating (item-based step). 20 gave the lowest MAE in
+/// the Python prototype (Film_Recommender).
+///
+/// Provisional — to be reconsidered later.
+pub const NEIGHBORS_L: usize = 20;

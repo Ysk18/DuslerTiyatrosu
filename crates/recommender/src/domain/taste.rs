@@ -6,12 +6,16 @@
 
 use std::collections::HashMap;
 
-use kernel::UserId;
+use kernel::{FilmId, UserId};
 use nalgebra::{DMatrix, SVD};
 
 use super::Ratings;
 use super::matrix::RatingMatrix;
-use super::thresholds::{MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
+use super::thresholds::{MIN_RATINGS, NEIGHBORS_L, SVD_K, TWIN_LIST_LEN};
+
+/// Rating scale of Solaris (FR-08.2); predictions are kept inside it.
+const MIN_STARS: f32 = 0.5;
+const MAX_STARS: f32 = 5.0;
 
 /// One entry of a "Find your film twin" list.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -125,6 +129,63 @@ impl TasteModel {
         twins
     }
 
+    /// Predicted rating of `film` by `user` on the 0.5–5 scale (item-based step on the SVD).
+    ///
+    /// Takes the `NEIGHBORS_L` films whose `√S·Vᵀ` columns are most similar to `film` (never
+    /// `film` itself) and averages the user's reconstructed ratings of them, weighted by the
+    /// similarity. Only films with a positive similarity count as neighbors: in the Python
+    /// prototype negative weights shrank the sum while `|sim|` grew the divisor, which broke
+    /// predictions on small catalogs. Falls back to the user's mean rating when no film is
+    /// similar. `None` when the user or the film is unknown.
+    pub fn predict(&self, user: UserId, film: FilmId) -> Option<f32> {
+        self.predict_with_neighbors(user, film, NEIGHBORS_L)
+    }
+
+    /// [`Self::predict`] with a chosen number of neighbor films, for offline evaluation.
+    pub fn predict_with_neighbors(
+        &self,
+        user: UserId,
+        film: FilmId,
+        neighbors_l: usize,
+    ) -> Option<f32> {
+        let u = self.matrix.user_index(user)?;
+        let j = self.matrix.film_index(film)?;
+        let user_mean = self.matrix.user_mean(u);
+
+        let target = self.film_factors.column(j);
+        let mut neighbors: Vec<(usize, f64)> = (0..self.matrix.films().len())
+            .filter(|&f| f != j)
+            .map(|f| {
+                let other = self.film_factors.column(f);
+                let norms = target.norm() * other.norm();
+                let sim = if norms == 0.0 {
+                    0.0
+                } else {
+                    target.dot(&other) / norms
+                };
+                (f, sim)
+            })
+            .filter(|&(_, sim)| sim > 0.0)
+            .collect();
+        neighbors.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        neighbors.truncate(neighbors_l);
+
+        let user_row = self.user_factors.row(u).transpose();
+        let (weighted, weights) = neighbors
+            .iter()
+            .fold((0.0, 0.0), |(sum, weights), &(f, sim)| {
+                let reconstructed = user_row.dot(&self.film_factors.column(f)) + user_mean;
+                (sum + sim * reconstructed, weights + sim)
+            });
+        let prediction = if weights == 0.0 {
+            user_mean
+        } else {
+            weighted / weights
+        };
+
+        Some((prediction as f32).clamp(MIN_STARS, MAX_STARS))
+    }
+
     /// Cosine of two users' rows of `U·√S`; `0.0` when either row is zero.
     fn user_similarity(&self, a: usize, b: usize) -> f32 {
         let (a, b) = (self.user_factors.row(a), self.user_factors.row(b));
@@ -138,7 +199,6 @@ impl TasteModel {
 
 #[cfg(test)]
 mod tests {
-    use kernel::FilmId;
     use uuid::Uuid;
 
     use super::*;
