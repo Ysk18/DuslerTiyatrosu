@@ -6,8 +6,15 @@
 mod domain;
 mod http;
 mod service;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the recompute job (WBS-9.1, next part) and the match use cases"
+    )
+)]
 mod store;
 
 pub use domain::{Ratings, evaluation, favorites, matrix, similarity, taste, thresholds};
 pub use http::{ApiDoc, router};
-pub use service::RecommenderService;
+pub use service::{RatingsSource, RecommenderService};
