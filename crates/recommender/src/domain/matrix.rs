@@ -1,9 +1,16 @@
 //! Dense user × film rating matrix and its normalization (FR-09.1).
 //!
-//! Normalization follows Sarwar et al. ("Applying SVD on item-based filtering"): an empty cell
-//! gets the film's mean rating, then the user's mean rating is subtracted from the whole row.
-//! Both means are taken over **rated cells only** (the Python prototype divided by the number of
-//! all cells, which pushed every mean towards zero).
+//! Normalization: the user's mean rating is subtracted from each of their ratings, and an empty
+//! cell is set to 0 (the user's own mean, "no information"). Means are taken over **rated cells
+//! only** (the Python prototype divided by the number of all cells, which pushed every mean
+//! towards zero).
+//!
+//! The Python prototype, following Sarwar et al. ("Applying SVD on item-based filtering"), filled
+//! an empty cell with the film's mean instead. On sparse data that copies the few ratings of a
+//! niche film into every other user's row: on the demo data three horror films rated only by
+//! firat made everyone look like firat, put horror films first in an action fan's "For you" list
+//! and listed them as "also liked" for Parasite. Filling with 0 removed all of that and also
+//! lowered the prediction error (MAE 0.910 → 0.893 on the synthetic test data).
 
 use std::collections::HashMap;
 
@@ -83,17 +90,14 @@ impl RatingMatrix {
         mean((0..self.users.len()).map(|user| self.get(user, film)))
     }
 
-    /// Row-major normalized matrix: empty cells take the film mean, then the user mean is
-    /// subtracted.
+    /// Row-major normalized matrix: each rating minus the user's mean; empty cells are 0.
     pub fn normalized(&self) -> Vec<Vec<f64>> {
-        let film_means: Vec<f64> = (0..self.films.len()).map(|f| self.film_mean(f)).collect();
         (0..self.users.len())
             .map(|user| {
                 let user_mean = self.user_mean(user);
                 self.row(user)
                     .iter()
-                    .zip(&film_means)
-                    .map(|(cell, film_mean)| cell.map_or(*film_mean, f64::from) - user_mean)
+                    .map(|cell| cell.map_or(0.0, |rating| f64::from(rating) - user_mean))
                     .collect()
             })
             .collect()
@@ -170,10 +174,13 @@ mod tests {
         assert!((m.film_mean(2) - 4.0).abs() < 1e-9);
     }
 
+    /// An unrated film carries no information about the user, so it ends up at 0 (the user's own
+    /// mean). Filling it with the film mean, as the Python prototype did, would copy f3's only
+    /// rating (u2's 4) into u1's row.
     #[test]
-    fn normalization_fills_with_film_mean_then_centres_on_user_mean() {
+    fn normalization_centres_on_user_mean_and_leaves_unrated_films_at_zero() {
         let n = two_users().normalized();
-        let expected = [[1.0, -1.0, 1.0], [-1.0, -1.0, 1.0]];
+        let expected = [[1.0, -1.0, 0.0], [-1.0, 0.0, 1.0]];
         for (row, want) in n.iter().zip(expected) {
             for (got, want) in row.iter().zip(want) {
                 assert!((got - want).abs() < 1e-9, "{n:?}");

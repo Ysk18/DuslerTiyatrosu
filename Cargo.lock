@@ -1232,6 +1232,7 @@ dependencies = [
  "nalgebra",
  "profile",
  "serde",
+ "serde_json",
  "sqlx",
  "tracing",
  "utoipa",
