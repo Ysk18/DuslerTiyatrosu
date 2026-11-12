@@ -73,11 +73,12 @@ impl RecommenderService {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use async_trait::async_trait;
-    use kernel::FilmId;
+    use kernel::{EventBus, FilmId};
     use sqlx::PgPool;
+    use tokio::task::JoinHandle;
     use uuid::Uuid;
 
     use super::*;
@@ -110,7 +111,7 @@ mod tests {
     }
 
     fn service(db: PgPool, ratings: HashMap<UserId, Ratings>) -> RecommenderService {
-        RecommenderService::new(db, Arc::new(ratings))
+        RecommenderService::new(db, EventBus::default(), Arc::new(ratings))
     }
 
     struct Unavailable;
@@ -119,6 +120,25 @@ mod tests {
     impl RatingsSource for Unavailable {
         async fn all_ratings(&self) -> Result<HashMap<UserId, Ratings>, AppError> {
             Err(AppError::internal("ratings unavailable"))
+        }
+    }
+
+    /// Logs a rating for `user` while the job is reading the ratings, as a real user could. The
+    /// mark runs on its own task (like the event handler), so the job does not wait for it.
+    struct RatesDuringRun {
+        db: PgPool,
+        ratings: HashMap<UserId, Ratings>,
+        user: UserId,
+        marking: Mutex<Option<JoinHandle<()>>>,
+    }
+
+    #[async_trait]
+    impl RatingsSource for RatesDuringRun {
+        async fn all_ratings(&self) -> Result<HashMap<UserId, Ratings>, AppError> {
+            let (db, user) = (self.db.clone(), self.user);
+            let marking = tokio::spawn(async move { store::mark_dirty(&db, user).await.unwrap() });
+            *self.marking.lock().unwrap() = Some(marking);
+            Ok(self.ratings.clone())
         }
     }
 
@@ -167,7 +187,8 @@ mod tests {
         working.recompute_twins().await.unwrap();
         let before = store::twins(&db, user(1)).await.unwrap();
 
-        let failing = RecommenderService::new(db.clone(), Arc::new(Unavailable));
+        let failing =
+            RecommenderService::new(db.clone(), EventBus::default(), Arc::new(Unavailable));
         rating_logged(&failing, 2).await;
         assert!(failing.recompute_twins().await.is_err());
 
@@ -194,6 +215,10 @@ mod tests {
         assert!(others.iter().all(|t| t.user != user(3)));
     }
 
+    /// Risk 7: the same `RatingLogged` arriving twice marks the user once.
+    ///
+    /// Protects: FR-09.1 (scores refreshed after the job), the kernel event rule (handlers are
+    /// harmless when an event repeats).
     #[sqlx::test(migrations = "../../db/migrations")]
     async fn only_rating_events_mark_a_user(db: PgPool) {
         let service = service(db.clone(), three_users());
@@ -203,6 +228,28 @@ mod tests {
 
         rating_logged(&service, 1).await;
         rating_logged(&service, 1).await;
+        assert_eq!(store::take_dirty_users(&db).await.unwrap(), [user(1)]);
+    }
+
+    /// Risk 8: a user logs a rating while the job runs. The run uses the ratings it read, and
+    /// the new rating is left for the next run, never lost.
+    ///
+    /// Protects: FR-09.1 ("scores are refreshed after each run of the job").
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn a_rating_logged_during_a_run_is_left_for_the_next_run(db: PgPool) {
+        let source = Arc::new(RatesDuringRun {
+            db: db.clone(),
+            ratings: three_users(),
+            user: user(1),
+            marking: Mutex::new(None),
+        });
+        let service = RecommenderService::new(db.clone(), EventBus::default(), source.clone());
+        rating_logged(&service, 1).await;
+
+        assert_eq!(service.recompute_twins().await.unwrap(), 3);
+
+        let marking = source.marking.lock().unwrap().take().expect("ratings read");
+        marking.await.unwrap();
         assert_eq!(store::take_dirty_users(&db).await.unwrap(), [user(1)]);
     }
 }

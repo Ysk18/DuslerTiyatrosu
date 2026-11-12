@@ -21,17 +21,36 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): similarity and suggestion recompute every 15 minutes, only when a user is marked dirty; then every user's list is rewritten, because the SVD is global
 - Events: publishes `MatchApproved`; listens to `RatingLogged` (marks the user dirty), `UserBlocked` (hides the match)
 
-## Public API (planned)
+## Public API
 
-- `domain::similarity::cosine` and the rest of the engine: pure, exists today
-- `MatchService::matches(actor)`, `approve`, `are_matched(a, b)`
-- `group_suggestions(&[UserId])` for Movie Night candidates
-- implements `identity::RelationshipLookup` (wired in `services/api/src/state.rs`)
+- The engine (`matrix`, `similarity`, `taste`, `favorites`, `evaluation`, `thresholds`): pure.
+- `RecommenderService::new(db, events, ratings: Arc<dyn RatingsSource>)`.
+- Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
+  `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
+  `decline(actor, requester)`, `matches(actor)`, `are_matched(a, b)`.
+- Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `RECOMPUTE_EVERY`.
+- Implements `identity::RelationshipLookup`; wiring it into identity in `services/api/src/state.rs`
+  waits for identity's access policy.
+- Planned: `group_suggestions(&[UserId])` for Movie Night candidates (T-10).
+
+## Design decisions
+
+Every design decision is recorded in `docs/recommender-design-choices.md` (table "Choices",
+numbered rows). A design decision is any choice the requirements and the plan do not dictate:
+a threshold or parameter, a behaviour the FRs do not cover, a deviation from the Python
+prototype or from the plan, a temporary workaround for a missing dependency.
+
+- Add the row in the **same part branch** as the code that applies it, with the reason and a
+  status: `Decided`, `Changeable`, `Temporary` (waits for a teammate) or `Provisional`.
+- If the team should weigh in, add a question to "Questions for the team".
+- Name the decision in the commit message (e.g. "Design decision - …", "changeable design
+  decision"), and keep the "Provisional thresholds" line when thresholds are involved.
+- A behaviour the FRs do not cover needs the product owner's (@Ysk18) approval first.
 
 ## Rules for this area
 
 - The engine in `domain/` stays pure and unit-tested; the job loads data, calls it and stores results.
-- Ratings come from `profile` (`RatingsReader`), never from `profile` tables.
+- Ratings come from `profile` through the `RatingsSource` port, never from `profile` tables.
 - Requests read precomputed results so recommendations answer in under 1 s (performance NFR).
 - Cold start: fall back to `catalog` popular films; seed demo users with ratings (R-05).
 - Matches between blocked users are never shown, even before the next recompute: check `identity`.
