@@ -14,6 +14,9 @@ in its crate.
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
 - `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
   area crate's `router()` under `/api`; `MIGRATOR` embeds `db/migrations`.
+- `src/jobs.rs`: background tasks, started once from `main.rs` (`jobs::spawn`): forwards
+  `state.events` to the crates that handle them and runs the scheduled jobs (recommender twin
+  recompute every 15 minutes).
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/routes/`: system routes only (`/api/health`).

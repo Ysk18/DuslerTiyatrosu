@@ -14,6 +14,7 @@ async-trait.workspace = true
 nalgebra.workspace = true
 serde.workspace = true
 sqlx.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
 identity.workspace = true

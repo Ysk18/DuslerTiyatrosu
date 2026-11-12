@@ -5,16 +5,18 @@
 
 mod domain;
 mod http;
+mod jobs;
 mod service;
 #[cfg_attr(
     not(test),
     expect(
         dead_code,
-        reason = "used by the recompute job (WBS-9.1, next part) and the match use cases"
+        reason = "the match requests are used by the match use cases (WBS-9.1, next part)"
     )
 )]
 mod store;
 
 pub use domain::{Ratings, evaluation, favorites, matrix, similarity, taste, thresholds};
 pub use http::{ApiDoc, router};
+pub use jobs::RECOMPUTE_EVERY;
 pub use service::{RatingsSource, RecommenderService};
