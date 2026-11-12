@@ -1,0 +1,183 @@
+//! Dense user × film rating matrix and its normalization (FR-09.1).
+//!
+//! Normalization follows Sarwar et al. ("Applying SVD on item-based filtering"): an empty cell
+//! gets the film's mean rating, then the user's mean rating is subtracted from the whole row.
+//! Both means are taken over **rated cells only** (the Python prototype divided by the number of
+//! all cells, which pushed every mean towards zero).
+
+use std::collections::HashMap;
+
+use kernel::{FilmId, UserId};
+
+use super::Ratings;
+
+/// Ratings of many users laid out as a matrix. Users and films are sorted by id, so the same
+/// input always gives the same layout.
+#[derive(Debug, Clone)]
+pub struct RatingMatrix {
+    users: Vec<UserId>,
+    films: Vec<FilmId>,
+    /// Row-major, `users.len() × films.len()`; `None` where the user did not rate the film.
+    cells: Vec<Option<f32>>,
+}
+
+impl RatingMatrix {
+    /// Builds the matrix from every user's ratings.
+    pub fn new(ratings: &HashMap<UserId, Ratings>) -> Self {
+        let mut users: Vec<UserId> = ratings.keys().copied().collect();
+        users.sort_unstable();
+
+        let mut films: Vec<FilmId> = ratings.values().flat_map(|r| r.keys().copied()).collect();
+        films.sort_unstable();
+        films.dedup();
+
+        let mut cells = vec![None; users.len() * films.len()];
+        for (row, user) in users.iter().enumerate() {
+            for (&film, &rating) in &ratings[user] {
+                // Every film in a user's ratings is in `films`, so the search always succeeds.
+                if let Ok(col) = films.binary_search(&film) {
+                    cells[row * films.len() + col] = Some(rating);
+                }
+            }
+        }
+
+        Self {
+            users,
+            films,
+            cells,
+        }
+    }
+
+    pub fn users(&self) -> &[UserId] {
+        &self.users
+    }
+
+    pub fn films(&self) -> &[FilmId] {
+        &self.films
+    }
+
+    pub fn user_index(&self, user: UserId) -> Option<usize> {
+        self.users.binary_search(&user).ok()
+    }
+
+    pub fn film_index(&self, film: FilmId) -> Option<usize> {
+        self.films.binary_search(&film).ok()
+    }
+
+    pub fn get(&self, user: usize, film: usize) -> Option<f32> {
+        self.cells[user * self.films.len() + film]
+    }
+
+    /// Number of films the user rated.
+    pub fn rating_count(&self, user: usize) -> usize {
+        self.row(user).iter().flatten().count()
+    }
+
+    /// Mean of the user's ratings, over the films they rated.
+    pub fn user_mean(&self, user: usize) -> f64 {
+        mean(self.row(user).iter().copied())
+    }
+
+    /// Mean rating of the film, over the users who rated it.
+    pub fn film_mean(&self, film: usize) -> f64 {
+        mean((0..self.users.len()).map(|user| self.get(user, film)))
+    }
+
+    /// Row-major normalized matrix: empty cells take the film mean, then the user mean is
+    /// subtracted.
+    pub fn normalized(&self) -> Vec<Vec<f64>> {
+        let film_means: Vec<f64> = (0..self.films.len()).map(|f| self.film_mean(f)).collect();
+        (0..self.users.len())
+            .map(|user| {
+                let user_mean = self.user_mean(user);
+                self.row(user)
+                    .iter()
+                    .zip(&film_means)
+                    .map(|(cell, film_mean)| cell.map_or(*film_mean, f64::from) - user_mean)
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn row(&self, user: usize) -> &[Option<f32>] {
+        let width = self.films.len();
+        &self.cells[user * width..(user + 1) * width]
+    }
+}
+
+/// Mean of the present values; `0.0` when there are none.
+fn mean(values: impl Iterator<Item = Option<f32>>) -> f64 {
+    let (sum, count) = values.flatten().fold((0.0, 0_u32), |(sum, count), v| {
+        (sum + f64::from(v), count + 1)
+    });
+    if count == 0 {
+        0.0
+    } else {
+        sum / f64::from(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn user(n: u128) -> UserId {
+        UserId(Uuid::from_u128(n))
+    }
+
+    fn ratings(pairs: &[(i64, f32)]) -> Ratings {
+        pairs
+            .iter()
+            .map(|&(film, rating)| (FilmId(film), rating))
+            .collect()
+    }
+
+    /// u1: f1 = 4, f2 = 2 · u2: f1 = 2, f3 = 4.
+    fn two_users() -> RatingMatrix {
+        let mut all = HashMap::new();
+        all.insert(user(1), ratings(&[(1, 4.0), (2, 2.0)]));
+        all.insert(user(2), ratings(&[(1, 2.0), (3, 4.0)]));
+        RatingMatrix::new(&all)
+    }
+
+    #[test]
+    fn layout_is_sorted_by_id() {
+        let m = two_users();
+        assert_eq!(m.users(), &[user(1), user(2)]);
+        assert_eq!(m.films(), &[FilmId(1), FilmId(2), FilmId(3)]);
+        assert_eq!(m.user_index(user(2)), Some(1));
+        assert_eq!(m.film_index(FilmId(3)), Some(2));
+        assert_eq!(m.film_index(FilmId(99)), None);
+    }
+
+    #[test]
+    fn empty_cells_stay_empty() {
+        let m = two_users();
+        assert_eq!(m.get(0, 0), Some(4.0));
+        assert_eq!(m.get(0, 2), None);
+        assert_eq!(m.rating_count(0), 2);
+    }
+
+    #[test]
+    fn means_use_rated_cells_only() {
+        let m = two_users();
+        assert!((m.user_mean(0) - 3.0).abs() < 1e-9);
+        assert!((m.user_mean(1) - 3.0).abs() < 1e-9);
+        assert!((m.film_mean(0) - 3.0).abs() < 1e-9);
+        assert!((m.film_mean(1) - 2.0).abs() < 1e-9);
+        assert!((m.film_mean(2) - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn normalization_fills_with_film_mean_then_centres_on_user_mean() {
+        let n = two_users().normalized();
+        let expected = [[1.0, -1.0, 1.0], [-1.0, -1.0, 1.0]];
+        for (row, want) in n.iter().zip(expected) {
+            for (got, want) in row.iter().zip(want) {
+                assert!((got - want).abs() < 1e-9, "{n:?}");
+            }
+        }
+    }
+}
