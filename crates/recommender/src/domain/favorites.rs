@@ -5,17 +5,33 @@ use std::collections::HashSet;
 use kernel::FilmId;
 
 use super::Ratings;
+use super::thresholds::HIGH_RATING;
 
 /// Films both users rated at least `HIGH_RATING`, highest combined rating first, then by film id.
-pub fn shared_favorites(_a: &Ratings, _b: &Ratings) -> Vec<FilmId> {
-    todo!("WBS-9.1 A2")
+pub fn shared_favorites(a: &Ratings, b: &Ratings) -> Vec<FilmId> {
+    let scored = a.iter().filter_map(|(&film, &rating_a)| {
+        let rating_b = *b.get(&film)?;
+        (rating_a >= HIGH_RATING && rating_b >= HIGH_RATING).then_some((film, rating_a + rating_b))
+    });
+    best_first(scored)
 }
 
 /// Films `other` rated at least `HIGH_RATING` that the viewer has not watched, highest rating
 /// first, then by film id. `viewer_watched` comes from the viewer's diary, so a film they watched
 /// without rating it is left out too.
-pub fn their_loved_unseen(_viewer_watched: &HashSet<FilmId>, _other: &Ratings) -> Vec<FilmId> {
-    todo!("WBS-9.1 A2")
+pub fn their_loved_unseen(viewer_watched: &HashSet<FilmId>, other: &Ratings) -> Vec<FilmId> {
+    let scored = other
+        .iter()
+        .filter(|&(film, &rating)| rating >= HIGH_RATING && !viewer_watched.contains(film))
+        .map(|(&film, &rating)| (film, rating));
+    best_first(scored)
+}
+
+/// Highest score first; equal scores by film id, so the order does not depend on hashing.
+fn best_first(scored: impl Iterator<Item = (FilmId, f32)>) -> Vec<FilmId> {
+    let mut scored: Vec<_> = scored.collect();
+    scored.sort_by(|(film_a, a), (film_b, b)| b.total_cmp(a).then(film_a.cmp(film_b)));
+    scored.into_iter().map(|(film, _)| film).collect()
 }
 
 #[cfg(test)]

@@ -23,8 +23,29 @@ pub struct RatingMatrix {
 
 impl RatingMatrix {
     /// Builds the matrix from every user's ratings.
-    pub fn new(_ratings: &HashMap<UserId, Ratings>) -> Self {
-        todo!("WBS-9.1 A2")
+    pub fn new(ratings: &HashMap<UserId, Ratings>) -> Self {
+        let mut users: Vec<UserId> = ratings.keys().copied().collect();
+        users.sort_unstable();
+
+        let mut films: Vec<FilmId> = ratings.values().flat_map(|r| r.keys().copied()).collect();
+        films.sort_unstable();
+        films.dedup();
+
+        let mut cells = vec![None; users.len() * films.len()];
+        for (row, user) in users.iter().enumerate() {
+            for (&film, &rating) in &ratings[user] {
+                // Every film in a user's ratings is in `films`, so the search always succeeds.
+                if let Ok(col) = films.binary_search(&film) {
+                    cells[row * films.len() + col] = Some(rating);
+                }
+            }
+        }
+
+        Self {
+            users,
+            films,
+            cells,
+        }
     }
 
     pub fn users(&self) -> &[UserId] {
@@ -35,38 +56,64 @@ impl RatingMatrix {
         &self.films
     }
 
-    pub fn user_index(&self, _user: UserId) -> Option<usize> {
-        todo!("WBS-9.1 A2")
+    pub fn user_index(&self, user: UserId) -> Option<usize> {
+        self.users.binary_search(&user).ok()
     }
 
-    pub fn film_index(&self, _film: FilmId) -> Option<usize> {
-        todo!("WBS-9.1 A2")
+    pub fn film_index(&self, film: FilmId) -> Option<usize> {
+        self.films.binary_search(&film).ok()
     }
 
-    pub fn get(&self, _user: usize, _film: usize) -> Option<f32> {
-        let _ = &self.cells;
-        todo!("WBS-9.1 A2")
+    pub fn get(&self, user: usize, film: usize) -> Option<f32> {
+        self.cells[user * self.films.len() + film]
     }
 
     /// Number of films the user rated.
-    pub fn rating_count(&self, _user: usize) -> usize {
-        todo!("WBS-9.1 A2")
+    pub fn rating_count(&self, user: usize) -> usize {
+        self.row(user).iter().flatten().count()
     }
 
     /// Mean of the user's ratings, over the films they rated.
-    pub fn user_mean(&self, _user: usize) -> f64 {
-        todo!("WBS-9.1 A2")
+    pub fn user_mean(&self, user: usize) -> f64 {
+        mean(self.row(user).iter().copied())
     }
 
     /// Mean rating of the film, over the users who rated it.
-    pub fn film_mean(&self, _film: usize) -> f64 {
-        todo!("WBS-9.1 A2")
+    pub fn film_mean(&self, film: usize) -> f64 {
+        mean((0..self.users.len()).map(|user| self.get(user, film)))
     }
 
     /// Row-major normalized matrix: empty cells take the film mean, then the user mean is
     /// subtracted.
     pub fn normalized(&self) -> Vec<Vec<f64>> {
-        todo!("WBS-9.1 A2")
+        let film_means: Vec<f64> = (0..self.films.len()).map(|f| self.film_mean(f)).collect();
+        (0..self.users.len())
+            .map(|user| {
+                let user_mean = self.user_mean(user);
+                self.row(user)
+                    .iter()
+                    .zip(&film_means)
+                    .map(|(cell, film_mean)| cell.map_or(*film_mean, f64::from) - user_mean)
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn row(&self, user: usize) -> &[Option<f32>] {
+        let width = self.films.len();
+        &self.cells[user * width..(user + 1) * width]
+    }
+}
+
+/// Mean of the present values; `0.0` when there are none.
+fn mean(values: impl Iterator<Item = Option<f32>>) -> f64 {
+    let (sum, count) = values.flatten().fold((0.0, 0_u32), |(sum, count), v| {
+        (sum + f64::from(v), count + 1)
+    });
+    if count == 0 {
+        0.0
+    } else {
+        sum / f64::from(count)
     }
 }
 

@@ -10,6 +10,7 @@ workspace = true
 [dependencies]
 kernel.workspace = true
 axum.workspace = true
+nalgebra.workspace = true
 serde.workspace = true
 sqlx.workspace = true
 tracing.workspace = true

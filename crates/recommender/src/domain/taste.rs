@@ -7,9 +7,11 @@
 use std::collections::HashMap;
 
 use kernel::UserId;
+use nalgebra::{DMatrix, SVD};
 
 use super::Ratings;
 use super::matrix::RatingMatrix;
+use super::thresholds::{MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
 
 /// One entry of a "Find your film twin" list.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -23,23 +25,64 @@ pub struct Twin {
 #[derive(Debug, Clone)]
 pub struct TasteModel {
     matrix: RatingMatrix,
+    /// `U_k·√S_k`: one row per user (`users × k`).
+    user_factors: DMatrix<f64>,
+    /// `√S_k·V_kᵀ`: one column per film (`k × films`).
+    film_factors: DMatrix<f64>,
 }
 
 impl TasteModel {
     /// Fits the model with `k = min(SVD_K, users, films)` dimensions.
-    pub fn fit(_ratings: &HashMap<UserId, Ratings>) -> Self {
-        todo!("WBS-9.1 A2")
+    pub fn fit(ratings: &HashMap<UserId, Ratings>) -> Self {
+        Self::fit_with_k(ratings, SVD_K)
     }
 
     /// Fits the model with exactly `k` dimensions (clamped to the matrix size).
-    pub fn fit_with_k(_ratings: &HashMap<UserId, Ratings>, _k: usize) -> Self {
-        todo!("WBS-9.1 A2")
+    pub fn fit_with_k(ratings: &HashMap<UserId, Ratings>, k: usize) -> Self {
+        let matrix = RatingMatrix::new(ratings);
+        let (users, films) = (matrix.users().len(), matrix.films().len());
+        let k = k.min(users).min(films);
+
+        let empty = |matrix| Self {
+            matrix,
+            user_factors: DMatrix::zeros(users, 0),
+            film_factors: DMatrix::zeros(0, films),
+        };
+        if k == 0 {
+            return empty(matrix);
+        }
+
+        let normalized = matrix.normalized();
+        let a = DMatrix::from_fn(users, films, |i, j| normalized[i][j]);
+        let SVD {
+            u,
+            v_t,
+            singular_values: s,
+        } = a.svd(true, true);
+        let (Some(u), Some(v_t)) = (u, v_t) else {
+            // Both factors were requested above, so nalgebra always returns them.
+            return empty(matrix);
+        };
+
+        // Keep the k largest singular values, whatever order the decomposition returns.
+        let mut order: Vec<usize> = (0..s.len()).collect();
+        order.sort_by(|&x, &y| s[y].total_cmp(&s[x]));
+        order.truncate(k);
+
+        let user_factors = DMatrix::from_fn(users, k, |i, c| u[(i, order[c])] * s[order[c]].sqrt());
+        let film_factors =
+            DMatrix::from_fn(k, films, |c, j| s[order[c]].sqrt() * v_t[(order[c], j)]);
+
+        Self {
+            matrix,
+            user_factors,
+            film_factors,
+        }
     }
 
     /// Dimensions actually kept.
     pub fn k(&self) -> usize {
-        let _ = &self.matrix;
-        todo!("WBS-9.1 A2")
+        self.user_factors.ncols()
     }
 
     pub fn matrix(&self) -> &RatingMatrix {
@@ -48,7 +91,11 @@ impl TasteModel {
 
     /// `U_k · S_k · V_kᵀ`, row-major; equals the normalized matrix when nothing is cut.
     pub fn reconstruct(&self) -> Vec<Vec<f64>> {
-        todo!("WBS-9.1 A2")
+        let product = &self.user_factors * &self.film_factors;
+        product
+            .row_iter()
+            .map(|row| row.iter().copied().collect())
+            .collect()
     }
 
     /// The users most similar to `user`, best first, at most `TWIN_LIST_LEN` of them.
@@ -57,8 +104,35 @@ impl TasteModel {
     /// `user` itself or users with fewer than `MIN_RATINGS` ratings. Ties are ordered by user
     /// id so the list is stable between runs. Blocks and suspensions are applied by the service
     /// when the list is read (FR-09.6), not here.
-    pub fn twins(&self, _user: UserId) -> Vec<Twin> {
-        todo!("WBS-9.1 A2")
+    pub fn twins(&self, user: UserId) -> Vec<Twin> {
+        let Some(me) = self.matrix.user_index(user) else {
+            return Vec::new();
+        };
+        if self.matrix.rating_count(me) < MIN_RATINGS {
+            return Vec::new();
+        }
+
+        let mut twins: Vec<Twin> = (0..self.matrix.users().len())
+            .filter(|&other| other != me && self.matrix.rating_count(other) >= MIN_RATINGS)
+            .map(|other| Twin {
+                user: self.matrix.users()[other],
+                score: self.user_similarity(me, other),
+            })
+            .collect();
+
+        twins.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.user.cmp(&b.user)));
+        twins.truncate(TWIN_LIST_LEN);
+        twins
+    }
+
+    /// Cosine of two users' rows of `U·√S`; `0.0` when either row is zero.
+    fn user_similarity(&self, a: usize, b: usize) -> f32 {
+        let (a, b) = (self.user_factors.row(a), self.user_factors.row(b));
+        let norms = a.norm() * b.norm();
+        if norms == 0.0 {
+            return 0.0;
+        }
+        (a.dot(&b) / norms).clamp(-1.0, 1.0) as f32
     }
 }
 
