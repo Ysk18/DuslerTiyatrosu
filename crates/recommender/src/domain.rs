@@ -1,6 +1,10 @@
 //! Pure recommendation engine: plain Rust on ratings, no database, HTTP or async.
 
+pub mod favorites;
+pub mod matrix;
 pub mod similarity;
+pub mod taste;
+pub mod thresholds;
 
 use kernel::FilmId;
 
