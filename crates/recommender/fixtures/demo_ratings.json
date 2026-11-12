@@ -1,0 +1,65 @@
+{
+  "_comment": "Demo ratings for the recommender (WBS-17.4, risk R-05). Users are the seeded demo accounts of identity (fixed ids, identity design spec section 15). Films use TMDB ids. Taste groups on purpose: ada and deniz like art-house and drama, baran and cem like action and science fiction, ece likes the crowd-pleasers of both, firat loves horror, dislikes art-house and is lukewarm about action. A film missing from a user's ratings counts as not watched.",
+  "users": [
+    { "id": "01900000-0000-7000-8000-000000000003", "username": "ada" },
+    { "id": "01900000-0000-7000-8000-000000000004", "username": "baran" },
+    { "id": "01900000-0000-7000-8000-000000000005", "username": "cem" },
+    { "id": "01900000-0000-7000-8000-000000000006", "username": "deniz" },
+    { "id": "01900000-0000-7000-8000-000000000007", "username": "ece" },
+    { "id": "01900000-0000-7000-8000-000000000008", "username": "firat" }
+  ],
+  "films": [
+    { "id": 843, "title": "In the Mood for Love" },
+    { "id": 531428, "title": "Portrait of a Lady on Fire" },
+    { "id": 376867, "title": "Moonlight" },
+    { "id": 153, "title": "Lost in Translation" },
+    { "id": 194, "title": "Amélie" },
+    { "id": 1398, "title": "Stalker" },
+    { "id": 76341, "title": "Mad Max: Fury Road" },
+    { "id": 155, "title": "The Dark Knight" },
+    { "id": 27205, "title": "Inception" },
+    { "id": 245891, "title": "John Wick" },
+    { "id": 603, "title": "The Matrix" },
+    { "id": 98, "title": "Gladiator" },
+    { "id": 496243, "title": "Parasite" },
+    { "id": 129, "title": "Spirited Away" },
+    { "id": 680, "title": "Pulp Fiction" },
+    { "id": 157336, "title": "Interstellar" },
+    { "id": 694, "title": "The Shining" },
+    { "id": 419430, "title": "Get Out" },
+    { "id": 493922, "title": "Hereditary" }
+  ],
+  "ratings": {
+    "ada": {
+      "843": 5.0, "531428": 5.0, "376867": 4.5, "153": 4.5, "194": 4.0,
+      "76341": 2.0, "155": 2.5, "245891": 1.5, "603": 2.0,
+      "496243": 5.0, "129": 4.5, "680": 3.0
+    },
+    "deniz": {
+      "843": 4.5, "376867": 5.0, "153": 4.0, "194": 4.5, "1398": 5.0,
+      "76341": 1.5, "155": 2.0, "27205": 2.5, "98": 2.0,
+      "496243": 4.5, "129": 4.0, "157336": 3.0
+    },
+    "baran": {
+      "843": 1.5, "153": 2.0, "194": 2.5,
+      "76341": 5.0, "155": 5.0, "27205": 4.5, "245891": 4.5, "603": 5.0,
+      "496243": 3.5, "680": 4.0, "157336": 5.0
+    },
+    "cem": {
+      "843": 1.5, "153": 2.0, "194": 2.0, "531428": 1.5, "376867": 2.0, "1398": 2.5,
+      "76341": 4.5, "155": 4.5, "27205": 5.0, "603": 4.5, "98": 5.0,
+      "496243": 3.0, "129": 3.0, "157336": 4.5
+    },
+    "ece": {
+      "843": 4.0, "194": 4.5, "1398": 2.5,
+      "76341": 4.0, "155": 4.0, "245891": 2.5,
+      "496243": 5.0, "129": 5.0, "680": 5.0, "157336": 5.0
+    },
+    "firat": {
+      "843": 1.0, "531428": 1.0, "376867": 1.5, "153": 1.0, "194": 1.5, "1398": 1.5,
+      "76341": 2.5, "155": 2.5, "245891": 2.0, "98": 2.5,
+      "496243": 3.0, "129": 2.0,
+      "694": 5.0, "419430": 4.5, "493922": 5.0
+    }
+  }
+}
