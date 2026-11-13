@@ -16,3 +16,12 @@ impl Config {
         Ok(Self { database_url, port })
     }
 }
+
+/// TMDB API key (`TMDB_API_KEY`), used only by the catalog jobs. Secret: GitHub Actions secrets
+/// and the server environment only, never sent to a client.
+pub fn tmdb_api_key() -> anyhow::Result<String> {
+    std::env::var("TMDB_API_KEY")
+        .ok()
+        .filter(|key| !key.trim().is_empty())
+        .context("TMDB_API_KEY must be set")
+}
