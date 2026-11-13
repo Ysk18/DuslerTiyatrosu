@@ -166,21 +166,24 @@ Done when: fit at 100 000 users × 10 000 films is measured, and D3's overlap is
 
 ### Part 5 — `--vector-store`: tables and store
 
-- [ ] Edit `db/migrations/20261112201122_recommender_create_tables.sql` (still only on the task
-      branch, not on `develop`): drop `similarities`; add
+- [x] Edit `db/migrations/20261112201122_recommender_create_tables.sql` (still only on the task
+      branch, not on `develop`): add (as `double precision`, choice 47; `similarities` is dropped
+      in part 6, choice 49)
   - `recommender.models (version bigint PK, fitted_at, k, mean, ratings_at_fit)`,
   - `recommender.film_vectors (film_id, bias real, vector real[])`,
   - `recommender.user_vectors (user_id PK, model_version, rating_count, vector real[],
 updated_at)`.
-- [ ] `store.rs`: `save_model` (one transaction: new version row, all film vectors, all user
-      vectors, written in bulk with `UNNEST`), `load_model`, `upsert_user_vector(user, vector,
+- [x] `store/model.rs`: `save_model` (one transaction: new version row, all film vectors, all user
+      vectors, written in bulk with `COPY`), `load_model`, `upsert_user_vector(user, vector,
 count, version)` that writes only when `version` is the current one.
-- [ ] Remove `replace_twins` and `twins`.
-- [ ] Tests with `#[sqlx::test]`: save then load gives the same model; a fold-in computed against
+- [ ] ~~Remove `replace_twins` and `twins`.~~ Moved to part 6 (choice 49).
+- [x] Tests with `#[sqlx::test]`: save then load gives the same model; a fold-in computed against
       an old version is not written.
 
 ### Part 6 — `--light-job`: service and job on the new engine
 
+- [ ] Drop `recommender.similarities` (same migration), remove `replace_twins` and `twins`
+      (moved from part 5, choice 49).
 - [ ] `RatingsSource`: add `ratings_of(&[UserId])`.
 - [ ] `RecommenderService` holds the model and the twin index in memory
       (`Arc<RwLock<Option<…>>>`), loaded from the store at startup.

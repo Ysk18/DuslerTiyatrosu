@@ -53,6 +53,117 @@ pub struct TasteVector {
     pub values: Vec<f64>,
 }
 
+/// A fitted model in the form it is stored (`store::save_model`): everything needed to fold in
+/// users and list twins after a restart, without the ratings. Films and users keep the order of
+/// the fit, so a fold-in from it adds up in the same order and gives the same numbers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedModel {
+    pub mean: f64,
+    pub user_bias_shrink: f64,
+    /// `S_k`, largest first; with the directions it gives the film factors (`√S·Vᵀ`).
+    pub singular_values: Vec<f64>,
+    /// Ratings the model was fitted on.
+    pub rating_count: usize,
+    pub films: Vec<SavedFilm>,
+    /// Taste vectors of the users with at least `MIN_RATINGS` ratings.
+    pub users: Vec<TasteVector>,
+}
+
+impl SavedModel {
+    /// Dimensions kept.
+    pub fn k(&self) -> usize {
+        self.singular_values.len()
+    }
+}
+
+/// One film of a [`SavedModel`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedFilm {
+    pub film: FilmId,
+    pub bias: f64,
+    /// The film's column of `V_kᵀ` (`k` values).
+    pub direction: Vec<f64>,
+}
+
+/// The film side of a model: what a user's taste vector is computed from. Built from a
+/// [`SavedModel`], so it works after a restart without the rating matrix.
+#[derive(Debug, Clone)]
+pub struct FilmSpace {
+    films: HashMap<FilmId, usize>,
+    baseline: Baseline,
+    /// `V_kᵀ` (`k × films`).
+    directions: DMatrix<f64>,
+}
+
+impl FilmSpace {
+    pub fn from_saved(saved: &SavedModel) -> Self {
+        let k = saved.k();
+        let films = saved
+            .films
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.film, i))
+            .collect();
+        let baseline = Baseline::from_film_part(
+            saved.mean,
+            saved.films.iter().map(|f| f.bias).collect(),
+            saved.user_bias_shrink,
+        );
+        let directions = DMatrix::from_fn(k, saved.films.len(), |c, j| saved.films[j].direction[c]);
+        Self {
+            films,
+            baseline,
+            directions,
+        }
+    }
+
+    /// Dimensions kept.
+    pub fn k(&self) -> usize {
+        self.directions.nrows()
+    }
+
+    /// Taste vector of `user` from their current `ratings`, as [`TasteModel::fold_in`].
+    pub fn fold_in(&self, user: UserId, ratings: &Ratings) -> Option<TasteVector> {
+        fold_in(
+            &self.baseline,
+            &self.directions,
+            user,
+            ratings
+                .iter()
+                .filter_map(|(film, &rating)| Some((*self.films.get(film)?, rating)))
+                .collect(),
+        )
+    }
+}
+
+/// Fold-in of `known` `(film index, rating)` ratings (see [`TasteModel::fold_in`]).
+fn fold_in(
+    baseline: &Baseline,
+    directions: &DMatrix<f64>,
+    user: UserId,
+    mut known: Vec<(usize, f32)>,
+) -> Option<TasteVector> {
+    if known.len() < MIN_RATINGS {
+        return None;
+    }
+    // Film order, so the sum is added up in the same order as in the fit.
+    known.sort_unstable_by_key(|&(film, _)| film);
+
+    let user_bias = baseline.user_bias_of(known.iter().copied());
+    let mut values = vec![0.0; directions.nrows()];
+    for &(film, rating) in &known {
+        let residual = f64::from(rating) - baseline.mean() - user_bias - baseline.film_bias(film);
+        for (value, direction) in values.iter_mut().zip(directions.column(film).iter()) {
+            *value += residual * direction;
+        }
+    }
+    Some(TasteVector {
+        user,
+        rating_count: known.len(),
+        values,
+    })
+}
+
 /// The tuning values one model is fitted and read with. [`Tuning::default`] is what the
 /// application uses (`thresholds`); other values are for offline evaluation.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -97,6 +208,8 @@ pub struct TasteModel {
     film_factors: DMatrix<f64>,
     /// Length of each film's column of `film_factors`, kept so a prediction does not recompute it.
     film_norms: Vec<f64>,
+    /// `S_k`, largest first; stored with the model (`SavedModel`).
+    singular_values: Vec<f64>,
 }
 
 impl TasteModel {
@@ -134,6 +247,7 @@ impl TasteModel {
         let user_taste = matrix.residuals(&baseline).mul(&svd.v_t.transpose());
         let film_factors = DMatrix::from_fn(k, films, |c, j| s[c].sqrt() * svd.v_t[(c, j)]);
         let film_norms = film_factors.column_iter().map(|c| c.norm()).collect();
+        let singular_values = s.to_vec();
 
         Self {
             matrix,
@@ -144,6 +258,7 @@ impl TasteModel {
             film_directions: svd.v_t,
             film_factors,
             film_norms,
+            singular_values,
         }
     }
 
@@ -199,35 +314,44 @@ impl TasteModel {
     /// the model has not seen are skipped. For a fitted user whose ratings did not change the
     /// result equals their fitted vector. `None` under `MIN_RATINGS` known films.
     pub fn fold_in(&self, user: UserId, ratings: &Ratings) -> Option<TasteVector> {
-        let mut known: Vec<(usize, f32)> = ratings
-            .iter()
-            .filter_map(|(&film, &rating)| Some((self.matrix.film_index(film)?, rating)))
-            .collect();
-        if known.len() < MIN_RATINGS {
-            return None;
-        }
-        // Film order, so the sum is added up in the same order as in the fit.
-        known.sort_unstable_by_key(|&(film, _)| film);
-
-        let user_bias = self.baseline.user_bias_of(known.iter().copied());
-        let mut values = vec![0.0; self.k()];
-        for &(film, rating) in &known {
-            let residual = f64::from(rating)
-                - self.baseline.mean()
-                - user_bias
-                - self.baseline.film_bias(film);
-            for (value, direction) in values
-                .iter_mut()
-                .zip(self.film_directions.column(film).iter())
-            {
-                *value += residual * direction;
-            }
-        }
-        Some(TasteVector {
+        fold_in(
+            &self.baseline,
+            &self.film_directions,
             user,
-            rating_count: known.len(),
-            values,
-        })
+            ratings
+                .iter()
+                .filter_map(|(&film, &rating)| Some((self.matrix.film_index(film)?, rating)))
+                .collect(),
+        )
+    }
+
+    /// The model in the form it is stored: films with bias and direction, and the taste vector
+    /// of every user with at least `MIN_RATINGS` ratings.
+    pub fn to_saved(&self) -> SavedModel {
+        let films = self
+            .matrix
+            .films()
+            .iter()
+            .enumerate()
+            .map(|(j, &film)| SavedFilm {
+                film,
+                bias: self.baseline.film_bias(j),
+                direction: self.film_directions.column(j).iter().copied().collect(),
+            })
+            .collect();
+        SavedModel {
+            mean: self.baseline.mean(),
+            user_bias_shrink: self.baseline.user_shrink(),
+            singular_values: self.singular_values.clone(),
+            rating_count: self.matrix.len(),
+            films,
+            users: self
+                .matrix
+                .users()
+                .iter()
+                .filter_map(|&user| self.taste_vector(user))
+                .collect(),
+        }
     }
 
     /// The fitted users most similar to `me` (which need not be a fitted vector), with the same
@@ -501,6 +625,29 @@ mod tests {
     #[test]
     fn an_unknown_user_gets_no_list() {
         assert!(TasteModel::fit(&club()).twins(user(99)).is_empty());
+    }
+
+    /// The stored form is enough to fold users in after a restart: same vectors, same numbers.
+    #[test]
+    fn a_film_space_from_the_saved_model_folds_in_like_the_model() {
+        let model = TasteModel::fit(&club());
+        let saved = model.to_saved();
+        assert_eq!(saved.k(), model.k());
+        assert_eq!(saved.films.len(), CLUB_FILMS);
+        assert_eq!(saved.users.len(), 3, "user 4 is under MIN_RATINGS");
+        assert_eq!(saved.rating_count, model.matrix().len());
+        assert!(saved.singular_values.windows(2).all(|w| w[0] >= w[1]));
+
+        let space = FilmSpace::from_saved(&saved);
+        let mut changed = club();
+        changed.get_mut(&user(1)).unwrap().insert(FilmId(3), 1.0);
+        changed.insert(user(9), ratings(&[4.0; CLUB_FILMS]));
+        for (u, r) in &changed {
+            assert_eq!(space.fold_in(*u, r), model.fold_in(*u, r), "user {u:?}");
+        }
+        for vector in &saved.users {
+            assert_eq!(model.taste_vector(vector.user).as_ref(), Some(vector));
+        }
     }
 
     #[test]

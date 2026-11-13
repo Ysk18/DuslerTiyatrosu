@@ -162,13 +162,16 @@ fn section_a() {
     println!(
         "A. Fit: sparse matrix + randomized SVD, {RATINGS_PER_USER} ratings/user, k = {SVD_K}"
     );
-    println!("    users |  films |  ratings | stored ratings | dense would be |  fit");
+    println!(
+        "    users |  films |  ratings | stored ratings | dense would be |  fit   | right group | saved model"
+    );
     for (users, films) in [
         (1000_u64, FILMS),
         (4000, FILMS),
         (20_000, FILMS),
         (100_000, FILMS),
         (100_000, 10_000),
+        (100_000, 100_000),
     ] {
         let ratings = synthetic_catalog(users, films, 7);
         let start = Instant::now();
@@ -179,8 +182,28 @@ fn section_a() {
         // A stored rating is a film index and a rating; the fit adds its residual and index.
         let sparse_mb = stored as f64 * (8.0 + 4.0 + 8.0 + 8.0) / 1e6;
         let dense_mb = users as f64 * model.matrix().films().len() as f64 * 8.0 / 1e6;
+        // Twin quality at this size: share of 200 users' lists in their real taste group.
+        let index = TwinIndex::from_model(&model);
+        let step = (users / 200).max(1) as usize;
+        let sample: Vec<UserId> = model
+            .matrix()
+            .users()
+            .iter()
+            .copied()
+            .step_by(step)
+            .collect();
+        let right = sample
+            .iter()
+            .map(|&u| same_group(u, &index.twins(u, |_| false)))
+            .sum::<f64>()
+            / sample.len() as f64;
+        // What the stored model holds: film directions and user vectors (f64, k values each).
+        let saved = model.to_saved();
+        let saved_mb =
+            (saved.films.len() + saved.users.len()) as f64 * model.k() as f64 * 8.0 / 1e6;
         println!(
-            "   {users:>6} | {films:>6} | {stored:>8} | {sparse_mb:>11.0} MB | {dense_mb:>11.0} MB | {fit:>5.2} s"
+            "   {users:>6} | {films:>6} | {stored:>8} | {sparse_mb:>11.0} MB | {dense_mb:>11.0} MB | {fit:>5.2} s | {:>9.1}% | {saved_mb:>5.0} MB",
+            right * 100.0
         );
     }
 

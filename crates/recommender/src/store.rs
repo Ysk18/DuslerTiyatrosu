@@ -10,6 +10,10 @@ use crate::relation::RequestState;
 use crate::taste::Twin;
 use crate::thresholds::DECLINED_REQUEST_RETRY_DAYS;
 
+// Used by the job and the service from plan part 6 on; until then only by the tests.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod model;
+
 /// Replaces the stored twin list of `user` with `twins`, in one transaction.
 pub(crate) async fn replace_twins(db: &PgPool, user: UserId, twins: &[Twin]) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
