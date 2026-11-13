@@ -1231,6 +1231,7 @@ dependencies = [
  "chat",
  "identity",
  "kernel",
+ "moderation",
  "recommender",
  "serde",
  "sqlx",
