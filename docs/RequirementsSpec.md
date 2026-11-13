@@ -256,15 +256,15 @@
 | FR-13.1 | T-13 | D-01, D-02, D-03 | The system shall let a member of a chat room (T-11) create a Movie Night in that room with a start date and time in the future, a voting deadline before the start, and an optional title. The creator becomes its first participant. | Must | Use-case tests: a room member creates a night; a non-member, a start time in the past and a voting deadline after the start are refused. |
 | FR-13.2 | T-13 | D-01, D-02, D-03 | The system shall let a user create a Movie Night from a private conversation with a match (T-09, T-11); such a night is visible only to the two users of the conversation. | Must | Use-case test: a night created in a private conversation is listed for both users and for nobody else. |
 | FR-13.3 | T-13 | D-01, D-02, D-03 | The system shall let room members join a Movie Night as participants and leave it until the voting deadline. Only participants can suggest films and vote. | Must | Use-case tests: join and leave before the deadline; joining after the deadline and voting as a non-participant are refused. |
-| FR-13.4 | T-13 | D-01, D-02, D-03 | The system shall fill the candidate list with group film suggestions for the current participants (T-10), falling back to popular films (NFR-22), and shall let participants add films from the film database (T-05) until the voting deadline. A night has at most 10 candidates, and a film appears only once. | Must | Use-case tests: a new night has suggested candidates; a participant adds a film; the 11th candidate and a duplicate film are refused; with no ratings, popular films are suggested. |
+| FR-13.4 | T-13 | D-01, D-02, D-03 | When a Movie Night is created, the system shall add up to 5 candidates from group film suggestions for its participants (T-10, UC-10.2), falling back to popular films (NFR-22). When a participant joins, the suggested candidates that have no votes yet are replaced with suggestions for the new group; candidates with votes and films added by participants stay. Participants can add films from the film database (T-05) until the voting deadline. A night has at most 10 candidates, and a film appears only once. | Must | Use-case tests: a new night has at most 5 suggested candidates; after a participant joins, unvoted suggestions are replaced and voted ones stay; a participant adds a film; the 11th candidate and a duplicate film are refused; with no ratings, popular films are suggested. |
 | FR-13.5 | T-13 | D-01, D-02, D-03 | The system shall show each participant the candidates as cards (poster, title, year, runtime, short summary) and record a "yes" (swipe right) or "no" (swipe left) for each card. A participant has one vote per candidate and can change it until voting closes. | Must | Unit tests of the vote rules; API test: a second vote on the same candidate replaces the first. |
-| FR-13.6 | T-13 | D-01, D-02, D-03 | Voting shall close at the voting deadline, or earlier when every participant has voted on every candidate. While voting is open, participants see how many have voted but not the votes. | Must | Use-case tests: voting closes at the deadline and when the last vote is cast; the tally is not returned while voting is open. |
+| FR-13.6 | T-13 | D-01, D-02, D-03 | Voting shall close at the voting deadline, and not earlier, because participants can join and add films until then (FR-13.3, FR-13.4). While voting is open, participants see how many have voted but not the votes. | Must | Use-case tests: voting closes at the deadline; it stays open when every participant has already voted; the tally is not returned while voting is open. |
 | FR-13.7 | T-13 | D-01, D-02, D-03 | When voting closes, the system shall choose the candidate with the most "yes" votes. A tie is broken by the higher group-suggestion score, then by the candidate added first. If no candidate has a "yes" vote, the creator chooses the film. | Must | Table-driven unit test of the winner rule, including ties and the no-"yes" case. |
 | FR-13.8 | T-13 | D-01, D-02, D-03 | After the winner is chosen, the system shall show the participants the winning film, the start time, a countdown to the start and the film's "Where to watch" links (T-05). Films are watched on the users' own platforms; Solaris does not play them. | Must | API test: a closed night returns the winner, the start time and the platform links; E2E check of the countdown. |
 | FR-13.9 | T-13 | D-01, D-02, D-03 | At the start time the system shall mark the Movie Night as live, notify the participants (T-12) and keep it live for the film's runtime, while the room chat (T-11) is used for the live chat. After that the night ends and stays in the room's history. | Must | Job test with a controlled clock: a night becomes live at its start time, a notification is created and the night ends after the runtime. |
 | FR-13.10 | T-13 | D-01, D-02, D-03 | The creator and the room's moderators (T-11) shall be able to change the start time or cancel a Movie Night before it is live; participants are notified (T-12) of the change. | Should | Use-case tests: a change by the creator or a room moderator is accepted, by another member refused; participants receive a notification. |
 | FR-13.11 | T-13 | D-01, D-02, D-03 | A Movie Night shall be visible only to the members of its room (or the two users of its private conversation); for anyone else it does not exist ("not found", FR-02.5). Block and suspension rules (FR-02.6, FR-02.10) apply to its suggestions and participants. | Must | Use-case tests: a non-member gets "not found"; a blocked user's suggestion and participation are hidden from the user who blocked them. |
-| FR-13.12 | T-13 | D-01, D-02, D-03 | The system shall notify the participants (T-12) when a Movie Night is created in their room, one hour before voting closes if they have not voted, and when the winner is chosen. | Should | Use-case tests: each event creates the expected notification for the expected users only. |
+| FR-13.12 | T-13 | D-01, D-02, D-03 | The system shall send these notifications (T-12): when a Movie Night is created, to the other members of its room (or the other user of the private conversation); one hour before the voting deadline, to each participant who has not voted; when the winner is chosen, to the participants. | Should | Use-case tests: each event creates the expected notification for the expected users only; the creator gets no creation notice. |
 | FR-13.13 | T-13 | D-01, D-02 | The web and mobile apps shall provide the Movie Night screens: creating a night in a room or a private conversation, the candidate list with adding a film, the swipe voting cards (with buttons as an alternative to swiping), the result with the countdown, and the night card in the room. | Must | E2E tests on the web (Playwright) and on mobile (Flutter integration tests): create, vote, see the winner. |
 
 
@@ -347,10 +347,10 @@ The quality attributes below come from the Project Plan (Section 1.4) and from t
 | NFR-28 | Legal compliance | Film and person pages shall show the TMDB attribution, and the "Where to watch" section shall show the JustWatch attribution, as the terms of use of these services require. | FR-05.3, FR-05.4, FR-05.7 | E2E check of the attributions on web and mobile; review against the TMDB terms of use. |
 | NFR-29 | Resource use | Posters and person photos shall be loaded from TMDB's image service and shall not be stored in Solaris's database or file storage. | T-05, T-06 | Review of the database schema and of Supabase Storage; image addresses on the pages point to TMDB's image service. |
 | NFR-30 | Reliability | Notifications shall be stored before they are delivered, so a notification is not lost when the recipient is offline or the real-time connection drops. | T-12 | Integration test that closes the recipient's WebSocket connection before delivery and then finds the notification in the list. |
-| NFR-31 | Performance | The content filter shall run in memory inside the API, without network calls, so that checking a chat message keeps its delivery within NFR-15. | FR-15.1, FR-15.3 | Unit benchmark of the filter; chat load test of NFR-15 with the filter on. |
+| NFR-31 | Performance | Checking a text with the content filter and the link check shall take at most 10 ms at the 95th percentile, so that chat messages are still delivered within NFR-15. | FR-15.1, FR-15.3 | Benchmark of the filter on the labelled example set (NFR-36); chat load test of NFR-15 with the filter on. |
 | NFR-32 | Reliability | A Movie Night vote shall be stored before it is counted or shown, and a repeated request shall not count a vote twice. | FR-13.5, FR-13.6 | Use-case test that sends the same vote twice and finds one vote. |
 | NFR-33 | Reliability | Scheduled Movie Night and Film Event steps (closing the vote, going live, reminders) shall run exactly once, also after an API restart. | FR-13.6, FR-13.9, FR-14.5 | Job tests with a controlled clock that run the job twice and after a restart. |
-| NFR-34 | Usability | Dates and times of Movie Nights and Film Events shall be stored in UTC and shown in the user's local time zone. | FR-13.1, FR-14.1 | Unit tests of the conversion; E2E check with a different device time zone. |
+| NFR-34 | Usability | A Movie Night or Film Event shall start at the same moment for every user, and its date and time shall be shown in each user's local time zone. | FR-13.1, FR-14.1 | Unit tests of the conversion; E2E check with two devices in different time zones. |
 | NFR-35 | Usability | Swipe voting shall also work with buttons and the keyboard, so that it can be used without a touch screen or swipe gestures. | FR-13.5, FR-13.13 | E2E test that votes with buttons only; Lighthouse accessibility audit. |
 | NFR-36 | Maintainability | The content filter shall be tested against a labelled set of Turkish and English examples in CI, and a change to the word lists in the code shall not lower its results on that set (risk R-04). | FR-15.1 | CI job result on every pull request that changes the filter. |
 
@@ -564,7 +564,7 @@ Deniz does not open Solaris during a long day of lectures. Meanwhile a film twin
 **Persona:** P-01 — Ada Yılmaz
 **Related requirements:** FR-13.1, FR-13.3, FR-13.4, FR-13.5, FR-13.6, FR-13.7, FR-13.8, FR-13.9, FR-13.12, FR-13.13
 
-Ada is in a private room called "Friday Film Club" with eight classmates. On Tuesday she wants to plan a film for Friday at 21:00, but the group always argues about what to watch. In the room she chooses **New Movie Night**, sets the start to Friday 21:00 and the voting deadline to Thursday 23:00. The system posts a Movie Night card in the room, notifies the members and fills the candidate list with films the group is likely to enjoy together. Five classmates join; one of them adds a Turkish film that is not in the list. On her phone Ada swipes through the cards: right for the two films she wants, left for the rest. On Thursday morning the card shows that six of seven participants have voted; the last one gets a reminder and votes. Voting closes early, the system picks the film with the most "yes" votes, and the card now shows the film, a countdown to Friday 21:00 and the platforms where it can be watched. On Friday at 21:00 everyone gets a "starting now" notification, starts the film on their own platform and chats in the room while watching. The scenario ends when the film is over and the night moves to the room's history.
+Ada is in a private room called "Friday Film Club" with eight classmates. On Tuesday she wants to plan a film for Friday at 21:00, but the group always argues about what to watch. In the room she chooses **New Movie Night**, sets the start to Friday 21:00 and the voting deadline to Thursday 23:00. The system posts a Movie Night card in the room, notifies the members and fills the candidate list with films the group is likely to enjoy together. Five classmates join, and the suggestions are updated for the group; one of them adds a Turkish film that is not in the list. On her phone Ada swipes through the cards: right for the two films she wants, left for the rest. On Thursday evening the card shows that six of seven participants have voted; an hour before the deadline the last one gets a reminder and votes. At 23:00 voting closes, the system picks the film with the most "yes" votes, and the card now shows the film, a countdown to Friday 21:00 and the platforms where it can be watched. On Friday at 21:00 everyone gets a "starting now" notification, starts the film on their own platform and chats in the room while watching. The scenario ends when the film is over and the night moves to the room's history.
 
 
 #### SC-14.1 — Ada and her friends go to a festival screening (T-14 Film Events)
@@ -1320,12 +1320,10 @@ flowchart LR
         UC132(["UC-13.2: Vote on candidates"])
         UC133(["UC-13.3: Watch together"])
         Suggest(["Get group suggestions"])
-        Pick(["Choose the winner"])
     end
 
     Recs(["Group recommendations<br/>(T-10 Recommendations)"])
     Chat(["Room chat<br/>(T-11 Chat Rooms)"])
-    Notify(["Send a notification<br/>(T-12 Notifications)"])
 
     User --> UC131
     User --> UC132
@@ -1333,13 +1331,11 @@ flowchart LR
 
     UC131 -.->|«include»| Suggest
     Suggest -.->|«include»| Recs
-    UC132 -.->|«include»| Pick
     UC133 -.->|«include»| Chat
-    UC133 -.->|«include»| Notify
 ```
 
 **Functionality covered:** T-13 / FR-13.1–FR-13.13 / UC-13.1–UC-13.3
-**Diagram notes:** Any registered user can take part, but only inside a chat room they belong to or a private conversation with a match (FR-13.1, FR-13.2, FR-13.11). Planning a night always fills the candidate list from group recommendations (T-10, outside this boundary). Closing the vote always chooses the winner by the rule of FR-13.7. Watching together uses the existing room chat (T-11) and notifications (T-12), which are specified with those tasks.
+**Diagram notes:** Any registered user can take part, but only inside a chat room they belong to or a private conversation with a match (FR-13.1, FR-13.2, FR-13.11). Planning a night, and joining it, always updates the suggested candidates from group recommendations (T-10, outside this boundary). Two steps are not «include» relationships because the system does them later, without the user: at the voting deadline it closes the vote and chooses the winner by the rule of FR-13.7, and at the start time it notifies the participants (T-12, FR-13.9). Watching together uses the existing room chat (T-11), which is specified with that task.
 
 
 #### 3.3.15 Functionality-Specific Use Case Diagram — T-14 Film Events
@@ -1358,7 +1354,6 @@ flowchart LR
     end
 
     Catalog(["Film database<br/>(T-05 Film Database)"])
-    Notify(["Send a reminder<br/>(T-12 Notifications)"])
 
     User --> UC141
     User --> UC142
@@ -1366,11 +1361,10 @@ flowchart LR
     UC141 -.->|«include»| Film
     Film -.->|«include»| Catalog
     UC141 -.->|«include»| Links
-    UC142 -.->|«include»| Notify
 ```
 
 **Functionality covered:** T-14 / FR-14.1–FR-14.8 / UC-14.1–UC-14.2
-**Diagram notes:** Events exist only inside chat rooms and are visible only to the room's members (FR-14.7). Every event is for a film from the film database (T-05), and its festival and ticket links always go through the link check of Content Moderation (FR-15.3). Joining an event leads to the day-before reminder sent through Notifications (T-12).
+**Diagram notes:** Events exist only inside chat rooms and are visible only to the room's members (FR-14.7). Every event is for a film from the film database (T-05), and its festival and ticket links always go through the link check of Content Moderation (FR-15.3). On the day before the event the system sends each participant a reminder through Notifications (T-12, FR-14.5). This is not an «include» of UC-14.2, because the system sends it later, without the user.
 
 
 #### 3.3.16 Functionality-Specific Use Case Diagram — T-15 Content Moderation
@@ -1400,8 +1394,6 @@ flowchart LR
     Admin --> UC152
     Admin --> UC153
 
-    Report -.->|feeds| UC152
-    UC151 -.->|feeds flags| UC152
     UC152 -.->|«include»| Record
     UC152 -.->|«extend»| Suspend
 ```
@@ -2433,28 +2425,29 @@ The actor sees a list of recommended films and can open them or add them to the 
 | **Use case ID** | UC-10.2 |
 | **Use case name** | Get group recommendations |
 | **Goal / Purpose** | The participants of a Movie Night get candidate films that suit the whole group |
-| **Actor(s)** | UT-02 — Registered user (Movie Night creator) |
+| **Actor(s)** | UT-02 — Registered user (the Movie Night creator, or a participant who joins); the system starts this use case inside UC-13.1 |
 | **Related Project Plan task(s)** | T-10, T-13 |
-| **Related functional requirement(s)** | FR-10.3, FR-10.4 |
+| **Related functional requirement(s)** | FR-10.3, FR-10.4, FR-13.4 |
 
 **Pre-condition(s):**
-A Movie Night has been created in a chat room or a private message, and its participants have joined (UC-13.1).
+A Movie Night is being created (UC-13.1, step 4), or a user has just joined it (UC-13.1, step 7).
 
 **Main success flow:**
 
-1. **Actor:** Asks for candidate films while setting up the Movie Night.
-2. **System:** Predicts each participant's rating for films the participants have not logged as watched.
-3. **System:** Ranks the films by how well they suit the whole group and returns the candidate list.
-4. **System:** Shows the candidates to the participants for swipe voting, which continues in UC-13.2.
+1. **Actor:** Creates the Movie Night or joins it (UC-13.1).
+2. **System:** Predicts each participant's rating for films that none of the participants has logged as watched.
+3. **System:** Ranks the films by how well they suit the whole group.
+4. **System:** Puts the best-ranked films on the candidate list as suggestions, up to 5, skipping films already on the list. Suggestions that have no votes yet are replaced; suggestions with votes and films added by participants stay (FR-13.4).
+5. **System:** Shows the updated candidate list; voting continues in UC-13.2.
 
 **Alternative flows:**
 
 - **A1 — The participants have too few ratings (branches from step 2):**
-  1. The system fills the candidate list with popular films.
+  1. The system ranks popular films instead (NFR-22).
   2. The flow continues from step 4.
 
 **Post-condition(s):**
-A ranked list of candidate films is ready for swipe voting.
+The candidate list holds up to 5 suggestions for the current participants and the films the participants added, at most 10 candidates in all.
 
 #### 3.4.12 UC-11.1 — Chat in a room (T-11 Chat Rooms & Private Messages)
 
@@ -2795,10 +2788,10 @@ The user is logged in and is a member of the chat room, or has a private convers
 1. **Actor:** Chooses "New Movie Night" in a room.
 2. **System:** Shows a form for the start date and time, the voting deadline and an optional title.
 3. **Actor:** Fills in the form and confirms.
-4. **System:** Checks that the start is in the future and the deadline is before it, creates the night with the user as the first participant, and fills the candidate list with group suggestions (UC-10.2).
-5. **System:** Posts the night card in the room and notifies the room members.
+4. **System:** Checks that the start is in the future and the deadline is before it, creates the night with the user as the first participant, and adds up to 5 group suggestions to the candidate list (UC-10.2).
+5. **System:** Posts the night card in the room and notifies the other room members.
 6. **Actor:** Other members join the night and add films from the film database.
-7. **System:** Adds each new participant and candidate, and refreshes the suggestions for the new group of participants.
+7. **System:** Adds each new candidate. For each new participant it replaces the suggestions that have no votes yet with suggestions for the new group (UC-10.2).
 
 **Alternative flows:**
 
@@ -2841,7 +2834,7 @@ The user is a participant of a Movie Night whose voting is open.
 2. **System:** Shows the candidates one by one as cards with poster, title, year, runtime and a short summary.
 3. **Actor:** Swipes right ("yes") or left ("no") on each card, or uses the buttons.
 4. **System:** Stores each vote and shows how many participants have voted, without showing the votes.
-5. **System:** When the deadline passes or every participant has voted on every candidate, closes the voting and chooses the winner by the rule of FR-13.7.
+5. **System:** When the voting deadline passes, closes the voting and chooses the winner by the rule of FR-13.7.
 6. **System:** Shows the winning film, the countdown to the start and the "Where to watch" links, and notifies the participants.
 
 **Alternative flows:**
