@@ -16,7 +16,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `recommender`: `similarities` (stored twin lists), `match_requests`, `matches`, `dirty_users`; planned: `suggestions` (T-10). Migrations: `db/migrations/*_recommender_*.sql`. Foreign keys to `identity.users` follow in a later migration, once identity's tables are on `develop`.
+- Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `similarities` (stored twin lists, dropped in plan part 6), `match_requests`, `matches`, `dirty_users`; planned: `suggestions` (T-10). Migrations: `db/migrations/*_recommender_*.sql`. Foreign keys to `identity.users` follow in a later migration, once identity's tables are on `develop`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): similarity and suggestion recompute every 15 minutes, only when a user is marked dirty; then every user's list is rewritten, because the SVD is global
 - Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty), `UserBlocked` (hides the match)
@@ -26,6 +26,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - The engine (`baseline`, `matrix`, `sparse`, `rsvd`, `similarity`, `taste`, `twin_index`,
   `favorites`, `evaluation`, `thresholds`): pure. `taste::Tuning` carries the tuning values of one
   model; `TasteModel::fold_in` gives a changed or new user's taste vector without a refit;
+  `TasteModel::to_saved` gives the stored form (`SavedModel`), and `FilmSpace::from_saved` folds
+  users in from it after a restart;
   `twin_index::TwinIndex` answers twin lists at request time (`twins(user, skip)`, `upsert`,
   `remove`).
 - Measurements: `examples/quality_check.rs` (accuracy on MovieLens 100k) and

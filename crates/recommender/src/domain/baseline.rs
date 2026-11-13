@@ -80,6 +80,23 @@ impl Baseline {
         shrunk(sum, count, self.user_shrink)
     }
 
+    /// The film part of a stored baseline (`SavedModel`): enough for [`Self::user_bias_of`]
+    /// and the film biases. It has no user biases, so [`Self::user_bias`] and
+    /// [`Self::expected`] must not be called on it.
+    pub fn from_film_part(mean: f64, film_bias: Vec<f64>, user_shrink: f64) -> Self {
+        Self {
+            mean,
+            film_bias,
+            user_bias: Vec::new(),
+            user_shrink,
+        }
+    }
+
+    /// The shrink of user biases this baseline was fitted with.
+    pub fn user_shrink(&self) -> f64 {
+        self.user_shrink
+    }
+
     /// Mean of all ratings.
     pub fn mean(&self) -> f64 {
         self.mean
