@@ -10,6 +10,7 @@ pub mod similarity;
 pub mod sparse;
 pub mod taste;
 pub mod thresholds;
+pub mod twin_index;
 
 use kernel::FilmId;
 

@@ -59,10 +59,12 @@ pub const USER_BIAS_SHRINK: f64 = 10.0;
 /// Provisional — to be reconsidered later.
 pub const NEIGHBOR_SHRINK: f64 = 2.0;
 
-// To be evaluated with real data (not implemented): shrink a twin score by the number of films
-// both users rated, e.g. `score × n / (n + λ)` with λ around 5. Cosine similarity does not see
-// how many films two users have in common, so a few shared films can already give a high score.
-// Measure it with `evaluation` first.
+/// Confidence weight of a twin score (D4): the cosine is multiplied by `n / (n + CONFIDENCE_SHRINK)`,
+/// `n` being the smaller rating count of the two users, so users with few ratings rank lower.
+/// `0.0` turns it off.
+///
+/// Provisional — to be reconsidered later.
+pub const CONFIDENCE_SHRINK: f64 = 0.0;
 
 // To be evaluated with real data (T-10, not implemented): a film nobody similar has rated gets
 // the user's own mean as its prediction, so unknown niche films can still enter a short "For
