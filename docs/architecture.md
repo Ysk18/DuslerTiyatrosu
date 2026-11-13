@@ -41,7 +41,10 @@ crates it may use, so a reverse dependency creates a cycle and the workspace sto
 | 1     | `realtime`     | WBS-16.6 WebSocket base                                           | —                                                |
 | 0     | `kernel`       | shared types                                                      | —                                                |
 
-Every crate depends on `kernel`. `services/api` depends on all of them and only wires them.
+Every crate depends on `kernel`. `services/api` depends on all of them and wires them. When two
+crates of the same layer need each other, the crate that needs the answer declares a port (a
+trait) and `services/api/src/adapters.rs` implements it with the other crate's service. An
+adapter only maps types and forwards the call (ADR 0017).
 
 ## 3. Inside an area crate
 

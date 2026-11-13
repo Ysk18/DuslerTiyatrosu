@@ -7,7 +7,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | ------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------- |
 | [0001](0001-monorepo.md)                    | One monorepo for web, mobile, backend and database                         | Accepted                                           |
 | [0002](0002-rust-axum-backend.md)           | Backend in Rust with Axum and sqlx                                         | Accepted                                           |
-| [0003](0003-modular-monolith.md)            | Modular monolith: one crate per area, no microservices                     | Accepted                                           |
+| [0003](0003-modular-monolith.md)            | Modular monolith: one crate per area, no microservices                     | Accepted, extended by 0017                         |
 | [0004](0004-supabase.md)                    | Supabase as managed PostgreSQL and Storage only                            | Accepted                                           |
 | [0005](0005-openapi-contract.md)            | OpenAPI as the API contract, clients generated                             | Accepted                                           |
 | [0006](0006-dev-container.md)               | One dev container environment for every OS                                 | Accepted                                           |
@@ -21,6 +21,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0014](0014-email-delivery.md)              | E-mail over SMTP: Mailpit in dev, Gmail then Resend                        | Accepted                                           |
 | [0015](0015-rate-limiting-and-client-ip.md) | Keyed in-memory rate limits; client IP from trusted Caddy only             | Accepted                                           |
 | [0016](0016-closed-kernel.md)               | Kernel changes need an ADR (events and ids stay free)                      | Accepted                                           |
+| [0017](0017-same-layer-ports.md)            | Same-layer crates talk through ports and adapters in `services/api`        | Accepted                                           |
 
 ## Writing a new record
 

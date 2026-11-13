@@ -1,7 +1,8 @@
 # `services/api`
 
 The backend program. It contains **wiring, not business logic**: everything an area does lives
-in its crate.
+in its crate. Adapters between crates of the same layer are allowed (ADR 0017): they only map
+types and forward the call, with no rules of their own.
 
 ## Files
 
@@ -12,6 +13,9 @@ in its crate.
 - `src/state.rs`: `AppState::new(db)` builds every service in dependency order. This is the
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
+- `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
+  same layer (ADR 0017). Today: `ModerationTextScreen` (`profile::TextScreen` over
+  `ModerationService`). Each adapter has a test in `tests/adapters.rs`.
 - `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
   area crate's `router()` under `/api`; `MIGRATOR` embeds `db/migrations`.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.

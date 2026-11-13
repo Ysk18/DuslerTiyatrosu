@@ -150,6 +150,11 @@ pub struct ContentSnapshot { pub author: UserId, pub text: String }
 | `MovieNight`, `FilmEvent` | `screenings`                                                             |
 | `User`, `Review`          | `services/api` adapter over `ProfileService` (same-layer rule, as in K1) |
 
+For `ContentKind::User`, `remove` clears the profile fields (display name, bio, photo). It does
+not hide the account: only identity's suspension hides an account (FR-02.10, `AccessPolicy`).
+Moderation keeps no suspension state of its own; it asks identity's service to suspend (that API
+comes with identity's authorization work).
+
 `services/api/src/state.rs` registers them after the services are built:
 `moderation.set_source(ContentKind::Message, Arc::new(chat.clone()))`. Moderation is built before
 chat and screenings, so the sources are bound late, as identity's `RelationshipLookup` is. A
