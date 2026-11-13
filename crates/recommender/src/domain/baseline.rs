@@ -34,40 +34,33 @@ impl Baseline {
     /// [`Self::fit`] with chosen shrink values, for offline evaluation.
     pub fn fit_with_shrink(matrix: &RatingMatrix, film_shrink: f64, user_shrink: f64) -> Self {
         let (users, films) = (matrix.users().len(), matrix.films().len());
+        let ratings = || (0..users).flat_map(|user| matrix.row(user).map(move |cell| (user, cell)));
 
-        let (mut sum, mut count) = (0.0, 0_u64);
-        for user in 0..users {
-            for film in 0..films {
-                if let Some(rating) = matrix.get(user, film) {
-                    sum += f64::from(rating);
-                    count += 1;
-                }
-            }
+        let sum: f64 = ratings().map(|(_, (_, rating))| f64::from(rating)).sum();
+        let mean = if matrix.is_empty() {
+            0.0
+        } else {
+            sum / matrix.len() as f64
+        };
+
+        // Per film: summed distance of its ratings from the mean, and how many there are.
+        let mut per_film = vec![(0.0, 0.0); films];
+        for (_, (film, rating)) in ratings() {
+            per_film[film].0 += f64::from(rating) - mean;
+            per_film[film].1 += 1.0;
         }
-        let mean = if count == 0 { 0.0 } else { sum / count as f64 };
-
-        let film_bias: Vec<f64> = (0..films)
-            .map(|film| {
-                let (sum, count) = (0..users)
-                    .filter_map(|user| matrix.get(user, film))
-                    .fold((0.0, 0.0), |(sum, count), rating| {
-                        (sum + f64::from(rating) - mean, count + 1.0)
-                    });
-                shrunk(sum, count, film_shrink)
-            })
+        let film_bias: Vec<f64> = per_film
+            .into_iter()
+            .map(|(sum, count)| shrunk(sum, count, film_shrink))
             .collect();
 
         let user_bias = (0..users)
             .map(|user| {
-                let (sum, count) = (0..films)
-                    .filter_map(|film| Some((film, matrix.get(user, film)?)))
-                    .fold((0.0, 0.0), |(sum, count), (film, rating)| {
-                        (
-                            sum + f64::from(rating) - mean - film_bias[film],
-                            count + 1.0,
-                        )
-                    });
-                shrunk(sum, count, user_shrink)
+                let sum: f64 = matrix
+                    .row(user)
+                    .map(|(film, rating)| f64::from(rating) - mean - film_bias[film])
+                    .sum();
+                shrunk(sum, matrix.rating_count(user) as f64, user_shrink)
             })
             .collect();
 

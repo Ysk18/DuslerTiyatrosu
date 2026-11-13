@@ -23,8 +23,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Public API
 
-- The engine (`baseline`, `matrix`, `similarity`, `taste`, `favorites`, `evaluation`,
-  `thresholds`): pure. `taste::Tuning` carries the tuning values of one model.
+- The engine (`baseline`, `matrix`, `sparse`, `rsvd`, `similarity`, `taste`, `favorites`,
+  `evaluation`, `thresholds`): pure. `taste::Tuning` carries the tuning values of one model.
 - Measurements: `examples/quality_check.rs` (accuracy on MovieLens 100k) and
   `examples/scale_check.rs` (time and memory). Run both before and after an engine change and
   put the numbers in the commit and in `docs/recommender-design-choices.md`.

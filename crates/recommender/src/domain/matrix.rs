@@ -1,4 +1,6 @@
-//! Dense user × film rating matrix and its normalization (FR-09.1).
+//! User × film rating matrix and its normalization (FR-09.1). Only the ratings that exist are
+//! stored (one row of film indexes and ratings per user), so its size grows with the number of
+//! ratings, not with `users × films`.
 //!
 //! Normalization: the baseline (`mean + user bias + film bias`, see `baseline`) is subtracted from
 //! each rating, and an empty cell is set to 0: "as expected for this user and this film, no
@@ -18,6 +20,7 @@ use kernel::{FilmId, UserId};
 
 use super::Ratings;
 use super::baseline::Baseline;
+use super::sparse::SparseMatrix;
 
 /// Ratings of many users laid out as a matrix. Users and films are sorted by id, so the same
 /// input always gives the same layout.
@@ -25,8 +28,11 @@ use super::baseline::Baseline;
 pub struct RatingMatrix {
     users: Vec<UserId>,
     films: Vec<FilmId>,
-    /// Row-major, `users.len() × films.len()`; `None` where the user did not rate the film.
-    cells: Vec<Option<f32>>,
+    /// Row `u` is `columns[offsets[u]..offsets[u + 1]]`: the indexes of the films the user rated,
+    /// ascending, with the ratings at the same positions of `ratings`.
+    offsets: Vec<usize>,
+    columns: Vec<usize>,
+    ratings: Vec<f32>,
 }
 
 impl RatingMatrix {
@@ -39,21 +45,30 @@ impl RatingMatrix {
         films.sort_unstable();
         films.dedup();
 
-        let mut cells = vec![None; users.len() * films.len()];
-        for (row, user) in users.iter().enumerate() {
-            for (&film, &rating) in &ratings[user] {
-                // Every film in a user's ratings is in `films`, so the search always succeeds.
-                if let Ok(col) = films.binary_search(&film) {
-                    cells[row * films.len() + col] = Some(rating);
-                }
-            }
-        }
-
-        Self {
+        let total = ratings.values().map(HashMap::len).sum();
+        let mut matrix = Self {
+            offsets: Vec::with_capacity(users.len() + 1),
+            columns: Vec::with_capacity(total),
+            ratings: Vec::with_capacity(total),
             users,
             films,
-            cells,
+        };
+        matrix.offsets.push(0);
+        let mut row: Vec<(usize, f32)> = Vec::new();
+        for user in &matrix.users {
+            row.clear();
+            // Every film in a user's ratings is in `films`, so the search always succeeds.
+            row.extend(ratings[user].iter().filter_map(|(film, &rating)| {
+                Some((matrix.films.binary_search(film).ok()?, rating))
+            }));
+            row.sort_unstable_by_key(|&(film, _)| film);
+            for &(film, rating) in &row {
+                matrix.columns.push(film);
+                matrix.ratings.push(rating);
+            }
+            matrix.offsets.push(matrix.columns.len());
         }
+        matrix
     }
 
     pub fn users(&self) -> &[UserId] {
@@ -72,18 +87,38 @@ impl RatingMatrix {
         self.films.binary_search(&film).ok()
     }
 
+    /// The user's ratings as `(film index, rating)`, by ascending film index.
+    pub fn row(&self, user: usize) -> impl Iterator<Item = (usize, f32)> + '_ {
+        let cells = self.offsets[user]..self.offsets[user + 1];
+        self.columns[cells.clone()]
+            .iter()
+            .copied()
+            .zip(self.ratings[cells].iter().copied())
+    }
+
     pub fn get(&self, user: usize, film: usize) -> Option<f32> {
-        self.cells[user * self.films.len() + film]
+        let cells = self.offsets[user]..self.offsets[user + 1];
+        let position = self.columns[cells.clone()].binary_search(&film).ok()?;
+        Some(self.ratings[cells.start + position])
     }
 
     /// Number of films the user rated.
     pub fn rating_count(&self, user: usize) -> usize {
-        self.row(user).iter().flatten().count()
+        self.offsets[user + 1] - self.offsets[user]
+    }
+
+    /// Number of ratings of all users.
+    pub fn len(&self) -> usize {
+        self.ratings.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ratings.is_empty()
     }
 
     /// Mean of the user's ratings, over the films they rated.
     pub fn user_mean(&self, user: usize) -> f64 {
-        mean(self.row(user).iter().copied())
+        mean(self.row(user).map(|(_, rating)| Some(rating)))
     }
 
     /// Mean rating of the film, over the users who rated it.
@@ -91,27 +126,27 @@ impl RatingMatrix {
         mean((0..self.users.len()).map(|user| self.get(user, film)))
     }
 
-    /// Row-major normalized matrix: each rating minus its baseline (which must be this matrix's
-    /// own); empty cells are 0.
-    pub fn normalized(&self, baseline: &Baseline) -> Vec<Vec<f64>> {
-        (0..self.users.len())
-            .map(|user| {
-                self.row(user)
-                    .iter()
-                    .enumerate()
-                    .map(|(film, cell)| {
-                        cell.map_or(0.0, |rating| {
-                            f64::from(rating) - baseline.expected(user, film)
-                        })
-                    })
-                    .collect()
-            })
-            .collect()
+    /// The normalized matrix: each rating minus its baseline (which must be this matrix's own).
+    /// An unrated cell is 0 and is not stored.
+    pub fn residuals(&self, baseline: &Baseline) -> SparseMatrix {
+        SparseMatrix::from_rows(
+            self.films.len(),
+            (0..self.users.len()).map(|user| {
+                self.row(user).map(move |(film, rating)| {
+                    (film, f64::from(rating) - baseline.expected(user, film))
+                })
+            }),
+        )
     }
 
-    fn row(&self, user: usize) -> &[Option<f32>] {
-        let width = self.films.len();
-        &self.cells[user * width..(user + 1) * width]
+    /// [`Self::residuals`] with every cell written out, row-major: for tests and small
+    /// measurements only (`users × films` numbers).
+    pub fn normalized(&self, baseline: &Baseline) -> Vec<Vec<f64>> {
+        let dense = self.residuals(baseline).to_dense();
+        dense
+            .row_iter()
+            .map(|row| row.iter().copied().collect())
+            .collect()
     }
 }
 
@@ -168,6 +203,8 @@ mod tests {
         assert_eq!(m.get(0, 0), Some(4.0));
         assert_eq!(m.get(0, 2), None);
         assert_eq!(m.rating_count(0), 2);
+        assert_eq!(m.len(), 4);
+        assert_eq!(m.row(1).collect::<Vec<_>>(), [(0, 2.0), (2, 4.0)]);
     }
 
     #[test]
