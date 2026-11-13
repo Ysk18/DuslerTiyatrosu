@@ -11,7 +11,7 @@ mod store;
 
 pub use domain::{
     Ratings, baseline, evaluation, favorites, matrix, relation, rsvd, similarity, sparse, taste,
-    thresholds,
+    thresholds, twin_index,
 };
 pub use http::{ApiDoc, router};
 pub use jobs::RECOMPUTE_EVERY;

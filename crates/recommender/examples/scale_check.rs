@@ -10,7 +10,8 @@
 //! - B: fold-in (`TasteModel::fold_in`). B1 checks that the fold-in of unchanged ratings equals
 //!   the fitted vector. B2 gives 50 users 3 new ratings each and compares their twin lists from
 //!   fold-in (old model) with a full refit. B3 does the same for 50 users who were not fitted.
-//! - C: twin list at request time: cosine against every user's vector in memory, top 20.
+//! - C: twin list at request time on `TwinIndex` (random taste vectors): build, memory, one
+//!   list (also with 1000 users skipped, as blocks will be), and one upsert.
 //! - D: job writes: stored twin lists (today) against one vector per user. Needs `DATABASE_URL`.
 
 use std::collections::HashMap;
@@ -19,8 +20,9 @@ use std::time::{Duration, Instant};
 use kernel::{FilmId, UserId};
 use nalgebra::DMatrix;
 use recommender::Ratings;
-use recommender::taste::{TasteModel, Twin};
+use recommender::taste::{TasteModel, TasteVector, Twin};
 use recommender::thresholds::{MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
+use recommender::twin_index::TwinIndex;
 use sqlx::Connection;
 use uuid::Uuid;
 
@@ -389,46 +391,52 @@ fn section_b() {
 }
 
 fn section_c() {
-    println!(
-        "C. Twin list at request time: cosine against every user's vector in memory, top {TWIN_LIST_LEN}"
-    );
-    println!("       users | memory  |  mean   |  p95");
+    println!("C. Twin list at request time on TwinIndex, top {TWIN_LIST_LEN}, 100 lists each");
+    println!("       users | build  | memory | list mean | list p95 | 1000 skipped | upsert");
     let k = SVD_K;
-    for n in [100_000_usize, 1_000_000] {
+    for n in [100_000_u64, 1_000_000] {
         let mut rng = Lcg(5);
-        let mut data: Vec<f32> = (0..n * k).map(|_| rng.unit() - 0.5).collect();
-        for row in data.chunks_mut(k) {
-            let norm = row.iter().map(|x| x * x).sum::<f32>().sqrt();
-            for x in row.iter_mut() {
-                *x /= norm;
-            }
+        let vector = |u: u64, rng: &mut Lcg| TasteVector {
+            user: user(u),
+            rating_count: MIN_RATINGS + rng.below(200) as usize,
+            values: (0..k).map(|_| f64::from(rng.unit() - 0.5)).collect(),
+        };
+        let started = Instant::now();
+        let mut index = TwinIndex::new(k);
+        for u in 0..n {
+            index.upsert(&vector(u, &mut rng));
         }
+        let build = started.elapsed();
 
-        let mut times = Vec::new();
+        let blocked: std::collections::HashSet<UserId> =
+            (0..1000).map(|i| user((i * 977) % n)).collect();
+        let (mut plain, mut skipping) = (Vec::new(), Vec::new());
         for q in 0..100 {
-            let me = (q * 7919) % n;
-            let start = Instant::now();
-            let query = &data[me * k..(me + 1) * k];
-            let mut scored: Vec<(f32, u32)> = data
-                .chunks(k)
-                .enumerate()
-                .filter(|&(i, _)| i != me)
-                .map(|(i, row)| (row.iter().zip(query).map(|(a, b)| a * b).sum(), i as u32))
-                .collect();
-            scored.select_nth_unstable_by(TWIN_LIST_LEN, |a, b| b.0.total_cmp(&a.0));
-            scored.truncate(TWIN_LIST_LEN);
-            scored.sort_by(|a, b| b.0.total_cmp(&a.0));
-            std::hint::black_box(&scored);
-            times.push(start.elapsed());
+            let me = user((q * 7919) % n);
+            let started = Instant::now();
+            std::hint::black_box(index.twins(me, |_| false));
+            plain.push(started.elapsed());
+            let started = Instant::now();
+            std::hint::black_box(index.twins(me, |u| blocked.contains(&u)));
+            skipping.push(started.elapsed());
         }
-        times.sort();
-        let mean = times.iter().map(|d| secs(*d)).sum::<f64>() / times.len() as f64;
-        let p95 = secs(times[94]);
-        let mb = (n * k * 4) as f64 / 1e6;
+        let changed: Vec<TasteVector> = (0..100).map(|q| vector((q * 131) % n, &mut rng)).collect();
+        let started = Instant::now();
+        for v in &changed {
+            index.upsert(v);
+        }
+        let upsert = started.elapsed() / 100;
+
+        plain.sort();
+        let mean = |t: &[Duration]| t.iter().map(|d| secs(*d)).sum::<f64>() / t.len() as f64;
         println!(
-            "   {n:>9} | {mb:>4.0} MB | {:>5.1} ms | {:>5.1} ms",
-            mean * 1e3,
-            p95 * 1e3
+            "   {n:>9} | {:>4.2} s | {:>3.0} MB | {:>6.1} ms | {:>5.1} ms | {:>9.1} ms | {:>3.1} µs",
+            secs(build),
+            index.memory_bytes() as f64 / 1e6,
+            mean(&plain) * 1e3,
+            secs(plain[94]) * 1e3,
+            mean(&skipping) * 1e3,
+            secs(upsert) * 1e6,
         );
     }
     println!();

@@ -26,6 +26,8 @@
 //!   both rated there. Compared with random users and with twins found by plain Pearson
 //!   correlation on the first half (user-based filtering without SVD). The same twins are also
 //!   found with an exact (full, dense) SVD, to see what the randomized SVD of the engine costs.
+//!   The engine lists come from `TwinIndex`, as in the application; the last lines repeat them
+//!   with the confidence weight (`CONFIDENCE_SHRINK`, D4) at other values.
 //!
 //! The split uses a fixed seed, so every run measures the same data.
 
@@ -37,7 +39,8 @@ use kernel::{FilmId, UserId};
 use nalgebra::DMatrix;
 use recommender::Ratings;
 use recommender::taste::{TasteModel, Tuning};
-use recommender::thresholds::{HIGH_RATING, MIN_RATINGS, TWIN_LIST_LEN};
+use recommender::thresholds::{CONFIDENCE_SHRINK, HIGH_RATING, MIN_RATINGS, TWIN_LIST_LEN};
+use recommender::twin_index::TwinIndex;
 use uuid::Uuid;
 
 /// Share of each user's ratings held out in parts A and B.
@@ -383,6 +386,7 @@ fn twins(data: &Data, tuning: Tuning) {
     let started = Instant::now();
     let exact = exact_twins(&model);
     let exact_fit = started.elapsed().as_secs_f64();
+    let index = TwinIndex::from_model(&model);
 
     let mut engine = Agreement::default();
     let mut exact_svd = Agreement::default();
@@ -390,7 +394,7 @@ fn twins(data: &Data, tuning: Tuning) {
     let mut random = Agreement::default();
     let (mut same, mut lists) = (0.0, 0_u32);
     for &user in &users {
-        let list = model.twins(user);
+        let list = index.twins(user, |_| false);
         if list.is_empty() {
             continue;
         }
@@ -428,6 +432,23 @@ fn twins(data: &Data, tuning: Tuning) {
         "   engine lists and exact-SVD lists: {:.1}% of the top {TWIN_LIST_LEN} the same (exact SVD: {exact_fit:.2} s)",
         same / f64::from(lists.max(1)) * 100.0
     );
+
+    println!("   confidence weight n/(n+shrink), n = the smaller rating count (D4):");
+    for shrink in [0.0, 5.0, 10.0, 25.0, 50.0] {
+        let index = TwinIndex::from_model(&model).with_confidence_shrink(shrink);
+        let mut weighted = Agreement::default();
+        for &user in &users {
+            for twin in index.twins(user, |_| false) {
+                weighted.add(&second[&user], &second[&twin.user]);
+            }
+        }
+        let note = if shrink == CONFIDENCE_SHRINK {
+            " (current)"
+        } else {
+            ""
+        };
+        weighted.print(&format!("shrink {shrink:>4}{note}"));
+    }
 }
 
 /// Twin lists from a full SVD of the dense normalized matrix of `model`, with the engine's own

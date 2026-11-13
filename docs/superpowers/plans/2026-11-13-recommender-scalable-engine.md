@@ -79,9 +79,9 @@ user's own ratings instead of the whole catalog (cost per prediction: user's rat
 | D1  | Accuracy is measured on MovieLens 100k (real ratings). The data set is downloaded by the example and never committed                                   | Yes                                                                 | 0    |
 | D2  | `FILM_BIAS_SHRINK` and `USER_BIAS_SHRINK` values                                                                                                       | Done: 50 and 10 (measured in part 1). Provisional                   | 1    |
 | D3  | Randomized SVD is an approximation: lists can differ slightly from an exact SVD                                                                        | Done: 97.0% on MovieLens 100k, twin agreement +0.216 against +0.217 | 2    |
-| D4  | Confidence weight: `score × n / (n + CONFIDENCE_SHRINK)`, `n` = the smaller rating count of the two users. It changes the shown score and the order    | Turn on only if part 0's twin metric improves                       | 4    |
+| D4  | Confidence weight: `score × n / (n + CONFIDENCE_SHRINK)`, `n` = the smaller rating count of the two users. It changes the shown score and the order    | Done: off; agreement +0.213…+0.217 for shrink 5–50 vs +0.216 off    | 4    |
 | D5  | Twin lists are no longer stored: `recommender.similarities` is replaced by vector tables. Check the wording of FR-09.1 and WBS-9.1 before doing this   | Yes                                                                 | 6    |
-| D6  | When the model is refitted: every 24 h, or earlier when ratings grew 10% since the last fit. Provisional                                               | Yes                                                                 | 6    |
+| D6  | When the model is refitted: every hour, only if ratings changed since the last fit (product owner, 2026-11-14). Provisional                            | Decided: hourly if dirty                                            | 6    |
 | D7  | A new rating is folded in by the 15-minute job, or immediately when the event arrives (the job stays as the safety net because the event bus can drop) | Immediately                                                         | 6    |
 
 ## Parts
@@ -153,16 +153,16 @@ Done when: fit at 100 000 users × 10 000 films is measured, and D3's overlap is
 
 ### Part 4 — `--twin-index`: twin list at request time
 
-- [ ] `domain/twin_index.rs`: unit vectors in one flat `Vec<f32>` (`users × k`), rating counts,
+- [x] `domain/twin_index.rs`: unit vectors in one flat `Vec<f32>` (`users × k`), rating counts,
       `HashMap<UserId, usize>`. `top(user, n, skip: impl Fn(UserId) -> bool) -> Vec<Twin>`:
       dot product against every row, keeps the best `n` in a small heap, ties by user id.
       `upsert(user, vector, count)` and `remove(user)`.
-- [ ] `skip` is where the service will exclude blocked and suspended users (FR-09.6, "identity
+- [x] `skip` is where the service will exclude blocked and suspended users (FR-09.6, "identity
       gelince").
-- [ ] D4: confidence weight behind a constant; measured with `quality_check` on and off.
-- [ ] Tests: same lists as `TasteModel::twins` today; a score is the same from both sides; a
+- [x] D4: confidence weight behind a constant; measured with `quality_check` on and off.
+- [x] Tests: same lists as `TasteModel::twins` today; a score is the same from both sides; a
       user below `MIN_RATINGS` is neither listed nor served.
-- [ ] `scale_check` section C runs on the real index (100 000 and 1 000 000 users).
+- [x] `scale_check` section C runs on the real index (100 000 and 1 000 000 users).
 
 ### Part 5 — `--vector-store`: tables and store
 
