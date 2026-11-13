@@ -1,39 +1,290 @@
 //! Pure moderation rules: plain Rust text processing, no database, HTTP or async.
 
-/// Result of checking a piece of user content.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Verdict {
-    Clean,
-    Blocked { matched: String },
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+// Content (FR-02.8)
+
+/// A kind of content that moderation can screen, queue and remove.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ContentKind {
+    /// The account and its profile texts (display name, bio, photo). The id is the `UserId`.
+    User,
+    /// A diary review (`profile`).
+    Review,
+    /// A room or private message (`chat`).
+    Message,
+    /// A room's name and description (`chat`).
+    Room,
+    /// A Movie Night (`screenings`).
+    MovieNight,
+    /// A Film Event (`screenings`).
+    FilmEvent,
 }
 
-/// Word-based content filter. Matching is case-insensitive and on whole words.
-pub struct Filter {
-    blocked_words: Vec<String>,
+impl ContentKind {
+    pub const ALL: [ContentKind; 6] = [
+        Self::User,
+        Self::Review,
+        Self::Message,
+        Self::Room,
+        Self::MovieNight,
+        Self::FilmEvent,
+    ];
+
+    /// The `snake_case` name, as in JSON and in `DomainEvent::ContentRemoved`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Review => "review",
+            Self::Message => "message",
+            Self::Room => "room",
+            Self::MovieNight => "movie_night",
+            Self::FilmEvent => "film_event",
+        }
+    }
 }
 
-impl Filter {
-    pub fn new<I, S>(blocked_words: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: AsRef<str>,
-    {
-        Self {
-            blocked_words: blocked_words
-                .into_iter()
-                .map(|word| word.as_ref().to_lowercase())
-                .collect(),
+/// One piece of content. `id` is the owning area's own id (a `UserId` for `User`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+pub struct ContentRef {
+    pub kind: ContentKind,
+    pub id: Uuid,
+}
+
+/// Why a user reports something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportReason {
+    Spam,
+    Harassment,
+    HateSpeech,
+    SexualContent,
+    Spoiler,
+    Other,
+}
+
+/// Longest report comment, in characters.
+pub const REPORT_COMMENT_MAX: usize = 500;
+
+/// A report of a user or a content item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct NewReport {
+    pub target: ContentRef,
+    pub reason: ReportReason,
+    /// Optional, at most 500 characters.
+    pub comment: Option<String>,
+}
+
+// Filter (FR-15.1–FR-15.3)
+
+/// What a word list entry does when it matches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WordAction {
+    Block,
+    Flag,
+}
+
+/// Why a text was flagged or blocked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    BlockedWord,
+    FlaggedWord,
+    /// A link that does not use `https://`.
+    InsecureLink,
+    /// A link to a blocked domain or one of its subdomains.
+    BlockedDomain,
+}
+
+impl Reason {
+    /// The message shown to the author. It never repeats the matched word.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::BlockedWord => "This text contains a word that is not allowed.",
+            Self::FlaggedWord => "This text was sent to the moderators for review.",
+            Self::InsecureLink => "Links must use https.",
+            Self::BlockedDomain => "This text links to a blocked site.",
         }
     }
 
-    pub fn check(&self, text: &str) -> Verdict {
-        let text = text.to_lowercase();
+    fn blocks(self) -> bool {
+        self != Self::FlaggedWord
+    }
+}
 
-        text.split(|c: char| !c.is_alphanumeric())
-            .find(|word| self.blocked_words.iter().any(|blocked| blocked == word))
-            .map_or(Verdict::Clean, |word| Verdict::Blocked {
-                matched: word.to_owned(),
-            })
+/// Result of checking a piece of user content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// Store it.
+    Allow,
+    /// Store it and add it to the moderator queue.
+    Flag(Vec<Reason>),
+    /// Refuse it; nothing is stored.
+    Block(Reason),
+}
+
+/// Word, spam and link filter. Runs in memory on every text (NFR-31).
+#[derive(Debug, Clone, Default)]
+pub struct Filter {
+    words: HashMap<String, WordAction>,
+    blocked_domains: Vec<String>,
+    flag_only: bool,
+}
+
+impl Filter {
+    /// `words` are matched as whole words, ignoring case. A blocked domain also blocks its
+    /// subdomains.
+    pub fn new<W, S, D, T>(words: W, blocked_domains: D) -> Self
+    where
+        W: IntoIterator<Item = (S, WordAction)>,
+        S: AsRef<str>,
+        D: IntoIterator<Item = T>,
+        T: AsRef<str>,
+    {
+        Self {
+            words: words
+                .into_iter()
+                .map(|(word, action)| (word.as_ref().to_lowercase(), action))
+                .collect(),
+            blocked_domains: blocked_domains
+                .into_iter()
+                .map(|domain| {
+                    domain
+                        .as_ref()
+                        .trim()
+                        .trim_start_matches("*.")
+                        .trim_matches('.')
+                        .to_lowercase()
+                })
+                .filter(|domain| !domain.is_empty())
+                .collect(),
+            flag_only: false,
+        }
+    }
+
+    /// In flag-only mode nothing is blocked; every match is flagged instead (FR-15.2).
+    pub fn flag_only(mut self, on: bool) -> Self {
+        self.flag_only = on;
+        self
+    }
+
+    pub fn check(&self, text: &str) -> Verdict {
+        let mut reasons = Vec::new();
+        let mut add = |reason| {
+            if !reasons.contains(&reason) {
+                reasons.push(reason);
+            }
+        };
+
+        for word in text.split(|c: char| !c.is_alphanumeric()) {
+            for form in lower_case_forms(word) {
+                match self.words.get(&form) {
+                    Some(WordAction::Block) => add(Reason::BlockedWord),
+                    Some(WordAction::Flag) => add(Reason::FlaggedWord),
+                    None => {}
+                }
+            }
+        }
+        for token in text.split_whitespace() {
+            if let Err(reason) = self.check_token(token) {
+                add(reason);
+            }
+        }
+
+        let first_block = reasons.iter().copied().find(|reason| reason.blocks());
+        match first_block {
+            _ if reasons.is_empty() => Verdict::Allow,
+            Some(reason) if !self.flag_only => Verdict::Block(reason),
+            _ => Verdict::Flag(reasons),
+        }
+    }
+
+    /// The link rule for a field that must hold one URL, such as a ticket link.
+    pub fn check_link(&self, url: &str) -> Result<(), Reason> {
+        let url = url.trim().to_lowercase();
+        if url.contains(char::is_whitespace) {
+            return Err(Reason::InsecureLink);
+        }
+        let rest = url.strip_prefix("https://").ok_or(Reason::InsecureLink)?;
+        self.check_host(host(rest))
+    }
+
+    /// Checks one whitespace-separated piece of text if it is a link.
+    fn check_token(&self, token: &str) -> Result<(), Reason> {
+        let token = token
+            .trim_matches(|c: char| "()[]{}<>\"'`,.;:!?".contains(c))
+            .to_lowercase();
+        if let Some((scheme, rest)) = token.split_once("://") {
+            return match scheme {
+                "https" => self.check_host(host(rest)),
+                _ => Err(Reason::InsecureLink),
+            };
+        }
+        if ["javascript:", "data:", "vbscript:", "file:"]
+            .iter()
+            .any(|scheme| token.starts_with(scheme))
+        {
+            return Err(Reason::InsecureLink);
+        }
+        if token.starts_with("www.") {
+            return self.check_host(host(&token));
+        }
+        Ok(())
+    }
+
+    fn check_host(&self, host: &str) -> Result<(), Reason> {
+        if host.is_empty() {
+            return Err(Reason::InsecureLink);
+        }
+        let blocked = self.blocked_domains.iter().any(|domain| {
+            host == domain
+                || host
+                    .strip_suffix(domain.as_str())
+                    .is_some_and(|sub| sub.ends_with('.'))
+        });
+        if blocked {
+            Err(Reason::BlockedDomain)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// The host of a URL without its scheme: no path, query, user info or port.
+fn host(rest: &str) -> &str {
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    host_port
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('.')
+}
+
+/// The lower-case forms of `word` that are compared with the lists: the Turkish one (`I` → `ı`,
+/// `İ` → `i`) and the default one (`I` → `i`). An upper-case word can be either language, so
+/// both are tried; a lower-case `ı` and `i` stay different.
+fn lower_case_forms(word: &str) -> Vec<String> {
+    if word.is_empty() {
+        return Vec::new();
+    }
+    let default: String = word.to_lowercase().replace('\u{307}', "");
+    let turkish: String = word
+        .chars()
+        .flat_map(|c| match c {
+            'I' => "ı".chars().collect::<Vec<_>>(),
+            'İ' => vec!['i'],
+            c => c.to_lowercase().collect(),
+        })
+        .collect();
+    if turkish == default {
+        vec![default]
+    } else {
+        vec![default, turkish]
     }
 }
 
