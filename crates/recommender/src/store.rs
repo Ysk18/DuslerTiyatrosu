@@ -6,7 +6,9 @@
 use kernel::UserId;
 use sqlx::{PgConnection, PgPool};
 
+use crate::relation::RequestState;
 use crate::taste::Twin;
+use crate::thresholds::DECLINED_REQUEST_RETRY_DAYS;
 
 /// Replaces the stored twin list of `user` with `twins`, in one transaction.
 pub(crate) async fn replace_twins(db: &PgPool, user: UserId, twins: &[Twin]) -> sqlx::Result<()> {
@@ -69,13 +71,15 @@ pub(crate) async fn take_dirty_users(db: &PgPool) -> sqlx::Result<Vec<UserId>> {
 /// What [`request_or_match`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Requested {
-    /// A new pending request from `requester` to `target`.
+    /// A new pending request from `requester` to `target`, or one declined at least
+    /// `DECLINED_REQUEST_RETRY_DAYS` ago that is pending again.
     Pending,
     /// `target` had already asked `requester`: the pair is matched now.
     Matched,
     /// The pair was already matched; nothing changed.
     AlreadyMatched,
-    /// A request from `requester` to `target` already exists (pending or declined).
+    /// A request from `requester` to `target` is pending, or was declined less than
+    /// `DECLINED_REQUEST_RETRY_DAYS` ago.
     AlreadySent,
 }
 
@@ -98,20 +102,138 @@ pub(crate) async fn request_or_match(
         tx.commit().await?;
         return Ok(Requested::Matched);
     }
-    let inserted = sqlx::query(
+    // A new request, or a declined one old enough to be sent again (it starts over as new).
+    let written = sqlx::query(
         "INSERT INTO recommender.match_requests (requester_id, target_id) VALUES ($1, $2)
-         ON CONFLICT DO NOTHING",
+         ON CONFLICT (requester_id, target_id) DO UPDATE
+             SET created_at = now(), declined_at = NULL
+             WHERE recommender.match_requests.declined_at
+                   < now() - make_interval(days => $3)",
     )
     .bind(requester)
     .bind(target)
+    .bind(DECLINED_REQUEST_RETRY_DAYS)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(if inserted.rows_affected() == 1 {
+    Ok(if written.rows_affected() == 1 {
         Requested::Pending
     } else {
         Requested::AlreadySent
     })
+}
+
+/// What withdrawing a request did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Withdrawn {
+    /// The pending request was deleted.
+    Deleted,
+    /// The request had been declined; it is kept, so the waiting time still applies.
+    WasDeclined,
+    /// There is no request from `requester` to `target`.
+    NoRequest,
+}
+
+/// Withdraws `requester`'s request to `target`. A pending request is deleted (it never counted
+/// as declined); a declined one is kept, so withdrawing cannot shorten the waiting time.
+pub(crate) async fn withdraw_request(
+    db: &PgPool,
+    requester: UserId,
+    target: UserId,
+) -> sqlx::Result<Withdrawn> {
+    let mut tx = db.begin().await?;
+    lock_pair(&mut tx, requester, target).await?;
+    let outcome = if delete_pending(&mut tx, requester, target).await? {
+        Withdrawn::Deleted
+    } else {
+        let declined: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM recommender.match_requests
+                            WHERE requester_id = $1 AND target_id = $2)",
+        )
+        .bind(requester)
+        .bind(target)
+        .fetch_one(&mut *tx)
+        .await?;
+        if declined {
+            Withdrawn::WasDeclined
+        } else {
+            Withdrawn::NoRequest
+        }
+    };
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+/// What is stored between `viewer` and each of `others`: whether they are matched, the viewer's
+/// request to them and their request to the viewer. Users with nothing stored are left out.
+pub(crate) async fn pair_states(
+    db: &PgPool,
+    viewer: UserId,
+    others: &[UserId],
+) -> sqlx::Result<Vec<PairState>> {
+    let rows: Vec<(UserId, bool, Option<bool>, Option<bool>)> = sqlx::query_as(
+        "WITH others AS (SELECT unnest($2::uuid[]) AS id),
+              state AS (
+                  SELECT declined_at IS NULL AS pending,
+                         declined_at < now() - make_interval(days => $3) AS long_ago,
+                         requester_id, target_id
+                  FROM recommender.match_requests
+                  WHERE (requester_id = $1 AND target_id = ANY($2))
+                     OR (target_id = $1 AND requester_id = ANY($2)))
+         SELECT o.id,
+                EXISTS (SELECT 1 FROM recommender.matches m
+                        WHERE (m.user_a = $1 AND m.user_b = o.id)
+                           OR (m.user_b = $1 AND m.user_a = o.id)),
+                (SELECT CASE WHEN s.pending THEN NULL ELSE s.long_ago END FROM state s
+                 WHERE s.requester_id = $1 AND s.target_id = o.id),
+                (SELECT CASE WHEN s.pending THEN NULL ELSE s.long_ago END FROM state s
+                 WHERE s.requester_id = o.id AND s.target_id = $1)
+         FROM others o",
+    )
+    .bind(viewer)
+    .bind(others)
+    .bind(DECLINED_REQUEST_RETRY_DAYS)
+    .fetch_all(db)
+    .await?;
+
+    // The two request columns are NULL when the request is pending *or* missing, so ask once
+    // more which requests exist; both queries are small (one row per listed user).
+    let existing: Vec<(UserId, UserId)> = sqlx::query_as(
+        "SELECT requester_id, target_id FROM recommender.match_requests
+         WHERE (requester_id = $1 AND target_id = ANY($2))
+            OR (target_id = $1 AND requester_id = ANY($2))",
+    )
+    .bind(viewer)
+    .bind(others)
+    .fetch_all(db)
+    .await?;
+    let exists = |from: UserId, to: UserId| existing.contains(&(from, to));
+    let state = |exists: bool, declined_long_ago: Option<bool>| {
+        exists.then_some(match declined_long_ago {
+            None => RequestState::Pending,
+            Some(false) => RequestState::DeclinedRecently,
+            Some(true) => RequestState::DeclinedLongAgo,
+        })
+    };
+
+    Ok(rows
+        .into_iter()
+        .map(|(other, matched, sent, received)| PairState {
+            other,
+            matched,
+            sent: state(exists(viewer, other), sent),
+            received: state(exists(other, viewer), received),
+        })
+        .collect())
+}
+
+/// What is stored between a viewer and one other user (see [`pair_states`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PairState {
+    pub other: UserId,
+    pub matched: bool,
+    pub sent: Option<RequestState>,
+    pub received: Option<RequestState>,
 }
 
 /// Users whose request to `target` is waiting for an answer, newest first.
