@@ -1,0 +1,255 @@
+# Moderation contract design
+
+- **Date:** 2026-11-13
+- **Author:** @itu-itis23-ciftcia22 (moderation owner)
+- **Plan:** T-15 (part of WBS-15.1), FR-02.8, FR-15.1–FR-15.8
+- **Reviewers:** @tahacali (chat, notification), @cigdemahmet27 (profile), @eemreyazc (architecture)
+
+## 1. Why a contract first
+
+Chat, profile and screenings must pass every user text through the filter before they store it,
+and every area that owns reportable content must let moderation read and remove it. This
+document fixes the interface between moderation and those areas so that they can build against
+it now. The real queue, reports table, word lists and jobs follow in the moderation backend
+(WBS-15.1). It also records three decisions:
+
+- **K1:** how `profile` uses the filter. `profile` and `moderation` are both in layer 2, so
+  neither can depend on the other.
+- **K2:** `screenings` depends on `moderation`.
+- **K5:** how moderation shows and removes content that lives in other schemas.
+
+## 2. Vocabulary
+
+```rust
+/// A kind of content that moderation can screen, queue and remove (FR-02.8).
+pub enum ContentKind { User, Review, Message, Room, MovieNight, FilmEvent }
+
+/// One piece of content. `id` is the owning area's own id.
+pub struct ContentRef { pub kind: ContentKind, pub id: Uuid }
+```
+
+| Kind         | `id`           | Owner area   | Covers                                     |
+| ------------ | -------------- | ------------ | ------------------------------------------ |
+| `User`       | `UserId`       | `profile`    | the account: display name, bio, photo      |
+| `Review`     | review id      | `profile`    | a diary review                             |
+| `Message`    | `MessageId`    | `chat`       | room and private messages                  |
+| `Room`       | `RoomId`       | `chat`       | room name and description                  |
+| `MovieNight` | `MovieNightId` | `screenings` | Movie Night texts                          |
+| `FilmEvent`  | `FilmEventId`  | `screenings` | Film Event note, festival and ticket links |
+
+The ids are plain `Uuid`, so moderation needs no id type from another area. In JSON a kind is
+written in `snake_case` (`"movie_night"`).
+
+## 3. Screening text before it is stored (FR-15.1–FR-15.3)
+
+```rust
+impl ModerationService {
+    /// Checks `text` written by `author` for `target` before the caller stores it.
+    ///
+    /// - allow: `Ok(())`.
+    /// - flag: `Ok(())`. The text is stored by the caller and added to the moderator queue.
+    /// - block: `Err(AppError::Validation(reason))`. The caller stores nothing.
+    ///
+    /// Words, spam patterns and links are all checked here. In flag-only mode (FR-15.2) there is
+    /// no block.
+    pub async fn screen(&self, author: UserId, target: ContentRef, text: &str) -> Result<(), AppError>;
+
+    /// The link rule alone, for URL fields such as a Film Event's festival and ticket links
+    /// (FR-14.1, FR-15.3): only `https://`, and the domain is not on the blocked list.
+    pub fn check_link(&self, url: &str) -> Result<(), AppError>;
+}
+```
+
+**One call, before storing.** The caller creates the content's id first (`Uuid::now_v7()`), calls
+`screen`, then inserts. A flag is queued during `screen`, so the caller does not have to make a
+second call after the insert and cannot forget it. If the insert then fails, the queue holds an
+item for content that does not exist. The moderator sees the stored snapshot (section 5), and
+removing it is a no-op. This happens only when the database fails, so it is acceptable.
+
+For an edit (a new bio, a renamed room) the caller screens the new text with the existing id.
+
+**Speed (NFR-31).** The word lists, the blocked domains and the mode are kept in memory and
+reloaded when a moderator changes them (FR-15.9). A clean or blocked text makes no database
+call. A flag, or a text that contains a link (section 6), makes one insert.
+
+**Rules (pure, in `domain.rs`):**
+
+- Each word list entry has an action, `block` or `flag`, and the lists cover Turkish and
+  English. Matching ignores case, works on whole words and folds Turkish letters (`İ/i`, `I/ı`)
+  so that both spellings match.
+- The same author sending the same text repeatedly in a short time is spam. The exact limits
+  are set and tested in the backend.
+- Links: any `scheme://` in the text is checked. Only `https` is allowed. A blocked domain or one
+  of its subdomains blocks the text.
+- Flag-only mode turns every block into a flag.
+
+**Why `Validation` and no new error code.** A blocked text is a validation failure of the input:
+the client shows the message and keeps the text in the box. The message names the reason
+("contains a blocked word", "links must use https", "links to a blocked site") and never echoes
+the matched word. A dedicated `content_blocked` code would be a kernel change and need an ADR
+(ADR 0016). Nothing on the client needs it yet.
+
+## 4. K1: profile uses the filter through its own trait
+
+`profile` cannot depend on `moderation` (same layer). Following
+`identity::RelationshipLookup`, `profile` declares the port it needs, and `services/api`
+implements it with `ModerationService`:
+
+```rust
+// crates/profile: owned by profile, written in this contract with @cigdemahmet27's review
+#[async_trait]
+pub trait TextScreen: Send + Sync {
+    /// Same meaning as `ModerationService::screen`.
+    async fn screen(&self, author: UserId, target: ProfileText, text: &str) -> Result<(), AppError>;
+}
+
+pub enum ProfileText { Profile(UserId), Review(Uuid) }
+```
+
+The adapter (`services/api/src/adapters.rs`) maps `ProfileText` to a `ContentRef` and forwards
+the call. `ProfileService::new` takes an `Arc<dyn TextScreen>`. `profile` tests use a fake that
+blocks one fixed word.
+
+The adapter has to live in `services/api`. `moderation` cannot implement a `profile` trait for
+the same reason that `profile` cannot call `moderation`. No crate dependency changes, so the
+layer graph stays as it is.
+
+## 5. K5: content that lives in other schemas
+
+`moderation` reads only its own schema. It still has to show reported content in the queue and
+remove it. Two mechanisms do this:
+
+1. **Snapshots.** When content is flagged (`screen`), reported (section 7) or linked
+   (section 6), moderation stores a copy of the text and the author in its own schema. The queue
+   shows that copy, so it still shows what was reported after the author edits or deletes the
+   content.
+2. **`ContentSource`**: a trait declared in `moderation` and implemented once for each owner
+   area:
+
+```rust
+#[async_trait]
+pub trait ContentSource: Send + Sync {
+    /// The author and the current text of the item, as `viewer` may see it.
+    /// `NotFound` if it does not exist or `viewer` may not see it (blocked, private, removed).
+    async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError>;
+
+    /// Hides the item from everyone except Moderators and Admins (FR-15.6). A Movie Night or Film
+    /// Event is cancelled, which notifies its participants as a normal cancellation does.
+    /// Calling it twice, or for an id that no longer exists, is `Ok`.
+    async fn remove(&self, id: Uuid) -> Result<(), AppError>;
+}
+
+pub struct ContentSnapshot { pub author: UserId, pub text: String }
+```
+
+| Kind                      | Implemented by                                                           |
+| ------------------------- | ------------------------------------------------------------------------ |
+| `Message`, `Room`         | `chat`                                                                   |
+| `MovieNight`, `FilmEvent` | `screenings`                                                             |
+| `User`, `Review`          | `services/api` adapter over `ProfileService` (same-layer rule, as in K1) |
+
+`services/api/src/state.rs` registers them after the services are built:
+`moderation.set_source(ContentKind::Message, Arc::new(chat.clone()))`. Moderation is built before
+chat and screenings, so the sources are bound late. This is the same `OnceLock` idea as identity's
+`RelationshipLookup`. A kind without a source makes reports of that kind fail with `Internal`,
+and a startup test checks that every kind has a source.
+
+**Removal is a direct call, not an event.** Hiding removed content is a visibility rule, and the
+architecture keeps visibility rules synchronous. Removal happens in this order:
+
+1. `ContentSource::remove`
+2. the decision is stored
+3. `DomainEvent::ContentRemoved` is published for the side effects
+
+Each area keeps a `removed_at` column (or similar) and filters it in its own SQL, except for
+staff.
+
+**Event (new kernel variant, allowed by ADR 0016):**
+
+```rust
+/// Moderation removed a piece of content (FR-15.6). The owning area has already hidden it.
+ContentRemoved { author: UserId, kind: &'static str, id: Uuid, reason: String }
+```
+
+`notification` (@tahacali) turns it into the author's notification with the reason (FR-12.1).
+`kind` is the `snake_case` name from section 2. It is a string so that the kernel does not
+need moderation's enum.
+
+## 6. Blocked domains found later (FR-15.4)
+
+Moderation cannot search other areas' tables for links. So `screen` records every accepted text
+that contains a link: target, author, domains and a text copy, in `moderation.linked_content`.
+When a domain is added to the blocked list, the 5-minute job searches this table and queues the
+matches. The table holds only texts that contain links, and it is visible only to staff, like
+the queue.
+
+## 7. Reports (FR-02.8)
+
+Reports live in `moderation` (identity spec, open question 1, option A, agreed on PR #23).
+
+```rust
+impl ModerationService {
+    /// `reporter` reports `input.target`. The report joins the target's queue item (FR-15.5).
+    ///
+    /// - `NotFound`: the target does not exist or `reporter` cannot see it (asked through
+    ///   `ContentSource::snapshot`, so a blocked or private item cannot be probed).
+    /// - `Validation`: reporting one's own content, or a comment longer than 500 characters.
+    /// - Reporting the same target twice is `Ok` and counts once.
+    pub async fn report(&self, reporter: &Actor, input: NewReport) -> Result<(), AppError>;
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct NewReport { pub target: ContentRef, pub reason: ReportReason, pub comment: Option<String> }
+
+#[derive(Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportReason { Spam, Harassment, HateSpeech, SexualContent, Spoiler, Other }
+```
+
+**HTTP (lands in the moderation backend, once the `Actor` extractor from auth-core's kernel part
+is on `develop`):**
+
+| Route               | Auth   | Body        | Success | Errors                              |
+| ------------------- | ------ | ----------- | ------- | ----------------------------------- |
+| `POST /api/reports` | Bearer | `NewReport` | `204`   | `401`, `404` (target), `422`, `429` |
+
+The reported user never sees who reported them. Only the staff queue shows reporters. The
+reporter later sees "reviewed" and nothing else (FR-15.8, backend).
+
+## 8. K2: `screenings` depends on `moderation`
+
+Movie Night texts and Film Event notes and links must be screened (FR-14.1, FR-15.1), and
+screenings implements `ContentSource` for its two kinds. `screenings` (layer 5) gets
+`moderation.workspace = true` in its `Cargo.toml`. It is a downward dependency, so the layer
+graph does not change. `screenings/CLAUDE.md` and `moderation/CLAUDE.md` list it.
+
+## 9. What this contract PR contains
+
+- `moderation`: `ContentKind`, `ContentRef`, `ContentSnapshot`, `ContentSource`, `NewReport`,
+  `ReportReason`, and `ModerationService::{screen, check_link, report, set_source}` with their
+  doc comments.
+  - **Real:** the pure rules in `domain.rs` (three-way verdict, Turkish case folding, link rule,
+    flag-only), `check_link`, the block path of `screen`, the source registry, and `report`'s
+    validation and visibility check.
+  - **Stubs, until the backend part:** flag and link records are not stored yet, `report` does
+    not store the report, and the word lists are a small built-in list instead of the
+    database.
+- `kernel`: `DomainEvent::ContentRemoved`.
+- `profile`: `TextScreen`, `ProfileText`. `ProfileService::new` is unchanged until profile's
+  backend uses the trait.
+- `screenings/Cargo.toml`: the `moderation` dependency (K2).
+- `services/api`: the `TextScreen` adapter. The `ContentSource` registrations come with each
+  area's backend.
+- Tests first: `domain.rs` unit tests for the three verdicts, Turkish folding, whole-word
+  matching, every link case of FR-15.3 and flag-only mode. `crates/moderation/tests/` checks
+  that a blocked text is refused with `Validation`, that reporting one's own content is refused,
+  that a hidden target gives `NotFound`, and that a kind without a source gives `Internal`.
+
+## 10. Not decided here
+
+- The real word lists and the labelled TR/EN test set (NFR-36, R-04) are part of the backend
+  part.
+- Queue, decision and word-list routes are web-only, for staff. They are designed with the
+  moderator screens (WBS-15.2).
+- Whether a dedicated `content_blocked` error code is worth an ADR. Not unless a client needs to
+  tell it apart from other validation errors.
