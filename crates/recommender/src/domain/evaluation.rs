@@ -46,6 +46,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::domain::taste::Tuning;
 
     /// Small deterministic generator, so the data is the same on every run and every machine.
     struct Lcg(u64);
@@ -127,14 +128,12 @@ mod tests {
     #[test]
     fn a_large_neighborhood_does_not_break_predictions() {
         let (train, held_out) = split();
-        let model = TasteModel::fit(&train);
+        let tuning = Tuning {
+            neighbors: FILMS as usize,
+            ..Tuning::default()
+        };
 
-        let every_film = mae(held_out.iter().filter_map(|&(user, film, actual)| {
-            Some((
-                model.predict_with_neighbors(user, film, FILMS as usize)?,
-                actual,
-            ))
-        }));
+        let every_film = model_mae(&TasteModel::fit_tuned(&train, tuning), &held_out);
         let baseline_error = user_mean_mae(&train, &held_out);
 
         assert!(

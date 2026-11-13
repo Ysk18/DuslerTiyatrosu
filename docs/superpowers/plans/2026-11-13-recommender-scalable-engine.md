@@ -64,6 +64,7 @@ Prediction (FR-10.x uses it; kept here because the current code has it):
 ```
 predicted(u,i) = mean + b(u) + b(i)
                + sum over N of sim(i,j) · (r(u,j) - mean - b(u) - b(j)) / sum over N of sim(i,j)
+                                                              (the divisor also adds NEIGHBOR_SHRINK)
 N = the NEIGHBORS_L films the user rated that are most similar to i (positive similarity only)
 sim = cosine of the film vectors (√S·Vᵀ columns)
 ```
@@ -76,7 +77,7 @@ user's own ratings instead of the whole catalog (cost per prediction: user's rat
 | #   | Decision                                                                                                                                               | Recommended                                                     | Part |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- | ---- |
 | D1  | Accuracy is measured on MovieLens 100k (real ratings). The data set is downloaded by the example and never committed                                   | Yes                                                             | 0    |
-| D2  | `FILM_BIAS_SHRINK` and `USER_BIAS_SHRINK` values                                                                                                       | 25 and 10 as a start, then tuned in part 1. Provisional         | 1    |
+| D2  | `FILM_BIAS_SHRINK` and `USER_BIAS_SHRINK` values                                                                                                       | Done: 50 and 10 (measured in part 1). Provisional               | 1    |
 | D3  | Randomized SVD is an approximation: lists can differ slightly from an exact SVD                                                                        | Accept if the top-20 overlap with the exact SVD is at least 95% | 2    |
 | D4  | Confidence weight: `score × n / (n + CONFIDENCE_SHRINK)`, `n` = the smaller rating count of the two users. It changes the shown score and the order    | Turn on only if part 0's twin metric improves                   | 4    |
 | D5  | Twin lists are no longer stored: `recommender.similarities` is replaced by vector tables. Check the wording of FR-09.1 and WBS-9.1 before doing this   | Yes                                                             | 6    |
@@ -96,20 +97,26 @@ user's own ratings instead of the whole catalog (cost per prediction: user's rat
     users.
 - [x] Run it and `scale_check` on the current engine: these are the "before" numbers
       (`docs/recommender-design-choices.md`, Measurements).
-- [ ] Commit `scale_check.rs`, `quality_check.rs`, this plan and the numbers.
+- [x] Commit `scale_check.rs`, `quality_check.rs`, this plan and the numbers.
 
 Done when: both examples run with one command each and the baseline numbers are recorded.
 
 ### Part 1 — `--baseline`: film bias in the normalization
 
-- [ ] `domain/baseline.rs`: `Baseline { mean, film_bias, user_bias }` with the formulas above.
+- [x] `domain/baseline.rs`: `Baseline { mean, film_bias, user_bias }` with the formulas above.
       Unit tests: a film everyone rates high gets a positive bias; a film with one rating is
       shrunk towards 0; a user with few ratings is shrunk towards the mean.
-- [ ] `matrix.rs`: `normalized()` subtracts the baseline. Update the existing tests.
-- [ ] `thresholds.rs`: `FILM_BIAS_SHRINK`, `USER_BIAS_SHRINK` (Provisional).
-- [ ] Prediction uses the user's real ratings (formula above). Keep the tests
-      `the_model_beats_the_user_mean_baseline`, `predictions_stay_on_the_rating_scale`.
-- [ ] Measure with `quality_check`; try a few shrink values and keep the best pair.
+- [x] `matrix.rs`: `normalized(&baseline)` subtracts the baseline. Existing tests updated.
+- [x] `thresholds.rs`: `FILM_BIAS_SHRINK` 50, `USER_BIAS_SHRINK` 10, `NEIGHBOR_SHRINK` 2
+      (Provisional).
+- [x] Prediction uses the user's real ratings (formula above, with `NEIGHBOR_SHRINK` added to
+      the divisor). `the_model_beats_the_user_mean_baseline` and
+      `predictions_stay_on_the_rating_scale` kept.
+- [x] `taste::Tuning` holds the tuning values of a model; `quality_check` reads `QC_*`
+      environment variables to try others.
+- [x] Measured with `quality_check`: MAE 0.800 → 0.726, twins +0.215 → +0.217 (noise),
+      precision@10 by predicted rating 12.8% → 10.2%. The last one is a finding for T-10, not a
+      regression of this part: see choice 35 in the design doc.
 
 Done when: tests pass and the commit shows MAE, precision@10 and twin agreement before and after.
 

@@ -1,5 +1,6 @@
 //! Pure recommendation engine: plain Rust on ratings, no database, HTTP or async.
 
+pub mod baseline;
 pub mod evaluation;
 pub mod favorites;
 pub mod matrix;

@@ -9,7 +9,7 @@ mod jobs;
 mod service;
 mod store;
 
-pub use domain::{Ratings, evaluation, favorites, matrix, similarity, taste, thresholds};
+pub use domain::{Ratings, baseline, evaluation, favorites, matrix, similarity, taste, thresholds};
 pub use http::{ApiDoc, router};
 pub use jobs::RECOMPUTE_EVERY;
 pub use service::{MatchRequestOutcome, RatingsSource, RecommenderService};
