@@ -75,11 +75,13 @@ call. A flag, or a text that contains a link (section 6), makes one insert.
 **Rules (pure, in `domain.rs`):**
 
 - Each word list entry has an action, `block` or `flag`, and the lists cover Turkish and
-  English. Matching ignores case, works on whole words and folds Turkish letters (`İ/i`, `I/ı`)
-  so that both spellings match.
+  English. Matching ignores case and works on whole words. An upper-case word can be Turkish or
+  English, so both lower-case forms are tried (`I` → `ı` and `I` → `i`, `İ` → `i`). A
+  lower-case `ı` and `i` stay different, so `kır` does not match `kir`.
 - The same author sending the same text repeatedly in a short time is spam. The exact limits
   are set and tested in the backend.
-- Links: any `scheme://` in the text is checked. Only `https` is allowed. A blocked domain or one
+- Links: any `scheme://`, `javascript:`, `data:`, `vbscript:`, `file:` or `www.` in the text
+  is checked. Only `https` is allowed. A blocked domain or one
   of its subdomains blocks the text.
 - Flag-only mode turns every block into a flag.
 
@@ -150,9 +152,9 @@ pub struct ContentSnapshot { pub author: UserId, pub text: String }
 
 `services/api/src/state.rs` registers them after the services are built:
 `moderation.set_source(ContentKind::Message, Arc::new(chat.clone()))`. Moderation is built before
-chat and screenings, so the sources are bound late. This is the same `OnceLock` idea as identity's
-`RelationshipLookup`. A kind without a source makes reports of that kind fail with `Internal`,
-and a startup test checks that every kind has a source.
+chat and screenings, so the sources are bound late, as identity's `RelationshipLookup` is. A
+kind without a source makes reports of that kind fail with `Internal`. Once every area
+registers its source, a test in `services/api` checks that `missing_sources()` is empty.
 
 **Removal is a direct call, not an event.** Hiding removed content is a visibility rule, and the
 architecture keeps visibility rules synchronous. Removal happens in this order:
@@ -226,14 +228,15 @@ graph does not change. `screenings/CLAUDE.md` and `moderation/CLAUDE.md` list it
 ## 9. What this contract PR contains
 
 - `moderation`: `ContentKind`, `ContentRef`, `ContentSnapshot`, `ContentSource`, `NewReport`,
-  `ReportReason`, and `ModerationService::{screen, check_link, report, set_source}` with their
+  `ReportReason`, and `ModerationService::{screen, check_link, report, set_source, missing_sources}` with their
   doc comments.
   - **Real:** the pure rules in `domain.rs` (three-way verdict, Turkish case folding, link rule,
     flag-only), `check_link`, the block path of `screen`, the source registry, and `report`'s
     validation and visibility check.
   - **Stubs, until the backend part:** flag and link records are not stored yet, `report` does
-    not store the report, and the word lists are a small built-in list instead of the
-    database.
+    not store the report, and the word lists start empty until the backend loads them from
+    the database. The link rule already applies, so `http://` gives callers a blocked text to
+    test with.
 - `kernel`: `DomainEvent::ContentRemoved`.
 - `profile`: `TextScreen`, `ProfileText`. `ProfileService::new` is unchanged until profile's
   backend uses the trait.

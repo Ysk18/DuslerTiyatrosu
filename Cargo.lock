@@ -28,6 +28,7 @@ name = "api"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "axum",
  "catalog",
  "chat",
@@ -48,6 +49,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -941,13 +943,16 @@ dependencies = [
 name = "moderation"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "identity",
  "kernel",
  "serde",
+ "serde_json",
  "sqlx",
  "tracing",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -1057,6 +1062,7 @@ dependencies = [
 name = "profile"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "catalog",
  "identity",
@@ -1065,6 +1071,7 @@ dependencies = [
  "sqlx",
  "tracing",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -1224,6 +1231,7 @@ dependencies = [
  "chat",
  "identity",
  "kernel",
+ "moderation",
  "recommender",
  "serde",
  "sqlx",

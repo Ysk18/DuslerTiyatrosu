@@ -18,3 +18,4 @@ identity.workspace = true
 catalog.workspace = true
 recommender.workspace = true
 chat.workspace = true
+moderation.workspace = true

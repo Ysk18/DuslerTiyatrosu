@@ -28,18 +28,18 @@ and storage are Supabase.
 A crate may depend only on crates in lower layers. Each crate's `Cargo.toml` already lists the
 crates it may use, so a reverse dependency creates a cycle and the workspace stops compiling.
 
-| Layer | Crate          | Plan                                                              | May depend on                               |
-| ----- | -------------- | ----------------------------------------------------------------- | ------------------------------------------- |
-| 5     | `screenings`   | T-13 Movie Nights, T-14 Film Events                               | identity, catalog, recommender, chat        |
-| 4     | `chat`         | T-11 Chat Rooms & Private Messages                                | identity, moderation, recommender, realtime |
-| 3     | `recommender`  | T-09 Taste Matching, T-10 Recommendations                         | identity, catalog, profile                  |
-| 3     | `notification` | T-12 Notifications                                                | identity, realtime                          |
-| 2     | `profile`      | T-07 Cinema Profile, T-08 Watch Diary                             | identity, catalog                           |
-| 2     | `moderation`   | T-15 Content Moderation                                           | identity                                    |
-| 1     | `identity`     | T-01 Auth, T-02 Authorization, T-03 Verified Accounts, T-04 Admin | —                                           |
-| 1     | `catalog`      | T-05 Film Database, T-06 Upcoming Releases                        | —                                           |
-| 1     | `realtime`     | WBS-16.6 WebSocket base                                           | —                                           |
-| 0     | `kernel`       | shared types                                                      | —                                           |
+| Layer | Crate          | Plan                                                              | May depend on                                    |
+| ----- | -------------- | ----------------------------------------------------------------- | ------------------------------------------------ |
+| 5     | `screenings`   | T-13 Movie Nights, T-14 Film Events                               | identity, catalog, moderation, recommender, chat |
+| 4     | `chat`         | T-11 Chat Rooms & Private Messages                                | identity, moderation, recommender, realtime      |
+| 3     | `recommender`  | T-09 Taste Matching, T-10 Recommendations                         | identity, catalog, profile                       |
+| 3     | `notification` | T-12 Notifications                                                | identity, realtime                               |
+| 2     | `profile`      | T-07 Cinema Profile, T-08 Watch Diary                             | identity, catalog                                |
+| 2     | `moderation`   | T-15 Content Moderation                                           | identity                                         |
+| 1     | `identity`     | T-01 Auth, T-02 Authorization, T-03 Verified Accounts, T-04 Admin | —                                                |
+| 1     | `catalog`      | T-05 Film Database, T-06 Upcoming Releases                        | —                                                |
+| 1     | `realtime`     | WBS-16.6 WebSocket base                                           | —                                                |
+| 0     | `kernel`       | shared types                                                      | —                                                |
 
 Every crate depends on `kernel`. `services/api` depends on all of them and only wires them.
 
@@ -96,7 +96,7 @@ restart is caught up by the next scheduled job; if that is ever not good enough,
 | `MessageSent`                                                | chat          | notification                                   |
 | `MovieNightCreated` (later `VoteCast`, `MovieNightStarting`) | screenings    | notification, chat                             |
 | `ReleaseUpcoming`                                            | catalog (job) | notification                                   |
-| `ContentRemoved`                                             | moderation    | chat, profile                                  |
+| `ContentRemoved`                                             | moderation    | notification (hiding is a direct call)         |
 
 ## 6. Security
 

@@ -41,6 +41,25 @@
   },
   "components": {
     "schemas": {
+      "ContentKind": {
+        "type": "string",
+        "description": "A kind of content that moderation can screen, queue and remove.",
+        "enum": ["user", "review", "message", "room", "movie_night", "film_event"]
+      },
+      "ContentRef": {
+        "type": "object",
+        "description": "One piece of content. `id` is the owning area's own id (a `UserId` for `User`).",
+        "required": ["kind", "id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ContentKind"
+          }
+        }
+      },
       "HealthResponse": {
         "type": "object",
         "required": ["status", "database"],
@@ -56,6 +75,28 @@
       "HealthStatus": {
         "type": "string",
         "enum": ["ok", "unavailable"]
+      },
+      "NewReport": {
+        "type": "object",
+        "description": "A report of a user or a content item.",
+        "required": ["target", "reason"],
+        "properties": {
+          "comment": {
+            "type": ["string", "null"],
+            "description": "Optional, at most 500 characters."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ContentRef"
+          }
+        }
+      },
+      "ReportReason": {
+        "type": "string",
+        "description": "Why a user reports something.",
+        "enum": ["spam", "harassment", "hate_speech", "sexual_content", "spoiler", "other"]
       }
     }
   }
