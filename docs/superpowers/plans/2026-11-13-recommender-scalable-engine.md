@@ -141,10 +141,15 @@ Done when: fit at 100 000 users × 10 000 films is measured, and D3's overlap is
 
 ### Part 3 — `--fold-in`: one user's vector from their ratings
 
-- [ ] `TasteModel::fold_in(&Ratings) -> Option<TasteVector>` (None below `MIN_RATINGS`).
-- [ ] Tests: fold-in of a fitted user equals their fitted vector (1e-9); a user unknown to the
-      model gets twins from their own taste group; films unknown to the model are ignored.
-- [ ] Move the B1–B3 checks of `scale_check` to the real function.
+- [x] `TasteModel::fold_in(user, &Ratings) -> Option<TasteVector>` (None below `MIN_RATINGS`
+      known films), `taste_vector(user)` for a fitted user, and `twins_of(&TasteVector)`, which
+      ranks the fitted users against any vector. Fitted vectors are now `A·V_k`, the same sum
+      (design choice 39).
+- [x] Tests: fold-in of a fitted user equals their fitted vector (1e-9); a user unknown to the
+      model gets twins from their own taste group; films unknown to the model are ignored and
+      not counted; under `MIN_RATINGS` no vector; new ratings move the vector without a refit.
+- [x] The B1–B3 checks of `scale_check` use the real function: 1.1e-15; 81.5% of the lists as
+      a refit after 3 new ratings (76.0% without update); new users 100% right group.
 
 ### Part 4 — `--twin-index`: twin list at request time
 

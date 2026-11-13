@@ -7,8 +7,9 @@
 //!
 //! - A: the fit (sparse matrix, randomized SVD) at growing user and film counts; how close its
 //!   twin lists are to those of an exact SVD; and the time to compute every twin list.
-//! - B: fold-in. B1 checks that `A·V_k` equals `U_k·S_k` (the twin vectors). B2 gives 50 users
-//!   3 new ratings each and compares their twin lists from fold-in (old `V_k`) with a full refit.
+//! - B: fold-in (`TasteModel::fold_in`). B1 checks that the fold-in of unchanged ratings equals
+//!   the fitted vector. B2 gives 50 users 3 new ratings each and compares their twin lists from
+//!   fold-in (old model) with a full refit. B3 does the same for 50 users who were not fitted.
 //! - C: twin list at request time: cosine against every user's vector in memory, top 20.
 //! - D: job writes: stored twin lists (today) against one vector per user. Needs `DATABASE_URL`.
 
@@ -18,8 +19,6 @@ use std::time::{Duration, Instant};
 use kernel::{FilmId, UserId};
 use nalgebra::DMatrix;
 use recommender::Ratings;
-use recommender::baseline::Baseline;
-use recommender::matrix::RatingMatrix;
 use recommender::taste::{TasteModel, Twin};
 use recommender::thresholds::{MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
 use sqlx::Connection;
@@ -256,33 +255,27 @@ fn section_a() {
 fn section_b() {
     let users = 1000_u64;
     let ratings = synthetic(users, 11);
-    let matrix = RatingMatrix::new(&ratings);
-    let (n, f) = (matrix.users().len(), matrix.films().len());
-    let k = SVD_K.min(n).min(f);
+    let model = TasteModel::fit(&ratings);
+    let matrix = model.matrix();
+    println!("B. Fold-in ({users} users, k = {})", model.k());
 
-    // The same decomposition as `TasteModel::fit_with_k`.
-    let normalized = matrix.normalized(&Baseline::fit(&matrix));
-    let a = DMatrix::from_fn(n, f, |i, j| normalized[i][j]);
-    let svd = a.clone().svd(true, true);
-    let (u, v_t, s) = (
-        svd.u.expect("requested"),
-        svd.v_t.expect("requested"),
-        svd.singular_values,
-    );
-    let mut order: Vec<usize> = (0..s.len()).collect();
-    order.sort_by(|&x, &y| s[y].total_cmp(&s[x]));
-    order.truncate(k);
-    let v_k = DMatrix::from_fn(f, k, |j, c| v_t[(order[c], j)]);
-    let us = DMatrix::from_fn(n, k, |i, c| u[(i, order[c])] * s[order[c]]);
-
-    println!("B. Fold-in ({users} users, k = {k})");
-    let folded = &a * &v_k;
-    let max_diff = (&folded - &us).abs().max();
+    // B1: fold-in of every fitted user's unchanged ratings against their fitted vector.
+    let mut max_diff: f64 = 0.0;
+    for &u in matrix.users() {
+        let (Some(fitted), Some(folded)) = (model.taste_vector(u), model.fold_in(u, &ratings[&u]))
+        else {
+            continue;
+        };
+        for (a, b) in fitted.values.iter().zip(&folded.values) {
+            max_diff = max_diff.max((a - b).abs());
+        }
+    }
     println!(
-        "   B1 exactness: max |A·V_k - U_k·S_k| = {max_diff:.1e} (fold-in of a fitted user = its twin vector)"
+        "   B1 exactness: max |fold-in - fitted vector| = {max_diff:.1e} over {} users",
+        matrix.users().len()
     );
 
-    // 50 users log 3 new ratings each between two full refits.
+    // B2: 50 users log 3 new ratings each between two full refits.
     let mut rng = Lcg(99);
     let changed: Vec<u64> = (0..50).map(|i| i * (users / 50)).collect();
     let mut new_ratings = ratings.clone();
@@ -300,49 +293,35 @@ fn section_b() {
         }
     }
 
-    // Fold-in: the user's new normalized row times the old V_k.
-    let fold = |r: &Ratings| -> Vec<f64> {
-        let mean = r.values().map(|&x| f64::from(x)).sum::<f64>() / r.len() as f64;
-        let mut taste = vec![0.0; k];
-        for (film, &rating) in r {
-            if let Some(j) = matrix.film_index(*film) {
-                let d = f64::from(rating) - mean;
-                for (c, t) in taste.iter_mut().enumerate() {
-                    *t += d * v_k[(j, c)];
-                }
-            }
-        }
-        taste
-    };
-
-    let mut vectors = vectors_before_changes(&us, n, k);
     let start = Instant::now();
-    for &c in &changed {
-        let index = matrix.user_index(user(c)).expect("generated");
-        vectors[index] = fold(&new_ratings[&user(c)]);
-    }
+    let folded: Vec<_> = changed
+        .iter()
+        .map(|&c| {
+            model
+                .fold_in(user(c), &new_ratings[&user(c)])
+                .expect("enough ratings")
+        })
+        .collect();
     let fold_time = secs(start.elapsed()) / changed.len() as f64;
 
-    let old_model = TasteModel::fit(&ratings);
     let start = Instant::now();
     let refit = TasteModel::fit(&new_ratings);
     let refit_time = secs(start.elapsed());
 
     let (mut fold_overlap, mut fold_diff, mut stale_overlap, mut stale_diff) = (0.0, 0.0, 0.0, 0.0);
     let (mut fold_right, mut stale_right, mut refit_right) = (0.0, 0.0, 0.0);
-    for &c in &changed {
-        let me = matrix.user_index(user(c)).expect("generated");
+    for (&c, me) in changed.iter().zip(&folded) {
         assert!(new_ratings[&user(c)].len() >= MIN_RATINGS);
         let want = refit.twins(user(c));
-        let folded = top_twins(&vectors, matrix.users(), me);
-        let stale = old_model.twins(user(c));
-        let (o, d) = compare(&folded, &want);
+        let fold = model.twins_of(me);
+        let stale = model.twins(user(c));
+        let (o, d) = compare(&fold, &want);
         fold_overlap += o;
         fold_diff += d;
         let (o, d) = compare(&stale, &want);
         stale_overlap += o;
         stale_diff += d;
-        fold_right += same_group(user(c), &folded);
+        fold_right += same_group(user(c), &fold);
         stale_right += same_group(user(c), &stale);
         refit_right += same_group(user(c), &want);
     }
@@ -357,7 +336,7 @@ fn section_b() {
         "   B2 after 3 new ratings each (50 users), compared with a full refit (the reference):"
     );
     println!(
-        "      fold-in (old V_k):     {:>5.1}% of the top {TWIN_LIST_LEN} the same, mean score difference {:.3}",
+        "      fold-in (old model):   {:>5.1}% of the top {TWIN_LIST_LEN} the same, mean score difference {:.3}",
         100.0 * fold_overlap / m,
         fold_diff / m
     );
@@ -376,22 +355,24 @@ fn section_b() {
     let mut rng = Lcg(123);
     let newcomers: Vec<u64> = (users..users + 50).collect();
     let mut all_ratings = ratings.clone();
-    let mut vectors_b3 = vectors_before_changes(&us, n, k);
-    let mut ids_b3 = matrix.users().to_vec();
     for &c in &newcomers {
-        let row = rate_user(&mut rng, c, 15);
-        vectors_b3.push(fold(&row));
-        ids_b3.push(user(c));
-        all_ratings.insert(user(c), row);
+        all_ratings.insert(user(c), rate_user(&mut rng, c, 15));
     }
     let refit_b3 = TasteModel::fit(&all_ratings);
     let (mut fold_right, mut refit_right, mut overlap) = (0.0, 0.0, 0.0);
-    for (offset, &c) in newcomers.iter().enumerate() {
-        let folded = top_twins(&vectors_b3, &ids_b3, n + offset);
-        let want = refit_b3.twins(user(c));
-        fold_right += same_group(user(c), &folded);
+    for &c in &newcomers {
+        let me = model
+            .fold_in(user(c), &all_ratings[&user(c)])
+            .expect("15 ratings");
+        let fold = model.twins_of(&me);
+        let want: Vec<Twin> = refit_b3
+            .twins(user(c))
+            .into_iter()
+            .filter(|t| t.user.0.as_u128() <= u128::from(users))
+            .collect();
+        fold_right += same_group(user(c), &fold);
         refit_right += same_group(user(c), &want);
-        overlap += compare(&folded, &want).0;
+        overlap += compare(&fold, &want).0;
     }
     let m = newcomers.len() as f64;
     println!(
@@ -401,7 +382,7 @@ fn section_b() {
         100.0 * fold_right / m
     );
     println!(
-        "      fold-in and refit lists: {:.1}% of the top {TWIN_LIST_LEN} the same",
+        "      fold-in and refit lists (refit list without the other new users): {:.1}% of the top {TWIN_LIST_LEN} the same",
         100.0 * overlap / m
     );
     println!();
