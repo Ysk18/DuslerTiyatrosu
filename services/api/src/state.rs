@@ -33,8 +33,8 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(db: PgPool) -> Self {
+        let events = EventBus::default();
         Self {
-            events: EventBus::default(),
             identity: IdentityService::new(db.clone()),
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
@@ -43,11 +43,13 @@ impl AppState {
             // adapter over `profile` replaces this empty source.
             recommender: RecommenderService::new(
                 db.clone(),
+                events.clone(),
                 Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
             ),
             notification: NotificationService::new(db.clone()),
             chat: ChatService::new(db.clone()),
             screenings: ScreeningsService::new(db.clone()),
+            events,
             db,
         }
     }

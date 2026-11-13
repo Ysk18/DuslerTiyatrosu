@@ -4,7 +4,7 @@
 //! Plain storage: who may see or request whom (blocks, suspension) is decided by the service.
 
 use kernel::UserId;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 use crate::taste::Twin;
 
@@ -66,22 +66,52 @@ pub(crate) async fn take_dirty_users(db: &PgPool) -> sqlx::Result<Vec<UserId>> {
     Ok(users)
 }
 
-/// Stores a match request. `false` when one from `requester` to `target` already exists
-/// (pending or declined).
-pub(crate) async fn insert_request(
+/// What [`request_or_match`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Requested {
+    /// A new pending request from `requester` to `target`.
+    Pending,
+    /// `target` had already asked `requester`: the pair is matched now.
+    Matched,
+    /// The pair was already matched; nothing changed.
+    AlreadyMatched,
+    /// A request from `requester` to `target` already exists (pending or declined).
+    AlreadySent,
+}
+
+/// Stores a match request, or matches the pair at once if `target` had already asked
+/// `requester`. One transaction under the pair's lock, so two users asking each other at the
+/// same moment are matched without a deadlock and without a request left behind.
+pub(crate) async fn request_or_match(
     db: &PgPool,
     requester: UserId,
     target: UserId,
-) -> sqlx::Result<bool> {
-    let result = sqlx::query(
+) -> sqlx::Result<Requested> {
+    let mut tx = db.begin().await?;
+    lock_pair(&mut tx, requester, target).await?;
+
+    if matched(&mut tx, requester, target).await? {
+        return Ok(Requested::AlreadyMatched);
+    }
+    if delete_pending(&mut tx, target, requester).await? {
+        insert_match(&mut tx, requester, target).await?;
+        tx.commit().await?;
+        return Ok(Requested::Matched);
+    }
+    let inserted = sqlx::query(
         "INSERT INTO recommender.match_requests (requester_id, target_id) VALUES ($1, $2)
          ON CONFLICT DO NOTHING",
     )
     .bind(requester)
     .bind(target)
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
-    Ok(result.rows_affected() == 1)
+    tx.commit().await?;
+    Ok(if inserted.rows_affected() == 1 {
+        Requested::Pending
+    } else {
+        Requested::AlreadySent
+    })
 }
 
 /// Users whose request to `target` is waiting for an answer, newest first.
@@ -102,57 +132,95 @@ pub(crate) async fn decline_request(
     requester: UserId,
     target: UserId,
 ) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    lock_pair(&mut tx, requester, target).await?;
     let result = sqlx::query(
         "UPDATE recommender.match_requests SET declined_at = now()
          WHERE requester_id = $1 AND target_id = $2 AND declined_at IS NULL",
     )
     .bind(requester)
     .bind(target)
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(result.rows_affected() == 1)
 }
 
 /// Approves the pending request from `requester` to `target`: the request is deleted and the
-/// match created in one transaction. `false` (and no change) when there is no pending request.
+/// match created in one transaction, under the pair's lock. `false` (and no change) when there
+/// is no pending request.
 pub(crate) async fn approve_request(
     db: &PgPool,
     requester: UserId,
     target: UserId,
 ) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
-    let deleted = sqlx::query(
-        "DELETE FROM recommender.match_requests
-         WHERE requester_id = $1 AND target_id = $2 AND declined_at IS NULL",
-    )
-    .bind(requester)
-    .bind(target)
-    .execute(&mut *tx)
-    .await?;
-    if deleted.rows_affected() == 0 {
+    lock_pair(&mut tx, requester, target).await?;
+    if !delete_pending(&mut tx, requester, target).await? {
         return Ok(false);
     }
-    let (a, b) = ordered(requester, target);
-    sqlx::query(
-        "INSERT INTO recommender.matches (user_a, user_b) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-    )
-    .bind(a)
-    .bind(b)
-    .execute(&mut *tx)
-    .await?;
+    insert_match(&mut tx, requester, target).await?;
     tx.commit().await?;
     Ok(true)
 }
 
-pub(crate) async fn are_matched(db: &PgPool, x: UserId, y: UserId) -> sqlx::Result<bool> {
+/// Serializes every change to the pair (x, y), in either order, until the transaction ends.
+/// Without it, two users asking each other at once lock the two request rows in opposite order
+/// and deadlock.
+async fn lock_pair(conn: &mut PgConnection, x: UserId, y: UserId) -> sqlx::Result<()> {
+    let (a, b) = ordered(x, y);
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended(($1::uuid)::text || ($2::uuid)::text, 0))",
+    )
+    .bind(a)
+    .bind(b)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+async fn matched(conn: &mut PgConnection, x: UserId, y: UserId) -> sqlx::Result<bool> {
     let (a, b) = ordered(x, y);
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM recommender.matches WHERE user_a = $1 AND user_b = $2)",
     )
     .bind(a)
     .bind(b)
-    .fetch_one(db)
+    .fetch_one(conn)
     .await
+}
+
+/// Deletes the pending request from `requester` to `target`; `false` when there is none.
+async fn delete_pending(
+    conn: &mut PgConnection,
+    requester: UserId,
+    target: UserId,
+) -> sqlx::Result<bool> {
+    let deleted = sqlx::query(
+        "DELETE FROM recommender.match_requests
+         WHERE requester_id = $1 AND target_id = $2 AND declined_at IS NULL",
+    )
+    .bind(requester)
+    .bind(target)
+    .execute(conn)
+    .await?;
+    Ok(deleted.rows_affected() == 1)
+}
+
+async fn insert_match(conn: &mut PgConnection, x: UserId, y: UserId) -> sqlx::Result<()> {
+    let (a, b) = ordered(x, y);
+    sqlx::query(
+        "INSERT INTO recommender.matches (user_a, user_b) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(a)
+    .bind(b)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn are_matched(db: &PgPool, x: UserId, y: UserId) -> sqlx::Result<bool> {
+    matched(&mut *db.acquire().await?, x, y).await
 }
 
 /// Everyone `user` is matched with, newest match first.
@@ -182,6 +250,11 @@ mod tests {
         UserId(Uuid::from_u128(n))
     }
 
+    /// `true` when a new pending request was stored.
+    async fn insert_request(db: &PgPool, requester: UserId, target: UserId) -> sqlx::Result<bool> {
+        Ok(request_or_match(db, requester, target).await? == Requested::Pending)
+    }
+
     #[sqlx::test(migrations = "../../db/migrations")]
     async fn twin_lists_are_replaced_and_read_best_first(db: PgPool) {
         let me = user(1);
@@ -207,6 +280,42 @@ mod tests {
         let got: Vec<_> = stored.iter().map(|t| (t.user, t.score)).collect();
         assert_eq!(got, [(user(2), 0.5), (user(3), -0.2)]);
         assert!(twins(&db, user(2)).await.unwrap().is_empty());
+    }
+
+    /// Risk 13: a reader during a rewrite sees the whole old list or the whole new one, never a
+    /// half-written list (each rewrite is one transaction).
+    ///
+    /// Protects: FR-09.2 (the list matches the computed scores), NFR-14 (reads never wait for
+    /// the job).
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn a_list_being_rewritten_is_read_whole(db: PgPool) {
+        let me = user(1);
+        let list = |from: u128, score: f32| -> Vec<Twin> {
+            (from..from + 5)
+                .map(|n| Twin {
+                    user: user(n),
+                    score,
+                })
+                .collect()
+        };
+        let (old, new) = (list(10, 0.5), list(20, 0.4));
+        let ids = |t: &[Twin]| t.iter().map(|t| t.user).collect::<Vec<_>>();
+        let (old_ids, new_ids) = (ids(&old), ids(&new));
+        replace_twins(&db, me, &old).await.unwrap();
+
+        let writer = async {
+            for i in 0..50 {
+                let next = if i % 2 == 0 { &new } else { &old };
+                replace_twins(&db, me, next).await.unwrap();
+            }
+        };
+        let reader = async {
+            for _ in 0..200 {
+                let seen = ids(&twins(&db, me).await.unwrap());
+                assert!(seen == old_ids || seen == new_ids, "half a list: {seen:?}");
+            }
+        };
+        tokio::join!(writer, reader);
     }
 
     #[sqlx::test(migrations = "../../db/migrations")]
@@ -250,6 +359,22 @@ mod tests {
             !insert_request(&db, baran, cem).await.unwrap(),
             "not resent"
         );
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn asking_someone_who_asked_you_matches_the_pair(db: PgPool) {
+        let (ada, deniz) = (user(1), user(2));
+        let first = request_or_match(&db, ada, deniz).await.unwrap();
+        assert_eq!(first, Requested::Pending);
+
+        let second = request_or_match(&db, deniz, ada).await.unwrap();
+        assert_eq!(second, Requested::Matched);
+        assert!(are_matched(&db, ada, deniz).await.unwrap());
+        assert!(pending_requests_to(&db, ada).await.unwrap().is_empty());
+        assert!(pending_requests_to(&db, deniz).await.unwrap().is_empty());
+
+        let third = request_or_match(&db, ada, deniz).await.unwrap();
+        assert_eq!(third, Requested::AlreadyMatched);
     }
 
     /// Design decision: a declined request can never be resent (no harassment), but the user who

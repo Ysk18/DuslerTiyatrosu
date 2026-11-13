@@ -2,10 +2,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use kernel::{AppError, UserId};
+use kernel::{AppError, EventBus, UserId};
 use sqlx::PgPool;
 
 use crate::Ratings;
+
+mod matches;
+
+pub use matches::MatchRequestOutcome;
 
 /// Where the recompute job reads every user's ratings from.
 ///
@@ -29,11 +33,16 @@ impl RatingsSource for HashMap<UserId, Ratings> {
 #[derive(Clone)]
 pub struct RecommenderService {
     pub(crate) db: PgPool,
+    pub(crate) events: EventBus,
     pub(crate) ratings: Arc<dyn RatingsSource>,
 }
 
 impl RecommenderService {
-    pub fn new(db: PgPool, ratings: Arc<dyn RatingsSource>) -> Self {
-        Self { db, ratings }
+    pub fn new(db: PgPool, events: EventBus, ratings: Arc<dyn RatingsSource>) -> Self {
+        Self {
+            db,
+            events,
+            ratings,
+        }
     }
 }
