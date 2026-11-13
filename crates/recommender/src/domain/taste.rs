@@ -10,7 +10,10 @@
 //!
 //! User similarity is the cosine of the users' rows of `U·S` (approved for WBS-9.1). Because
 //! `U·S = A·V` and `V` only rotates, this is the cosine of the users' normalized rating rows in
-//! the k-dimensional space. `U·√S` was tried first, but its dot products are `(A·Aᵀ)^½`, which
+//! the k-dimensional space. The model computes it as `A·V`: a user's taste vector is the sum of
+//! their normalized ratings times the films' rows of `V`. That needs only the user's own
+//! ratings, so the vector of a user whose ratings changed, or who was not in the fit, is computed
+//! the same way without refitting ("fold-in", [`TasteModel::fold_in`]). `U·√S` was tried first, but its dot products are `(A·Aᵀ)^½`, which
 //! squeezed every score towards zero when k was close to the number of users. Film vectors
 //! (`√S·Vᵀ`, as in the Python prototype) come from the same decomposition and drive predictions.
 
@@ -38,6 +41,16 @@ pub struct Twin {
     pub user: UserId,
     /// Cosine similarity in `[-1.0, 1.0]`.
     pub score: f32,
+}
+
+/// A user's position in taste space: the sum of their normalized ratings times the films'
+/// rows of `V_k` (`k` numbers). Twin scores are cosines of these.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TasteVector {
+    pub user: UserId,
+    /// Ratings of films the model knows; a user under `MIN_RATINGS` gets no vector.
+    pub rating_count: usize,
+    pub values: Vec<f64>,
 }
 
 /// The tuning values one model is fitted and read with. [`Tuning::default`] is what the
@@ -74,8 +87,12 @@ pub struct TasteModel {
     baseline: Baseline,
     /// `U_k·√S_k`: one row per user (`users × k`); with `film_factors` it rebuilds `U·S·Vᵀ`.
     user_factors: DMatrix<f64>,
-    /// `U_k·S_k`: one row per user (`users × k`); used only for user similarity.
+    /// `A·V_k` (= `U_k·S_k` for an exact SVD): one row per user (`users × k`); used only for
+    /// user similarity.
     user_taste: DMatrix<f64>,
+    /// `V_kᵀ`: one column per film (`k × films`); a user's taste vector is the sum of their
+    /// normalized ratings times these columns.
+    film_directions: DMatrix<f64>,
     /// `√S_k·V_kᵀ`: one column per film (`k × films`).
     film_factors: DMatrix<f64>,
     /// Length of each film's column of `film_factors`, kept so a prediction does not recompute it.
@@ -111,7 +128,10 @@ impl TasteModel {
         debug_assert_eq!(k, tuning.k.min(users).min(films));
 
         let user_factors = DMatrix::from_fn(users, k, |i, c| svd.u[(i, c)] * s[c].sqrt());
-        let user_taste = DMatrix::from_fn(users, k, |i, c| svd.u[(i, c)] * s[c]);
+        // `A·V_k`, the same sum `fold_in` computes, so a fitted user's vector and the fold-in of
+        // their unchanged ratings are equal. With the randomized SVD it differs slightly from
+        // `U_k·S_k` (by what the sampled directions miss); with an exact SVD they are the same.
+        let user_taste = matrix.residuals(&baseline).mul(&svd.v_t.transpose());
         let film_factors = DMatrix::from_fn(k, films, |c, j| s[c].sqrt() * svd.v_t[(c, j)]);
         let film_norms = film_factors.column_iter().map(|c| c.norm()).collect();
 
@@ -121,6 +141,7 @@ impl TasteModel {
             baseline,
             user_factors,
             user_taste,
+            film_directions: svd.v_t,
             film_factors,
             film_norms,
         }
@@ -155,18 +176,82 @@ impl TasteModel {
     /// id so the list is stable between runs. Blocks and suspensions are applied by the service
     /// when the list is read (FR-09.6), not here.
     pub fn twins(&self, user: UserId) -> Vec<Twin> {
-        let Some(me) = self.matrix.user_index(user) else {
-            return Vec::new();
-        };
-        if self.matrix.rating_count(me) < MIN_RATINGS {
-            return Vec::new();
-        }
+        self.taste_vector(user)
+            .map(|me| self.twins_of(&me))
+            .unwrap_or_default()
+    }
 
+    /// The fitted taste vector of `user`; `None` when unknown or under `MIN_RATINGS`.
+    pub fn taste_vector(&self, user: UserId) -> Option<TasteVector> {
+        let me = self.matrix.user_index(user)?;
+        let rating_count = self.matrix.rating_count(me);
+        (rating_count >= MIN_RATINGS).then(|| TasteVector {
+            user,
+            rating_count,
+            values: self.user_taste.row(me).iter().copied().collect(),
+        })
+    }
+
+    /// Taste vector of `user` from their current `ratings`, without refitting (fold-in).
+    ///
+    /// Each rating of a film the model knows is normalized with the model's baseline (the user's
+    /// bias is recomputed from these ratings) and multiplied by the film's row of `V_k`; films
+    /// the model has not seen are skipped. For a fitted user whose ratings did not change the
+    /// result equals their fitted vector. `None` under `MIN_RATINGS` known films.
+    pub fn fold_in(&self, user: UserId, ratings: &Ratings) -> Option<TasteVector> {
+        let mut known: Vec<(usize, f32)> = ratings
+            .iter()
+            .filter_map(|(&film, &rating)| Some((self.matrix.film_index(film)?, rating)))
+            .collect();
+        if known.len() < MIN_RATINGS {
+            return None;
+        }
+        // Film order, so the sum is added up in the same order as in the fit.
+        known.sort_unstable_by_key(|&(film, _)| film);
+
+        let user_bias = self.baseline.user_bias_of(known.iter().copied());
+        let mut values = vec![0.0; self.k()];
+        for &(film, rating) in &known {
+            let residual = f64::from(rating)
+                - self.baseline.mean()
+                - user_bias
+                - self.baseline.film_bias(film);
+            for (value, direction) in values
+                .iter_mut()
+                .zip(self.film_directions.column(film).iter())
+            {
+                *value += residual * direction;
+            }
+        }
+        Some(TasteVector {
+            user,
+            rating_count: known.len(),
+            values,
+        })
+    }
+
+    /// The fitted users most similar to `me` (which need not be a fitted vector), with the same
+    /// rules as [`Self::twins`]. When `me.user` was fitted, their fitted row is skipped.
+    pub fn twins_of(&self, me: &TasteVector) -> Vec<Twin> {
+        let mine = nalgebra::DVector::from_column_slice(&me.values);
+        let my_norm = mine.norm();
         let mut twins: Vec<Twin> = (0..self.matrix.users().len())
-            .filter(|&other| other != me && self.matrix.rating_count(other) >= MIN_RATINGS)
-            .map(|other| Twin {
-                user: self.matrix.users()[other],
-                score: self.user_similarity(me, other),
+            .filter(|&other| {
+                self.matrix.users()[other] != me.user
+                    && self.matrix.rating_count(other) >= MIN_RATINGS
+            })
+            .map(|other| {
+                let theirs = self.user_taste.row(other);
+                let norms = my_norm * theirs.norm();
+                let score = if norms == 0.0 {
+                    0.0
+                } else {
+                    (theirs.transpose().dot(&mine) / norms).clamp(-1.0, 1.0) as f32
+                };
+                Twin {
+                    user: self.matrix.users()[other],
+                    score,
+                }
             })
             .collect();
 
@@ -224,16 +309,6 @@ impl TasteModel {
         let prediction = self.baseline.expected(u, j) + correction;
 
         Some((prediction as f32).clamp(MIN_STARS, MAX_STARS))
-    }
-
-    /// Cosine of two users' rows of `U·S`; `0.0` when either row is zero.
-    fn user_similarity(&self, a: usize, b: usize) -> f32 {
-        let (a, b) = (self.user_taste.row(a), self.user_taste.row(b));
-        let norms = a.norm() * b.norm();
-        if norms == 0.0 {
-            return 0.0;
-        }
-        (a.dot(&b) / norms).clamp(-1.0, 1.0) as f32
     }
 }
 
@@ -325,6 +400,76 @@ mod tests {
             let other = model.matrix().user_index(twin.user).expect("in the club");
             assert!((f64::from(twin.score) - cosine(me, other)).abs() < 1e-6);
         }
+    }
+
+    /// Fold-in of a fitted user's unchanged ratings gives back their fitted vector, so the
+    /// fold-in of a changed user lands in the same space as everyone else.
+    #[test]
+    fn fold_in_of_unchanged_ratings_equals_the_fitted_vector() {
+        let club = club();
+        let model = TasteModel::fit(&club);
+        for n in [1, 2, 3] {
+            let fitted = model.taste_vector(user(n)).expect("enough ratings");
+            let folded = model
+                .fold_in(user(n), &club[&user(n)])
+                .expect("enough ratings");
+            assert_eq!(folded.rating_count, fitted.rating_count);
+            for (a, b) in folded.values.iter().zip(&fitted.values) {
+                assert!((a - b).abs() < 1e-9, "{folded:?} vs {fitted:?}");
+            }
+        }
+    }
+
+    /// A user who joined after the fit and rates like user 1 gets users 1 and 2 first.
+    #[test]
+    fn a_new_user_gets_twins_from_their_own_taste_group() {
+        let model = TasteModel::fit(&club());
+        let newcomer = ratings(&[5.0, 4.5, 4.0, 5.0, 5.0, 4.5, 1.0, 1.5, 2.0, 1.0, 1.0, 1.5]);
+        let me = model.fold_in(user(50), &newcomer).expect("enough ratings");
+
+        let ids: Vec<_> = model.twins_of(&me).iter().map(|t| t.user).collect();
+        assert_eq!(&ids[..2], [user(1), user(2)].as_slice(), "{ids:?}");
+        assert_eq!(ids.last(), Some(&user(3)));
+    }
+
+    /// Films the model has never seen carry no direction and are ignored; they do not count
+    /// towards `MIN_RATINGS` either.
+    #[test]
+    fn films_unknown_to_the_model_are_ignored() {
+        let club = club();
+        let model = TasteModel::fit(&club);
+        let mut with_new_films = club[&user(1)].clone();
+        with_new_films.insert(FilmId(900), 1.0);
+        with_new_films.insert(FilmId(901), 5.0);
+
+        let plain = model.fold_in(user(1), &club[&user(1)]).expect("enough");
+        let extended = model.fold_in(user(1), &with_new_films).expect("enough");
+        assert_eq!(plain, extended);
+
+        let only_new: Ratings = (900..900 + MIN_RATINGS as i64)
+            .map(|film| (FilmId(film), 4.0))
+            .collect();
+        assert!(model.fold_in(user(60), &only_new).is_none());
+    }
+
+    #[test]
+    fn a_user_under_the_rating_threshold_gets_no_vector() {
+        let model = TasteModel::fit(&club());
+        assert!(model.taste_vector(user(4)).is_none());
+        assert!(model.fold_in(user(4), &club()[&user(4)]).is_none());
+    }
+
+    /// A new rating moves the user's vector at once: rating the other half of the films like
+    /// user 3 does turns user 1's nearest twin from user 2 into user 3.
+    #[test]
+    fn new_ratings_move_the_vector_without_a_refit() {
+        let club = club();
+        let model = TasteModel::fit(&club);
+        assert_eq!(model.twins(user(1))[0].user, user(2));
+
+        let changed: Ratings = club[&user(3)].clone();
+        let me = model.fold_in(user(1), &changed).expect("enough ratings");
+        assert_eq!(model.twins_of(&me)[0].user, user(3));
     }
 
     #[test]

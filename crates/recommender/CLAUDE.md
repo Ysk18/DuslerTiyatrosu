@@ -24,7 +24,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 ## Public API
 
 - The engine (`baseline`, `matrix`, `sparse`, `rsvd`, `similarity`, `taste`, `favorites`,
-  `evaluation`, `thresholds`): pure. `taste::Tuning` carries the tuning values of one model.
+  `evaluation`, `thresholds`): pure. `taste::Tuning` carries the tuning values of one model;
+  `TasteModel::fold_in` gives a changed or new user's taste vector without a refit.
 - Measurements: `examples/quality_check.rs` (accuracy on MovieLens 100k) and
   `examples/scale_check.rs` (time and memory). Run both before and after an engine change and
   put the numbers in the commit and in `docs/recommender-design-choices.md`.
@@ -50,6 +51,13 @@ prototype or from the plan, a temporary workaround for a missing dependency.
 - Name the decision in the commit message (e.g. "Design decision - …", "changeable design
   decision"), and keep the "Provisional thresholds" line when thresholds are involved.
 - A behaviour the FRs do not cover needs the product owner's (@Ysk18) approval first.
+
+## Commit messages
+
+Every commit names the plan and requirement ids it works for in a `Refs:` line, placed just
+before the attribution lines, e.g. `Refs: WBS-9.1, FR-09.1, FR-09.2, NFR-13`. Take the ids from
+`docs/ProjectPlan.md` (WBS-xx, T-xx, R-xx) and `docs/RequirementsSpec.md` (FR-xx, NFR-xx) on
+their branches; never guess one. A pure tooling or docs commit names the WBS item it supports.
 
 ## Rules for this area
 

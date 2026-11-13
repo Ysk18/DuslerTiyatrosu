@@ -23,6 +23,8 @@ pub struct Baseline {
     mean: f64,
     film_bias: Vec<f64>,
     user_bias: Vec<f64>,
+    /// Kept so the bias of a user who was not in the fit is computed the same way (fold-in).
+    user_shrink: f64,
 }
 
 impl Baseline {
@@ -54,21 +56,28 @@ impl Baseline {
             .map(|(sum, count)| shrunk(sum, count, film_shrink))
             .collect();
 
-        let user_bias = (0..users)
-            .map(|user| {
-                let sum: f64 = matrix
-                    .row(user)
-                    .map(|(film, rating)| f64::from(rating) - mean - film_bias[film])
-                    .sum();
-                shrunk(sum, matrix.rating_count(user) as f64, user_shrink)
-            })
-            .collect();
-
-        Self {
+        let mut baseline = Self {
             mean,
             film_bias,
-            user_bias,
-        }
+            user_bias: Vec::with_capacity(users),
+            user_shrink,
+        };
+        baseline.user_bias = (0..users)
+            .map(|user| baseline.user_bias_of(matrix.row(user)))
+            .collect();
+        baseline
+    }
+
+    /// Bias of a user with these `(film index, rating)` ratings, computed as in the fit. Used for
+    /// the fitted users and, at fold-in, for a user whose ratings changed since.
+    pub fn user_bias_of(&self, ratings: impl Iterator<Item = (usize, f32)>) -> f64 {
+        let (sum, count) = ratings.fold((0.0, 0.0), |(sum, count), (film, rating)| {
+            (
+                sum + f64::from(rating) - self.mean - self.film_bias[film],
+                count + 1.0,
+            )
+        });
+        shrunk(sum, count, self.user_shrink)
     }
 
     /// Mean of all ratings.
