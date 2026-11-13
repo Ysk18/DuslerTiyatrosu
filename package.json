@@ -17,6 +17,7 @@
     "db:migrate": "sqlx migrate run --source db/migrations",
     "db:seed": "scripts/db-seed.sh",
     "db:reset": "sqlx database reset -y --source db/migrations && yarn db:seed",
+    "catalog:import": "cargo run -p api --bin catalog_import",
     "dev:web": "yarn workspace @solaris/web dev",
     "lint": "yarn workspaces foreach --all --parallel --exclude dusler-tiyatrosu run lint",
     "typecheck": "yarn workspaces foreach --all --parallel --exclude dusler-tiyatrosu run typecheck",
