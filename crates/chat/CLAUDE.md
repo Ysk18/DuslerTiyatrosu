@@ -28,7 +28,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Rules for this area
 
-- On every send: membership, block check (`identity`), moderation filter, then store, then publish to `realtime`. Stored before delivered (reliability NFR).
+- On every send: membership, block check (`identity`), `moderation.screen` (see the moderation contract), then store, then publish to `realtime`. Stored before delivered (reliability NFR).
 - Private messages only between users with an approved match (`recommender::are_matched`).
 - Public rooms can be created only by verified users; rooms have at most 100 members.
 - The room contract is used by `screenings` (critical path R-07): changing it needs the screenings owner's review.

@@ -6,7 +6,7 @@ Spam and profanity filter, link checks, the moderator review queue, content remo
 - **Owner:** @itu-itis23-ciftcia22
 - **Layer:** 2 (see the layer graph in `/CLAUDE.md`)
 - **May depend on:** `kernel`, `identity` (already in `Cargo.toml`; do not add crates from the same or a higher layer)
-- **Used by:** `chat`, `profile` (reviews)
+- **Used by:** `chat`, `screenings`; `profile` through its `TextScreen` port (adapter in `services/api`)
 
 ## Layout
 
@@ -16,15 +16,23 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `moderation` (planned tables: word_lists, flags, queue_items, decisions). Migrations: `db/migrations/*_moderation_*.sql`.
+- Schema `moderation` (planned tables: word_lists, blocked_domains, queue_items, flags, reports,
+  decisions, linked_content). Migrations: `db/migrations/*_moderation_*.sql`.
 - Routes: `/api/moderation/*` (moderator role, web only)
 - Jobs: shared-link check (every 5 minutes)
 - Events: publishes `ContentRemoved`
 
-## Public API (planned)
+## Public API
 
-- `Filter::check(text) -> Verdict` (pure, in `domain.rs`, exists today)
-- `ModerationService::flag`, `queue`, `decide` (remove content, request suspension)
+Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`.
+
+- `ModerationService::screen(author, target, text)`: every user text, before it is stored.
+  Block → `Validation`; flag → stored and queued.
+- `ModerationService::check_link(url)`: URL fields (Film Event links).
+- `ModerationService::report(reporter, NewReport)`: FR-02.8.
+- `ContentSource` (`snapshot`, `remove`): implemented by each area that owns content, registered
+  with `set_source` in `services/api/src/state.rs`.
+- Planned (backend): queue, decisions, word-list routes for staff.
 
 ## Rules for this area
 
@@ -47,4 +55,4 @@ available once identity's auth-core is on `develop`.
 - Moderator routes: `actor.require(Role::Moderator)?` at the top. Staff bypass privacy and
   blocks in `AccessPolicy`, so moderators can see reported content.
 - Suspension is stored by `identity` (`identity.suspensions`); ask identity to suspend.
-- Open with @eemreyazc: whether reports live in `moderation` or `identity` (spec §16).
+- Reports live in `moderation` (spec §16 option A, agreed on PR #23).
