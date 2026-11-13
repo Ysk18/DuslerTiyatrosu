@@ -118,8 +118,8 @@
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-05.1 | T-05 | D-03, D-04 | The system shall import films, people (directors and actors), credits, genres and watch providers from the TMDB API into its own database, keep the import within TMDB's rate limits, and record the result of each import run. | Must | After the seed import, the seed catalogue is in the database and can be searched; each run is recorded with its start and end time, the number of imported records and its errors; an importer test with a mocked TMDB that answers "too many requests" slows down and retries. |
-| FR-05.2 | T-05 | D-03, D-04 | The system shall refresh the imported films, people and watch providers from TMDB once a night and add the films that are new on TMDB. | Must | Integration test with a mocked TMDB: after a sync run, a changed film title is updated and a new film is in the catalogue. |
+| FR-05.1 | T-05 | D-03, D-04 | The system shall take its film data (films, people, credits, genres, release dates and watch providers) from the TMDB API, stay within TMDB's rate limits, and record the start and end time, the number of updated records and the errors of every data update. | Must | Test with a mocked TMDB: after an update the films can be searched and the run is recorded with its times, counts and errors; when TMDB answers "too many requests", the update slows down and retries. |
+| FR-05.2 | T-05 | D-03, D-04 | The system shall, once a night, add the films that were newly released or announced on TMDB to the catalogue (FR-05.13) and update the release dates of the upcoming films. | Must | Test with a mocked TMDB: after the nightly sync, a newly released film is in the catalogue with its details, and a changed release date is updated. |
 | FR-05.3 | T-05 | D-01, D-02, D-03 | The system shall show, for each film, a film page with its poster, title, original title, release year, runtime, genres, overview, director(s) and main cast, together with the TMDB attribution. | Must | E2E test on web and mobile: the page of a seeded film shows every field with the values in the database; director and cast names link to their person pages. |
 | FR-05.4 | T-05 | D-01, D-02, D-03 | The system shall show, for each director or actor, a person page with their photo, short biography and filmography, grouped by role (director, actor) and ordered by release year. | Must | The page of a seeded person lists every film in their credits in year order, and each film links to its film page. |
 | FR-05.5 | T-05 | D-01, D-02, D-03 | The system shall let a user search the catalogue by film title and by person name, and return the matching films and people. | Must | API tests: a full title, a part of a title and a person's name return the expected films and people; a query with no match returns an empty result. |
@@ -129,7 +129,9 @@
 | FR-05.9 | T-05 | D-02, D-03 | The system shall open, when a user selects a platform icon in the mobile app, the platform's app on a search for the film where the platform supports it, and otherwise the platform's website on a search for the film. | Must | Test on the Android and iOS test devices, with and without the platform's app installed. |
 | FR-05.10 | T-05 | D-01, D-02, D-03 | The system shall show "Where to watch" for Turkey by default and let a registered user change their country in their settings; the chosen country shall be used on every film page on web and mobile. | Must | A new user sees the Turkish platforms; after changing the country, the same film shows that country's platforms on web and mobile, also after logging out and in again. |
 | FR-05.11 | T-05 | D-01, D-02, D-03 | The system shall hide the "Where to watch" section when there is no provider data for the film in the selected country. | Must | A seeded film without provider data for the selected country shows no "Where to watch" section and no error. |
-| FR-05.12 | T-05 | D-03 | The system shall give the other features (cinema profile, watch diary, recommendations, Movie Nights) the title, release year and poster of a list of films in a single request, so they do not read the film tables themselves. | Should | Service test: a list of film IDs returns one summary for each film in the catalogue and leaves out unknown IDs. |
+| FR-05.12 | T-05 | D-01, D-02, D-03 | The system shall show films in the lists of the other features (cinema profile, watch diary, recommendations, Movie Nights) with their title, release year and poster, also when the film's details are not available (FR-05.14). | Should | API test: a list of film IDs returns the title, year and poster of every film in the catalogue, also for a film whose details were removed, and leaves out unknown IDs. |
+| FR-05.13 | T-05 | D-03, D-04 | The catalogue shall contain the feature films on TMDB (at least 40 minutes long, no adult content) that have at least 20 votes, and the Turkish feature films that have at least 3 votes. For every film in the catalogue the system shall show its title, original title, release year, poster and genres, and the user can find it by search (FR-05.5) and by the genre and year filters (FR-05.6). | Must | Test with a mocked TMDB: after the first update, a film with 20 votes and a Turkish film with 3 votes are in the catalogue; a short film, an adult film and a non-Turkish film with 19 votes are not. |
+| FR-05.14 | T-05 | D-03, D-04 | The system shall always have the details of a film (overview, runtime, cast and crew, watch providers) for the 10,000 most popular films of the catalogue, the Turkish films and the films added by the nightly sync. For any other film, the system shall get the details from TMDB the first time its page is opened and keep them until the page has not been opened for 30 days. | Must | Test with a mocked TMDB and a fixed clock: the first opening of such a film gets its details once and a second opening does not call TMDB; after 30 days without an opening the details are removed, the film can still be found, and the next opening gets them again; the details of the always-kept films are never removed. |
 
 
 #### 2.1.6 T-06 — Upcoming Releases
@@ -305,7 +307,7 @@
 
 **Functional requirement notes:**
 
-- **T-05 and T-06 (Film Database, Upcoming Releases):** TMDB is the only source of film data; users cannot add or edit film metadata (out of scope). Films and people keep their TMDB IDs, so the other features refer to them by these IDs. Search and filters cover only the films already imported; a film added on TMDB appears after the next nightly sync. The countries a user can choose for "Where to watch" are the countries for which TMDB provides watch-provider data. The watchlist belongs to T-08 and the delivery of notifications to T-12; T-06 only decides when a release reminder is due.
+- **T-05 and T-06 (Film Database, Upcoming Releases):** TMDB is the only source of film data; users cannot add or edit film metadata (out of scope). Films and people keep their TMDB IDs, so the other features refer to them by these IDs. A film outside the catalogue (FR-05.13) cannot be found in Solaris; a new release appears after the next nightly sync. The director and actor filters and the person pages cover only the films whose details are available (FR-05.14), so a person's filmography can be incomplete. The countries a user can choose for "Where to watch" are the countries for which TMDB provides watch-provider data. The watchlist belongs to T-08 and the delivery of notifications to T-12; T-06 only decides when a release reminder is due.
 - **T-11 (Chat Rooms & Private Messages):** Room owner and room moderator are roles inside one room (Section 3.1). Platform Moderators and Admins handle reported messages and rooms through the moderator queue (FR-02.8, FR-15.5), not through the room roles. Room messages can be read only by the room's members, also in public rooms; a public room can be found and joined by anyone, but its messages are not public content. Messages are text only (links included); sharing images or files is not part of T-11, and video and voice calls are out of scope (Project Plan, Section 1.1). The room contract used by T-13 and T-14 (membership check and room cards, FR-11.15) is delivered with WBS-16.6.
 - **T-12 (Notifications):** Notifications are in-app only. Solaris sends no operating-system push notifications; the only e-mails are the account e-mails of T-01. The features that cause a notification decide when it is due (for example T-06 for release reminders and T-13 for voting reminders); T-12 stores, delivers and lists it.
 
@@ -337,7 +339,7 @@ The quality attributes below come from the Project Plan (Section 1.4) and from t
 | NFR-18 | Usability | The web application shall work on screens from 360 px wide up to desktop. | D-01 | E2E tests at 360 px and desktop widths; Lighthouse. |
 | NFR-19 | Usability | Text and controls shall meet the WCAG AA colour-contrast level. | D-01, D-02 | Lighthouse accessibility audit; contrast check of the design-system colours. |
 | NFR-20 | Portability | Every user-facing feature shall work in desktop and mobile browsers and in the iOS and Android app; admin and moderation screens and the yearly statistics screen (FR-08.9) are web only. | D-01, D-02 | Final regression on the web, Android and iOS (WBS-17.2, WBS-17.3). |
-| NFR-21 | Reliability | Film pages shall keep working from the cached data when TMDB is unavailable. | T-05 | Integration test with TMDB turned off. |
+| NFR-21 | Reliability | When TMDB is unavailable, search, the filters, the "Coming Soon" page and the pages of films whose details are available (FR-05.14) shall keep working; any other film page shall show the film's title, year, poster and genres with a notice instead of an error. | T-05 | Integration test with TMDB turned off. |
 | NFR-22 | Reliability | When personal recommendations cannot be computed, the system shall show popular films instead. | T-10 | Integration test for a user without ratings. |
 | NFR-23 | Reliability | Chat messages shall be stored before they are delivered, so an accepted message is never lost. | T-11 | Integration test that stops delivery after a message is accepted and finds it stored. |
 | NFR-24 | Maintainability | Every feature shall be developed test-first: its tests are written before the code from the acceptance criteria, and a pull request is merged only when it is reviewed and its tests, Rust lints (clippy) and web lint and type checks pass in CI. | Whole system | GitHub Actions results, branch protection and the quality owner's PR checks. |
@@ -345,7 +347,7 @@ The quality attributes below come from the Project Plan (Section 1.4) and from t
 | NFR-26 | Maintainability | Each backend area shall read and write only its own database schema and reach other areas' data through their services. | D-03, D-04 | Schema-boundary check in CI (`scripts/check-schema-boundaries.sh`). |
 | NFR-27 | Security | The TMDB API key shall be used only by the backend; it shall never be sent to, or built into, the web or mobile app. | T-05, T-06 | Search of the built web bundle and the mobile app for the key; review of the API responses. |
 | NFR-28 | Legal compliance | Film and person pages shall show the TMDB attribution, and the "Where to watch" section shall show the JustWatch attribution, as the terms of use of these services require. | FR-05.3, FR-05.4, FR-05.7 | E2E check of the attributions on web and mobile; review against the TMDB terms of use. |
-| NFR-29 | Resource use | Posters and person photos shall be loaded from TMDB's image service and shall not be stored in Solaris's database or file storage. | T-05, T-06 | Review of the database schema and of Supabase Storage; image addresses on the pages point to TMDB's image service. |
+| NFR-29 | Resource use | Posters and person photos shall be loaded from TMDB's image service and shall not be stored in Solaris's database or file storage. | T-05, T-06 | Review of the database schema and of the file storage; image addresses on the pages point to TMDB's image service. |
 | NFR-30 | Reliability | Notifications shall be stored before they are delivered, so a notification is not lost when the recipient is offline or the real-time connection drops. | T-12 | Integration test that closes the recipient's WebSocket connection before delivery and then finds the notification in the list. |
 | NFR-31 | Performance | The content filter shall run in memory inside the API, without network calls, so that checking a chat message keeps its delivery within NFR-15. | FR-15.1, FR-15.3 | Unit benchmark of the filter; chat load test of NFR-15 with the filter on. |
 | NFR-32 | Reliability | A Movie Night vote shall be stored before it is counted or shown, and a repeated request shall not count a vote twice. | FR-13.5, FR-13.6 | Use-case test that sends the same vote twice and finds one vote. |
@@ -644,7 +646,7 @@ Each user-facing WBS activity of the Project Plan (Section 2) has at least one u
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-05.1 | SC-05.1 | WBS-5.1 | As a registered user, I want the film catalogue to contain the films, directors and actors I look for, kept up to date every night, so that the information I see is complete and current. | FR-05.1, FR-05.2 |
+| US-05.1 | SC-05.1 | WBS-5.1 | As a registered user, I want the film catalogue to contain the films, directors and actors I look for, with new releases added every night, so that the information I see is complete and current. | FR-05.1, FR-05.2, FR-05.13, FR-05.14 |
 | US-05.2 | SC-05.1 | WBS-5.2 | As a registered user, I want to search and filter films and see where a film is available in my country so that I can find a film and know where to watch it. | FR-05.5, FR-05.6, FR-05.7, FR-05.10, FR-05.11, FR-05.12 |
 | US-05.3 | SC-05.1 | WBS-5.3 | As a registered user, I want film, director and actor pages and platform icons that open a search on the platform's website in the web app so that I can explore films and start watching them from my computer. | FR-05.3, FR-05.4, FR-05.5, FR-05.6, FR-05.7, FR-05.8 |
 | US-05.4 | SC-05.1 | WBS-5.4 | As a registered user, I want the same pages in the mobile app, with platform icons that open the platform's app, so that I can find a film and start it on my phone. | FR-05.3, FR-05.4, FR-05.5, FR-05.6, FR-05.7, FR-05.9 |
@@ -1063,10 +1065,11 @@ flowchart LR
     Open -.->|«extend»| Where
     U --> Country
     Sync --- TMDB
+    Film --- TMDB
 ```
 
-**Functionality covered:** T-05 / FR-05.1–FR-05.12 / UC-05.1
-**Diagram notes:** Film, director and actor pages are public, so both guests and registered users can search and browse the catalogue (UC-05.1); only a registered user can change the country, and guests always see Turkey. Filtering and opening a director or actor page are optional steps. Viewing a film page always includes its "Where to watch" section for the user's country (hidden when there is no data), and the user may open the film on a platform's website or app. The user can change the country in the settings. "Sync the catalogue" is run by the nightly job inside the system and reads from the TMDB API, which is an external system; it is not started by a user. The film summaries given to other features (FR-05.12) are an internal service and are not shown.
+**Functionality covered:** T-05 / FR-05.1–FR-05.14 / UC-05.1
+**Diagram notes:** Film, director and actor pages are public, so both guests and registered users can search and browse the catalogue (UC-05.1); only a registered user can change the country, and guests always see Turkey. Filtering and opening a director or actor page are optional steps. Viewing a film page always includes its "Where to watch" section for the user's country (hidden when there is no data), and the user may open the film on a platform's website or app. The user can change the country in the settings. "Sync the catalogue" is done by the system every night and reads from the TMDB API, which is an external system; it is not started by a user. When the details of a film are not available, viewing its page gets them from the TMDB API (FR-05.14). The film summaries given to other features (FR-05.12) are an internal service and are not shown.
 
 
 #### 3.3.7 Functionality-Specific Use Case Diagram — T-06 Upcoming Releases
@@ -1097,7 +1100,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-06 / FR-06.1–FR-06.8 / UC-06.1
-**Diagram notes:** The "Coming Soon" page is public, so guests and registered users can open it (UC-06.1) and filter it by genre. Only a registered user can add a film to the watchlist, which belongs to the watch diary (T-08). For films on the watchlist, the user later receives a release reminder on the release day; the reminder is created by a daily job and delivered through the notifications feature (T-12). The upcoming films and their Turkish release dates come from the TMDB API through the nightly sync, which is not started by a user.
+**Diagram notes:** The "Coming Soon" page is public, so guests and registered users can open it (UC-06.1) and filter it by genre. Only a registered user can add a film to the watchlist, which belongs to the watch diary (T-08). For films on the watchlist, the user later receives a release reminder on the release day; the system creates the reminder once a day and delivers it through the notifications feature (T-12). The upcoming films and their Turkish release dates come from the TMDB API through the nightly sync, which is not started by a user.
 
 
 #### 3.3.8 Functionality-Specific Use Case Diagram — T-07 Cinema Profile
@@ -1424,7 +1427,7 @@ Every feature task of the Project Plan has at least one detailed use case with i
 | T-02 | FR-02.1–FR-02.11 | UC-02.1, UC-02.2, UC-02.3, UC-02.4 | SC-02.1, SC-02.2 |
 | T-03 | FR-03.1–FR-03.6 | UC-03.1, UC-03.2 | SC-03.1 |
 | T-04 | FR-04.1–FR-04.8 | UC-04.1, UC-04.2, UC-04.3, UC-04.4 | SC-04.1, SC-04.2 |
-| T-05 | FR-05.1–FR-05.12 | UC-05.1 | SC-05.1 |
+| T-05 | FR-05.1–FR-05.14 | UC-05.1 | SC-05.1 |
 | T-06 | FR-06.1–FR-06.8 | UC-06.1 | SC-06.1 |
 | T-07 | FR-07.1–FR-07.9 | UC-07.1, UC-07.2 | SC-07.1 |
 | T-08 | FR-08.1–FR-08.9 | UC-08.1 | SC-08.1 |
@@ -2085,21 +2088,21 @@ The admin has seen the current counts; no data has changed.
 | **Use case ID** | UC-05.1 |
 | **Use case name** | Browse and search films |
 | **Goal / Purpose** | The user finds a film by searching and filtering the catalogue, reads about it and its people, and learns where it can be watched in their country, so that they can start watching it |
-| **Actor(s)** | UT-02 — Registered user (primary); UT-01 — Guest (browsing only); UT-08 — TMDB API (secondary, through the nightly sync) |
+| **Actor(s)** | UT-02 — Registered user (primary); UT-01 — Guest (browsing only); UT-08 — TMDB API (secondary, through the nightly sync and when a film's details are fetched) |
 | **Related Project Plan task(s)** | T-05; uses T-01 (the logged-in user's country setting) |
-| **Related functional requirement(s)** | FR-05.1, FR-05.2, FR-05.3, FR-05.4, FR-05.5, FR-05.6, FR-05.7, FR-05.8, FR-05.9, FR-05.10, FR-05.11 |
+| **Related functional requirement(s)** | FR-05.1, FR-05.2, FR-05.3, FR-05.4, FR-05.5, FR-05.6, FR-05.7, FR-05.8, FR-05.9, FR-05.10, FR-05.11, FR-05.13, FR-05.14 |
 
 **Pre-condition(s):**
-The film catalogue has been imported from TMDB (FR-05.1). Film, director and actor pages are public, so the user does not need to be logged in; a logged-in user's country comes from their settings (Turkey by default), and a guest always gets Turkey.
+The film catalogue is available (FR-05.13). Film, director and actor pages are public, so the user does not need to be logged in; a logged-in user's country comes from their settings (Turkey by default), and a guest always gets Turkey.
 
 **Main success flow:**
 
 1. **Actor:** Enters a film title or a person's name into the search.
-2. **System:** Lists the matching films (poster, title, year) and the matching people from its own database.
+2. **System:** Lists the matching films (poster, title, year) and the matching people.
 3. **Actor:** Optionally selects filters (genre, release year or year range, director, actor).
 4. **System:** Shows only the films that match the search and all selected filters.
 5. **Actor:** Selects a film.
-6. **System:** Shows the film page: poster, title, original title, release year, runtime, genres, overview, director(s) and main cast, with the TMDB attribution.
+6. **System:** Shows the film page (if the film's details are not available, it first gets them from TMDB, FR-05.14): poster, title, original title, release year, runtime, genres, overview, director(s) and main cast, with the TMDB attribution.
 7. **System:** Shows the "Where to watch" section for the user's country, with the platforms grouped as stream, rent and buy, each with its icon, and the JustWatch attribution.
 8. **Actor:** Selects a platform's icon.
 9. **System:** On the web, opens the platform's website on a search for the film in a new tab; in the mobile app, opens the platform's app on a search for the film.
@@ -2129,7 +2132,7 @@ The film catalogue has been imported from TMDB (FR-05.1). Film, director and act
 
 **Exception / error flows (if applicable):**
 
-- **E1 — TMDB is unavailable (any step):** The system answers every request from its own database and never calls TMDB during a user request, so the user sees the cached data without an error (NFR-21). The data is refreshed by the next successful nightly sync.
+- **E1 — TMDB is unavailable (any step):** Search, the filters and the pages of films whose details are available work as usual (NFR-21). If the details of the selected film are not available, the system shows its title, year, poster and genres with a notice that the details cannot be loaded right now, without an error. New releases are added by the next successful nightly sync.
 - **E2 — Unknown film or person (occurs at step 6 or A1.2):** The requested film or person is not in the catalogue (for example, an old link). The system shows a "not found" page with a link back to the search.
 
 **Post-condition(s):**
@@ -2160,7 +2163,7 @@ The upcoming films and their Turkish release dates have been imported by the nig
 4. **System:** Shows only the upcoming films of that genre.
 5. **Actor:** Adds a film to the watchlist.
 6. **System:** Saves the film in the user's watchlist (T-08) and marks it as added on the page.
-7. **System:** On the film's release day, the daily job creates one release reminder for the user.
+7. **System:** On the film's release day, the system creates one release reminder for the user.
 8. **System:** Delivers the reminder as an in-app notification (T-12), which links to the film page.
 
 **Alternative flows:**
@@ -2189,7 +2192,7 @@ The upcoming films and their Turkish release dates have been imported by the nig
 **Exception / error flows (if applicable):**
 
 - **E1 — TMDB is unavailable during the sync (occurs before step 1):** The sync run is recorded as failed, and the page keeps showing the data of the last successful sync. Reminders are still created from the stored release dates.
-- **E2 — The job runs twice on the same day (occurs at step 7):** The system finds the existing reminder for the user and film and does not create a second one (FR-06.8).
+- **E2 — The reminders are checked twice on the same day (occurs at step 7):** The system finds the existing reminder for the user and film and does not create a second one (FR-06.8).
 
 **Post-condition(s):**
 The film is on the user's watchlist, and on its release day the user has received exactly one release reminder for it. Once the release date has passed, the film is no longer listed on the "Coming Soon" page.
