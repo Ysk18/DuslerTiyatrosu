@@ -6,7 +6,8 @@ in its crate.
 ## Files
 
 - `src/main.rs`: config, connection pool, migrations on startup, server, graceful shutdown.
-- `src/config.rs`: environment variables (`DATABASE_URL`, `API_PORT` = 3000). Planned
+- `src/config.rs`: environment variables (`DATABASE_URL`, `API_PORT` = 3000; `TMDB_API_KEY`,
+  secret, read only by the catalog jobs). Planned
   (auth-core): `JWT_SECRET`, `PUBLIC_BASE_URL`, `SMTP_URL`, `MAIL_FROM`, `TRUSTED_PROXIES`;
   `GOOGLE_CLIENT_IDS` (auth-google). List and rules: identity auth spec, section 14.
 - `src/state.rs`: `AppState::new(db)` builds every service in dependency order. This is the
@@ -16,6 +17,8 @@ in its crate.
   area crate's `router()` under `/api`; `MIGRATOR` embeds `db/migrations`.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
+- `src/bin/catalog_import.rs`: the one-off initial TMDB import, `yarn catalog:import` (needs
+  `TMDB_API_KEY`).
 - `src/routes/`: system routes only (`/api/health`).
 - `tests/`: HTTP tests with `tower::ServiceExt::oneshot` and `#[sqlx::test(migrator = "api::MIGRATOR")]`.
 

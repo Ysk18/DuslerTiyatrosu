@@ -12,13 +12,17 @@ Films, people, credits, watch providers and Turkish release dates, imported from
 
 `domain.rs` pure rules (unit tests next to them) · `store.rs` SQL on the `catalog` schema only ·
 `service.rs` use cases, the only door other crates use · `http.rs` routes + `ApiDoc`. Split a
-file into a folder (`store/`, `http/`) when it grows; keep the four roles.
+file into a folder (`store/`, `http/`) when it grows; keep the four roles. In addition:
+`tmdb.rs` is the only code that calls TMDB (throttled to 20 requests/s, retries "too many
+requests" and server errors, never logs the key) and `jobs.rs` holds the background jobs.
+Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 
 ## Owns
 
 - Schema `catalog` (tables: films, film_details, people, credits, genres, providers, film_providers, releases_tr, import_runs). Migrations: `db/migrations/*_catalog_*.sql`.
 - Routes: `/api/films/*`, `/api/people/*`, `/api/releases/*`
-- Jobs: TMDB sync (nightly), release reminders (daily → `ReleaseUpcoming`)
+- Jobs: initial TMDB import (`initial_import`, run once with `yarn catalog:import`), TMDB sync
+  (nightly), release reminders (daily → `ReleaseUpcoming`)
 - Events: publishes `ReleaseUpcoming`
 
 ## Public API (planned)
