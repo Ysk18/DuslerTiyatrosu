@@ -4,8 +4,12 @@
 
 mod domain;
 mod http;
+mod jobs;
 mod service;
 mod store;
+mod tmdb;
 
 pub use http::{ApiDoc, router};
+pub use jobs::{ImportError, ImportOptions, ImportReport, initial_import};
 pub use service::CatalogService;
+pub use tmdb::{TmdbClient, TmdbConfig, TmdbError};

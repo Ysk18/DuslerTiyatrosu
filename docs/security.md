@@ -90,10 +90,11 @@ Sources: identity auth design (`docs/superpowers/specs/2026-11-07-identity-auth-
 
 ## A09 Security logging and monitoring failures
 
-| Id     | Threat                 | Measure                                                                                                  | Where                       | Test                                       | Status              |
-| ------ | ---------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------ | ------------------- |
-| SEC-80 | Secrets end up in logs | Never log passwords, tokens, cookies, links or auth request bodies; internal errors logged, not returned | `identity`, `kernel::error` | `services/api/tests/no_secrets_in_logs.rs` | planned (auth-core) |
-| SEC-81 | Attacks go unnoticed   | Log refresh-token reuse and rate-limit refusals (without secrets)                                        | `identity::service`         | `tests/refresh.rs` (log assertion)         | planned (auth-core) |
+| Id     | Threat                 | Measure                                                                                                                                                      | Where                                         | Test                                                                  | Status              |
+| ------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- | --------------------------------------------------------------------- | ------------------- |
+| SEC-80 | Secrets end up in logs | Never log passwords, tokens, cookies, links or auth request bodies; internal errors logged, not returned                                                     | `identity`, `kernel::error`                   | `services/api/tests/no_secrets_in_logs.rs`                            | planned (auth-core) |
+| SEC-81 | Attacks go unnoticed   | Log refresh-token reuse and rate-limit refusals (without secrets)                                                                                            | `identity::service`                           | `tests/refresh.rs` (log assertion)                                    | planned (auth-core) |
+| SEC-82 | TMDB API key leaks     | The key is read from `TMDB_API_KEY` (no default), sent only to TMDB, and stripped from HTTP errors before they are logged or stored in `catalog.import_runs` | `catalog::tmdb`, `services/api/src/config.rs` | `crates/catalog/tests/initial_import.rs` (failed run without the key) | in force            |
 
 ## A10 Server-side request forgery
 

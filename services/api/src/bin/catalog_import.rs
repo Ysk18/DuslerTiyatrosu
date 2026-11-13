@@ -1,0 +1,40 @@
+//! Initial TMDB import (WBS-5.1): fills the film catalogue once.
+//!
+//! `yarn catalog:import` (or `cargo run -p api --bin catalog_import`). Needs `DATABASE_URL` and
+//! `TMDB_API_KEY`; applies the migrations first. Safe to run again: it updates what is there.
+
+use anyhow::Context;
+use catalog::{ImportOptions, TmdbClient, TmdbConfig};
+use sqlx::postgres::PgPoolOptions;
+use tracing_subscriber::EnvFilter;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,catalog=debug".into()),
+        )
+        .init();
+
+    let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
+    let api_key = api::config::tmdb_api_key()?;
+
+    let db = PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&database_url)
+        .await
+        .context("failed to connect to the database")?;
+    api::MIGRATOR
+        .run(&db)
+        .await
+        .context("failed to run database migrations")?;
+
+    let tmdb =
+        TmdbClient::new(TmdbConfig::new(api_key)).context("failed to build the TMDB client")?;
+    let report = catalog::initial_import(&db, &tmdb, &ImportOptions::default()).await?;
+    println!(
+        "films: {}, details: {}, details failed: {}, people: {}",
+        report.films, report.details, report.details_failed, report.people
+    );
+    Ok(())
+}
