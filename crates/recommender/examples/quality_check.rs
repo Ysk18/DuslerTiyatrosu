@@ -24,7 +24,8 @@
 //! - C. Twins: each user's ratings are split in two halves. Twins are found from the first half
 //!   only; the second half checks them: Pearson correlation of the two users' ratings on films
 //!   both rated there. Compared with random users and with twins found by plain Pearson
-//!   correlation on the first half (user-based filtering without SVD).
+//!   correlation on the first half (user-based filtering without SVD). The same twins are also
+//!   found with an exact (full, dense) SVD, to see what the randomized SVD of the engine costs.
 //!
 //! The split uses a fixed seed, so every run measures the same data.
 
@@ -33,6 +34,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use kernel::{FilmId, UserId};
+use nalgebra::DMatrix;
 use recommender::Ratings;
 use recommender::taste::{TasteModel, Tuning};
 use recommender::thresholds::{HIGH_RATING, MIN_RATINGS, TWIN_LIST_LEN};
@@ -378,9 +380,15 @@ fn twins(data: &Data, tuning: Tuning) {
     let first_sorted: BTreeMap<UserId, &Ratings> = first.iter().map(|(u, r)| (*u, r)).collect();
     let mut rng = Lcg(3);
 
+    let started = Instant::now();
+    let exact = exact_twins(&model);
+    let exact_fit = started.elapsed().as_secs_f64();
+
     let mut engine = Agreement::default();
+    let mut exact_svd = Agreement::default();
     let mut pearson = Agreement::default();
     let mut random = Agreement::default();
+    let (mut same, mut lists) = (0.0, 0_u32);
     for &user in &users {
         let list = model.twins(user);
         if list.is_empty() {
@@ -389,6 +397,13 @@ fn twins(data: &Data, tuning: Tuning) {
         for twin in &list {
             engine.add(&second[&user], &second[&twin.user]);
         }
+        let exact_list = &exact[&user];
+        for other in exact_list {
+            exact_svd.add(&second[&user], &second[other]);
+        }
+        let shared = list.iter().filter(|t| exact_list.contains(&t.user)).count();
+        same += shared as f64 / list.len() as f64;
+        lists += 1;
         for other in pearson_twins(user, &first_sorted, list.len()) {
             pearson.add(&second[&user], &second[&other]);
         }
@@ -406,8 +421,59 @@ fn twins(data: &Data, tuning: Tuning) {
         "   Pearson correlation on films both rated in the other half (≥ {MIN_COMMON} films; higher is better)"
     );
     engine.print("engine twins (SVD)");
+    exact_svd.print("twins from an exact SVD");
     pearson.print("plain Pearson twins (no SVD)");
     random.print("random users");
+    println!(
+        "   engine lists and exact-SVD lists: {:.1}% of the top {TWIN_LIST_LEN} the same (exact SVD: {exact_fit:.2} s)",
+        same / f64::from(lists.max(1)) * 100.0
+    );
+}
+
+/// Twin lists from a full SVD of the dense normalized matrix of `model`, with the engine's own
+/// rules (cosine of `U·S` rows, `MIN_RATINGS`, list length, ties by user id).
+fn exact_twins(model: &TasteModel) -> HashMap<UserId, Vec<UserId>> {
+    let matrix = model.matrix();
+    let dense = matrix.residuals(model.baseline()).to_dense();
+    let svd = dense.svd(true, false);
+    let (u, s) = (svd.u.expect("requested"), svd.singular_values);
+    let mut order: Vec<usize> = (0..s.len()).collect();
+    order.sort_by(|&x, &y| s[y].total_cmp(&s[x]));
+    order.truncate(model.k());
+    let n = matrix.users().len();
+    let taste = DMatrix::from_fn(n, order.len(), |i, c| u[(i, order[c])] * s[order[c]]);
+    let unit: Vec<Vec<f64>> = (0..n)
+        .map(|i| {
+            let norm = taste.row(i).norm();
+            taste
+                .row(i)
+                .iter()
+                .map(|x| if norm == 0.0 { 0.0 } else { x / norm })
+                .collect()
+        })
+        .collect();
+    let listed: Vec<usize> = (0..n)
+        .filter(|&i| matrix.rating_count(i) >= MIN_RATINGS)
+        .collect();
+    listed
+        .iter()
+        .map(|&me| {
+            let mut scored: Vec<(UserId, f64)> = listed
+                .iter()
+                .filter(|&&other| other != me)
+                .map(|&other| {
+                    let dot: f64 = unit[me].iter().zip(&unit[other]).map(|(a, b)| a * b).sum();
+                    (matrix.users()[other], dot)
+                })
+                .collect();
+            scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            scored.truncate(TWIN_LIST_LEN);
+            (
+                matrix.users()[me],
+                scored.into_iter().map(|(user, _)| user).collect(),
+            )
+        })
+        .collect()
 }
 
 /// Users with the highest Pearson correlation to `user` on films both rated (at least

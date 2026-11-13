@@ -74,15 +74,15 @@ user's own ratings instead of the whole catalog (cost per prediction: user's rat
 
 ## Decisions to confirm before the part that needs them
 
-| #   | Decision                                                                                                                                               | Recommended                                                     | Part |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- | ---- |
-| D1  | Accuracy is measured on MovieLens 100k (real ratings). The data set is downloaded by the example and never committed                                   | Yes                                                             | 0    |
-| D2  | `FILM_BIAS_SHRINK` and `USER_BIAS_SHRINK` values                                                                                                       | Done: 50 and 10 (measured in part 1). Provisional               | 1    |
-| D3  | Randomized SVD is an approximation: lists can differ slightly from an exact SVD                                                                        | Accept if the top-20 overlap with the exact SVD is at least 95% | 2    |
-| D4  | Confidence weight: `score × n / (n + CONFIDENCE_SHRINK)`, `n` = the smaller rating count of the two users. It changes the shown score and the order    | Turn on only if part 0's twin metric improves                   | 4    |
-| D5  | Twin lists are no longer stored: `recommender.similarities` is replaced by vector tables. Check the wording of FR-09.1 and WBS-9.1 before doing this   | Yes                                                             | 6    |
-| D6  | When the model is refitted: every 24 h, or earlier when ratings grew 10% since the last fit. Provisional                                               | Yes                                                             | 6    |
-| D7  | A new rating is folded in by the 15-minute job, or immediately when the event arrives (the job stays as the safety net because the event bus can drop) | Immediately                                                     | 6    |
+| #   | Decision                                                                                                                                               | Recommended                                                         | Part |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ---- |
+| D1  | Accuracy is measured on MovieLens 100k (real ratings). The data set is downloaded by the example and never committed                                   | Yes                                                                 | 0    |
+| D2  | `FILM_BIAS_SHRINK` and `USER_BIAS_SHRINK` values                                                                                                       | Done: 50 and 10 (measured in part 1). Provisional                   | 1    |
+| D3  | Randomized SVD is an approximation: lists can differ slightly from an exact SVD                                                                        | Done: 97.0% on MovieLens 100k, twin agreement +0.216 against +0.217 | 2    |
+| D4  | Confidence weight: `score × n / (n + CONFIDENCE_SHRINK)`, `n` = the smaller rating count of the two users. It changes the shown score and the order    | Turn on only if part 0's twin metric improves                       | 4    |
+| D5  | Twin lists are no longer stored: `recommender.similarities` is replaced by vector tables. Check the wording of FR-09.1 and WBS-9.1 before doing this   | Yes                                                                 | 6    |
+| D6  | When the model is refitted: every 24 h, or earlier when ratings grew 10% since the last fit. Provisional                                               | Yes                                                                 | 6    |
+| D7  | A new rating is folded in by the 15-minute job, or immediately when the event arrives (the job stays as the safety net because the event bus can drop) | Immediately                                                         | 6    |
 
 ## Parts
 
@@ -122,17 +122,20 @@ Done when: tests pass and the commit shows MAE, precision@10 and twin agreement 
 
 ### Part 2 — `--sparse-svd`: sparse matrix and randomized SVD
 
-- [ ] `domain/sparse.rs`: CSR matrix (row offsets, film indexes, values), `A·X` and `Aᵀ·X` for a
-      dense `X`.
-- [ ] `domain/rsvd.rs`: randomized SVD (Halko et al.): random test matrix from a fixed-seed
-      generator, 2 power iterations with QR, SVD of the small `(k + 10) × films` matrix.
-- [ ] `TasteModel::fit` uses them and no longer keeps the dense matrix: it holds the baseline,
-      the film vectors, the user vectors and each user's rating count.
-- [ ] Tests: on a small matrix the singular values match nalgebra's exact SVD (tolerance 1e-6 at
-      full rank); twin lists equal the exact ones on the test club; same input gives the same
-      output twice.
-- [ ] `scale_check`: add the real fit at 100 000 users (no more extrapolation) and the top-20
-      overlap with the exact SVD at 2 000 users (D3).
+- [x] `domain/sparse.rs`: sparse matrix (row offsets, column indexes, values), `A·X` and `Aᵀ·X`
+      for a dense `X`. `RatingMatrix` itself stores only the ratings that exist.
+- [x] `domain/rsvd.rs`: randomized SVD (Halko et al.): random test matrix from a fixed-seed
+      generator, 8 power iterations with QR, SVD of the small `(k + 40) × films` matrix
+      (2 iterations and `k + 10` were not accurate enough: design choice 38).
+- [x] `TasteModel::fit` uses them. The model still holds the (now sparse) ratings, because
+      `predict` reads the user's own ratings; what the service keeps in memory is decided in
+      part 6.
+- [x] Tests: on a small matrix the singular values and the rebuilt matrix match nalgebra's exact
+      SVD (1e-9); a larger matrix is within 1%; twin scores equal a full SVD's on the test club;
+      the same input gives the same output twice; a matrix of zeros gives no NaN.
+- [x] `scale_check`: the real fit at 100 000 users (8.1 s; 9.9 s with 10 000 films) and the
+      top-20 overlap with the exact SVD at 2 000 users. `quality_check`: the same overlap on
+      real ratings (D3: 97.0%).
 
 Done when: fit at 100 000 users × 10 000 films is measured, and D3's overlap is reported.
 

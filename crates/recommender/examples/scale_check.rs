@@ -5,7 +5,8 @@
 //!
 //! Synthetic, repeatable data: users in 8 taste groups, 1000 films, 40 ratings per user.
 //!
-//! - A: the current engine (dense matrix, full SVD, all twin lists) at growing user counts.
+//! - A: the fit (sparse matrix, randomized SVD) at growing user and film counts; how close its
+//!   twin lists are to those of an exact SVD; and the time to compute every twin list.
 //! - B: fold-in. B1 checks that `A·V_k` equals `U_k·S_k` (the twin vectors). B2 gives 50 users
 //!   3 new ratings each and compares their twin lists from fold-in (old `V_k`) with a full refit.
 //! - C: twin list at request time: cosine against every user's vector in memory, top 20.
@@ -61,22 +62,32 @@ fn stars(rng: &mut Lcg, group: u64, film: u64) -> f32 {
 }
 
 fn synthetic(users: u64, seed: u64) -> HashMap<UserId, Ratings> {
+    synthetic_catalog(users, FILMS, seed)
+}
+
+/// [`synthetic`] with a catalog of `films` films.
+fn synthetic_catalog(users: u64, films: u64, seed: u64) -> HashMap<UserId, Ratings> {
     let mut rng = Lcg(seed);
     (0..users)
-        .map(|u| (user(u), rate_user(&mut rng, u, RATINGS_PER_USER)))
+        .map(|u| (user(u), rate_user_in(&mut rng, u, RATINGS_PER_USER, films)))
         .collect()
 }
 
 /// `count` ratings of user `u`, who belongs to taste group `u % GROUPS`.
 fn rate_user(rng: &mut Lcg, u: u64, count: usize) -> Ratings {
+    rate_user_in(rng, u, count, FILMS)
+}
+
+/// [`rate_user`] with a catalog of `films` films.
+fn rate_user_in(rng: &mut Lcg, u: u64, count: usize, films: u64) -> Ratings {
     let group = u % GROUPS;
     let mut ratings = Ratings::new();
     while ratings.len() < count {
         // Half of the picks among the group's own films, half anywhere.
         let film = if rng.below(2) == 0 {
-            rng.below(FILMS / GROUPS) * GROUPS + group
+            rng.below(films / GROUPS) * GROUPS + group
         } else {
-            rng.below(FILMS)
+            rng.below(films)
         };
         let rating = stars(rng, group, film);
         ratings.insert(FilmId(film as i64 + 1), rating);
@@ -148,44 +159,96 @@ fn compare(got: &[Twin], want: &[Twin]) -> (f64, f64) {
 
 fn section_a() {
     println!(
-        "A. Current engine: dense matrix + full SVD, {FILMS} films, {RATINGS_PER_USER} ratings/user"
+        "A. Fit: sparse matrix + randomized SVD, {RATINGS_PER_USER} ratings/user, k = {SVD_K}"
     );
-    println!("   users | dense matrix |  fit (SVD) | all twin lists");
-    let mut points: Vec<(f64, f64, f64)> = Vec::new();
-    for users in [500_u64, 1000, 2000, 4000] {
-        let ratings = synthetic(users, 7);
+    println!("    users |  films |  ratings | stored ratings | dense would be |  fit");
+    for (users, films) in [
+        (1000_u64, FILMS),
+        (4000, FILMS),
+        (20_000, FILMS),
+        (100_000, FILMS),
+        (100_000, 10_000),
+    ] {
+        let ratings = synthetic_catalog(users, films, 7);
         let start = Instant::now();
         let model = TasteModel::fit(&ratings);
         let fit = secs(start.elapsed());
 
+        let stored = model.matrix().len();
+        // A stored rating is a film index and a rating; the fit adds its residual and index.
+        let sparse_mb = stored as f64 * (8.0 + 4.0 + 8.0 + 8.0) / 1e6;
+        let dense_mb = users as f64 * model.matrix().films().len() as f64 * 8.0 / 1e6;
+        println!(
+            "   {users:>6} | {films:>6} | {stored:>8} | {sparse_mb:>11.0} MB | {dense_mb:>11.0} MB | {fit:>5.2} s"
+        );
+    }
+
+    // How close is the randomized SVD to an exact one? Twin lists of 2000 users, both ways.
+    let users = 2000_u64;
+    let ratings = synthetic(users, 7);
+    let model = TasteModel::fit(&ratings);
+    let matrix = model.matrix();
+    let (n, f) = (matrix.users().len(), matrix.films().len());
+    let k = SVD_K.min(n).min(f);
+    let start = Instant::now();
+    let dense = matrix.residuals(model.baseline()).to_dense();
+    let svd = dense.svd(true, false);
+    let (u, s) = (svd.u.expect("requested"), svd.singular_values);
+    let exact_fit = secs(start.elapsed());
+    let mut order: Vec<usize> = (0..s.len()).collect();
+    order.sort_by(|&x, &y| s[y].total_cmp(&s[x]));
+    order.truncate(k);
+    let us = DMatrix::from_fn(n, k, |i, c| u[(i, order[c])] * s[order[c]]);
+    let exact_vectors = vectors_before_changes(&us, n, k);
+    let (mut overlap, mut diff, mut right_exact, mut right_engine) = (0.0, 0.0, 0.0, 0.0);
+    let sample: Vec<usize> = (0..n).step_by(n / 200).collect();
+    for &me in &sample {
+        let id = matrix.users()[me];
+        let exact = top_twins(&exact_vectors, matrix.users(), me);
+        let engine = model.twins(id);
+        let (o, d) = compare(&engine, &exact);
+        overlap += o;
+        diff += d;
+        right_exact += same_group(id, &exact);
+        right_engine += same_group(id, &engine);
+    }
+    let m = sample.len() as f64;
+    println!(
+        "   randomized vs exact SVD ({users} users, {} lists): {:.1}% of the top {TWIN_LIST_LEN} the same, mean score difference {:.3}",
+        sample.len(),
+        100.0 * overlap / m,
+        diff / m
+    );
+    println!(
+        "      (same-group users have almost equal scores here, so which 20 are listed is close to a tie-break; \
+         on real ratings quality_check compares the same two lists)"
+    );
+    println!(
+        "      share of the list in the user's real taste group: exact {:.1}%, randomized {:.1}%; exact SVD took {exact_fit:.2} s",
+        100.0 * right_exact / m,
+        100.0 * right_engine / m
+    );
+
+    // Every user's list, one after the other: still all pairs (replaced by the twin index).
+    println!("   all twin lists, computed for every user:");
+    let mut points: Vec<(f64, f64)> = Vec::new();
+    for users in [1000_u64, 2000, 4000] {
+        let model = TasteModel::fit(&synthetic(users, 7));
         let start = Instant::now();
         for &u in model.matrix().users() {
             std::hint::black_box(model.twins(u));
         }
         let lists = secs(start.elapsed());
-
-        let films = model.matrix().films().len() as f64;
-        let mb = users as f64 * films * 8.0 / 1e6;
-        println!("   {users:>5} | {mb:>9.1} MB | {fit:>8.2} s | {lists:>8.2} s");
-        points.push((users as f64, fit, lists));
+        println!("      {users:>5} users: {lists:>6.2} s");
+        points.push((users as f64, lists));
     }
-
     // Growth from the last two sizes, carried on to 100 000 users (an extrapolation).
-    let (n1, f1, l1) = points[points.len() - 2];
-    let (n2, f2, l2) = points[points.len() - 1];
-    let grow = |t1: f64, t2: f64| (t2 / t1).ln() / (n2 / n1).ln();
-    let (fit_exp, list_exp) = (grow(f1, f2), grow(l1, l2));
-    let at = |t: f64, exp: f64| t * (100_000.0 / n2).powf(exp);
+    let (n1, l1) = points[points.len() - 2];
+    let (n2, l2) = points[points.len() - 1];
+    let exp = (l2 / l1).ln() / (n2 / n1).ln();
     println!(
-        "   growth: fit ~ users^{fit_exp:.1}, lists ~ users^{list_exp:.1}. Extrapolated to 100 000 users:"
-    );
-    println!(
-        "   fit ~ {:.0} s, all twin lists ~ {:.0} s, dense matrix {:.0} MB with {FILMS} films \
-         ({:.0} MB with 10 000 films)",
-        at(f2, fit_exp),
-        at(l2, list_exp),
-        100_000.0 * FILMS as f64 * 8.0 / 1e6,
-        100_000.0 * 10_000.0 * 8.0 / 1e6,
+        "      grows ~ users^{exp:.1}: extrapolated to 100 000 users ~ {:.0} s",
+        l2 * (100_000.0 / n2).powf(exp)
     );
     println!();
 }

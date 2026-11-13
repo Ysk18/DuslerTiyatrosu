@@ -1,6 +1,9 @@
 //! Taste model: truncated SVD of the normalized rating matrix and the "Find your film twin"
 //! list (FR-09.1, FR-09.2).
 //!
+//! The matrix is kept sparse and only the `k` largest singular values are computed (`rsvd`), so
+//! a fit costs time and memory in proportion to the number of ratings.
+//!
 //! The matrix holds each rating minus its baseline (`mean + user bias + film bias`, see
 //! `baseline`), so the SVD sees only taste: what a user thinks of a film beyond "this user rates
 //! high" and "everyone likes this film".
@@ -14,11 +17,12 @@
 use std::collections::HashMap;
 
 use kernel::{FilmId, UserId};
-use nalgebra::{DMatrix, SVD};
+use nalgebra::DMatrix;
 
 use super::Ratings;
 use super::baseline::Baseline;
 use super::matrix::RatingMatrix;
+use super::rsvd::truncated_svd;
 use super::thresholds::{
     FILM_BIAS_SHRINK, MIN_RATINGS, NEIGHBOR_SHRINK, NEIGHBORS_L, SVD_K, TWIN_LIST_LEN,
     USER_BIAS_SHRINK,
@@ -101,42 +105,14 @@ impl TasteModel {
         let baseline =
             Baseline::fit_with_shrink(&matrix, tuning.film_bias_shrink, tuning.user_bias_shrink);
         let (users, films) = (matrix.users().len(), matrix.films().len());
-        let k = tuning.k.min(users).min(films);
+        let svd = truncated_svd(&matrix.residuals(&baseline), tuning.k);
+        let s = &svd.singular_values;
+        let k = s.len();
+        debug_assert_eq!(k, tuning.k.min(users).min(films));
 
-        let empty = |matrix, baseline| Self {
-            matrix,
-            tuning,
-            baseline,
-            user_factors: DMatrix::zeros(users, 0),
-            user_taste: DMatrix::zeros(users, 0),
-            film_factors: DMatrix::zeros(0, films),
-            film_norms: vec![0.0; films],
-        };
-        if k == 0 {
-            return empty(matrix, baseline);
-        }
-
-        let normalized = matrix.normalized(&baseline);
-        let a = DMatrix::from_fn(users, films, |i, j| normalized[i][j]);
-        let SVD {
-            u,
-            v_t,
-            singular_values: s,
-        } = a.svd(true, true);
-        let (Some(u), Some(v_t)) = (u, v_t) else {
-            // Both factors were requested above, so nalgebra always returns them.
-            return empty(matrix, baseline);
-        };
-
-        // Keep the k largest singular values, whatever order the decomposition returns.
-        let mut order: Vec<usize> = (0..s.len()).collect();
-        order.sort_by(|&x, &y| s[y].total_cmp(&s[x]));
-        order.truncate(k);
-
-        let user_factors = DMatrix::from_fn(users, k, |i, c| u[(i, order[c])] * s[order[c]].sqrt());
-        let user_taste = DMatrix::from_fn(users, k, |i, c| u[(i, order[c])] * s[order[c]]);
-        let film_factors =
-            DMatrix::from_fn(k, films, |c, j| s[order[c]].sqrt() * v_t[(order[c], j)]);
+        let user_factors = DMatrix::from_fn(users, k, |i, c| svd.u[(i, c)] * s[c].sqrt());
+        let user_taste = DMatrix::from_fn(users, k, |i, c| svd.u[(i, c)] * s[c]);
+        let film_factors = DMatrix::from_fn(k, films, |c, j| s[c].sqrt() * svd.v_t[(c, j)]);
         let film_norms = film_factors.column_iter().map(|c| c.norm()).collect();
 
         Self {
@@ -217,10 +193,11 @@ impl TasteModel {
         let j = self.matrix.film_index(film)?;
 
         let target = self.film_factors.column(j);
-        let mut neighbors: Vec<(usize, f64, f64)> = (0..self.matrix.films().len())
-            .filter(|&f| f != j)
-            .filter_map(|f| {
-                let rating = self.matrix.get(u, f)?;
+        let mut neighbors: Vec<(usize, f64, f64)> = self
+            .matrix
+            .row(u)
+            .filter(|&(f, _)| f != j)
+            .filter_map(|(f, rating)| {
                 let norms = self.film_norms[j] * self.film_norms[f];
                 if norms == 0.0 {
                     return None;
@@ -325,6 +302,28 @@ mod tests {
             for (got, want) in row.iter().zip(want) {
                 assert!((got - want).abs() < 1e-6);
             }
+        }
+    }
+
+    /// The club is smaller than the randomized SVD's sample, so nothing is approximated: the
+    /// twin scores equal the cosines of the `U·S` rows of a full SVD of the dense matrix.
+    #[test]
+    fn twin_scores_match_a_full_svd_on_a_small_matrix() {
+        let model = TasteModel::fit(&club());
+        let dense = model.matrix().residuals(model.baseline()).to_dense();
+        let svd = dense.svd(true, false);
+        let (u, s) = (svd.u.expect("requested"), svd.singular_values);
+        let taste = DMatrix::from_fn(u.nrows(), s.len(), |i, c| u[(i, c)] * s[c]);
+        let cosine = |a: usize, b: usize| {
+            taste.row(a).dot(&taste.row(b)) / (taste.row(a).norm() * taste.row(b).norm())
+        };
+
+        let me = model.matrix().user_index(user(1)).expect("in the club");
+        let twins = model.twins(user(1));
+        assert_eq!(twins.len(), 2);
+        for twin in twins {
+            let other = model.matrix().user_index(twin.user).expect("in the club");
+            assert!((f64::from(twin.score) - cosine(me, other)).abs() < 1e-6);
         }
     }
 
