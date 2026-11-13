@@ -34,6 +34,23 @@ pub const SVD_K: usize = 20;
 /// Provisional — to be reconsidered later.
 pub const NEIGHBORS_L: usize = 20;
 
+/// Shrinkage of a film's bias: the sum of its ratings' distances from the mean is divided by
+/// `FILM_BIAS_SHRINK + raters`, so a film with few ratings stays close to the mean.
+///
+/// Provisional — to be reconsidered later.
+pub const FILM_BIAS_SHRINK: f64 = 50.0;
+
+/// Shrinkage of a user's bias, as for films: divided by `USER_BIAS_SHRINK + ratings`.
+///
+/// Provisional — to be reconsidered later.
+pub const USER_BIAS_SHRINK: f64 = 10.0;
+
+/// Shrinkage of the item-based correction of a prediction: added to the sum of the neighbor
+/// films' similarities, so a correction that rests on little similarity stays small.
+///
+/// Provisional — to be reconsidered later.
+pub const NEIGHBOR_SHRINK: f64 = 2.0;
+
 // To be evaluated with real data (not implemented): shrink a twin score by the number of films
 // both users rated, e.g. `score × n / (n + λ)` with λ around 5. Cosine similarity does not see
 // how many films two users have in common, so a few shared films can already give a high score.

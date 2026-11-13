@@ -23,7 +23,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Public API
 
-- The engine (`matrix`, `similarity`, `taste`, `favorites`, `evaluation`, `thresholds`): pure.
+- The engine (`baseline`, `matrix`, `similarity`, `taste`, `favorites`, `evaluation`,
+  `thresholds`): pure. `taste::Tuning` carries the tuning values of one model.
+- Measurements: `examples/quality_check.rs` (accuracy on MovieLens 100k) and
+  `examples/scale_check.rs` (time and memory). Run both before and after an engine change and
+  put the numbers in the commit and in `docs/recommender-design-choices.md`.
 - `RecommenderService::new(db, events, ratings: Arc<dyn RatingsSource>)`.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,

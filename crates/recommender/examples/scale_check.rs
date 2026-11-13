@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use kernel::{FilmId, UserId};
 use nalgebra::DMatrix;
 use recommender::Ratings;
+use recommender::baseline::Baseline;
 use recommender::matrix::RatingMatrix;
 use recommender::taste::{TasteModel, Twin};
 use recommender::thresholds::{MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
@@ -197,7 +198,7 @@ fn section_b() {
     let k = SVD_K.min(n).min(f);
 
     // The same decomposition as `TasteModel::fit_with_k`.
-    let normalized = matrix.normalized();
+    let normalized = matrix.normalized(&Baseline::fit(&matrix));
     let a = DMatrix::from_fn(n, f, |i, j| normalized[i][j]);
     let svd = a.clone().svd(true, true);
     let (u, v_t, s) = (

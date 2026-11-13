@@ -9,13 +9,18 @@
 //!     curl -fsSLO https://files.grouplens.org/datasets/movielens/ml-100k.zip && unzip -o ml-100k.zip
 //!     cd ../.. && cargo run --release -p recommender --example quality_check
 //!
-//! A path to another `u.data` file can be given as the first argument.
+//! A path to another `u.data` file can be given as the first argument. To try other tuning
+//! values without changing `thresholds`, set any of `QC_K`, `QC_FILM_SHRINK`, `QC_USER_SHRINK`,
+//! `QC_NEIGHBORS`, `QC_NEIGHBOR_SHRINK`.
 //!
 //! - A. Rating prediction: 20% of each user's ratings are held out; mean absolute error (MAE) of
 //!   the engine's predictions against two baselines that need no model.
 //! - B. Recommendation: the 10 unseen films with the best predicted rating; precision@10 is the
-//!   share of them the user rated `HIGH_RATING` or more in the held-out part. Baseline: the
-//!   10 films rated by the most users.
+//!   share of them the user rated `HIGH_RATING` or more in the held-out part. Also for the 10
+//!   films with the best taste score (the SVD's own value for the cell, without the baseline)
+//!   and, as the baseline, the 10 films rated by the most users. A film the user did not rate
+//!   counts as a miss, so this number favors lists of well-known films: read it together with
+//!   the raters per listed film.
 //! - C. Twins: each user's ratings are split in two halves. Twins are found from the first half
 //!   only; the second half checks them: Pearson correlation of the two users' ratings on films
 //!   both rated there. Compared with random users and with twins found by plain Pearson
@@ -29,7 +34,7 @@ use std::time::Instant;
 
 use kernel::{FilmId, UserId};
 use recommender::Ratings;
-use recommender::taste::TasteModel;
+use recommender::taste::{TasteModel, Tuning};
 use recommender::thresholds::{HIGH_RATING, MIN_RATINGS, TWIN_LIST_LEN};
 use uuid::Uuid;
 
@@ -92,9 +97,12 @@ fn main() {
         data.len()
     );
 
+    let tuning = tuning();
+    println!("{tuning:?}");
+
     let (train, held_out) = split(&data, HELD_OUT, 1);
     let started = Instant::now();
-    let model = TasteModel::fit(&train);
+    let model = TasteModel::fit_tuned(&train, tuning);
     println!(
         "fit on {:.0}% of the ratings: {:.2} s (k = {})",
         (1.0 - HELD_OUT) * 100.0,
@@ -107,7 +115,25 @@ fn main() {
     println!();
     recommendation(&model, &train, &held_out);
     println!();
-    twins(&data);
+    twins(&data, tuning);
+}
+
+/// The application's tuning values, each replaceable by an environment variable.
+fn tuning() -> Tuning {
+    fn var<T: std::str::FromStr>(name: &str, default: T) -> T {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    }
+    let d = Tuning::default();
+    Tuning {
+        k: var("QC_K", d.k),
+        film_bias_shrink: var("QC_FILM_SHRINK", d.film_bias_shrink),
+        user_bias_shrink: var("QC_USER_SHRINK", d.user_bias_shrink),
+        neighbors: var("QC_NEIGHBORS", d.neighbors),
+        neighbor_shrink: var("QC_NEIGHBOR_SHRINK", d.neighbor_shrink),
+    }
 }
 
 /// `u.data`: user id, film id, rating (1–5), timestamp; separated by tabs.
@@ -254,8 +280,7 @@ fn recommendation(
             *raters.entry(*film).or_default() += 1;
         }
     }
-    let mut popular = films.clone();
-    popular.sort_by(|a, b| raters[b].cmp(&raters[a]).then(a.cmp(b)));
+    let taste = model.reconstruct();
 
     // Users with at least one held-out film they liked; others cannot score a hit.
     let users: Vec<UserId> = held_out
@@ -267,33 +292,46 @@ fn recommendation(
     let started = Instant::now();
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let chunk = users.len().div_ceil(threads);
-    let results: Vec<(f64, f64)> = std::thread::scope(|scope| {
+    // Per user and per ranking: (share of the list the user liked, mean raters of a listed film).
+    let results: Vec<[(f64, f64); 3]> = std::thread::scope(|scope| {
         let handles: Vec<_> = users
             .chunks(chunk)
             .map(|part| {
-                let (films, popular) = (&films, &popular);
+                let (films, raters, taste) = (&films, &raters, &taste);
                 scope.spawn(move || {
                     part.iter()
                         .map(|&user| {
                             let seen = &train[&user];
-                            let liked = |film: &FilmId| {
-                                held_out[&user].get(film).is_some_and(|&r| r >= HIGH_RATING)
-                            };
-                            let mut scored: Vec<(FilmId, f32)> = films
+                            let row = model.matrix().user_index(user);
+                            let unseen: Vec<(usize, FilmId)> = films
                                 .iter()
-                                .filter(|f| !seen.contains_key(f))
-                                .filter_map(|&f| Some((f, model.predict(user, f)?)))
+                                .copied()
+                                .enumerate()
+                                .filter(|(_, f)| !seen.contains_key(f))
                                 .collect();
-                            scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-                            let engine =
-                                scored.iter().take(TOP_N).filter(|(f, _)| liked(f)).count();
-                            let baseline = popular
-                                .iter()
-                                .filter(|f| !seen.contains_key(f))
-                                .take(TOP_N)
-                                .filter(|f| liked(f))
-                                .count();
-                            (engine as f64 / TOP_N as f64, baseline as f64 / TOP_N as f64)
+                            // Best `TOP_N` unseen films by `score`; ties by film id.
+                            let top = |score: &dyn Fn(usize, FilmId) -> f64| {
+                                let mut scored: Vec<(FilmId, f64)> =
+                                    unseen.iter().map(|&(j, f)| (f, score(j, f))).collect();
+                                scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+                                scored.truncate(TOP_N);
+                                let hits = scored
+                                    .iter()
+                                    .filter(|(f, _)| {
+                                        held_out[&user].get(f).is_some_and(|&r| r >= HIGH_RATING)
+                                    })
+                                    .count();
+                                let known = scored.iter().map(|(f, _)| raters[f] as f64);
+                                (
+                                    hits as f64 / TOP_N as f64,
+                                    known.sum::<f64>() / scored.len().max(1) as f64,
+                                )
+                            };
+                            [
+                                top(&|_, f| model.predict(user, f).map_or(0.0, f64::from)),
+                                top(&|j, _| row.map_or(0.0, |u| taste[u][j])),
+                                top(&|_, f| raters[&f] as f64),
+                            ]
                         })
                         .collect::<Vec<_>>()
                 })
@@ -305,20 +343,22 @@ fn recommendation(
             .collect()
     });
     let n = results.len() as f64;
-    let engine = results.iter().map(|r| r.0).sum::<f64>() / n;
-    let baseline = results.iter().map(|r| r.1).sum::<f64>() / n;
     println!(
         "B. Recommendation: precision@{TOP_N} over {} users (higher is better; liked = held out with {HIGH_RATING}+ stars)",
         results.len()
     );
-    println!(
-        "   engine (best predicted unseen films): {:.1}%",
-        engine * 100.0
-    );
-    println!(
-        "   most-rated films (baseline):          {:.1}%",
-        baseline * 100.0
-    );
+    let labels = [
+        "best predicted rating (engine)",
+        "best taste score (U·S·Vᵀ, no baseline)",
+        "most-rated films (baseline)",
+    ];
+    for (ranking, label) in labels.iter().enumerate() {
+        println!(
+            "   {label:<40} {:>5.1}%   (a listed film has {:.0} raters on average)",
+            results.iter().map(|r| r[ranking].0).sum::<f64>() / n * 100.0,
+            results.iter().map(|r| r[ranking].1).sum::<f64>() / n
+        );
+    }
     println!(
         "   time: {:.1} s for all lists on {threads} threads",
         started.elapsed().as_secs_f64()
@@ -328,10 +368,10 @@ fn recommendation(
 // ---------------------------------------------------------------------------------------------
 // C. Twins
 
-fn twins(data: &Data) {
+fn twins(data: &Data, tuning: Tuning) {
     let (first, second) = split(data, 0.5, 2);
     let started = Instant::now();
-    let model = TasteModel::fit(&first);
+    let model = TasteModel::fit_tuned(&first, tuning);
     let fit = started.elapsed().as_secs_f64();
 
     let users: Vec<UserId> = data.keys().copied().collect();

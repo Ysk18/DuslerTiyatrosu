@@ -1,6 +1,10 @@
 //! Taste model: truncated SVD of the normalized rating matrix and the "Find your film twin"
 //! list (FR-09.1, FR-09.2).
 //!
+//! The matrix holds each rating minus its baseline (`mean + user bias + film bias`, see
+//! `baseline`), so the SVD sees only taste: what a user thinks of a film beyond "this user rates
+//! high" and "everyone likes this film".
+//!
 //! User similarity is the cosine of the users' rows of `U·S` (approved for WBS-9.1). Because
 //! `U·S = A·V` and `V` only rotates, this is the cosine of the users' normalized rating rows in
 //! the k-dimensional space. `U·√S` was tried first, but its dot products are `(A·Aᵀ)^½`, which
@@ -13,8 +17,12 @@ use kernel::{FilmId, UserId};
 use nalgebra::{DMatrix, SVD};
 
 use super::Ratings;
+use super::baseline::Baseline;
 use super::matrix::RatingMatrix;
-use super::thresholds::{MIN_RATINGS, NEIGHBORS_L, SVD_K, TWIN_LIST_LEN};
+use super::thresholds::{
+    FILM_BIAS_SHRINK, MIN_RATINGS, NEIGHBOR_SHRINK, NEIGHBORS_L, SVD_K, TWIN_LIST_LEN,
+    USER_BIAS_SHRINK,
+};
 
 /// Rating scale of Solaris (FR-08.2); predictions are kept inside it.
 const MIN_STARS: f32 = 0.5;
@@ -28,41 +36,87 @@ pub struct Twin {
     pub score: f32,
 }
 
+/// The tuning values one model is fitted and read with. [`Tuning::default`] is what the
+/// application uses (`thresholds`); other values are for offline evaluation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tuning {
+    /// SVD dimensions kept (clamped to the matrix size).
+    pub k: usize,
+    pub film_bias_shrink: f64,
+    pub user_bias_shrink: f64,
+    /// Most similar rated films used to predict a rating.
+    pub neighbors: usize,
+    pub neighbor_shrink: f64,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self {
+            k: SVD_K,
+            film_bias_shrink: FILM_BIAS_SHRINK,
+            user_bias_shrink: USER_BIAS_SHRINK,
+            neighbors: NEIGHBORS_L,
+            neighbor_shrink: NEIGHBOR_SHRINK,
+        }
+    }
+}
+
 /// Result of one run of the engine over all ratings.
 #[derive(Debug, Clone)]
 pub struct TasteModel {
     matrix: RatingMatrix,
+    tuning: Tuning,
+    /// What every rating is expected to be before taste; the SVD factorizes the rest.
+    baseline: Baseline,
     /// `U_k·√S_k`: one row per user (`users × k`); with `film_factors` it rebuilds `U·S·Vᵀ`.
     user_factors: DMatrix<f64>,
     /// `U_k·S_k`: one row per user (`users × k`); used only for user similarity.
     user_taste: DMatrix<f64>,
     /// `√S_k·V_kᵀ`: one column per film (`k × films`).
     film_factors: DMatrix<f64>,
+    /// Length of each film's column of `film_factors`, kept so a prediction does not recompute it.
+    film_norms: Vec<f64>,
 }
 
 impl TasteModel {
-    /// Fits the model with `k = min(SVD_K, users, films)` dimensions.
+    /// Fits the model with the application's tuning values.
     pub fn fit(ratings: &HashMap<UserId, Ratings>) -> Self {
-        Self::fit_with_k(ratings, SVD_K)
+        Self::fit_tuned(ratings, Tuning::default())
     }
 
     /// Fits the model with exactly `k` dimensions (clamped to the matrix size).
     pub fn fit_with_k(ratings: &HashMap<UserId, Ratings>, k: usize) -> Self {
-        let matrix = RatingMatrix::new(ratings);
-        let (users, films) = (matrix.users().len(), matrix.films().len());
-        let k = k.min(users).min(films);
+        Self::fit_tuned(
+            ratings,
+            Tuning {
+                k,
+                ..Tuning::default()
+            },
+        )
+    }
 
-        let empty = |matrix| Self {
+    /// Fits the model with chosen tuning values, for offline evaluation.
+    pub fn fit_tuned(ratings: &HashMap<UserId, Ratings>, tuning: Tuning) -> Self {
+        let matrix = RatingMatrix::new(ratings);
+        let baseline =
+            Baseline::fit_with_shrink(&matrix, tuning.film_bias_shrink, tuning.user_bias_shrink);
+        let (users, films) = (matrix.users().len(), matrix.films().len());
+        let k = tuning.k.min(users).min(films);
+
+        let empty = |matrix, baseline| Self {
             matrix,
+            tuning,
+            baseline,
             user_factors: DMatrix::zeros(users, 0),
             user_taste: DMatrix::zeros(users, 0),
             film_factors: DMatrix::zeros(0, films),
+            film_norms: vec![0.0; films],
         };
         if k == 0 {
-            return empty(matrix);
+            return empty(matrix, baseline);
         }
 
-        let normalized = matrix.normalized();
+        let normalized = matrix.normalized(&baseline);
         let a = DMatrix::from_fn(users, films, |i, j| normalized[i][j]);
         let SVD {
             u,
@@ -71,7 +125,7 @@ impl TasteModel {
         } = a.svd(true, true);
         let (Some(u), Some(v_t)) = (u, v_t) else {
             // Both factors were requested above, so nalgebra always returns them.
-            return empty(matrix);
+            return empty(matrix, baseline);
         };
 
         // Keep the k largest singular values, whatever order the decomposition returns.
@@ -83,12 +137,16 @@ impl TasteModel {
         let user_taste = DMatrix::from_fn(users, k, |i, c| u[(i, order[c])] * s[order[c]]);
         let film_factors =
             DMatrix::from_fn(k, films, |c, j| s[order[c]].sqrt() * v_t[(order[c], j)]);
+        let film_norms = film_factors.column_iter().map(|c| c.norm()).collect();
 
         Self {
             matrix,
+            tuning,
+            baseline,
             user_factors,
             user_taste,
             film_factors,
+            film_norms,
         }
     }
 
@@ -99,6 +157,10 @@ impl TasteModel {
 
     pub fn matrix(&self) -> &RatingMatrix {
         &self.matrix
+    }
+
+    pub fn baseline(&self) -> &Baseline {
+        &self.baseline
     }
 
     /// `U_k · S_k · V_kᵀ`, row-major; equals the normalized matrix when nothing is cut.
@@ -139,57 +201,50 @@ impl TasteModel {
 
     /// Predicted rating of `film` by `user` on the 0.5–5 scale (item-based step on the SVD).
     ///
-    /// Takes the `NEIGHBORS_L` films whose `√S·Vᵀ` columns are most similar to `film` (never
-    /// `film` itself) and averages the user's reconstructed ratings of them, weighted by the
-    /// similarity. Only films with a positive similarity count as neighbors: in the Python
-    /// prototype negative weights shrank the sum while `|sim|` grew the divisor, which broke
-    /// predictions on small catalogs. Falls back to the user's mean rating when no film is
-    /// similar. `None` when the user or the film is unknown.
+    /// Starts from the baseline (`mean + user bias + film bias`) and corrects it with the user's
+    /// own ratings: among the films the user rated, the `NEIGHBORS_L` whose `√S·Vᵀ` columns are
+    /// most similar to `film` say how far above or below their baselines the user rated them,
+    /// averaged with the similarity as weight. `NEIGHBOR_SHRINK` is added to the sum of the
+    /// weights, so a correction resting on little similarity stays small.
+    ///
+    /// Only films with a positive similarity count as neighbors: in the Python prototype
+    /// negative weights shrank the sum while `|sim|` grew the divisor, which broke predictions on
+    /// small catalogs. The prototype also averaged ratings rebuilt from the SVD instead of the
+    /// ratings the user gave. Falls back to the baseline when no rated film is similar. `None`
+    /// when the user or the film is unknown.
     pub fn predict(&self, user: UserId, film: FilmId) -> Option<f32> {
-        self.predict_with_neighbors(user, film, NEIGHBORS_L)
-    }
-
-    /// [`Self::predict`] with a chosen number of neighbor films, for offline evaluation.
-    pub fn predict_with_neighbors(
-        &self,
-        user: UserId,
-        film: FilmId,
-        neighbors_l: usize,
-    ) -> Option<f32> {
         let u = self.matrix.user_index(user)?;
         let j = self.matrix.film_index(film)?;
-        let user_mean = self.matrix.user_mean(u);
 
         let target = self.film_factors.column(j);
-        let mut neighbors: Vec<(usize, f64)> = (0..self.matrix.films().len())
+        let mut neighbors: Vec<(usize, f64, f64)> = (0..self.matrix.films().len())
             .filter(|&f| f != j)
-            .map(|f| {
-                let other = self.film_factors.column(f);
-                let norms = target.norm() * other.norm();
-                let sim = if norms == 0.0 {
-                    0.0
-                } else {
-                    target.dot(&other) / norms
-                };
-                (f, sim)
+            .filter_map(|f| {
+                let rating = self.matrix.get(u, f)?;
+                let norms = self.film_norms[j] * self.film_norms[f];
+                if norms == 0.0 {
+                    return None;
+                }
+                let sim = target.dot(&self.film_factors.column(f)) / norms;
+                let above_expected = f64::from(rating) - self.baseline.expected(u, f);
+                (sim > 0.0).then_some((f, sim, above_expected))
             })
-            .filter(|&(_, sim)| sim > 0.0)
             .collect();
         neighbors.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        neighbors.truncate(neighbors_l);
+        neighbors.truncate(self.tuning.neighbors);
 
-        let user_row = self.user_factors.row(u).transpose();
         let (weighted, weights) = neighbors
             .iter()
-            .fold((0.0, 0.0), |(sum, weights), &(f, sim)| {
-                let reconstructed = user_row.dot(&self.film_factors.column(f)) + user_mean;
-                (sum + sim * reconstructed, weights + sim)
+            .fold((0.0, 0.0), |(sum, weights), &(_, sim, above_expected)| {
+                (sum + sim * above_expected, weights + sim)
             });
-        let prediction = if weights == 0.0 {
-            user_mean
+        let divisor = weights + self.tuning.neighbor_shrink;
+        let correction = if divisor == 0.0 {
+            0.0
         } else {
-            weighted / weights
+            weighted / divisor
         };
+        let prediction = self.baseline.expected(u, j) + correction;
 
         Some((prediction as f32).clamp(MIN_STARS, MAX_STARS))
     }
@@ -265,7 +320,7 @@ mod tests {
     #[test]
     fn full_rank_reconstruction_gives_back_the_normalized_matrix() {
         let model = TasteModel::fit_with_k(&club(), CLUB_FILMS);
-        let original = model.matrix().normalized();
+        let original = model.matrix().normalized(model.baseline());
         for (row, want) in model.reconstruct().iter().zip(&original) {
             for (got, want) in row.iter().zip(want) {
                 assert!((got - want).abs() < 1e-6);
