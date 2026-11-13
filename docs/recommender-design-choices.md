@@ -111,7 +111,8 @@ Proposed, waiting for the product owner's approval:
 
 ## Measurements
 
-Synthetic data (seeded random generator, so the numbers are repeatable) and the demo users.
+Synthetic data (seeded random generator, so the numbers are repeatable) and the demo users, from
+before the scalable-engine plan.
 
 | What                                             | Result                                                                                                                        |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -119,6 +120,41 @@ Synthetic data (seeded random generator, so the numbers are repeatable) and the 
 | Unrated cells: film mean → 0                     | MAE 0.910 → 0.893; the horror-film artifact disappears                                                                        |
 | `MIN_RATINGS` 5 → 10 (150 users, 4 taste groups) | Lists of users with 5–9 ratings: only 65–73% right. Leaving them out raised everyone else's precision@5 from 86–90% to 89–92% |
 | Twin score U·√S → U·S (demo ada–deniz)           | 0.09 → 0.54                                                                                                                   |
+
+### Real data: MovieLens 100k (`cargo run --release -p recommender --example quality_check`)
+
+943 users, 1682 films, 100 000 ratings (1–5 stars). "Before" numbers of the scalable-engine
+plan (`docs/superpowers/plans/2026-11-13-recommender-scalable-engine.md`); every part of it
+reports against these.
+
+| What                                                                      | Engine today                    | Reference                                                   |
+| ------------------------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------- |
+| Rating prediction, MAE on 20% held out (lower is better)                  | 0.800                           | user's mean 0.835; mean + user and film bias, no SVD: 0.756 |
+| precision@10: best predicted unseen films the user liked (4+ stars)       | 12.8%                           | the 10 most-rated films: 13.4%                              |
+| Twins found on half of the ratings: Pearson correlation on the other half | +0.215                          | plain Pearson twins (no SVD) +0.179; random users +0.147    |
+| Time                                                                      | fit 6.5 s; predict 96 µs a call | all 928 "For you" lists: 15 s on 20 threads                 |
+
+What this says:
+
+- **Twins work**: the engine's twins agree better on films they had not been matched on than
+  twins found without SVD and than random users.
+- **Predictions do not**: a formula with no SVD at all (film and user bias) predicts better, and
+  recommending the most popular films beats the engine's "For you" list. The film bias is
+  missing from the normalization (plan part 1).
+
+### Scale: synthetic data (`cargo run --release -p recommender --example scale_check`)
+
+8 taste groups, 1000 films, 40 ratings per user, 20 cores.
+
+| What                                       | Result                                                                                          |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| Fit (dense matrix, full SVD)               | 500 users 0.83 s, 4000 users 11.7 s; extrapolated to 100 000 users about 5 min, 0.8–8 GB        |
+| All twin lists                             | 4000 users 11.5 s, grows about users^2.5; extrapolated to 100 000 users about 9 h               |
+| Fold-in of a fitted user = its twin vector | max difference 3.3e-14                                                                          |
+| Fold-in after 3 new ratings, vs full refit | 83.3% of the top 20 the same (no update: 76.2%); 2.4 µs per user                                |
+| 50 new users with 15 ratings               | fold-in: right taste group 100%, 90% the same as a refit; without fold-in no list until a refit |
+| Twin list at request time from memory      | 100 000 users 1.1 ms (p95 1.1 ms); 1 000 000 users 13.6 ms (p95 16.3 ms)                        |
+| Job writes for 100 000 users               | today's per-user writes about 346 s; one vector per user in bulk 0.2 s                          |
 
 ### Demo twins (`cargo run -p recommender --example demo_twins`)
 

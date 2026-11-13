@@ -1,0 +1,439 @@
+//! Accuracy check of the taste-matching engine on real ratings (MovieLens 100k). Measurement
+//! only: it changes no engine code. Before/after numbers of every engine change come from here
+//! (plan: docs/superpowers/plans/2026-11-13-recommender-scalable-engine.md).
+//!
+//! The data set is not in the repository (its license allows research use, not redistribution).
+//! Download it once into the git-ignored `target/` folder, then run:
+//!
+//!     mkdir -p target/movielens && cd target/movielens
+//!     curl -fsSLO https://files.grouplens.org/datasets/movielens/ml-100k.zip && unzip -o ml-100k.zip
+//!     cd ../.. && cargo run --release -p recommender --example quality_check
+//!
+//! A path to another `u.data` file can be given as the first argument.
+//!
+//! - A. Rating prediction: 20% of each user's ratings are held out; mean absolute error (MAE) of
+//!   the engine's predictions against two baselines that need no model.
+//! - B. Recommendation: the 10 unseen films with the best predicted rating; precision@10 is the
+//!   share of them the user rated `HIGH_RATING` or more in the held-out part. Baseline: the
+//!   10 films rated by the most users.
+//! - C. Twins: each user's ratings are split in two halves. Twins are found from the first half
+//!   only; the second half checks them: Pearson correlation of the two users' ratings on films
+//!   both rated there. Compared with random users and with twins found by plain Pearson
+//!   correlation on the first half (user-based filtering without SVD).
+//!
+//! The split uses a fixed seed, so every run measures the same data.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::time::Instant;
+
+use kernel::{FilmId, UserId};
+use recommender::Ratings;
+use recommender::taste::TasteModel;
+use recommender::thresholds::{HIGH_RATING, MIN_RATINGS, TWIN_LIST_LEN};
+use uuid::Uuid;
+
+/// Share of each user's ratings held out in parts A and B.
+const HELD_OUT: f64 = 0.2;
+/// Length of the recommendation list in part B.
+const TOP_N: usize = 10;
+/// Fewest films two users must have both rated in the second half for their pair to be checked.
+const MIN_COMMON: usize = 5;
+/// Shrinkage of the bias baseline in part A (the values the plan starts part 1 with).
+const FILM_BIAS_SHRINK: f64 = 25.0;
+const USER_BIAS_SHRINK: f64 = 10.0;
+
+/// Ratings per user, ordered by user id so that every loop runs in the same order.
+type Data = BTreeMap<UserId, Vec<(FilmId, f32)>>;
+
+/// Small deterministic generator, so every run splits the data the same way.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        self.0 >> 33
+    }
+
+    /// Fisher–Yates shuffle.
+    fn shuffle<T>(&mut self, items: &mut [T]) {
+        for i in (1..items.len()).rev() {
+            let j = (self.next() % (i as u64 + 1)) as usize;
+            items.swap(i, j);
+        }
+    }
+}
+
+fn main() {
+    let path = std::env::args().nth(1).map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/movielens/ml-100k/u.data"),
+        PathBuf::from,
+    );
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        eprintln!(
+            "{} not found: download MovieLens 100k first (see the top of this file)",
+            path.display()
+        );
+        std::process::exit(1);
+    };
+    let data = parse(&text);
+    let ratings: usize = data.values().map(Vec::len).sum();
+    let films = data
+        .values()
+        .flatten()
+        .map(|(film, _)| *film)
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    println!(
+        "MovieLens: {} users, {films} films, {ratings} ratings; MIN_RATINGS = {MIN_RATINGS}, list length {TWIN_LIST_LEN}",
+        data.len()
+    );
+
+    let (train, held_out) = split(&data, HELD_OUT, 1);
+    let started = Instant::now();
+    let model = TasteModel::fit(&train);
+    println!(
+        "fit on {:.0}% of the ratings: {:.2} s (k = {})",
+        (1.0 - HELD_OUT) * 100.0,
+        started.elapsed().as_secs_f64(),
+        model.k()
+    );
+
+    println!();
+    prediction(&model, &train, &held_out);
+    println!();
+    recommendation(&model, &train, &held_out);
+    println!();
+    twins(&data);
+}
+
+/// `u.data`: user id, film id, rating (1–5), timestamp; separated by tabs.
+fn parse(text: &str) -> Data {
+    let mut data = Data::new();
+    for line in text.lines() {
+        let mut fields = line.split('\t');
+        let (Some(user), Some(film), Some(rating)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let (Ok(user), Ok(film), Ok(rating)) = (
+            user.parse::<u128>(),
+            film.parse::<i64>(),
+            rating.parse::<f32>(),
+        ) else {
+            continue;
+        };
+        data.entry(UserId(Uuid::from_u128(user)))
+            .or_default()
+            .push((FilmId(film), rating));
+    }
+    for ratings in data.values_mut() {
+        ratings.sort_by_key(|(film, _)| *film);
+    }
+    data
+}
+
+/// Splits every user's ratings: a `share` of them (at least one) goes to the second part.
+fn split(
+    data: &Data,
+    share: f64,
+    seed: u64,
+) -> (HashMap<UserId, Ratings>, BTreeMap<UserId, Ratings>) {
+    let mut rng = Lcg(seed);
+    let mut first = HashMap::new();
+    let mut second = BTreeMap::new();
+    for (&user, ratings) in data {
+        let mut shuffled = ratings.clone();
+        rng.shuffle(&mut shuffled);
+        let cut = ((shuffled.len() as f64 * share).round() as usize).max(1);
+        second.insert(user, shuffled[..cut].iter().copied().collect());
+        first.insert(user, shuffled[cut..].iter().copied().collect());
+    }
+    (first, second)
+}
+
+// ---------------------------------------------------------------------------------------------
+// A. Rating prediction
+
+fn prediction(
+    model: &TasteModel,
+    train: &HashMap<UserId, Ratings>,
+    held_out: &BTreeMap<UserId, Ratings>,
+) {
+    let bias = Bias::fit(train);
+    let (mut engine, mut user_mean, mut biased, mut count) = (0.0, 0.0, 0.0, 0_u32);
+    let mut skipped = 0;
+    let started = Instant::now();
+    for (&user, ratings) in held_out {
+        let mean = mean(train[&user].values().copied());
+        for (&film, &actual) in ratings {
+            let Some(predicted) = model.predict(user, film) else {
+                skipped += 1;
+                continue;
+            };
+            let actual = f64::from(actual);
+            engine += (f64::from(predicted) - actual).abs();
+            user_mean += (mean - actual).abs();
+            biased += (bias.predict(user, film) - actual).abs();
+            count += 1;
+        }
+    }
+    let per_call = started.elapsed().as_secs_f64() / f64::from(count) * 1e6;
+    let n = f64::from(count);
+    println!("A. Rating prediction on {count} held-out ratings (MAE, lower is better)");
+    println!("   engine (SVD + item-based):        {:.3}", engine / n);
+    println!("   user's mean (baseline):           {:.3}", user_mean / n);
+    println!(
+        "   mean + user and film bias (no SVD, shrink {FILM_BIAS_SHRINK}/{USER_BIAS_SHRINK}): {:.3}",
+        biased / n
+    );
+    println!(
+        "   skipped (film unknown to the model): {skipped}; engine predict: {per_call:.0} µs per call"
+    );
+}
+
+/// The prediction `mean + b(u) + b(i)` with shrunk biases: the baseline of plan part 1.
+struct Bias {
+    mean: f64,
+    film: HashMap<FilmId, f64>,
+    user: HashMap<UserId, f64>,
+}
+
+impl Bias {
+    fn fit(train: &HashMap<UserId, Ratings>) -> Self {
+        let all = train.values().flat_map(|r| r.values().copied());
+        let mean = mean(all);
+        let mut sums: HashMap<FilmId, (f64, f64)> = HashMap::new();
+        for ratings in train.values() {
+            for (&film, &rating) in ratings {
+                let entry = sums.entry(film).or_default();
+                entry.0 += f64::from(rating) - mean;
+                entry.1 += 1.0;
+            }
+        }
+        let film: HashMap<FilmId, f64> = sums
+            .into_iter()
+            .map(|(id, (sum, n))| (id, sum / (FILM_BIAS_SHRINK + n)))
+            .collect();
+        let user = train
+            .iter()
+            .map(|(&id, ratings)| {
+                let sum: f64 = ratings
+                    .iter()
+                    .map(|(f, &r)| f64::from(r) - mean - film[f])
+                    .sum();
+                (id, sum / (USER_BIAS_SHRINK + ratings.len() as f64))
+            })
+            .collect();
+        Self { mean, film, user }
+    }
+
+    fn predict(&self, user: UserId, film: FilmId) -> f64 {
+        let value = self.mean
+            + self.user.get(&user).copied().unwrap_or(0.0)
+            + self.film.get(&film).copied().unwrap_or(0.0);
+        value.clamp(0.5, 5.0)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// B. Recommendation
+
+fn recommendation(
+    model: &TasteModel,
+    train: &HashMap<UserId, Ratings>,
+    held_out: &BTreeMap<UserId, Ratings>,
+) {
+    let films = model.matrix().films().to_vec();
+    let mut raters: HashMap<FilmId, usize> = HashMap::new();
+    for ratings in train.values() {
+        for film in ratings.keys() {
+            *raters.entry(*film).or_default() += 1;
+        }
+    }
+    let mut popular = films.clone();
+    popular.sort_by(|a, b| raters[b].cmp(&raters[a]).then(a.cmp(b)));
+
+    // Users with at least one held-out film they liked; others cannot score a hit.
+    let users: Vec<UserId> = held_out
+        .iter()
+        .filter(|(_, r)| r.values().any(|&x| x >= HIGH_RATING))
+        .map(|(&u, _)| u)
+        .collect();
+
+    let started = Instant::now();
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let chunk = users.len().div_ceil(threads);
+    let results: Vec<(f64, f64)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = users
+            .chunks(chunk)
+            .map(|part| {
+                let (films, popular) = (&films, &popular);
+                scope.spawn(move || {
+                    part.iter()
+                        .map(|&user| {
+                            let seen = &train[&user];
+                            let liked = |film: &FilmId| {
+                                held_out[&user].get(film).is_some_and(|&r| r >= HIGH_RATING)
+                            };
+                            let mut scored: Vec<(FilmId, f32)> = films
+                                .iter()
+                                .filter(|f| !seen.contains_key(f))
+                                .filter_map(|&f| Some((f, model.predict(user, f)?)))
+                                .collect();
+                            scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+                            let engine =
+                                scored.iter().take(TOP_N).filter(|(f, _)| liked(f)).count();
+                            let baseline = popular
+                                .iter()
+                                .filter(|f| !seen.contains_key(f))
+                                .take(TOP_N)
+                                .filter(|f| liked(f))
+                                .count();
+                            (engine as f64 / TOP_N as f64, baseline as f64 / TOP_N as f64)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("worker panicked"))
+            .collect()
+    });
+    let n = results.len() as f64;
+    let engine = results.iter().map(|r| r.0).sum::<f64>() / n;
+    let baseline = results.iter().map(|r| r.1).sum::<f64>() / n;
+    println!(
+        "B. Recommendation: precision@{TOP_N} over {} users (higher is better; liked = held out with {HIGH_RATING}+ stars)",
+        results.len()
+    );
+    println!(
+        "   engine (best predicted unseen films): {:.1}%",
+        engine * 100.0
+    );
+    println!(
+        "   most-rated films (baseline):          {:.1}%",
+        baseline * 100.0
+    );
+    println!(
+        "   time: {:.1} s for all lists on {threads} threads",
+        started.elapsed().as_secs_f64()
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// C. Twins
+
+fn twins(data: &Data) {
+    let (first, second) = split(data, 0.5, 2);
+    let started = Instant::now();
+    let model = TasteModel::fit(&first);
+    let fit = started.elapsed().as_secs_f64();
+
+    let users: Vec<UserId> = data.keys().copied().collect();
+    let first_sorted: BTreeMap<UserId, &Ratings> = first.iter().map(|(u, r)| (*u, r)).collect();
+    let mut rng = Lcg(3);
+
+    let mut engine = Agreement::default();
+    let mut pearson = Agreement::default();
+    let mut random = Agreement::default();
+    for &user in &users {
+        let list = model.twins(user);
+        if list.is_empty() {
+            continue;
+        }
+        for twin in &list {
+            engine.add(&second[&user], &second[&twin.user]);
+        }
+        for other in pearson_twins(user, &first_sorted, list.len()) {
+            pearson.add(&second[&user], &second[&other]);
+        }
+        let mut drawn = 0;
+        while drawn < list.len() {
+            let other = users[(rng.next() % users.len() as u64) as usize];
+            if other != user {
+                random.add(&second[&user], &second[&other]);
+                drawn += 1;
+            }
+        }
+    }
+    println!("C. Twins found on half of the ratings, checked on the other half (fit {fit:.2} s)");
+    println!(
+        "   Pearson correlation on films both rated in the other half (≥ {MIN_COMMON} films; higher is better)"
+    );
+    engine.print("engine twins (SVD)");
+    pearson.print("plain Pearson twins (no SVD)");
+    random.print("random users");
+}
+
+/// Users with the highest Pearson correlation to `user` on films both rated (at least
+/// `MIN_COMMON`), best first: user-based filtering without SVD, as a reference.
+fn pearson_twins(user: UserId, first: &BTreeMap<UserId, &Ratings>, n: usize) -> Vec<UserId> {
+    let mine = first[&user];
+    let mut scored: Vec<(UserId, f64)> = first
+        .iter()
+        .filter(|(other, _)| **other != user)
+        .filter_map(|(&other, theirs)| Some((other, correlation(mine, theirs)?)))
+        .collect();
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    scored.into_iter().take(n).map(|(u, _)| u).collect()
+}
+
+/// Mean correlation of checked pairs, and the share of pairs with enough common films.
+#[derive(Default)]
+struct Agreement {
+    sum: f64,
+    checked: u32,
+    pairs: u32,
+}
+
+impl Agreement {
+    fn add(&mut self, a: &Ratings, b: &Ratings) {
+        self.pairs += 1;
+        if let Some(r) = correlation(a, b) {
+            self.sum += r;
+            self.checked += 1;
+        }
+    }
+
+    fn print(&self, label: &str) {
+        println!(
+            "   {label:<30} {:+.3}   ({} of {} pairs had enough common films)",
+            self.sum / f64::from(self.checked.max(1)),
+            self.checked,
+            self.pairs
+        );
+    }
+}
+
+/// Pearson correlation on films both rated; `None` under `MIN_COMMON` films or no variance.
+fn correlation(a: &Ratings, b: &Ratings) -> Option<f64> {
+    let common: Vec<(f64, f64)> = a
+        .iter()
+        .filter_map(|(f, &x)| Some((f64::from(x), f64::from(*b.get(f)?))))
+        .collect();
+    if common.len() < MIN_COMMON {
+        return None;
+    }
+    let n = common.len() as f64;
+    let (mx, my) = (
+        common.iter().map(|c| c.0).sum::<f64>() / n,
+        common.iter().map(|c| c.1).sum::<f64>() / n,
+    );
+    let (mut xy, mut xx, mut yy) = (0.0, 0.0, 0.0);
+    for (x, y) in common {
+        xy += (x - mx) * (y - my);
+        xx += (x - mx) * (x - mx);
+        yy += (y - my) * (y - my);
+    }
+    (xx > 0.0 && yy > 0.0).then(|| xy / (xx.sqrt() * yy.sqrt()))
+}
+
+fn mean(values: impl Iterator<Item = f32>) -> f64 {
+    let (sum, n) = values.fold((0.0, 0_u32), |(s, n), v| (s + f64::from(v), n + 1));
+    if n == 0 { 0.0 } else { sum / f64::from(n) }
+}
