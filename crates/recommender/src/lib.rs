@@ -10,7 +10,8 @@ mod service;
 mod store;
 
 pub use domain::{
-    Ratings, baseline, evaluation, favorites, matrix, rsvd, similarity, sparse, taste, thresholds,
+    Ratings, baseline, evaluation, favorites, matrix, relation, rsvd, similarity, sparse, taste,
+    thresholds,
 };
 pub use http::{ApiDoc, router};
 pub use jobs::RECOMPUTE_EVERY;

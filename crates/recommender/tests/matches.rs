@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use identity::RelationshipLookup;
 use kernel::{Actor, AppError, DomainEvent, EventBus, Role, UserId};
+use recommender::relation::Relation;
 use recommender::{MatchRequestOutcome, Ratings, RecommenderService};
 use sqlx::PgPool;
 use tokio::sync::broadcast::Receiver;
@@ -28,6 +29,35 @@ fn service(db: PgPool) -> (RecommenderService, Receiver<DomainEvent>) {
     (RecommenderService::new(db, events, ratings), received)
 }
 
+/// The `MatchApproved` events published so far (`MatchRequested` ones are skipped).
+fn approvals(events: &mut Receiver<DomainEvent>) -> Vec<DomainEvent> {
+    std::iter::from_fn(|| events.try_recv().ok())
+        .filter(|e| matches!(e, DomainEvent::MatchApproved { .. }))
+        .collect()
+}
+
+/// The `MatchRequested` events published so far (`MatchApproved` ones are skipped).
+fn requests(events: &mut Receiver<DomainEvent>) -> Vec<DomainEvent> {
+    std::iter::from_fn(|| events.try_recv().ok())
+        .filter(|e| matches!(e, DomainEvent::MatchRequested { .. }))
+        .collect()
+}
+
+/// Moves the decline of `requester`'s request to `target` `days` into the past.
+async fn decline_days_ago(db: &PgPool, requester: UserId, target: UserId, days: i32) {
+    sqlx::query(
+        "UPDATE recommender.match_requests
+         SET declined_at = now() - make_interval(days => $3)
+         WHERE requester_id = $1 AND target_id = $2",
+    )
+    .bind(requester)
+    .bind(target)
+    .bind(days)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
 const ADA: u128 = 1;
 const DENIZ: u128 = 2;
 
@@ -43,7 +73,15 @@ async fn a_match_exists_only_after_the_other_user_approves(db: PgPool) {
         service.incoming_requests(&actor(deniz)).await.unwrap(),
         [ada]
     );
-    assert!(events.try_recv().is_err(), "no event while pending");
+    assert_eq!(
+        events.try_recv().unwrap(),
+        DomainEvent::MatchRequested {
+            requester: ada,
+            target: deniz
+        },
+        "the notification event"
+    );
+    assert!(events.try_recv().is_err(), "no match event while pending");
 
     service.approve(&actor(deniz), ada).await.unwrap();
 
@@ -59,7 +97,7 @@ async fn a_match_exists_only_after_the_other_user_approves(db: PgPool) {
             .is_empty()
     );
     assert_eq!(
-        events.try_recv().unwrap(),
+        approvals(&mut events)[0],
         DomainEvent::MatchApproved { a: ada, b: deniz }
     );
 }
@@ -75,7 +113,7 @@ async fn a_declined_request_gives_no_match_and_cannot_be_sent_again(db: PgPool) 
     assert!(!service.are_matched(ada, deniz).await.unwrap());
     let again = service.request_match(&actor(ada), deniz).await;
     assert!(matches!(again, Err(AppError::Conflict(_))), "{again:?}");
-    assert!(events.try_recv().is_err());
+    assert!(approvals(&mut events).is_empty());
 }
 
 /// Design decision: the user who declined can still ask themself.
@@ -111,8 +149,8 @@ async fn asking_someone_who_already_asked_you_matches_at_once(db: PgPool) {
             .is_empty()
     );
     assert_eq!(
-        events.try_recv().unwrap(),
-        DomainEvent::MatchApproved { a: ada, b: deniz }
+        approvals(&mut events),
+        [DomainEvent::MatchApproved { a: ada, b: deniz }]
     );
 }
 
@@ -241,8 +279,7 @@ async fn approving_twice_at_once_matches_and_announces_once(db: PgPool) {
         "{results:?}"
     );
     assert!(service.are_matched(ada, deniz).await.unwrap());
-    assert!(events.try_recv().is_ok());
-    assert!(events.try_recv().is_err(), "announced twice");
+    assert_eq!(approvals(&mut events).len(), 1, "announced once");
 }
 
 /// Risk 3: a double click on "send request". One click stores the request, the other is told
@@ -309,7 +346,11 @@ async fn approve_and_decline_at_once_have_one_winner(db: PgPool) {
             approved.is_ok(),
             "pair {pair}"
         );
-        assert_eq!(events.try_recv().is_ok(), approved.is_ok(), "pair {pair}");
+        assert_eq!(
+            approvals(&mut events).len(),
+            usize::from(approved.is_ok()),
+            "pair {pair}"
+        );
         assert!(
             service
                 .incoming_requests(&actor(deniz))
@@ -348,8 +389,11 @@ async fn approving_while_asking_back_matches_once(db: PgPool) {
             service.are_matched(ada, deniz).await.unwrap(),
             "pair {pair}"
         );
-        assert!(events.try_recv().is_ok(), "pair {pair}: no event");
-        assert!(events.try_recv().is_err(), "pair {pair}: announced twice");
+        assert_eq!(
+            approvals(&mut events).len(),
+            1,
+            "pair {pair}: announced once"
+        );
         for side in [ada, deniz] {
             assert!(
                 service
@@ -360,4 +404,118 @@ async fn approving_while_asking_back_matches_once(db: PgPool) {
             );
         }
     }
+}
+
+/// Design decision (2026-11-14, replaces "never again"): a declined request can be sent again
+/// after `DECLINED_REQUEST_RETRY_DAYS` (30), not before; the sender never learns it was declined.
+/// Protects: FR-09.4.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_declined_request_can_be_sent_again_after_thirty_days(db: PgPool) {
+    let (service, mut events) = service(db.clone());
+    let (ada, deniz) = (user(ADA), user(DENIZ));
+    service.request_match(&actor(ada), deniz).await.unwrap();
+    service.decline(&actor(deniz), ada).await.unwrap();
+    requests(&mut events);
+
+    decline_days_ago(&db, ada, deniz, 29).await;
+    let early = service.request_match(&actor(ada), deniz).await;
+    assert!(matches!(early, Err(AppError::Conflict(_))), "{early:?}");
+    assert!(requests(&mut events).is_empty(), "no notification");
+
+    decline_days_ago(&db, ada, deniz, 31).await;
+    let again = service.request_match(&actor(ada), deniz).await.unwrap();
+    assert_eq!(again, MatchRequestOutcome::Requested);
+    assert_eq!(
+        service.incoming_requests(&actor(deniz)).await.unwrap(),
+        [ada]
+    );
+    assert_eq!(requests(&mut events).len(), 1, "deniz is told again");
+
+    service.approve(&actor(deniz), ada).await.unwrap();
+    assert!(service.are_matched(ada, deniz).await.unwrap());
+}
+
+/// Withdrawing a pending request deletes it, so it can be sent again at once; it never counted
+/// as declined. Protects: FR-09.4.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_withdrawn_request_disappears_and_can_be_sent_again(db: PgPool) {
+    let (service, _events) = service(db);
+    let (ada, deniz) = (user(ADA), user(DENIZ));
+    service.request_match(&actor(ada), deniz).await.unwrap();
+
+    service.withdraw_request(&actor(ada), deniz).await.unwrap();
+    assert!(
+        service
+            .incoming_requests(&actor(deniz))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        service.approve(&actor(deniz), ada).await,
+        Err(AppError::NotFound)
+    ));
+
+    let again = service.request_match(&actor(ada), deniz).await.unwrap();
+    assert_eq!(again, MatchRequestOutcome::Requested);
+    assert!(matches!(
+        service.withdraw_request(&actor(deniz), ada).await,
+        Err(AppError::NotFound)
+    ));
+}
+
+/// Withdrawing a declined request answers like a pending one (the decline stays hidden) and
+/// does not shorten the 30 days. Protects: FR-09.4.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn withdrawing_a_declined_request_keeps_the_waiting_time(db: PgPool) {
+    let (service, _events) = service(db);
+    let (ada, deniz) = (user(ADA), user(DENIZ));
+    service.request_match(&actor(ada), deniz).await.unwrap();
+    service.decline(&actor(deniz), ada).await.unwrap();
+
+    service.withdraw_request(&actor(ada), deniz).await.unwrap();
+    let resent = service.request_match(&actor(ada), deniz).await;
+    assert!(matches!(resent, Err(AppError::Conflict(_))), "{resent:?}");
+}
+
+/// Every listed user shows where the viewer stands, like follow requests on Instagram: the one
+/// who was asked sees "Accept" right on the list, and a decline is never shown to the sender.
+/// Protects: FR-09.2, FR-09.4.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn each_user_on_a_list_shows_where_the_viewer_stands(db: PgPool) {
+    let (service, _events) = service(db.clone());
+    let (ada, deniz, baran, cem, ece) = (user(1), user(2), user(3), user(4), user(5));
+    // ada asked deniz; baran asked ada; ada and cem are matched; ece has nothing with ada.
+    service.request_match(&actor(ada), deniz).await.unwrap();
+    service.request_match(&actor(baran), ada).await.unwrap();
+    service.request_match(&actor(ada), cem).await.unwrap();
+    service.approve(&actor(cem), ada).await.unwrap();
+
+    let all = [deniz, baran, cem, ece];
+    let seen = service.relations(&actor(ada), &all).await.unwrap();
+    assert_eq!(seen[&deniz], Relation::RequestSent);
+    assert_eq!(seen[&baran], Relation::RequestReceived);
+    assert_eq!(seen[&cem], Relation::Matched);
+    assert_eq!(seen[&ece], Relation::None);
+
+    // The other side of the same pairs.
+    let deniz_sees = service.relations(&actor(deniz), &[ada]).await.unwrap();
+    assert_eq!(deniz_sees[&ada], Relation::RequestReceived);
+    let baran_sees = service.relations(&actor(baran), &[ada]).await.unwrap();
+    assert_eq!(baran_sees[&ada], Relation::RequestSent);
+
+    // deniz declines: ada still sees "request sent" for 30 days, deniz sees nothing.
+    service.decline(&actor(deniz), ada).await.unwrap();
+    let seen = service.relations(&actor(ada), &[deniz]).await.unwrap();
+    assert_eq!(
+        seen[&deniz],
+        Relation::RequestSent,
+        "the decline stays hidden"
+    );
+    let deniz_sees = service.relations(&actor(deniz), &[ada]).await.unwrap();
+    assert_eq!(deniz_sees[&ada], Relation::None);
+
+    decline_days_ago(&db, ada, deniz, 31).await;
+    let seen = service.relations(&actor(ada), &[deniz]).await.unwrap();
+    assert_eq!(seen[&deniz], Relation::None, "may ask again");
 }

@@ -34,6 +34,14 @@ pub const SVD_K: usize = 20;
 /// Provisional — to be reconsidered later.
 pub const NEIGHBORS_L: usize = 20;
 
+/// Days after which a user may send a new match request to someone who declined their last
+/// one. Until then they keep seeing "request sent" (the decline is not shown to them).
+///
+/// Design decision (replaces "never again"): approved by the product owner on 2026-11-14.
+///
+/// Provisional — to be reconsidered later.
+pub const DECLINED_REQUEST_RETRY_DAYS: i32 = 30;
+
 /// Shrinkage of a film's bias: the sum of its ratings' distances from the mean is divided by
 /// `FILM_BIAS_SHRINK + raters`, so a film with few ratings stays close to the mean.
 ///

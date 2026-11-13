@@ -19,7 +19,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Schema `recommender`: `similarities` (stored twin lists), `match_requests`, `matches`, `dirty_users`; planned: `suggestions` (T-10). Migrations: `db/migrations/*_recommender_*.sql`. Foreign keys to `identity.users` follow in a later migration, once identity's tables are on `develop`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): similarity and suggestion recompute every 15 minutes, only when a user is marked dirty; then every user's list is rewritten, because the SVD is global
-- Events: publishes `MatchApproved`; listens to `RatingLogged` (marks the user dirty), `UserBlocked` (hides the match)
+- Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty), `UserBlocked` (hides the match)
 
 ## Public API
 
@@ -32,7 +32,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - `RecommenderService::new(db, events, ratings: Arc<dyn RatingsSource>)`.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
-  `decline(actor, requester)`, `matches(actor)`, `are_matched(a, b)`.
+  `decline(actor, requester)`, `withdraw_request(actor, target)`, `relations(actor, users)`
+  (what each listed user's button shows, `relation::Relation`), `matches(actor)`,
+  `are_matched(a, b)`.
 - Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `RECOMPUTE_EVERY`.
 - Implements `identity::RelationshipLookup`; wiring it into identity in `services/api/src/state.rs`
   waits for identity's access policy.
