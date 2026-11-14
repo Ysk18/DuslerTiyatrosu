@@ -29,6 +29,12 @@
 //!   The engine lists come from `TwinIndex`, as in the application; the last lines repeat them
 //!   with the confidence weight (`CONFIDENCE_SHRINK`, D4) at other values.
 //!
+//! - D. The protocol of the Surprise library's benchmark, so the numbers can be put next to
+//!   published ones: all ratings shuffled into 5 folds, each fold predicted by a model fitted on
+//!   the other four; RMSE, MAE, fit and test time. The folds are written next to `u.data`
+//!   (`folds/u1.base` … `u5.test`), and `examples/surprise_compare.py` runs Surprise's
+//!   algorithms on exactly the same folds on the same machine.
+//!
 //! The split uses a fixed seed, so every run measures the same data.
 
 use std::collections::{BTreeMap, HashMap};
@@ -121,6 +127,8 @@ fn main() {
     recommendation(&model, &train, &held_out);
     println!();
     twins(&data, tuning);
+    println!();
+    surprise_protocol(&data, tuning, &path.with_file_name("folds"));
 }
 
 /// The application's tuning values, each replaceable by an environment variable.
@@ -196,6 +204,7 @@ fn prediction(
 ) {
     let bias = Bias::fit(train);
     let (mut engine, mut user_mean, mut biased, mut count) = (0.0, 0.0, 0.0, 0_u32);
+    let mut squared = 0.0;
     let mut skipped = 0;
     let started = Instant::now();
     for (&user, ratings) in held_out {
@@ -207,6 +216,7 @@ fn prediction(
             };
             let actual = f64::from(actual);
             engine += (f64::from(predicted) - actual).abs();
+            squared += (f64::from(predicted) - actual).powi(2);
             user_mean += (mean - actual).abs();
             biased += (bias.predict(user, film) - actual).abs();
             count += 1;
@@ -215,7 +225,11 @@ fn prediction(
     let per_call = started.elapsed().as_secs_f64() / f64::from(count) * 1e6;
     let n = f64::from(count);
     println!("A. Rating prediction on {count} held-out ratings (MAE, lower is better)");
-    println!("   engine (SVD + item-based):        {:.3}", engine / n);
+    println!(
+        "   engine (SVD + item-based):        {:.3}   (RMSE {:.3})",
+        engine / n,
+        (squared / n).sqrt()
+    );
     println!("   user's mean (baseline):           {:.3}", user_mean / n);
     println!(
         "   mean + user and film bias (no SVD, shrink {FILM_BIAS_SHRINK}/{USER_BIAS_SHRINK}): {:.3}",
@@ -563,4 +577,108 @@ fn correlation(a: &Ratings, b: &Ratings) -> Option<f64> {
 fn mean(values: impl Iterator<Item = f32>) -> f64 {
     let (sum, n) = values.fold((0.0, 0_u32), |(s, n), v| (s + f64::from(v), n + 1));
     if n == 0 { 0.0 } else { sum / f64::from(n) }
+}
+
+// ---------------------------------------------------------------------------------------------
+// D. Surprise's benchmark protocol
+
+/// Folds of the cross-validation, as in Surprise's benchmark.
+const FOLDS: usize = 5;
+
+/// 5-fold cross-validation over all ratings (not per user), the protocol of the published
+/// Surprise numbers. Writes the folds to `dir` for `examples/surprise_compare.py`.
+fn surprise_protocol(data: &Data, tuning: Tuning, dir: &std::path::Path) {
+    let mut all: Vec<(UserId, FilmId, f32)> = data
+        .iter()
+        .flat_map(|(&user, ratings)| ratings.iter().map(move |&(film, r)| (user, film, r)))
+        .collect();
+    Lcg(7).shuffle(&mut all);
+    let fold_of = |i: usize| i % FOLDS;
+
+    if let Err(error) = write_folds(&all, dir) {
+        eprintln!("could not write the folds to {}: {error}", dir.display());
+    }
+
+    let (mut rmse, mut mae, mut fit_s, mut test_s, mut fallback) = (0.0, 0.0, 0.0, 0.0, 0);
+    for fold in 0..FOLDS {
+        let mut train: HashMap<UserId, Ratings> = HashMap::new();
+        let mut test = Vec::new();
+        for (i, &(user, film, rating)) in all.iter().enumerate() {
+            if fold_of(i) == fold {
+                test.push((user, film, rating));
+            } else {
+                train.entry(user).or_default().insert(film, rating);
+            }
+        }
+        let mean = train
+            .values()
+            .flat_map(|r| r.values())
+            .map(|&r| f64::from(r))
+            .sum::<f64>()
+            / train.values().map(|r| r.len()).sum::<usize>() as f64;
+
+        let started = Instant::now();
+        let model = TasteModel::fit_tuned(&train, tuning);
+        fit_s += started.elapsed().as_secs_f64();
+
+        let started = Instant::now();
+        let (mut squared, mut absolute) = (0.0, 0.0);
+        for &(user, film, actual) in &test {
+            // As Surprise: an unknown user or film gets the global mean, and every prediction
+            // is clipped to the data set's scale (1–5 stars here).
+            let predicted = model.predict(user, film).map_or_else(
+                || {
+                    fallback += 1;
+                    mean
+                },
+                f64::from,
+            );
+            let error = predicted.clamp(1.0, 5.0) - f64::from(actual);
+            squared += error * error;
+            absolute += error.abs();
+        }
+        test_s += started.elapsed().as_secs_f64();
+        let n = test.len() as f64;
+        rmse += (squared / n).sqrt();
+        mae += absolute / n;
+    }
+    let f = FOLDS as f64;
+    println!(
+        "D. Surprise's protocol: {FOLDS}-fold cross-validation over all ratings, same folds as \
+         examples/surprise_compare.py"
+    );
+    println!(
+        "   method                 |  RMSE |  MAE  | fit (s) | test (s), means over the folds"
+    );
+    println!(
+        "   engine (SVD + item)    | {:.3} | {:.3} | {:>7.2} | {:>7.2}",
+        rmse / f,
+        mae / f,
+        fit_s / f,
+        test_s / f
+    );
+    println!(
+        "   ({fallback} test ratings of a film or user unknown to the fold's model got the mean; \
+         one thread)"
+    );
+}
+
+/// `dir/u{n}.base` and `dir/u{n}.test` (n = 1…5) in `u.data` format.
+fn write_folds(all: &[(UserId, FilmId, f32)], dir: &std::path::Path) -> std::io::Result<()> {
+    use std::fmt::Write as _;
+    std::fs::create_dir_all(dir)?;
+    for fold in 0..FOLDS {
+        let (mut base, mut test) = (String::new(), String::new());
+        for (i, &(user, film, rating)) in all.iter().enumerate() {
+            let target = if i % FOLDS == fold {
+                &mut test
+            } else {
+                &mut base
+            };
+            let _ = writeln!(target, "{}\t{}\t{rating}\t0", user.0.as_u128(), film.0);
+        }
+        std::fs::write(dir.join(format!("u{}.base", fold + 1)), base)?;
+        std::fs::write(dir.join(format!("u{}.test", fold + 1)), test)?;
+    }
+    Ok(())
 }
