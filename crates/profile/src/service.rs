@@ -70,6 +70,52 @@ impl ProfileService {
         }
         Ok(by_user)
     }
+
+    /// Adds `film` to `user`'s watchlist (FR-08.6). A film that is already on it keeps its
+    /// place.
+    ///
+    /// - `NotFound`: the film is not in the catalogue.
+    pub async fn add_to_watchlist(&self, user: UserId, film: FilmId) -> Result<(), AppError> {
+        store::add_to_watchlist(&self.db, user, film)
+            .await
+            .map_err(unknown_film_is_not_found)
+    }
+
+    /// Removes `film` from `user`'s watchlist. Removing a film that is not on it is not an
+    /// error.
+    pub async fn remove_from_watchlist(&self, user: UserId, film: FilmId) -> Result<(), AppError> {
+        store::remove_from_watchlist(&self.db, user, film)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// `user`'s watchlist, most recently added first, as the profile shows it (FR-07.5). This
+    /// is the user's own data: a view of another user's watchlist must pass identity's privacy
+    /// check (the watchlist section) first.
+    pub async fn watchlist(&self, user: UserId) -> Result<Vec<FilmId>, AppError> {
+        store::watchlist(&self.db, user)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// Whether `film` is on `user`'s watchlist, e.g. to mark it as added (UC-06.1).
+    pub async fn is_on_watchlist(&self, user: UserId, film: FilmId) -> Result<bool, AppError> {
+        store::is_on_watchlist(&self.db, user, film)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// Every `(user, film)` pair where one of `films` is on the user's watchlist, for the daily
+    /// release reminders of T-06 (FR-06.7). A bulk read for a job, not a view of other users'
+    /// data, so no privacy check applies; the reminder goes to the watchlist's own owner.
+    pub async fn watchers(&self, films: &[FilmId]) -> Result<Vec<(UserId, FilmId)>, AppError> {
+        if films.is_empty() {
+            return Ok(Vec::new());
+        }
+        store::watchers(&self.db, films)
+            .await
+            .map_err(AppError::internal)
+    }
 }
 
 /// A foreign key violation on `film_id` means the film is not in the catalogue.
