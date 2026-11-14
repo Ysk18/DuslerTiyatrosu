@@ -70,16 +70,17 @@ Connect with `psql "$DATABASE_URL"` or the PostgreSQL extension in VS Code.
 
 Run these in the VS Code terminal (inside the container).
 
-| Command             | What it does                                                           |
-| ------------------- | ---------------------------------------------------------------------- |
-| `yarn dev`          | Start API and web with hot reload, open http://localhost:8080          |
-| `yarn db:reset`     | Recreate your local database: all migrations, then `db/seed/*.sql`     |
-| `yarn db:migrate`   | Apply new migrations only                                              |
-| `yarn logs:db`      | Follow PostgreSQL logs (`logs:proxy` for Caddy)                        |
-| `yarn lint`         | Lint all JS/TS workspaces                                              |
-| `yarn typecheck`    | Type-check all JS/TS workspaces                                        |
-| `yarn api:generate` | Regenerate `contracts/openapi.json` and the TypeScript types from Rust |
-| `cargo test`        | Rust tests (each `#[sqlx::test]` gets its own throwaway database)      |
+| Command                            | What it does                                                           |
+| ---------------------------------- | ---------------------------------------------------------------------- |
+| `yarn dev`                         | Start API and web with hot reload, open http://localhost:8080          |
+| `yarn db:reset`                    | Recreate your local database: all migrations, then `db/seed/*.sql`     |
+| `yarn db:migrate`                  | Apply new migrations only                                              |
+| `yarn logs:db`                     | Follow PostgreSQL logs (`logs:proxy` for Caddy)                        |
+| `yarn lint`                        | Lint all JS/TS workspaces                                              |
+| `yarn typecheck`                   | Type-check all JS/TS workspaces                                        |
+| `yarn workspace @solaris/web test` | Web unit tests (Vitest), `test:watch` while coding                     |
+| `yarn api:generate`                | Regenerate `contracts/openapi.json` and the TypeScript types from Rust |
+| `cargo test`                       | Rust tests (each `#[sqlx::test]` gets its own throwaway database)      |
 
 ## Logs
 

@@ -85,6 +85,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `yarn db:reset`                                | recreate the local database: migrations + `db/seed/*.sql`                     |
 | `yarn api:generate`                            | regenerate `contracts/openapi.json` and `packages/api-types`                  |
 | `yarn lint` / `yarn typecheck` / `yarn format` | JS/TS checks, Prettier                                                        |
+| `yarn workspace @solaris/web test`             | web unit tests (Vitest, fake API answers; ADR 0018)                           |
 | `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
 | `cargo test`                                   | Rust tests; `#[sqlx::test]` gives each test a fresh database                  |
 | `scripts/check-schema-boundaries.sh`           | data ownership check                                                          |
@@ -111,8 +112,9 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
   `.github/CODEOWNERS` requests the area owner's review. History: `git log --first-parent develop`
   (one merge per task), `git log --first-parent <task-branch>` (one merge per part).
 - Before saying work is done: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
-  `cargo test`, `yarn lint`, `yarn typecheck`, and `yarn api:generate` if any DTO or route
-  changed. Report failures as they are; do not claim success without running them.
+  `cargo test`, `yarn lint`, `yarn typecheck`, `yarn workspace @solaris/web test`, and
+  `yarn api:generate` if any DTO or route changed. Report failures as they are; do not claim
+  success without running them.
 - Tests are part of every feature (plan: a feature is done only with its tests): pure rules in
   `domain.rs` unit tests, use cases in `crates/<area>/tests/` with `#[sqlx::test]`, HTTP in
   `services/api/tests/`. Every rule that hides data (block, privacy) needs a test proving it.

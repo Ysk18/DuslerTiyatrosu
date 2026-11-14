@@ -86,7 +86,7 @@ jobs:
           fi
 
   js:
-    name: Web (lint, typecheck, build)
+    name: Web (lint, typecheck, test, build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -97,4 +97,5 @@ jobs:
       - run: yarn install --immutable
       - run: yarn lint
       - run: yarn typecheck
+      - run: yarn workspace @solaris/web test
       - run: yarn workspace @solaris/web build
