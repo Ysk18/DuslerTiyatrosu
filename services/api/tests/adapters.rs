@@ -25,4 +25,13 @@ async fn profile_texts_go_through_the_moderation_screen(db: PgPool) {
         )
         .await;
     assert!(matches!(review, Err(AppError::Validation(_))), "{review:?}");
+
+    let list = screen
+        .screen(
+            author,
+            ProfileText::List(Uuid::now_v7()),
+            "Rainy Sunday films",
+        )
+        .await;
+    assert!(list.is_ok(), "{list:?}");
 }

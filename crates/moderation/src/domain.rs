@@ -352,6 +352,19 @@ mod tests {
     }
 
     #[test]
+    fn word_list_entries_are_lower_cased_like_the_text() {
+        let filter = Filter::new(
+            [("İstanbul", WordAction::Block), ("IŞIK", WordAction::Block)],
+            [""; 0],
+        );
+        assert_eq!(
+            filter.check("istanbul"),
+            Verdict::Block(Reason::BlockedWord)
+        );
+        assert_eq!(filter.check("ışık"), Verdict::Block(Reason::BlockedWord));
+    }
+
+    #[test]
     fn dotless_and_dotted_i_stay_different_in_lower_case() {
         let filter = Filter::new([("kir", WordAction::Block)], [""; 0]);
         assert_eq!(filter.check("kır çiçekleri"), Verdict::Allow);
@@ -419,6 +432,87 @@ mod tests {
         assert_eq!(filter().check("Note: starts at 20:30"), Verdict::Allow);
     }
 
+    #[test]
+    fn an_https_link_glued_to_a_label_or_markdown_is_allowed() {
+        for text in [
+            "Trailer:https://youtube.com/watch?v=1",
+            "[trailer](https://youtube.com/watch?v=1)",
+        ] {
+            assert_eq!(filter().check(text), Verdict::Allow, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_link_inside_a_token_is_still_checked() {
+        for (text, reason) in [
+            ("see:http://site.example", Reason::InsecureLink),
+            ("[click](javascript:alert(1))", Reason::InsecureLink),
+            ("look,data:text/html,hi", Reason::InsecureLink),
+            ("[x](https://blocked.example)", Reason::BlockedDomain),
+            ("see,www.blocked.example", Reason::BlockedDomain),
+            (
+                "https://good.example,https://blocked.example",
+                Reason::BlockedDomain,
+            ),
+        ] {
+            assert_eq!(filter().check(text), Verdict::Block(reason), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_scheme_word_inside_another_word_is_not_a_link() {
+        for text in ["metadata:none", "awww.example is cute"] {
+            assert_eq!(filter().check(text), Verdict::Allow, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_backslash_cannot_hide_a_blocked_host() {
+        let text = "https://blocked.example\\@good.example/";
+        assert_eq!(filter().check(text), Verdict::Block(Reason::BlockedDomain));
+        assert_eq!(filter().check_link(text), Err(Reason::BlockedDomain));
+    }
+
+    #[test]
+    fn an_encoded_host_is_compared_as_the_browser_opens_it() {
+        for url in [
+            "https://blocked%2Eexample/",
+            "https://blocked%2eexample/",
+            "https://%62locked.example/",
+            "https://blocked\u{3002}example/",
+            "https://blocked\u{FF0E}example/",
+            "https://blocked\u{FF61}example/",
+        ] {
+            assert_eq!(
+                filter().check(url),
+                Verdict::Block(Reason::BlockedDomain),
+                "{url}"
+            );
+            assert_eq!(
+                filter().check_link(url),
+                Err(Reason::BlockedDomain),
+                "{url}"
+            );
+        }
+    }
+
+    // Report comments (FR-02.8)
+
+    #[test]
+    fn the_links_only_check_ignores_words() {
+        let filter = filter();
+        assert_eq!(filter.check_links("he wrote yasakli to me"), Ok(()));
+        assert_eq!(filter.check_links("see https://good.example"), Ok(()));
+        assert_eq!(
+            filter.check_links("go to http://site.example"),
+            Err(Reason::InsecureLink)
+        );
+        assert_eq!(
+            filter.check_links("go to https://blocked.example"),
+            Err(Reason::BlockedDomain)
+        );
+    }
+
     // Link fields (FR-14.1, FR-15.3)
 
     #[test]
@@ -468,10 +562,11 @@ mod tests {
     #[test]
     fn content_kinds_use_snake_case_names() {
         assert_eq!(ContentKind::MovieNight.as_str(), "movie_night");
+        assert_eq!(ContentKind::List.as_str(), "list");
         assert_eq!(
             serde_json::to_string(&ContentKind::FilmEvent).unwrap(),
             "\"film_event\""
         );
-        assert_eq!(ContentKind::ALL.len(), 6);
+        assert_eq!(ContentKind::ALL.len(), 7);
     }
 }
