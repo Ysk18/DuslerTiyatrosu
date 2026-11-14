@@ -1,0 +1,185 @@
+//! Favorite films (FR-07.2): at most four films from the catalogue, in the order the user chose.
+//! Each test gets a fresh database with every migration applied.
+
+use kernel::{AppError, FilmId, UserId};
+use profile::ProfileService;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+const DUNE: FilmId = FilmId(438_631);
+const ARRIVAL: FilmId = FilmId(329_865);
+const STALKER: FilmId = FilmId(1398);
+const SOLARIS: FilmId = FilmId(593);
+const HER: FilmId = FilmId(152_601);
+const UNKNOWN_FILM: FilmId = FilmId(999_999_999);
+
+/// Five films in the catalogue and a profile service.
+async fn setup(db: &PgPool) -> ProfileService {
+    for (film, title) in [
+        (DUNE, "Dune"),
+        (ARRIVAL, "Arrival"),
+        (STALKER, "Stalker"),
+        (SOLARIS, "Solaris"),
+        (HER, "Her"),
+    ] {
+        sqlx::query("INSERT INTO catalog.films (id, title, original_title) VALUES ($1, $2, $2)")
+            .bind(film)
+            .bind(title)
+            .execute(db)
+            .await
+            .unwrap();
+    }
+    ProfileService::new(db.clone())
+}
+
+fn new_user() -> UserId {
+    UserId(Uuid::now_v7())
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_new_user_has_no_favorites(db: PgPool) {
+    let profile = setup(&db).await;
+
+    assert_eq!(profile.favorites(new_user()).await.unwrap(), vec![]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn four_favorites_are_kept_in_the_chosen_order(db: PgPool) {
+    let profile = setup(&db).await;
+    let deniz = new_user();
+
+    profile
+        .set_favorites(deniz, &[SOLARIS, STALKER, ARRIVAL, DUNE])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        profile.favorites(deniz).await.unwrap(),
+        vec![SOLARIS, STALKER, ARRIVAL, DUNE]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_new_order_replaces_the_old_one(db: PgPool) {
+    let profile = setup(&db).await;
+    let deniz = new_user();
+    profile
+        .set_favorites(deniz, &[SOLARIS, STALKER, ARRIVAL, DUNE])
+        .await
+        .unwrap();
+
+    profile
+        .set_favorites(deniz, &[DUNE, SOLARIS, STALKER, ARRIVAL])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        profile.favorites(deniz).await.unwrap(),
+        vec![DUNE, SOLARIS, STALKER, ARRIVAL]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_removed_favorite_disappears_and_the_others_keep_their_order(db: PgPool) {
+    let profile = setup(&db).await;
+    let deniz = new_user();
+    profile
+        .set_favorites(deniz, &[SOLARIS, STALKER, ARRIVAL, DUNE])
+        .await
+        .unwrap();
+
+    profile
+        .set_favorites(deniz, &[SOLARIS, ARRIVAL, DUNE])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        profile.favorites(deniz).await.unwrap(),
+        vec![SOLARIS, ARRIVAL, DUNE]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_empty_list_removes_every_favorite(db: PgPool) {
+    let profile = setup(&db).await;
+    let deniz = new_user();
+    profile
+        .set_favorites(deniz, &[SOLARIS, DUNE])
+        .await
+        .unwrap();
+
+    profile.set_favorites(deniz, &[]).await.unwrap();
+
+    assert_eq!(profile.favorites(deniz).await.unwrap(), vec![]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_fifth_favorite_is_refused_and_the_old_list_is_kept(db: PgPool) {
+    let profile = setup(&db).await;
+    let deniz = new_user();
+    profile
+        .set_favorites(deniz, &[SOLARIS, STALKER, ARRIVAL, DUNE])
+        .await
+        .unwrap();
+
+    let result = profile
+        .set_favorites(deniz, &[SOLARIS, STALKER, ARRIVAL, DUNE, HER])
+        .await;
+
+    assert!(
+        matches!(result, Err(AppError::Validation(_))),
+        "got {result:?}"
+    );
+    assert_eq!(
+        profile.favorites(deniz).await.unwrap(),
+        vec![SOLARIS, STALKER, ARRIVAL, DUNE]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_same_film_twice_is_refused(db: PgPool) {
+    let profile = setup(&db).await;
+
+    let result = profile
+        .set_favorites(new_user(), &[SOLARIS, DUNE, SOLARIS])
+        .await;
+
+    assert!(
+        matches!(result, Err(AppError::Validation(_))),
+        "got {result:?}"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_outside_the_catalogue_is_not_found_and_the_old_list_is_kept(db: PgPool) {
+    let profile = setup(&db).await;
+    let deniz = new_user();
+    profile
+        .set_favorites(deniz, &[SOLARIS, DUNE])
+        .await
+        .unwrap();
+
+    let result = profile.set_favorites(deniz, &[STALKER, UNKNOWN_FILM]).await;
+
+    assert!(matches!(result, Err(AppError::NotFound)), "got {result:?}");
+    assert_eq!(
+        profile.favorites(deniz).await.unwrap(),
+        vec![SOLARIS, DUNE],
+        "the change is all or nothing"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn each_user_has_their_own_favorites(db: PgPool) {
+    let profile = setup(&db).await;
+    let (deniz, ada) = (new_user(), new_user());
+
+    profile
+        .set_favorites(deniz, &[SOLARIS, DUNE])
+        .await
+        .unwrap();
+    profile.set_favorites(ada, &[HER]).await.unwrap();
+
+    assert_eq!(profile.favorites(deniz).await.unwrap(), vec![SOLARIS, DUNE]);
+    assert_eq!(profile.favorites(ada).await.unwrap(), vec![HER]);
+}
