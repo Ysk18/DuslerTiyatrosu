@@ -160,11 +160,11 @@
 | FR-07.2 | T-07 | D-01, D-02, D-03 | The system shall let a user choose at most four favorite films from the film database (T-05), change their order and remove them. | Must | API tests: a fifth favorite is refused; the new order is kept after a reorder; a removed film disappears from the lobby |
 | FR-07.3 | T-07 | D-01, D-02, D-03 | The system shall let a user change their display name (1–50 characters) and bio (at most 300 characters). Both texts shall pass the content filter (FR-15.1) before they are stored. | Should | API tests: valid values are saved; a text that is too long is refused with the reason; a text blocked by the filter is not saved |
 | FR-07.4 | T-07 | D-01, D-02, D-03 | The system shall let a user upload a profile photo in JPEG, PNG or WebP format of at most 5 MB, store it, and replace or remove it. A profile without a photo shall show a default image. | Must | API tests: a valid photo is stored and shown; another file type or a larger file is refused; after removal the default image is shown. Client compression is checked by NFR-16 |
-| FR-07.5 | T-07 | D-01, D-02, D-03 | The system shall show a "Coming Soon" wall on the profile with the films on the user's watchlist (FR-08.6) that are not yet released in Turkey, ordered by their Turkish release date (T-06). | Should | With a seeded watchlist, the wall shows only unreleased films in date order, and a film leaves the wall after its release date |
+| FR-07.5 | T-07 | D-01, D-02, D-03 | The system shall show the user's watchlist (FR-08.6) on their profile, the most recently added film first. Visitors see it only as the owner's watchlist privacy level allows (FR-02.3, FR-02.4). | Should | With a seeded watchlist, the owner sees every film in order; the privacy table test of FR-07.8 also covers the watchlist |
 | FR-07.6 | T-07 | D-01, D-02, D-03 | The system shall show the films a user logged as watched (T-08) as poster shelves that can be sorted by watch date, rating or release year and filtered by the year watched. | Must | With a seeded diary, each watched film is on the shelves once, and every sort and filter gives the expected order |
 | FR-07.7 | T-07 | D-01, D-02, D-03 | The system shall let a user create custom lists with a title (1–100 characters) and an optional description, add and remove films, change their order and delete a list. | Must | API tests for create, add, remove, reorder and delete; adding the same film to a list twice is refused |
-| FR-07.8 | T-07 | D-01, D-02, D-03 | The system shall let a visitor open another user's cinema from a username, search, a review, a chat room or a match, and shall show its lobby, shelves, lists and "Coming Soon" wall only as the owner's privacy levels and blocks allow (FR-02.4, FR-02.6). | Must | Table test: for every privacy level and visitor (guest, user, match, blocked user) each profile section is shown or hidden as FR-02.4 requires; a hidden profile answers "not found" (FR-02.5) |
-| FR-07.9 | T-07 | D-01, D-02 | The web and mobile apps shall provide the cinema lobby, "Coming Soon" wall, shelves and custom list screens for the user's own cinema and for visited cinemas. The web app shall show the lobby and shelves with the themed animations of the design system. | Must | E2E tests on the web (360 px and desktop) and on Android and iOS: edit the favorites, create a list, visit another cinema |
+| FR-07.8 | T-07 | D-01, D-02, D-03 | The system shall let a visitor open another user's cinema from a username, search, a review, a chat room or a match, and shall show its lobby, shelves, lists and watchlist only as the owner's privacy levels and blocks allow (FR-02.4, FR-02.6). | Must | Table test: for every privacy level and visitor (guest, user, match, blocked user) each profile section is shown or hidden as FR-02.4 requires; a hidden profile answers "not found" (FR-02.5) |
+| FR-07.9 | T-07 | D-01, D-02 | The web and mobile apps shall provide the cinema lobby, shelves, custom list and watchlist screens for the user's own cinema and for visited cinemas. The web app shall show the lobby and shelves with the themed animations of the design system. | Must | E2E tests on the web (360 px and desktop) and on Android and iOS: edit the favorites, create a list, visit another cinema |
 
 
 #### 2.1.8 T-08 — Watch Diary & Reviews
@@ -178,7 +178,7 @@
 | FR-08.3 | T-08 | D-01, D-02, D-03 | The system shall let a user write a review of at most 5000 characters for a diary entry and mark it as containing spoilers. The review shall pass the content filter (FR-15.1) before it is stored. A spoiler review shall stay hidden until the reader chooses to show it. | Must | API tests: a review that is too long is refused; a review blocked by the filter is not saved. E2E test: a spoiler review stays hidden until "Show" is selected |
 | FR-08.4 | T-08 | D-01, D-02, D-03 | The system shall let a user edit and delete their own diary entries, ratings and reviews, and shall update the shelves (FR-07.6) and statistics (FR-08.8) after the change. | Must | API tests: the owner can edit and delete an entry; another user's request to do so answers "not found"; the shelves and statistics change after an edit or delete |
 | FR-08.5 | T-08 | D-01, D-02, D-03 | The system shall show a user's diary as a list of entries ordered by watch date (newest first) that can be filtered by year and month. Visitors see the diary only as the owner's diary privacy level allows (FR-02.3, FR-02.4). | Must | API test with a seeded diary: the order and filters give the expected entries; the privacy table test of FR-07.8 also covers the diary |
-| FR-08.6 | T-08 | D-01, D-02, D-03 | The system shall let a user add a film to their watchlist and remove it, and shall remove a film from the watchlist automatically when the user logs it as watched. | Must | API tests: add and remove; after the film is logged it is no longer on the watchlist |
+| FR-08.6 | T-08 | D-01, D-02, D-03 | The system shall let a user add a film to their watchlist and remove it, and shall remove a film from the watchlist automatically when the user logs it as watched. Other users see the watchlist on the profile only as the owner's watchlist privacy level allows (FR-07.5). | Must | API tests: add and remove; after the film is logged it is no longer on the watchlist |
 | FR-08.7 | T-08 | D-01, D-02, D-03 | The system shall show on each film page (T-05) the film's average Solaris rating and the reviews the viewer is allowed to see, newest first. Reviews of blocked users and removed reviews (FR-15.6) shall not be shown. | Should | With seeded reviews, the average matches the ratings, and private, blocked and removed reviews are missing from the list |
 | FR-08.8 | T-08 | D-01, D-03 | The system shall show a user their statistics for a chosen year: the number of films and hours watched, films per month, the rating distribution, and the most-watched genres and directors. | Should | Use-case test with a seeded diary: every figure matches the value calculated by hand |
 | FR-08.9 | T-08 | D-01, D-02 | The web app shall provide diary, log and review, watchlist and yearly statistics screens. The mobile app shall provide diary, log and review, and watchlist screens, and shall open the statistics page of the web app (the statistics screen is web only, WBS-8.3). | Must | E2E tests on the web and on Android and iOS: log a film with a rating and a review, edit it, add and remove a watchlist film; on the web, open the statistics |
@@ -499,7 +499,7 @@ Ada likes horror films and wants to know which ones are coming to cinemas in Tur
 **Persona:** P-04 — Deniz
 **Related requirements:** FR-07.1, FR-07.2, FR-07.4, FR-07.5, FR-07.6, FR-07.7, FR-07.8, FR-07.9
 
-Deniz has logged about forty films but their profile still shows an empty lobby, and a new film twin wants to see Deniz's taste. Deniz opens their own cinema on the web app, uploads a photo from the phone gallery and picks four favorite films for the lobby, dragging them into the right order. The system shows the posters on the lobby wall and the watched films on the shelves. Deniz creates a custom list called "Rainy Sunday films" and adds six films to it. Two films from Deniz's watchlist that are not released in Turkey yet appear on the "Coming Soon" wall. Then Deniz opens the cinema of the new match from the match list, sorts their shelves by rating and opens their lists; one section that the match keeps private is not shown. The scenario ends when Deniz adds a film from the match's list to their own watchlist.
+Deniz has logged about forty films but their profile still shows an empty lobby, and a new film twin wants to see Deniz's taste. Deniz opens their own cinema on the web app, uploads a photo from the phone gallery and picks four favorite films for the lobby, dragging them into the right order. The system shows the posters on the lobby wall and the watched films on the shelves. Deniz creates a custom list called "Rainy Sunday films" and adds six films to it. Deniz sets the watchlist to "matches only", so only Deniz's matches can see which films Deniz plans to watch. Then Deniz opens the cinema of the new match from the match list, sorts their shelves by rating and opens their lists; one section that the match keeps private is not shown. The scenario ends when Deniz adds a film from the match's list to their own watchlist.
 
 
 #### SC-08.1 — Logging the film of the night (T-08 Watch Diary & Reviews)
@@ -668,7 +668,7 @@ Each user-facing WBS activity of the Project Plan (Section 2) has at least one u
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
 | US-07.1 | SC-07.1 | WBS-7.1 | As a registered user, I want my favorites, shelves, lists and profile photo to be saved and shown to visitors only as my privacy settings allow, so that my cinema looks the same wherever it is opened and stays under my control. | FR-07.1–FR-07.8 |
-| US-07.2 | SC-07.1 | WBS-7.2 | As a registered user, I want to arrange my cinema lobby, "Coming Soon" wall, shelves and lists and visit other users' cinemas in the web app, so that I can show my taste and discover the taste of others. | FR-07.1, FR-07.2, FR-07.5, FR-07.6, FR-07.7, FR-07.8, FR-07.9 |
+| US-07.2 | SC-07.1 | WBS-7.2 | As a registered user, I want to arrange my cinema lobby, shelves, lists and watchlist and visit other users' cinemas in the web app, so that I can show my taste and discover the taste of others. | FR-07.1, FR-07.2, FR-07.5, FR-07.6, FR-07.7, FR-07.8, FR-07.9 |
 | US-07.3 | SC-07.1 | WBS-7.3 | As a registered user, I want to see and edit my lobby, shelves and lists and visit other cinemas in the mobile app, so that I can show my cinema to friends wherever I am. | FR-07.1, FR-07.2, FR-07.4, FR-07.6, FR-07.7, FR-07.8, FR-07.9 |
 
 ##### T-08 — Watch Diary & Reviews
@@ -1134,7 +1134,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-07 / FR-07.1–FR-07.9 / UC-07.1, UC-07.2
-**Diagram notes:** The owner builds their cinema (UC-07.1); editing the display name and bio, choosing favorites, uploading a photo and managing lists are optional steps of it. Any user, or a guest for a public profile, can visit another cinema (UC-07.2). Every visit always applies the owner's privacy levels and blocks from T-02, so that use case is included. The shelves and the "Coming Soon" wall are built automatically from the diary and the watchlist (T-08), so the owner does not fill them by hand. The file storage for profile photos is part of the system, so it is not shown as an actor.
+**Diagram notes:** The owner builds their cinema (UC-07.1); editing the display name and bio, choosing favorites, uploading a photo and managing lists are optional steps of it. Any user, or a guest for a public profile, can visit another cinema (UC-07.2). Every visit always applies the owner's privacy levels and blocks from T-02, so that use case is included. The shelves are built automatically from the diary, and the watchlist section shows the watchlist (T-08), so the owner does not fill them by hand. The file storage for profile photos is part of the system, so it is not shown as an actor.
 
 
 #### 3.3.9 Functionality-Specific Use Case Diagram — T-08 Watch Diary & Reviews
@@ -2262,7 +2262,7 @@ The profile shows the new display name and bio, the new photo, the favorites in 
 |---|---|
 | **Use case ID** | UC-07.2 |
 | **Use case name** | Visit another user's cinema |
-| **Goal / Purpose** | The visitor explores another user's taste through their lobby, shelves, lists and "Coming Soon" wall |
+| **Goal / Purpose** | The visitor explores another user's taste through their lobby, shelves, lists and watchlist |
 | **Actor(s)** | UT-02 — Registered user (visitor); UT-01 — Guest (public profiles only) |
 | **Related Project Plan task(s)** | T-07 (privacy rules from T-02) |
 | **Related functional requirement(s)** | FR-07.1, FR-07.5, FR-07.6, FR-07.8, FR-07.9, FR-02.4, FR-02.5, FR-02.6 |
@@ -2277,8 +2277,8 @@ The owner's account exists.
 3. **System:** Shows the lobby with the owner's photo, name, bio and favorite posters.
 4. **Actor:** Opens the shelves and sorts them by rating.
 5. **System:** Shows the watched films in the chosen order. Sections that the actor may not see are not shown.
-6. **Actor:** Opens a custom list or the "Coming Soon" wall.
-7. **System:** Shows the films of the list or the wall.
+6. **Actor:** Opens a custom list or the watchlist.
+7. **System:** Shows the films of the list or the watchlist.
 
 **Alternative flows:**
 

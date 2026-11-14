@@ -11,7 +11,7 @@
 | **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
 | **Submission date** | 2026-10-26 |
-| **Document version** | 1.1 (2026-11-18): T-01 and T-15 re-estimated, optional scope added, e-mail service added as a dependency and a risk, after the review of the Requirements Specification |
+| **Document version** | 1.1 (2026-11-18): T-01 and T-15 re-estimated, optional scope added, e-mail service added as a dependency and a risk, after the review of the Requirements Specification; the "Coming Soon" wall removed from the Cinema Profile (the watchlist is shown on the profile instead) |
 
 ---
 
@@ -23,7 +23,7 @@
 Film lovers log films on platforms like Letterboxd, but these platforms do not help them meet people with similar taste or watch films together. Solaris is a social film platform for film enthusiasts, students and friend groups. Every user's profile is their own small cinema. Users log and review films, are matched with people who share their taste, talk in chat rooms, and plan online Movie Nights and in-person Film Events together. Solaris is delivered as a web app (React) and a mobile app (Flutter) on a shared Rust backend.
 
 **In scope:**
-- Cinema Profile: lobby with favorite film posters, "Coming Soon" wall, shelves of watched films, custom lists, visiting other cinemas, profile photo upload
+- Cinema Profile: lobby with favorite film posters, shelves of watched films, custom lists, the watchlist, visiting other cinemas, profile photo upload
 - Taste Matching: similarity score, "find your film twin", shared favorites, "loved by them, not seen by you", mutual approval before messaging
 - Chat Rooms:
   - user-created public rooms (verified users only) and private rooms (invite code)
@@ -99,7 +99,7 @@ These features are specified in the Requirements Specification with the priority
 | T-04 | Admin Panel | User and role management, direct suspension, verification requests, platform statistics (web only) | D-01, D-03 |
 | T-05 | Film Database & Where to Watch | TMDB import and sync; film, director and actor pages; search and filters; platform icons that link to a search on the platform | D-01, D-02, D-03, D-04 |
 | T-06 | Upcoming Releases | "Coming Soon" page, Turkish release dates, release reminders for watchlist films | D-01, D-02, D-03, D-04 |
-| T-07 | Cinema Profile | Lobby, "Coming Soon" wall, shelves, custom lists, visiting other cinemas, profile photo upload | D-01, D-02, D-03 |
+| T-07 | Cinema Profile | Lobby, shelves, custom lists, the watchlist on the profile, visiting other cinemas, profile photo upload | D-01, D-02, D-03 |
 | T-08 | Watch Diary & Reviews | Logging, ratings, reviews, watchlist, yearly statistics | D-01, D-02, D-03 |
 | T-09 | Taste Matching | Similarity score, film twin, shared favorites, mutual approval | D-01, D-02, D-03 |
 | T-10 | Recommendations | Personalized, "also liked" and group recommendations | D-01, D-02, D-03 |
@@ -149,7 +149,7 @@ These features are specified in the Requirements Specification with the priority
 | WBS-6.2 | T-06 | Upcoming web | "Coming Soon" page with genre filter | S |
 | WBS-6.3 | T-06 | Upcoming mobile | "Coming Soon" screen in Flutter | S |
 | WBS-7.1 | T-07 | Profile backend | Favorites, shelves, lists, visiting other cinemas, photo upload to Supabase Storage | M |
-| WBS-7.2 | T-07 | Profile web | Cinema lobby, "Coming Soon" wall and shelves with animations | M |
+| WBS-7.2 | T-07 | Profile web | Cinema lobby, shelves and the watchlist, with animations | M |
 | WBS-7.3 | T-07 | Profile mobile | Lobby and shelves in Flutter | M |
 | WBS-8.1 | T-08 | Diary backend | Log, rating, review, watchlist and yearly statistics API | M |
 | WBS-8.2 | T-08 | Diary web | Diary, review, watchlist and statistics screens | M |
