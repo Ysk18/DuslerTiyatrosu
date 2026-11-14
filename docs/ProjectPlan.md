@@ -11,7 +11,7 @@
 | **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
 | **Submission date** | 2026-10-26 |
-| **Document version** | 1.1 (2026-11-18): T-01 and T-15 re-estimated, optional scope added, e-mail service added as a dependency and a risk, after the review of the Requirements Specification; the "Coming Soon" wall removed from the Cinema Profile (the watchlist is shown on the profile instead) |
+| **Document version** | 1.1 (2026-11-18): T-01 and T-15 re-estimated, optional scope added, e-mail service added as a dependency and a risk, after the review of the Requirements Specification; the "Coming Soon" wall removed from the Cinema Profile (the watchlist is shown on the profile instead, and its unreleased films are marked "Coming soon" with their release date). Here the Plan differs from the Charter (submitted on 2026-10-11), which lists the wall as a difference from Letterboxd: the general "Coming Soon" page (T-06) already lists every upcoming release, so the profile shows the films the user plans to see instead. The profile keeps its cinema identity through the lobby's poster wall and the shelves. |
 
 ---
 
@@ -74,7 +74,7 @@ These features are specified in the Requirements Specification with the priority
   - Web: React, Vite, TypeScript, Tailwind CSS, Motion
   - Mobile: Flutter
   - Data: TMDB API
-  - E-mail: an external e-mail service over SMTP sends the account e-mails (verification, password reset and security notices). Staging uses a project Gmail account until the project has a domain; production then uses Resend. Development and tests use a local mail catcher, so they do not depend on the service.
+  - E-mail: an external e-mail service over SMTP sends the account e-mails (verification, password reset and security notices). Staging uses a project Gmail account until the project has a domain; production then uses Resend. Development and tests use a local mail catcher, so they do not depend on the service (ADR 0014).
 - **Budget:** none. Only free tiers are used (Supabase, cloud VM, TMDB, e-mail service).
 - **AI tools:** Claude / Claude Code and ChatGPT are used for code, documentation and UI design. Their effect is included in the estimates.
 
@@ -406,6 +406,7 @@ Each member designs the UI/UX of their own features, builds their backend, web a
 - All members are part-time students.
 - In W1–W7, the average planned load per member is 0.88–1.08 FTE.
 - After the re-estimate of version 1.1, Emre and Ali Eren carry the extra T-01 and T-15 work themselves. From 2026-11-16 to the feature freeze, Emre's load is about 1.4 FTE (highest week 1.49 FTE, week 4) and Ali Eren's about 1.3 FTE (highest week 1.40 FTE, week 6). To spread Emre's load, WBS-4.2 starts on 2026-11-23, after WBS-3.1 is finished. The team accepts this load as a known risk (R-06); the other members stay at or below 1.10 FTE in every week.
+- Yavuz and Taha are the first backup for Emre's and Ali Eren's work (R-06). Their own planned load (Section 4.2 table) leaves room for this; backup work they take on is added to their load when the risk contingency is used.
 - In the buffer weeks, the planned load is about 0.1–0.2 FTE. The rest is kept free for bug fixes and slips.
 - Report deadline weeks add documentation work (WBS-18.x).
 - Ahmet Enes carries project management and integration testing on top of two features. Emre has the highest total load after the re-estimate.
@@ -493,7 +494,7 @@ flowchart LR
 **PERT notes (activity durations and dependencies):**  
 - Duration = effort ÷ allocation. For example, WBS-11.1 is 1.8 man-weeks at 0.69 FTE, which takes about 2.6 weeks.
 - Every web activity depends on the web app shell (WBS-16.3). Every mobile activity depends on the Flutter shell (WBS-16.4). All UI activities use the design system (WBS-16.5). Every feature's tests follow the test-first strategy (WBS-17.1) and run in CI (WBS-16.2). These edges are left out of the chart to keep it readable.
-- The users table is created at the start of WBS-1.1, and all features use it. WBS-2.1, WBS-3.1 and WBS-4.1 depend only on the early version of WBS-1.1 (users table and login endpoint), so the extra T-01 work of version 1.1 runs next to them and does not delay them.
+- The users table is created at the start of WBS-1.1, and all features use it. WBS-2.1, WBS-3.1 and WBS-4.1 depend only on the early version of WBS-1.1 (users table and login endpoint), so the extra T-01 work of version 1.1 runs next to them and does not delay them. Status on 2026-11-14: this early version is not on `develop` yet (planned for 2026-11-03), so WBS-2.1, WBS-3.1 and WBS-4.1 are waiting on it. Its new date is given by the owner of WBS-1.1 (Emre); if it moves past 2026-11-16, WBS-3.1 and WBS-4.2 move by the same time and the contingency of R-06 applies.
 - WBS-1.1 and WBS-15.1 have a second Gantt bar from 2026-11-16 for the work added by the re-estimate; WBS-1.2 has a second bar when the e-mail verification and reset endpoints are ready.
 - The setup activities deliver a first usable version before they are finished. Their successors depend on that version:
 
@@ -691,4 +692,4 @@ gantt
 | R-10 | All; mainly WBS-17.2, WBS-17.3, WBS-18.x | <ul><li>Report work is planned as activities.</li><li>Two buffer weeks before the codebase deadline.</li><li>Weekly critical-path check.</li><li>AI tools are used for routine work.</li></ul> | Ahmet Enes Çiğdem | The Product Owner decides which parts are reduced |
 | R-11 | All feature activities | <ul><li>Weekly comparison of planned and actual effort.</li><li>Two buffer weeks (about 9 man-weeks) are kept free.</li></ul> | Ahmet Enes Çiğdem | Use the buffer weeks; the Product Owner decides which parts are reduced |
 | R-12 | All feature activities, WBS-17.2, WBS-17.3 | <ul><li>Tests are part of the definition of done (WBS-17.1).</li><li>A pull request without tests written first is not merged.</li><li>The quality owner checks this in reviews.</li></ul> | Ahmet Enes Çiğdem | Bugs found in the final regression are fixed in the buffer weeks |
-| R-13 | WBS-1.1, WBS-16.2, WBS-16.7 | <ul><li>The e-mail service is set only by configuration (SMTP), so the provider can be changed without code changes.</li><li>Development and tests use a local mail catcher, not the real service.</li><li>Rate limits keep the number of mails low (FR-02.9).</li><li>The domain and its mail records are set up before the production deployment.</li></ul> | Emre Yazıcı | Switch to another SMTP provider; users request a new link; the demo uses seeded verified accounts |
+| R-13 | WBS-1.1, WBS-16.2, WBS-16.7 | <ul><li>The e-mail service is set only by configuration (SMTP), so the provider can be changed without code changes.</li><li>Development and tests use a local mail catcher, not the real service.</li><li>Rate limits keep the number of mails low (FR-02.9).</li><li>The domain and its mail records are set up before the production deployment.</li><li>The provider choice and its configuration follow ADR 0014.</li></ul> | Emre Yazıcı | Switch to another SMTP provider; users request a new link; the demo uses seeded verified accounts |
