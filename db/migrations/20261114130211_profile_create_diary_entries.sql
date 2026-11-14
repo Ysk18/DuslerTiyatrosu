@@ -2,12 +2,14 @@
 -- viewing, so the same film can be logged again ("rewatch"). The rating given in a log is kept
 -- with the entry; the user's current rating of the film is in profile.ratings.
 --
+-- film_id is ON DELETE RESTRICT (issue #49): catalog never deletes films, so an accidental
+-- delete fails instead of silently removing users' data.
 -- user_id gets its foreign key to identity.users in a later migration, once identity's tables
 -- are on develop (the same approach as recommender's tables).
 CREATE TABLE profile.diary_entries (
     id         uuid        PRIMARY KEY,
     user_id    uuid        NOT NULL,
-    film_id    bigint      NOT NULL REFERENCES catalog.films (id) ON DELETE CASCADE,
+    film_id    bigint      NOT NULL REFERENCES catalog.films (id) ON DELETE RESTRICT,
     watched_on date        NOT NULL,
     -- Half stars as in profile.ratings (1 = 0.5 stars … 10 = 5 stars); NULL: no rating in this log.
     half_stars smallint    CHECK (half_stars BETWEEN 1 AND 10),
