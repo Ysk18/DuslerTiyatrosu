@@ -6,7 +6,7 @@
 use kernel::UserId;
 use sqlx::{PgConnection, PgPool};
 
-use crate::relation::RequestState;
+use crate::domain::relation::RequestState;
 use crate::thresholds::DECLINED_REQUEST_RETRY_DAYS;
 
 pub(crate) mod model;

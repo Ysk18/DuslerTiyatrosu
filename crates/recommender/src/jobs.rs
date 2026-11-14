@@ -4,12 +4,16 @@
 //! - A new rating (`RatingLogged`) marks its user dirty and folds them in at once (D7): their
 //!   taste vector is recomputed against the current model, stored, and their own and everyone
 //!   else's twin lists change on the next request. Nothing else is recomputed.
-//! - The job is the safety net (the event bus can drop events) and the refit clock. It folds in
-//!   every marked user again and refits the model on all ratings when ratings changed since the
-//!   last fit and that fit is at least `REFIT_EVERY` old (D6, every hour). A refit is needed for
-//!   films the model has not seen yet and for the drift of fold-ins.
+//! - The job is the safety net and the refit clock. It folds in every marked user again (a
+//!   fold-in that failed) and refits the model on all ratings when ratings changed since the last
+//!   fit and that fit is at least `REFIT_EVERY` old (D6, every hour). A refit is needed for films
+//!   the model has not seen yet and for the drift of fold-ins.
+//! - When the event channel overflows, the dropped events' users are not known, so nobody is
+//!   marked: [`RecommenderService::note_events_missed`] makes the next run mark the model changed,
+//!   and the next due refit, which reads all ratings, picks the lost ratings up (fix B).
 //! - Users who rate during a refit are marked again and folded in on the new model right after it.
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use kernel::{AppError, DomainEvent, UserId};
@@ -35,18 +39,31 @@ impl RecommenderService {
         Ok(())
     }
 
+    /// Records that the event channel dropped events (fix B). Their users are unknown, so the
+    /// next run marks the model changed instead, and the next due refit (D6) reads every rating.
+    /// The flag is kept in memory, not in the store: the job runs one at a time, so a refit
+    /// running now cannot save a new model over it.
+    pub fn note_events_missed(&self) {
+        self.events_missed.store(true, Ordering::Release);
+    }
+
     /// Keeps the taste model current: fits the first model, refits when due (D6), and folds in
     /// every user marked since the last run. Returns the number of users whose taste vector was
     /// written (0 when nothing changed).
     ///
-    /// If the run fails, the marks are put back, so the next run tries again, and the model in
-    /// memory and in the store stays as it was.
+    /// If the run fails, the marks (and a missed-events note) are put back, so the next run tries
+    /// again, and the model in memory and in the store stays as it was.
     pub async fn recompute_twins(&self) -> Result<usize, AppError> {
         let dirty = store::take_dirty_users(&self.db).await?;
-        self.or_mark_again(&dirty, self.refresh(&dirty).await).await
+        let missed = self.events_missed.swap(false, Ordering::AcqRel);
+        let result = self.refresh(&dirty, missed).await;
+        if missed && result.is_err() {
+            self.note_events_missed();
+        }
+        self.or_mark_again(&dirty, result).await
     }
 
-    async fn refresh(&self, dirty: &[UserId]) -> Result<usize, AppError> {
+    async fn refresh(&self, dirty: &[UserId], events_missed: bool) -> Result<usize, AppError> {
         let version = if self.ensure_engine().await? {
             self.engine_version()
         } else {
@@ -56,7 +73,7 @@ impl RecommenderService {
             // No model yet: the first one is fitted on all ratings.
             None => true,
             Some(version) => {
-                if !dirty.is_empty() {
+                if !dirty.is_empty() || events_missed {
                     store::model::note_ratings_changed(&self.db, version).await?;
                 }
                 store::model::refit_due(&self.db, version, REFIT_EVERY).await?
@@ -298,6 +315,49 @@ mod tests {
         let expected = model.fold_in(user(4), &rate(true, 0.0)).unwrap();
         let (_, saved) = store::model::load_model(&db).await.unwrap().unwrap();
         assert!(saved.users.contains(&expected));
+    }
+
+    /// Risk 12, fix B: a rating whose event was dropped reaches the model at the next due refit,
+    /// even if nobody rates again.
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn a_rating_whose_event_was_dropped_is_in_the_next_due_refit(db: PgPool) {
+        let ratings = Live::new(four_users());
+        let service = service(&db, &ratings);
+        service.recompute_twins().await.unwrap();
+        let first = stored_version(&db).await.unwrap();
+        assert_eq!(twins(&service, 1).await[0].user, user(2));
+
+        // User 4 now rates exactly like user 1, but the RatingLogged event is dropped.
+        ratings.set(user(4), Some(rate(true, 0.0)));
+        fitted_hours_ago(&db, 2.0).await;
+        service.recompute_twins().await.unwrap();
+        assert_eq!(
+            stored_version(&db).await,
+            Some(first),
+            "without the note nothing shows the change"
+        );
+
+        // The event loop notes the overflow; the refit still waits for REFIT_EVERY.
+        fitted_hours_ago(&db, 0.0).await;
+        service.note_events_missed();
+        assert_eq!(service.recompute_twins().await.unwrap(), 0);
+        assert_eq!(stored_version(&db).await, Some(first), "fitted recently");
+        assert_eq!(twins(&service, 1).await[0].user, user(2));
+
+        fitted_hours_ago(&db, 2.0).await;
+        assert_eq!(service.recompute_twins().await.unwrap(), 4, "refit");
+        assert!(stored_version(&db).await.unwrap() > first);
+        assert_eq!(twins(&service, 1).await[0].user, user(4));
+    }
+
+    /// A failed run keeps the missed-events note for the next one.
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn a_failed_run_keeps_the_missed_events_note(db: PgPool) {
+        let service =
+            RecommenderService::new(db.clone(), EventBus::default(), Arc::new(Unavailable));
+        service.note_events_missed();
+        assert!(service.recompute_twins().await.is_err());
+        assert!(service.events_missed.load(Ordering::Acquire));
     }
 
     /// D6: a refit happens only when ratings changed and the last fit is an hour old.

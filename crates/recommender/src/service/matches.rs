@@ -15,7 +15,7 @@ use identity::RelationshipLookup;
 use kernel::{Actor, AppError, DomainEvent, UserId};
 
 use super::RecommenderService;
-use crate::relation::{Relation, relation};
+use crate::domain::relation::{Relation, relation};
 use crate::store;
 use crate::taste::Twin;
 

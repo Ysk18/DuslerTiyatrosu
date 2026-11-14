@@ -21,10 +21,11 @@ fn forward_events(state: &AppState) {
         loop {
             match events.recv().await {
                 Ok(event) => handle(&recommender, &event).await,
-                // A missed RatingLogged is not lost for long: every recompute rewrites all lists,
-                // so that user's list catches up at the next run any other rating triggers.
+                // Dropped events: the recommender cannot tell whose ratings they were, so it
+                // marks its model changed and the next due refit reads every rating.
                 Err(RecvError::Lagged(missed)) => {
                     tracing::warn!(missed, "event handler lagged; events were dropped");
+                    recommender.note_events_missed();
                 }
                 Err(RecvError::Closed) => break,
             }
@@ -38,7 +39,8 @@ async fn handle(recommender: &recommender::RecommenderService, event: &DomainEve
     }
 }
 
-/// Twin lists (FR-09.1), every `recommender::RECOMPUTE_EVERY`; the first run is at startup.
+/// The taste model behind the twin lists (FR-09.1), every `recommender::RECOMPUTE_EVERY`; the
+/// first run is at startup.
 fn recompute_twins(state: &AppState) {
     let recommender = state.recommender.clone();
     tokio::spawn(async move {
@@ -48,8 +50,10 @@ fn recompute_twins(state: &AppState) {
             ticks.tick().await;
             match recommender.recompute_twins().await {
                 Ok(0) => {}
-                Ok(lists) => tracing::info!(lists, "twin lists recomputed"),
-                Err(error) => tracing::error!(%error, "twin recompute failed; retrying next run"),
+                Ok(users) => tracing::info!(users, "taste model refreshed"),
+                Err(error) => {
+                    tracing::error!(%error, "taste model refresh failed; retrying next run")
+                }
             }
         }
     });
