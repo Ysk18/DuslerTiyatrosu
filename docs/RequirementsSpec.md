@@ -25,7 +25,7 @@
 
 **Structure of the document.**
 
-- **Section 2 — System Requirements:** the functional requirements of each feature task, each linked to its task and deliverables, with a priority (Must / Should / Could) and an acceptance condition (2.1), and the system-wide non-functional requirements (2.2).
+- **Section 2 — System Requirements:** the functional requirements of each feature task, each linked to its task and deliverables, with a priority (Must / Should / Could) and an acceptance condition (2.1); Could requirements are the optional scope of the Project Plan (Section 1.1), which is not estimated and is built only if time allows before the feature freeze, and the system-wide non-functional requirements (2.2).
 - **Section 3.1 — User Types:** the users and external systems that interact with Solaris.
 - **Section 3.2 — User Scenarios:** the personas, a short scenario for each feature, and the user stories linked to the Project Plan WBS activities. The technical tasks T-16 to T-18 have no user stories; the reason is given for each activity.
 - **Section 3.3 — Use Case Diagrams:** a whole-system diagram and one diagram for each feature.
@@ -59,7 +59,7 @@
 | FR-01.13 | T-01 | D-01, D-02, D-03 | The system shall let a logged-in user change their password after entering the current one. The user's other sessions shall end; the current session stays. | Should | API test: a wrong current password is refused; after the change the other sessions are ended and the current one still works. |
 | FR-01.14 | T-01 | D-01, D-02, D-03 | The system shall let a logged-in user change their username under the rules of FR-01.3. | Should | API test: a change to a free name works; a taken or reserved name is refused. |
 | FR-01.15 | T-01 | D-01, D-02, D-03 | The system shall let a logged-in user link a Google account in the settings and unlink it, provided the account still has a password. | Should | API tests: link; linking a Google account that is linked to another user (conflict); unlinking from an account without a password (refused). |
-| FR-01.16 | T-01 | D-01, D-03 | The system shall let a logged-in web user add passkeys in the settings and log in with a passkey. | Could | API tests of passkey registration and login with a software authenticator. This goes beyond the Project Plan scope and is built only if time allows; mobile passkeys need the production domain. |
+| FR-01.16 | T-01 | D-01, D-03 | The system shall let a logged-in web user add passkeys in the settings and log in with a passkey. | Could | API tests of passkey registration and login with a software authenticator. Optional scope of the Project Plan (Section 1.1), built only if time allows; mobile passkeys need the production domain. |
 | FR-01.17 | T-01 | D-01, D-02 | The web and mobile apps shall provide registration, login (including "Continue with Google"), e-mail verification, forgotten-password and password-reset screens connected to the API, and shall show the reason when an action fails (invalid input, e-mail not verified, account suspended, too many attempts). | Must | E2E tests of each flow on the web (Playwright) and on mobile (Flutter integration tests). |
 | FR-01.18 | T-01 | D-02 | The mobile app shall keep the user logged in between app starts and shall store its tokens only in the device's secure storage (iOS Keychain, Android Keystore). | Must | Flutter test: tokens are written only through the secure-storage plugin; after an app restart the session is restored without a new login. |
 
@@ -159,7 +159,7 @@
 | FR-07.1 | T-07 | D-01, D-02, D-03 | The system shall show each user's profile as a "cinema lobby" with their profile photo, display name, username, bio and the posters of their favorite films (at most four). | Must | E2E test on web and mobile: the lobby of a seeded profile shows the photo, name, bio and the favorite posters in the chosen order |
 | FR-07.2 | T-07 | D-01, D-02, D-03 | The system shall let a user choose at most four favorite films from the film database (T-05), change their order and remove them. | Must | API tests: a fifth favorite is refused; the new order is kept after a reorder; a removed film disappears from the lobby |
 | FR-07.3 | T-07 | D-01, D-02, D-03 | The system shall let a user change their display name (1–50 characters) and bio (at most 300 characters). Both texts shall pass the content filter (FR-15.1) before they are stored. | Should | API tests: valid values are saved; a text that is too long is refused with the reason; a text blocked by the filter is not saved |
-| FR-07.4 | T-07 | D-01, D-02, D-03 | The system shall let a user upload a profile photo in JPEG, PNG or WebP format of at most 5 MB, store it in Supabase Storage, and replace or remove it. A profile without a photo shall show a default image. | Must | API tests: a valid photo is stored and shown; another file type or a larger file is refused; after removal the default image is shown. Client compression is checked by NFR-16 |
+| FR-07.4 | T-07 | D-01, D-02, D-03 | The system shall let a user upload a profile photo in JPEG, PNG or WebP format of at most 5 MB, store it, and replace or remove it. A profile without a photo shall show a default image. | Must | API tests: a valid photo is stored and shown; another file type or a larger file is refused; after removal the default image is shown. Client compression is checked by NFR-16 |
 | FR-07.5 | T-07 | D-01, D-02, D-03 | The system shall show a "Coming Soon" wall on the profile with the films on the user's watchlist (FR-08.6) that are not yet released in Turkey, ordered by their Turkish release date (T-06). | Should | With a seeded watchlist, the wall shows only unreleased films in date order, and a film leaves the wall after its release date |
 | FR-07.6 | T-07 | D-01, D-02, D-03 | The system shall show the films a user logged as watched (T-08) as poster shelves that can be sorted by watch date, rating or release year and filtered by the year watched. | Must | With a seeded diary, each watched film is on the shelves once, and every sort and filter gives the expected order |
 | FR-07.7 | T-07 | D-01, D-02, D-03 | The system shall let a user create custom lists with a title (1–100 characters) and an optional description, add and remove films, change their order and delete a list. | Must | API tests for create, add, remove, reorder and delete; adding the same film to a list twice is refused |
@@ -245,7 +245,7 @@
 | FR-12.5 | T-12 | D-03 | The system shall not create notifications caused by a user whom the recipient has blocked or is blocked by, or by a suspended user (FR-02.6, FR-02.10). When the target of a notification is no longer visible to the recipient (deleted, removed by moderation, hidden by a block, or in a room the recipient has left), the notification is no longer shown, and its link answers "not found" (FR-02.5). | Must | Use-case tests: a match request and a private message from a blocked user create no notification; after the recipient leaves a room, the notifications of that room disappear from the list. |
 | FR-12.6 | T-12 | D-03 | The system shall create at most one notification per recipient for the same event, even when the event is processed more than once. | Must | Unit test: processing the same event twice creates one notification. |
 | FR-12.7 | T-12 | D-03 | New private messages from the same sender that arrive while the previous message notification from that sender is still unread shall be combined into that notification with a counter (for example "3 new messages from Deniz"). | Should | Unit test: three messages in a row from one sender create one notification with the counter 3; a message after the notification was read creates a new notification. |
-| FR-12.8 | T-12 | D-03 | The system shall delete notifications that are older than 90 days. | Could | Job test with a controlled clock: a 91-day-old notification is deleted and an 89-day-old notification is kept. |
+| FR-12.8 | T-12 | D-03 | The system shall delete notifications that are older than 90 days. | Could | Job test with a controlled clock: a 91-day-old notification is deleted and an 89-day-old notification is kept. Optional scope of the Project Plan (Section 1.1). |
 | FR-12.9 | T-12 | D-01, D-02 | The web and mobile apps shall provide a notification bell with the unread counter in the page header (web) and in the app bar (mobile), updated live, and a notification list screen. | Must | E2E tests on the web and on mobile: a new notification raises the counter without reloading the page; opening it shows its target and lowers the counter. |
 
 
@@ -1114,6 +1114,7 @@ flowchart LR
 
     subgraph System["Cinema Profile / system boundary"]
         UC1(["UC-07.1: Build my cinema profile"])
+        Bio(["Edit display name and bio"])
         Fav(["Choose favorite films"])
         Photo(["Upload a profile photo"])
         Lists(["Manage custom lists"])
@@ -1123,6 +1124,7 @@ flowchart LR
     end
 
     U --> UC1
+    Bio -.->|«extend»| UC1
     Fav -.->|«extend»| UC1
     Photo -.->|«extend»| UC1
     Lists -.->|«extend»| UC1
@@ -1132,7 +1134,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-07 / FR-07.1–FR-07.9 / UC-07.1, UC-07.2
-**Diagram notes:** The owner builds their cinema (UC-07.1); choosing favorites, uploading a photo and managing lists are optional steps of it. Any user, or a guest for a public profile, can visit another cinema (UC-07.2). Every visit always applies the owner's privacy levels and blocks from T-02, so that use case is included. The shelves and the "Coming Soon" wall are built automatically from the diary and the watchlist (T-08), so the owner does not fill them by hand. Supabase Storage is part of the system, so it is not shown as an actor.
+**Diagram notes:** The owner builds their cinema (UC-07.1); editing the display name and bio, choosing favorites, uploading a photo and managing lists are optional steps of it. Any user, or a guest for a public profile, can visit another cinema (UC-07.2). Every visit always applies the owner's privacy levels and blocks from T-02, so that use case is included. The shelves and the "Coming Soon" wall are built automatically from the diary and the watchlist (T-08), so the owner does not fill them by hand. The file storage for profile photos is part of the system, so it is not shown as an actor.
 
 
 #### 3.3.9 Functionality-Specific Use Case Diagram — T-08 Watch Diary & Reviews
@@ -2218,34 +2220,39 @@ The user is logged in and is not suspended.
 
 1. **Actor:** Opens their own cinema and selects "Edit lobby".
 2. **System:** Shows the current profile photo, display name, bio and the four favorite slots.
-3. **Actor:** Selects a new profile photo.
-4. **System:** Compresses the photo on the device (NFR-16), checks its type and size, stores it and shows it in the lobby.
-5. **Actor:** Searches for a film, puts it into a free favorite slot and drags the favorites into a new order.
-6. **System:** Saves the favorites in the chosen order and shows their posters on the lobby wall.
-7. **Actor:** Creates a custom list with a title and a description and adds films to it.
-8. **System:** Checks the texts with the content filter (FR-15.1), saves the list and shows it among the profile's lists.
-9. **System:** Shows the updated lobby with the shelves of watched films built from the diary.
+3. **Actor:** Changes the display name and the bio and saves them.
+4. **System:** Checks that the display name has 1–50 characters and the bio at most 300 characters, checks both texts with the content filter (FR-15.1), saves them and shows them in the lobby (FR-07.3).
+5. **Actor:** Selects a new profile photo.
+6. **System:** Compresses the photo on the device (NFR-16), checks its type and size, stores it and shows it in the lobby.
+7. **Actor:** Searches for a film, puts it into a free favorite slot and drags the favorites into a new order.
+8. **System:** Saves the favorites in the chosen order and shows their posters on the lobby wall.
+9. **Actor:** Creates a custom list with a title and a description and adds films to it.
+10. **System:** Checks the texts with the content filter (FR-15.1), saves the list and shows it among the profile's lists.
+11. **System:** Shows the updated lobby with the shelves of watched films built from the diary.
 
 **Alternative flows:**
 
-- **A1 — All four favorite slots are full (branches from step 5):**
+- **A1 — All four favorite slots are full (branches from step 7):**
   1. The system asks the actor which favorite the new film replaces.
-  2. The actor chooses one, and the flow returns to step 6.
-- **A2 — The actor removes the photo (branches from step 3):**
+  2. The actor chooses one, and the flow returns to step 8.
+- **A2 — The actor removes the photo (branches from step 5):**
   1. The actor selects "Remove photo".
-  2. The system deletes the stored photo and shows the default image. The flow continues at step 5.
-- **A3 — The diary is empty (branches from step 9):**
+  2. The system deletes the stored photo and shows the default image. The flow continues at step 7.
+- **A3 — The diary is empty (branches from step 11):**
   1. The actor has not logged any film yet.
   2. The system shows empty shelves with a link to log a film (UC-08.1). The flow ends.
+- **A4 — The actor keeps the name and bio (branches from step 3):**
+  1. The actor does not change the display name or the bio. The flow continues at step 5.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — Invalid photo (occurs at step 4):** The file is not JPEG, PNG or WebP, or it is larger than 5 MB. The system refuses it with the reason and keeps the previous photo.
-- **E2 — Text blocked by the content filter (occurs at step 8):** The system shows the reason and saves nothing. The actor can change the text and save again.
-- **E3 — Storage is unavailable (occurs at step 4):** The system shows an error and asks the actor to try again later. The previous photo is kept.
+- **E1 — Invalid photo (occurs at step 6):** The file is not JPEG, PNG or WebP, or it is larger than 5 MB. The system refuses it with the reason and keeps the previous photo.
+- **E2 — Text blocked by the content filter (occurs at step 4 or 10):** The system shows the reason and saves nothing. The actor can change the text and save again.
+- **E3 — Storage is unavailable (occurs at step 6):** The system shows an error and asks the actor to try again later. The previous photo is kept.
+- **E4 — Display name or bio too long or empty (occurs at step 4):** The display name is empty or longer than 50 characters, or the bio is longer than 300 characters. The system refuses the change with the reason and keeps the previous texts.
 
 **Post-condition(s):**
-The profile shows the new photo, the favorites in the chosen order and the new list, and visitors see them as the actor's privacy levels allow.
+The profile shows the new display name and bio, the new photo, the favorites in the chosen order and the new list, and visitors see them as the actor's privacy levels allow.
 
 #### UC-07.2 — Visit another user's cinema (T-07 Cinema Profile)
 
