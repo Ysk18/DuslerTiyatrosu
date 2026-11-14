@@ -16,6 +16,8 @@ pub enum ContentKind {
     User,
     /// A diary review (`profile`).
     Review,
+    /// A custom list's title and description (`profile`).
+    List,
     /// A room or private message (`chat`).
     Message,
     /// A room's name and description (`chat`).
@@ -27,9 +29,10 @@ pub enum ContentKind {
 }
 
 impl ContentKind {
-    pub const ALL: [ContentKind; 6] = [
+    pub const ALL: [ContentKind; 7] = [
         Self::User,
         Self::Review,
+        Self::List,
         Self::Message,
         Self::Room,
         Self::MovieNight,
@@ -41,6 +44,7 @@ impl ContentKind {
         match self {
             Self::User => "user",
             Self::Review => "review",
+            Self::List => "list",
             Self::Message => "message",
             Self::Room => "room",
             Self::MovieNight => "movie_night",
@@ -136,7 +140,8 @@ pub struct Filter {
 }
 
 impl Filter {
-    /// `words` are matched as whole words, ignoring case. A blocked domain also blocks its
+    /// `words` are matched as whole words, ignoring case. An entry is lower-cased like the text,
+    /// so `İstanbul` and `IŞIK` match `istanbul` and `ışık`. A blocked domain also blocks its
     /// subdomains.
     pub fn new<W, S, D, T>(words: W, blocked_domains: D) -> Self
     where
@@ -145,11 +150,21 @@ impl Filter {
         D: IntoIterator<Item = T>,
         T: AsRef<str>,
     {
+        let mut entries = HashMap::new();
+        for (word, action) in words {
+            for form in lower_case_forms(word.as_ref().trim()) {
+                if form.is_empty() {
+                    continue;
+                }
+                // Two entries with the same form: block wins over flag.
+                let entry = entries.entry(form).or_insert(action);
+                if action == WordAction::Block {
+                    *entry = WordAction::Block;
+                }
+            }
+        }
         Self {
-            words: words
-                .into_iter()
-                .map(|(word, action)| (word.as_ref().to_lowercase(), action))
-                .collect(),
+            words: entries,
             blocked_domains: blocked_domains
                 .into_iter()
                 .map(|domain| {
@@ -180,13 +195,22 @@ impl Filter {
             }
         };
 
+        let mut lookup = |form: &str| match self.words.get(form) {
+            Some(WordAction::Block) => add(Reason::BlockedWord),
+            Some(WordAction::Flag) => add(Reason::FlaggedWord),
+            None => {}
+        };
         for word in text.split(|c: char| !c.is_alphanumeric()) {
+            if word.is_empty() {
+                continue;
+            }
+            // Most words are already lower case: look them up without allocating (NFR-31).
+            if !word.chars().any(char::is_uppercase) {
+                lookup(word);
+                continue;
+            }
             for form in lower_case_forms(word) {
-                match self.words.get(&form) {
-                    Some(WordAction::Block) => add(Reason::BlockedWord),
-                    Some(WordAction::Flag) => add(Reason::FlaggedWord),
-                    None => {}
-                }
+                lookup(&form);
             }
         }
         for token in text.split_whitespace() {
@@ -210,33 +234,44 @@ impl Filter {
             return Err(Reason::InsecureLink);
         }
         let rest = url.strip_prefix("https://").ok_or(Reason::InsecureLink)?;
-        self.check_host(host(rest))
+        self.check_host(&host(rest))
     }
 
-    /// Checks one whitespace-separated piece of text if it is a link.
+    /// The link rule alone over a whole text, without the word lists. Used for report comments,
+    /// which may have to quote the words they report.
+    pub fn check_links(&self, text: &str) -> Result<(), Reason> {
+        text.split_whitespace()
+            .try_for_each(|token| self.check_token(token))
+    }
+
+    /// Checks every link in one whitespace-separated piece of text. A link may start anywhere in
+    /// it, as in `Trailer:https://…` or `[x](https://…)`.
     fn check_token(&self, token: &str) -> Result<(), Reason> {
-        let token = token
-            .trim_matches(|c: char| "()[]{}<>\"'`,.;:!?".contains(c))
-            .to_lowercase();
-        if let Some((scheme, rest)) = token.split_once("://") {
-            return match scheme {
-                "https" => self.check_host(host(rest)),
-                _ => Err(Reason::InsecureLink),
-            };
+        let token = token.to_lowercase();
+        for (at, _) in token.match_indices("://") {
+            let before = &token[..at];
+            let scheme_start = before
+                .char_indices()
+                .rfind(|&(_, c)| !(c.is_ascii_alphanumeric() || c == '+' || c == '-'))
+                .map_or(0, |(i, c)| i + c.len_utf8());
+            if &before[scheme_start..] != "https" {
+                return Err(Reason::InsecureLink);
+            }
+            self.check_host(&host(&token[at + 3..]))?;
         }
-        if ["javascript:", "data:", "vbscript:", "file:"]
-            .iter()
-            .any(|scheme| token.starts_with(scheme))
-        {
-            return Err(Reason::InsecureLink);
+        for scheme in UNSAFE_SCHEMES {
+            if starts_at_word(&token, scheme).next().is_some() {
+                return Err(Reason::InsecureLink);
+            }
         }
-        if token.starts_with("www.") {
-            return self.check_host(host(&token));
+        for at in starts_at_word(&token, "www.") {
+            self.check_host(&host(&token[at..]))?;
         }
         Ok(())
     }
 
     fn check_host(&self, host: &str) -> Result<(), Reason> {
+        let host = host.trim_end_matches('.');
         if host.is_empty() {
             return Err(Reason::InsecureLink);
         }
@@ -254,15 +289,64 @@ impl Filter {
     }
 }
 
-/// The host of a URL without its scheme: no path, query, user info or port.
-fn host(rest: &str) -> &str {
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+/// Schemes that run code or read local files. Refused wherever a word starts with them.
+const UNSAFE_SCHEMES: [&str; 4] = ["javascript:", "data:", "vbscript:", "file:"];
+
+/// Dots that browsers read as `.` in a host name (ideographic, fullwidth, halfwidth).
+const OTHER_DOTS: [char; 3] = ['\u{3002}', '\u{FF0E}', '\u{FF61}'];
+
+/// Byte offsets where `needle` starts a word in `token`: at the start, or after a character that
+/// is not a letter or digit. `metadata:` is not `data:`.
+fn starts_at_word<'a>(token: &'a str, needle: &'a str) -> impl Iterator<Item = usize> + 'a {
+    token.match_indices(needle).map(|(at, _)| at).filter(|&at| {
+        !token[..at]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric)
+    })
+}
+
+/// The host of a URL without its scheme, as a browser opens it: no path, query, user info or
+/// port. A backslash ends the host as `/` does, `%xx` is decoded, other dots become `.`, and
+/// characters that cannot be in a host (`)`, `,`, `"`) end it.
+fn host(rest: &str) -> String {
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
     let host_port = authority.rsplit('@').next().unwrap_or_default();
-    host_port
-        .split(':')
+    let raw: &str = host_port
+        .split(|c: char| {
+            !(c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | '%') || OTHER_DOTS.contains(&c))
+        })
         .next()
-        .unwrap_or_default()
+        .unwrap_or_default();
+    percent_decode(raw)
+        .replace(OTHER_DOTS, ".")
+        .to_lowercase()
         .trim_end_matches('.')
+        .to_owned()
+}
+
+/// Decodes `%xx` escapes; an invalid escape is kept as it is.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|pair| std::str::from_utf8(pair).ok())
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The lower-case forms of `word` that are compared with the lists: the Turkish one (`I` → `ı`,
@@ -272,15 +356,21 @@ fn lower_case_forms(word: &str) -> Vec<String> {
     if word.is_empty() {
         return Vec::new();
     }
-    let default: String = word.to_lowercase().replace('\u{307}', "");
-    let turkish: String = word
-        .chars()
-        .flat_map(|c| match c {
-            'I' => "ı".chars().collect::<Vec<_>>(),
-            'İ' => vec!['i'],
-            c => c.to_lowercase().collect(),
-        })
-        .collect();
+    let mut default = word.to_lowercase();
+    if default.contains('\u{307}') {
+        default = default.replace('\u{307}', "");
+    }
+    if !word.contains(['I', 'İ']) {
+        return vec![default];
+    }
+    let mut turkish = String::with_capacity(word.len());
+    for c in word.chars() {
+        match c {
+            'I' => turkish.push('ı'),
+            'İ' => turkish.push('i'),
+            c => turkish.extend(c.to_lowercase()),
+        }
+    }
     if turkish == default {
         vec![default]
     } else {
@@ -446,6 +536,7 @@ mod tests {
     fn a_link_inside_a_token_is_still_checked() {
         for (text, reason) in [
             ("see:http://site.example", Reason::InsecureLink),
+            ("şu://site.example", Reason::InsecureLink),
             ("[click](javascript:alert(1))", Reason::InsecureLink),
             ("look,data:text/html,hi", Reason::InsecureLink),
             ("[x](https://blocked.example)", Reason::BlockedDomain),

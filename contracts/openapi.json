@@ -44,7 +44,7 @@
       "ContentKind": {
         "type": "string",
         "description": "A kind of content that moderation can screen, queue and remove.",
-        "enum": ["user", "review", "message", "room", "movie_night", "film_event"]
+        "enum": ["user", "review", "list", "message", "room", "movie_night", "film_event"]
       },
       "ContentRef": {
         "type": "object",
