@@ -16,12 +16,16 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile` (planned tables: lobby_items, shelves, lists, list_items, diary_entries, ratings, reviews, watchlist, photos). Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `favorites` (at most four films per user, by position 1–4). Planned: lists, list_items, diary_entries, ratings, reviews, watchlist, photos. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes: `/api/profiles/*`, `/api/diary/*`, `/api/lists/*`, `/api/watchlist/*`
 - Jobs: none
 - Events: publishes `RatingLogged` (after commit)
 
-## Public API (planned)
+## Public API
+
+- `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
+
+Planned:
 
 - `DiaryService::log(actor, film, rating, review)`, watchlist add/remove
 - `ProfileService::lobby(viewer, owner)`, shelves and lists

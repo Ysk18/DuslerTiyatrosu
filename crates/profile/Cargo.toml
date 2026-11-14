@@ -16,3 +16,6 @@ tracing.workspace = true
 utoipa.workspace = true
 identity.workspace = true
 catalog.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

@@ -1225,6 +1225,7 @@ dependencies = [
  "sqlx",
  "tracing",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
