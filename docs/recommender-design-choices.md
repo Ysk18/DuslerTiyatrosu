@@ -26,18 +26,20 @@ changed.
 All in `crates/recommender/src/domain/thresholds.rs`. **All are provisional**: to be
 reconsidered once real diary data exists.
 
-| Name               | Value  | Meaning                                                                                                                             | Basis                                                          |
-| ------------------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `MIN_RATINGS`      | 10     | Fewest ratings to get, and appear in, a twin list                                                                                   | Measured (raised from 5, see below). Changeable decision       |
-| `TWIN_LIST_LEN`    | 20     | Longest twin list returned (FR-09.2)                                                                                                | Chosen, not measured                                           |
-| `HIGH_RATING`      | 4.0    | Lowest rating that counts as "rated highly" (FR-09.3 shared favorites)                                                              | Chosen, not measured                                           |
-| `SVD_K`            | 20     | SVD dimensions kept; engine uses `min(SVD_K, users, films)`                                                                         | Python prototype                                               |
-| `NEIGHBORS_L`      | 20     | Most similar films used to predict a rating                                                                                         | Lowest MAE in the Python prototype                             |
-| `FILM_BIAS_SHRINK` | 50     | A film's bias is its summed distance from the mean divided by `50 + raters`                                                         | Measured on MovieLens 100k (25–100 give the same within noise) |
-| `USER_BIAS_SHRINK` | 10     | A user's bias, divided by `10 + ratings`                                                                                            | Measured on MovieLens 100k (0–25 give the same)                |
-| `NEIGHBOR_SHRINK`  | 2      | Added to the summed similarity of a prediction's neighbor films                                                                     | Measured on MovieLens 100k                                     |
-| Job interval       | 15 min | How often the job runs (`recommender::RECOMPUTE_EVERY`): folds marked users in again (safety net) and checks whether a refit is due | Project plan                                                   |
-| `REFIT_EVERY`      | 1 h    | Shortest time between two refits, only when ratings changed (D6)                                                                    | Product owner, 2026-11-14                                      |
+| Name                          | Value   | Meaning                                                                                                                             | Basis                                                          |
+| ----------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `MIN_RATINGS`                 | 10      | Fewest ratings to get, and appear in, a twin list                                                                                   | Measured (raised from 5, see below). Changeable decision       |
+| `TWIN_LIST_LEN`               | 20      | Longest twin list returned (FR-09.2)                                                                                                | Chosen, not measured                                           |
+| `HIGH_RATING`                 | 4.0     | Lowest rating that counts as "rated highly" (FR-09.3 shared favorites)                                                              | Chosen, not measured                                           |
+| `SVD_K`                       | 20      | SVD dimensions kept; engine uses `min(SVD_K, users, films)`                                                                         | Python prototype                                               |
+| `NEIGHBORS_L`                 | 20      | Most similar films used to predict a rating                                                                                         | Lowest MAE in the Python prototype                             |
+| `FILM_BIAS_SHRINK`            | 50      | A film's bias is its summed distance from the mean divided by `50 + raters`                                                         | Measured on MovieLens 100k (25–100 give the same within noise) |
+| `USER_BIAS_SHRINK`            | 10      | A user's bias, divided by `10 + ratings`                                                                                            | Measured on MovieLens 100k (0–25 give the same)                |
+| `NEIGHBOR_SHRINK`             | 2       | Added to the summed similarity of a prediction's neighbor films                                                                     | Measured on MovieLens 100k                                     |
+| Job interval                  | 15 min  | How often the job runs (`recommender::RECOMPUTE_EVERY`): folds marked users in again (safety net) and checks whether a refit is due | Project plan                                                   |
+| `REFIT_EVERY`                 | 1 h     | Shortest time between two refits, only when ratings changed (D6)                                                                    | Product owner, 2026-11-14                                      |
+| `CONFIDENCE_SHRINK`           | 0 (off) | Twin score × `n / (n + shrink)`, `n` = the smaller rating count (D4)                                                                | Measured on MovieLens 100k: no gain (choice 45, question 11)   |
+| `DECLINED_REQUEST_RETRY_DAYS` | 30      | Days before a declined request can be sent again                                                                                    | Product owner, 2026-11-14 (choice 12)                          |
 
 ## Choices
 
@@ -205,6 +207,44 @@ Confidence weight of twin scores (part 4, D4; twins from `TwinIndex`):
 
 MAE and twin agreement barely move between these; one split of one data set cannot separate
 them. The values stay provisional until Solaris has its own ratings.
+
+### Compared with standard methods (measured 2026-11-14)
+
+Rating prediction, measured on the same machine with the same folds: MovieLens 100k, 5-fold
+cross-validation over all ratings (the protocol of Surprise's published benchmark). Our engine
+runs in `quality_check` section D. Surprise 1.1.5, with default parameters as in its own
+benchmark, runs in `examples/surprise_compare.py` on the folds that section D writes. Times are
+means per fold (80 000 ratings fitted, 20 000 predicted), one thread each.
+
+| Method                                           | RMSE      | MAE       | Fit (s)  | Predict 20 000 (s) |
+| ------------------------------------------------ | --------- | --------- | -------- | ------------------ |
+| Surprise SVD++                                   | **0.919** | **0.720** | 30.79    | 5.28               |
+| **Solaris engine** (baseline + SVD + item-based) | 0.926     | 0.727     | **0.11** | 0.18               |
+| Surprise k-NN Baseline                           | 0.929     | 0.732     | 1.50     | 7.15               |
+| Surprise SVD (Funk MF)                           | 0.936     | 0.738     | 1.93     | 0.37               |
+| Surprise BaselineOnly                            | 0.944     | 0.748     | 0.09     | **0.04**           |
+| Surprise Slope One                               | 0.945     | 0.743     | 1.22     | 3.21               |
+| Surprise NMF                                     | 0.965     | 0.759     | 3.89     | 0.32               |
+
+- Surprise's published table gives SVD 0.934 / 0.737 and SVD++ 0.919 / 0.721
+  ([scikit-surprise 1.1.3](https://pypi.org/project/scikit-surprise/1.1.3/)); our runs of them
+  agree, so the folds and the setup are right.
+- The engine is second, 0.007 RMSE behind SVD++, and fits 280 times faster. Part of the
+  speed difference is the language (Rust against Python/Cython), not the method.
+- Our shrink values were chosen on MovieLens 100k (part 1), while Surprise runs untuned. That
+  favours us slightly. Tuned factorization models reach RMSE about 0.88–0.90 on 100k in the
+  literature ([arXiv 2407.00097](https://arxiv.org/pdf/2407.00097),
+  [Rendle et al. 1905.01395](https://arxiv.org/pdf/1905.01395)).
+- With 20% of each user's ratings held out (section A) the engine gives MAE 0.726 and RMSE 0.919.
+  The protocol hardly changes it.
+- **Top-N** ("For you"): published numbers use implicit feedback and other data (EASE, Mult-VAE:
+  Recall@20 about 0.39 on ML-20M; [Steck 1905.03375](https://arxiv.org/pdf/1905.03375),
+  [VASP 2102.05774](https://arxiv.org/pdf/2102.05774)). Our explicit-rating protocol (precision@10
+  10.2%; most-rated films 13.4%) cannot be compared with them. EASE is the usual strong top-N
+  baseline; trying it under our protocol (T-10) would need the product owner's approval.
+- **Twins:** user similarity has no public benchmark (no standard data set and metric), so it
+  is compared only with other methods in section C: engine +0.216, exact SVD +0.217, plain
+  Pearson +0.179, random +0.147.
 
 ### Scale: synthetic data (`cargo run --release -p recommender --example scale_check`)
 

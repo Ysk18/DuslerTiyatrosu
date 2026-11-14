@@ -202,9 +202,9 @@ count, version)` that writes only when `version` is the current one.
 
 ### Part 7 — `--engine-docs`: record
 
-- [ ] `docs/recommender-design-choices.md`: new choices, the superseded ones (stored lists, the
+- [x] `docs/recommender-design-choices.md`: new choices, the superseded ones (stored lists, the
       proposed fixes A and B), final measurements, the remaining provisional values.
-- [ ] `crates/recommender/CLAUDE.md` (tables, job, public API) and
+- [x] `crates/recommender/CLAUDE.md` (tables, job, public API) and
       `docs/dev-log/` entry.
 
 ## Out of scope
