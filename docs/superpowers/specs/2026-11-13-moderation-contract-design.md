@@ -22,7 +22,7 @@ it now. The real queue, reports table, word lists and jobs follow in the moderat
 
 ```rust
 /// A kind of content that moderation can screen, queue and remove (FR-02.8).
-pub enum ContentKind { User, Review, Message, Room, MovieNight, FilmEvent }
+pub enum ContentKind { User, Review, List, Message, Room, MovieNight, FilmEvent }
 
 /// One piece of content. `id` is the owning area's own id.
 pub struct ContentRef { pub kind: ContentKind, pub id: Uuid }
@@ -32,6 +32,7 @@ pub struct ContentRef { pub kind: ContentKind, pub id: Uuid }
 | ------------ | -------------- | ------------ | ------------------------------------------ |
 | `User`       | `UserId`       | `profile`    | the account: display name, bio, photo      |
 | `Review`     | review id      | `profile`    | a diary review                             |
+| `List`       | list id        | `profile`    | a custom list's title and description      |
 | `Message`    | `MessageId`    | `chat`       | room and private messages                  |
 | `Room`       | `RoomId`       | `chat`       | room name and description                  |
 | `MovieNight` | `MovieNightId` | `screenings` | Movie Night texts                          |
@@ -77,12 +78,16 @@ call. A flag, or a text that contains a link (section 6), makes one insert.
 - Each word list entry has an action, `block` or `flag`, and the lists cover Turkish and
   English. Matching ignores case and works on whole words. An upper-case word can be Turkish or
   English, so both lower-case forms are tried (`I` → `ı` and `I` → `i`, `İ` → `i`). A
-  lower-case `ı` and `i` stay different, so `kır` does not match `kir`.
+  lower-case `ı` and `i` stay different, so `kır` does not match `kir`. List entries are
+  lower-cased the same way, so an entry written `IŞIK` matches `ışık`.
 - The same author sending the same text repeatedly in a short time is spam. The exact limits
   are set and tested in the backend.
 - Links: any `scheme://`, `javascript:`, `data:`, `vbscript:`, `file:` or `www.` in the text
-  is checked. Only `https` is allowed. A blocked domain or one
-  of its subdomains blocks the text.
+  is checked, also inside a word-joined token such as `Trailer:https://…` or Markdown
+  `[x](https://…)`. A scheme or `www.` counts only where a word starts, so `metadata:` is not a
+  link. Only `https` is allowed. A blocked domain or one of its subdomains blocks the text.
+- The host is compared as a browser opens it: user info and port are dropped, a backslash ends
+  the host as `/` does, `%xx` escapes are decoded and the dots `。` `．` `｡` count as `.`.
 - Flag-only mode turns every block into a flag.
 
 **Why `Validation` and no new error code.** A blocked text is a validation failure of the input:
@@ -105,7 +110,7 @@ pub trait TextScreen: Send + Sync {
     async fn screen(&self, author: UserId, target: ProfileText, text: &str) -> Result<(), AppError>;
 }
 
-pub enum ProfileText { Profile(UserId), Review(Uuid) }
+pub enum ProfileText { Profile(UserId), Review(Uuid), List(Uuid) }
 ```
 
 The adapter (`services/api/src/adapters.rs`) maps `ProfileText` to a `ContentRef` and forwards
@@ -148,12 +153,16 @@ pub struct ContentSnapshot { pub author: UserId, pub text: String }
 | ------------------------- | ------------------------------------------------------------------------ |
 | `Message`, `Room`         | `chat`                                                                   |
 | `MovieNight`, `FilmEvent` | `screenings`                                                             |
-| `User`, `Review`          | `services/api` adapter over `ProfileService` (same-layer rule, as in K1) |
+| `User`, `Review`, `List`  | `services/api` adapter over `ProfileService` (same-layer rule, as in K1) |
 
 For `ContentKind::User`, `remove` clears the profile fields (display name, bio, photo). It does
 not hide the account: only identity's suspension hides an account (FR-02.10, `AccessPolicy`).
 Moderation keeps no suspension state of its own; it asks identity's service to suspend (that API
-comes with identity's authorization work).
+comes with identity's authorization work). The three fields are cleared together on purpose: a
+report or flag on `User` is about the profile as a whole (FR-02.8 "report a user"), the moderator
+decides from the stored snapshot of all three, and the user can set a new name, bio and photo at
+once, which pass the filter again. A custom list is its own kind (`List`), so removing a list
+does not touch the profile.
 
 `services/api/src/state.rs` registers them after the services are built:
 `moderation.set_source(ContentKind::Message, Arc::new(chat.clone()))`. Moderation is built before
@@ -200,7 +209,8 @@ impl ModerationService {
     ///
     /// - `NotFound`: the target does not exist or `reporter` cannot see it (asked through
     ///   `ContentSource::snapshot`, so a blocked or private item cannot be probed).
-    /// - `Validation`: reporting one's own content, or a comment longer than 500 characters.
+    /// - `Validation`: reporting one's own content, a comment longer than 500 characters, or a
+    ///   comment with a link that breaks the link rule.
     /// - Reporting the same target twice is `Ok` and counts once.
     pub async fn report(&self, reporter: &Actor, input: NewReport) -> Result<(), AppError>;
 }
@@ -219,6 +229,10 @@ is on `develop`):**
 | Route               | Auth   | Body        | Success | Errors                              |
 | ------------------- | ------ | ----------- | ------- | ----------------------------------- |
 | `POST /api/reports` | Bearer | `NewReport` | `204`   | `401`, `404` (target), `422`, `429` |
+
+**The comment** passes the link rule only (`Filter::check_links`), not the word lists: a report
+about hate speech often has to quote the word it reports. Staff see the comment as plain text,
+with no clickable links.
 
 The reported user never sees who reported them. Only the staff queue shows reporters. The
 reporter later sees "reviewed" and nothing else (FR-15.8, backend).
@@ -243,7 +257,7 @@ graph does not change. `screenings/CLAUDE.md` and `moderation/CLAUDE.md` list it
     the database. The link rule already applies, so `http://` gives callers a blocked text to
     test with.
 - `kernel`: `DomainEvent::ContentRemoved`.
-- `profile`: `TextScreen`, `ProfileText`. `ProfileService::new` is unchanged until profile's
+- `profile`: `TextScreen`, `ProfileText` (`Profile`, `Review`, `List`). `ProfileService::new` is unchanged until profile's
   backend uses the trait.
 - `screenings/Cargo.toml`: the `moderation` dependency (K2).
 - `services/api`: the `TextScreen` adapter. The `ContentSource` registrations come with each

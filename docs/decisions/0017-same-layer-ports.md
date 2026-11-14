@@ -19,7 +19,7 @@ remove profile texts and reviews when they are reported or removed (FR-02.8, FR-
 ## Decision
 
 1. **The crate that needs the answer declares a port**: a trait in its own crate, in its own
-   words. Example: `profile::TextScreen` with `ProfileText::{Profile, Review}`.
+   words. Example: `profile::TextScreen` with `ProfileText::{Profile, Review, List}`.
 2. **The adapter lives in `services/api/src/adapters.rs`.** It implements the port with the
    other crate's public service. An adapter only maps types and forwards the call. It has no
    rules, no SQL and no state of its own. Every rule stays in the crates.
@@ -34,10 +34,10 @@ remove profile texts and reviews when they are reported or removed (FR-02.8, FR-
 
 Ports in use or planned:
 
-| Port                                                 | Declared in  | Adapter                                                 | Status            |
-| ---------------------------------------------------- | ------------ | ------------------------------------------------------- | ----------------- |
-| `TextScreen`                                         | `profile`    | `ModerationTextScreen` over `ModerationService`         | in force (PR #40) |
-| `ContentSource` for `ContentKind::User` and `Review` | `moderation` | adapter over `ProfileService` (moderation contract, §5) | planned (profile) |
+| Port                                                         | Declared in  | Adapter                                                 | Status                                                                |
+| ------------------------------------------------------------ | ------------ | ------------------------------------------------------- | --------------------------------------------------------------------- |
+| `TextScreen`                                                 | `profile`    | `ModerationTextScreen` over `ModerationService`         | declared and tested (PR #40); used by `ProfileService` in WBS-7.1/8.1 |
+| `ContentSource` for `ContentKind::User`, `Review` and `List` | `moderation` | adapter over `ProfileService` (moderation contract, §5) | planned (profile)                                                     |
 
 ## Consequences
 

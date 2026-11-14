@@ -35,6 +35,10 @@ impl TextScreen for ModerationTextScreen {
                 kind: ContentKind::Review,
                 id,
             },
+            ProfileText::List(id) => ContentRef {
+                kind: ContentKind::List,
+                id,
+            },
         };
         self.moderation.screen(author, target, text).await
     }

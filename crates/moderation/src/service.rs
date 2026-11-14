@@ -92,7 +92,9 @@ impl ModerationService {
     /// `reporter` reports `input.target` (FR-02.8). The report joins the target's queue item.
     ///
     /// - `NotFound`: the target does not exist or `reporter` cannot see it.
-    /// - `Validation`: reporting one's own content, or a comment over 500 characters.
+    /// - `Validation`: reporting one's own content, a comment over 500 characters, or a comment
+    ///   with a link that breaks the link rule (FR-15.3). Words in a comment are not filtered,
+    ///   because a report often has to quote them; staff see the comment as plain text.
     /// - Reporting the same target twice is `Ok` and counts once.
     pub async fn report(&self, reporter: &Actor, input: NewReport) -> Result<(), AppError> {
         let comment_len = input.comment.as_deref().map_or(0, |c| c.chars().count());
@@ -100,6 +102,10 @@ impl ModerationService {
             return Err(AppError::Validation(format!(
                 "The comment can be at most {REPORT_COMMENT_MAX} characters."
             )));
+        }
+        if let Some(comment) = input.comment.as_deref() {
+            self.with_filter(|filter| filter.check_links(comment))
+                .map_err(blocked)?;
         }
 
         let snapshot = self

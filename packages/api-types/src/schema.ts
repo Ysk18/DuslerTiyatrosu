@@ -29,7 +29,7 @@ export interface components {
      * @description A kind of content that moderation can screen, queue and remove.
      * @enum {string}
      */
-    ContentKind: 'user' | 'review' | 'message' | 'room' | 'movie_night' | 'film_event';
+    ContentKind: 'user' | 'review' | 'list' | 'message' | 'room' | 'movie_night' | 'film_event';
     /** @description One piece of content. `id` is the owning area's own id (a `UserId` for `User`). */
     ContentRef: {
       /** Format: uuid */

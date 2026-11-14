@@ -145,6 +145,20 @@ async fn a_report_comment_is_at_most_500_characters(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_report_comment_follows_the_link_rule(db: PgPool) {
+    let (moderation, id) = with_message(db, UserId(Uuid::now_v7()));
+
+    let mut quoted = report(message(id));
+    quoted.comment = Some("they keep posting https://spam.example".into());
+    assert!(moderation.report(&user(), quoted).await.is_ok());
+
+    let mut unsafe_link = report(message(id));
+    unsafe_link.comment = Some("details at http://site.example".into());
+    let result = moderation.report(&user(), unsafe_link).await;
+    assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn a_kind_without_a_source_is_an_internal_error(db: PgPool) {
     let moderation = ModerationService::new(db);
     let target = ContentRef {
