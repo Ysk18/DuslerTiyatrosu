@@ -1,0 +1,12 @@
+-- Favorite films of the cinema lobby (T-07 Cinema Profile, FR-07.1, FR-07.2; WBS-7.1). At most
+-- four films from the catalogue, in the order the user chose (position 1 is shown first).
+--
+-- user_id gets its foreign key to identity.users in a later migration, once identity's tables
+-- are on develop (the same approach as recommender's tables).
+CREATE TABLE profile.favorites (
+    user_id  uuid     NOT NULL,
+    position smallint NOT NULL CHECK (position BETWEEN 1 AND 4),
+    film_id  bigint   NOT NULL REFERENCES catalog.films (id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, position),
+    UNIQUE (user_id, film_id)
+);
