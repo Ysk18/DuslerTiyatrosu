@@ -10,7 +10,8 @@ admin and moderation screens (web only).
 ## Commands
 
 `yarn dev` (from the repo root, API + web on http://localhost:8080), `yarn lint`,
-`yarn typecheck`, `yarn workspace @solaris/web build`.
+`yarn typecheck`, `yarn workspace @solaris/web test` (unit tests; `test:watch` while coding),
+`yarn workspace @solaris/web build`.
 
 ## Rules
 
@@ -32,3 +33,6 @@ admin and moderation screens (web only).
 - Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR).
 - Everything in the bundle is public: `VITE_*` variables are not secrets.
 - Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
+- Unit tests (ADR 0018): Vitest + Testing Library, in `<name>.test.ts(x)` next to the code, written
+  before the code. Never call a real server: stub `fetch` and browser APIs with `vi.stubGlobal`
+  (reset after each test). Full user flows against the running app are Playwright's (E2E).
