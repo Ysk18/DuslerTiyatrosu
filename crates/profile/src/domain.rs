@@ -33,6 +33,43 @@ pub fn stars_from_half(half_stars: i16) -> f32 {
     f32::from(half_stars) / 2.0
 }
 
+/// A watch date must be written as `YYYY-MM-DD`. Whether the day exists (`2026-02-30`) and
+/// whether it is in the future are checked by the database, which knows the calendar and today.
+pub fn check_date_format(date: &str) -> Result<(), AppError> {
+    let bytes = date.as_bytes();
+    let well_formed = bytes.len() == 10
+        && bytes.iter().enumerate().all(|(i, byte)| match i {
+            4 | 7 => *byte == b'-',
+            _ => byte.is_ascii_digit(),
+        });
+    if well_formed {
+        Ok(())
+    } else {
+        Err(invalid_date())
+    }
+}
+
+pub fn invalid_date() -> AppError {
+    AppError::Validation("The watch date must be a real day written as YYYY-MM-DD.".to_owned())
+}
+
+pub fn future_date() -> AppError {
+    AppError::Validation("The watch date cannot be in the future.".to_owned())
+}
+
+/// A diary filter: a month (1–12) only together with a year (FR-08.5).
+pub fn check_period(year: Option<i32>, month: Option<u32>) -> Result<(), AppError> {
+    match (year, month) {
+        (None, Some(_)) => Err(AppError::Validation(
+            "Choose a year to filter by month.".to_owned(),
+        )),
+        (_, Some(month)) if !(1..=12).contains(&month) => Err(AppError::Validation(
+            "The month must be from 1 to 12.".to_owned(),
+        )),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +105,41 @@ mod tests {
             assert!(
                 matches!(Stars::new(stars), Err(AppError::Validation(_))),
                 "{stars} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn a_watch_date_is_written_as_year_month_day() {
+        assert!(check_date_format("2026-11-01").is_ok());
+        for date in [
+            "",
+            "2026-1-01",
+            "01.11.2026",
+            "2026/11/01",
+            "2026-11-01T20:00",
+            "2026-1a-01",
+        ] {
+            assert!(
+                matches!(check_date_format(date), Err(AppError::Validation(_))),
+                "{date:?} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn a_month_filter_needs_a_year_and_a_month_from_1_to_12() {
+        assert!(check_period(None, None).is_ok());
+        assert!(check_period(Some(2026), None).is_ok());
+        assert!(check_period(Some(2026), Some(12)).is_ok());
+        for (year, month) in [
+            (None, Some(11)),
+            (Some(2026), Some(0)),
+            (Some(2026), Some(13)),
+        ] {
+            assert!(
+                matches!(check_period(year, month), Err(AppError::Validation(_))),
+                "{year:?} {month:?} must be refused"
             );
         }
     }
