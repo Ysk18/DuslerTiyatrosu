@@ -47,7 +47,12 @@ test('a page that crashes shows the error page instead of a blank screen', async
   }
   const [root] = appRoutes;
   const routes: RouteObject[] = [
-    { ...root, children: [...(root.children ?? []), { path: 'broken', element: <Broken /> }] },
+    {
+      path: root.path,
+      element: root.element,
+      errorElement: root.errorElement,
+      children: [...(root.children ?? []), { path: 'broken', element: <Broken /> }],
+    },
   ];
 
   renderAt('/broken', routes);
