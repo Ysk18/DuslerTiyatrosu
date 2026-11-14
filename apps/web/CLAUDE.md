@@ -22,6 +22,10 @@ admin and moderation screens (web only).
   origin, so no CORS and no hard-coded hosts.
 - Organise code by feature, mirroring the crates and their owners:
   `src/features/<area>/` (`chat`, `profile`, `screenings`, …); shared UI in `src/design/`.
+- Pages (React Router 8, data mode): every route is in `src/app/router.tsx` inside the shared
+  `Layout`; an area exports its routes from `src/features/<area>/routes.tsx` and adds them to
+  `featureRoutes` (`src/features/README.md`). `RouterProvider` comes from `react-router/dom`,
+  everything else from `react-router`.
 - Handle the API error shape `{"error": {"code", "message"}}` in one place in the API client.
 - Auth (ADR 0013): keep the access token **in memory only** (never `localStorage`) and send it as
   `Authorization: Bearer`. The refresh token is an `HttpOnly` cookie: call
