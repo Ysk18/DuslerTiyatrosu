@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use identity::RelationshipLookup;
 use kernel::{Actor, AppError, DomainEvent, EventBus, Role, UserId};
-use recommender::relation::Relation;
-use recommender::{MatchRequestOutcome, Ratings, RecommenderService};
+use recommender::{MatchRequestOutcome, Ratings, RecommenderService, Relation};
 use sqlx::PgPool;
 use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;

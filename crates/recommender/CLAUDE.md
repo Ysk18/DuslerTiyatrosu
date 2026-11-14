@@ -19,12 +19,13 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `match_requests`, `matches`, `dirty_users`; planned: `suggestions` (T-10). Migrations: `db/migrations/*_recommender_*.sql`. Foreign keys to `identity.users` follow in a later migration, once identity's tables are on `develop`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): every 15 minutes; fits the first model, folds marked users in again (safety net) and refits on all ratings at most every `REFIT_EVERY` (1 h), only when ratings changed. The model and the twin index live in the service's memory (`src/service/engine.rs`); twin lists are computed per request
-- Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once), `UserBlocked` (hides the match)
+- Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating), `UserBlocked` (hides the match)
 
 ## Public API
 
 - The engine (`baseline`, `matrix`, `sparse`, `rsvd`, `similarity`, `taste`, `twin_index`,
-  `favorites`, `evaluation`, `thresholds`): pure. `taste::Tuning` carries the tuning values of one
+  `favorites`, `evaluation`, `thresholds`): pure, and `#[doc(hidden)]`: public only for this
+  crate's `examples/` and `tests/`; other crates use the service. `taste::Tuning` carries the tuning values of one
   model; `TasteModel::fold_in` gives a changed or new user's taste vector without a refit;
   `TasteModel::to_saved` gives the stored form (`SavedModel`), and `FilmSpace::from_saved` folds
   users in from it after a restart;
@@ -38,9 +39,10 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
   `decline(actor, requester)`, `withdraw_request(actor, target)`, `relations(actor, users)`
-  (what each listed user's button shows, `relation::Relation`), `matches(actor)`,
+  (what each listed user's button shows, `Relation`), `matches(actor)`,
   `are_matched(a, b)`.
-- Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `RECOMPUTE_EVERY`.
+- Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `note_events_missed()` (the event
+  channel dropped events), `RECOMPUTE_EVERY`.
 - `RatingsSource` has `all_ratings()` (for a refit) and `ratings_of(users)` (for a fold-in; it
   must not read everyone's ratings).
 - Implements `identity::RelationshipLookup`; wiring it into identity in `services/api/src/state.rs`

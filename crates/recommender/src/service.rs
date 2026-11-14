@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
@@ -53,6 +54,8 @@ pub struct RecommenderService {
     /// The current taste model and twin index; `None` until loaded or fitted. Never held across
     /// an `.await`.
     pub(crate) engine: Arc<RwLock<Option<Engine>>>,
+    /// Set when the event channel dropped events (fix B); the next job run takes it.
+    pub(crate) events_missed: Arc<AtomicBool>,
 }
 
 impl RecommenderService {
@@ -62,6 +65,7 @@ impl RecommenderService {
             events,
             ratings,
             engine: Arc::default(),
+            events_missed: Arc::default(),
         }
     }
 }
