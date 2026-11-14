@@ -4,19 +4,6 @@
 -- are added by a later migration once identity's tables are on develop; until then nothing
 -- checks that a user exists.
 
--- Each user's precomputed "Find your film twin" list (FR-09.1, FR-09.2). Written by the
--- recompute job, read by requests, so a list answers without running the engine.
-CREATE TABLE recommender.similarities (
-    user_id     uuid        NOT NULL,
-    twin_id     uuid        NOT NULL,
-    score       real        NOT NULL CHECK (score BETWEEN -1 AND 1),
-    computed_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (user_id, twin_id),
-    CHECK (user_id <> twin_id)
-);
-
-CREATE INDEX similarities_user_score_idx ON recommender.similarities (user_id, score DESC);
-
 -- Match requests (FR-09.4). A pending request has declined_at NULL. Approving deletes the
 -- request and creates the match; a declined request is kept so it is not shown again.
 CREATE TABLE recommender.match_requests (
@@ -43,8 +30,9 @@ CREATE TABLE recommender.matches (
 
 CREATE INDEX matches_user_b_idx ON recommender.matches (user_b);
 
--- Users whose ratings changed since the last recompute (RatingLogged). The job takes and
--- deletes the rows when it starts, so a rating logged during a run is picked up by the next one.
+-- Users whose ratings changed (RatingLogged) and are not yet folded in by the job. The job takes
+-- and deletes the rows; a rating logged during a run marks its user again and is folded in by the
+-- same run after a refit, or by the next run.
 CREATE TABLE recommender.dirty_users (
     user_id   uuid        PRIMARY KEY,
     marked_at timestamptz NOT NULL DEFAULT now()
@@ -60,7 +48,10 @@ CREATE TABLE recommender.models (
     user_bias_shrink double precision   NOT NULL,
     -- S_k, largest first; its length is k.
     singular_values  double precision[] NOT NULL,
-    ratings_at_fit   bigint             NOT NULL CHECK (ratings_at_fit >= 0)
+    ratings_at_fit   bigint             NOT NULL CHECK (ratings_at_fit >= 0),
+    -- Set by the job when ratings changed after the fit; a refit is due only then (and at most
+    -- every hour, REFIT_EVERY).
+    changed_since_fit boolean           NOT NULL DEFAULT false
 );
 
 -- Each film the model knows: its bias and its column of V_k^T (k values). film_id is a

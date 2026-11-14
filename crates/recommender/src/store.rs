@@ -7,47 +7,9 @@ use kernel::UserId;
 use sqlx::{PgConnection, PgPool};
 
 use crate::relation::RequestState;
-use crate::taste::Twin;
 use crate::thresholds::DECLINED_REQUEST_RETRY_DAYS;
 
-// Used by the job and the service from plan part 6 on; until then only by the tests.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod model;
-
-/// Replaces the stored twin list of `user` with `twins`, in one transaction.
-pub(crate) async fn replace_twins(db: &PgPool, user: UserId, twins: &[Twin]) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
-    sqlx::query("DELETE FROM recommender.similarities WHERE user_id = $1")
-        .bind(user)
-        .execute(&mut *tx)
-        .await?;
-    for twin in twins {
-        sqlx::query(
-            "INSERT INTO recommender.similarities (user_id, twin_id, score) VALUES ($1, $2, $3)",
-        )
-        .bind(user)
-        .bind(twin.user)
-        .bind(twin.score)
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await
-}
-
-/// Stored twin list of `user`, best match first (ties by id, as the engine orders them).
-pub(crate) async fn twins(db: &PgPool, user: UserId) -> sqlx::Result<Vec<Twin>> {
-    let rows: Vec<(UserId, f32)> = sqlx::query_as(
-        "SELECT twin_id, score FROM recommender.similarities
-         WHERE user_id = $1 ORDER BY score DESC, twin_id",
-    )
-    .bind(user)
-    .fetch_all(db)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(user, score)| Twin { user, score })
-        .collect())
-}
 
 /// Marks `user` for the next recompute. Marking twice keeps one row.
 pub(crate) async fn mark_dirty(db: &PgPool, user: UserId) -> sqlx::Result<()> {
@@ -382,69 +344,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "../../db/migrations")]
-    async fn twin_lists_are_replaced_and_read_best_first(db: PgPool) {
-        let me = user(1);
-        let old = [Twin {
-            user: user(9),
-            score: 0.9,
-        }];
-        replace_twins(&db, me, &old).await.unwrap();
-
-        let new = [
-            Twin {
-                user: user(3),
-                score: -0.2,
-            },
-            Twin {
-                user: user(2),
-                score: 0.5,
-            },
-        ];
-        replace_twins(&db, me, &new).await.unwrap();
-
-        let stored = twins(&db, me).await.unwrap();
-        let got: Vec<_> = stored.iter().map(|t| (t.user, t.score)).collect();
-        assert_eq!(got, [(user(2), 0.5), (user(3), -0.2)]);
-        assert!(twins(&db, user(2)).await.unwrap().is_empty());
-    }
-
-    /// Risk 13: a reader during a rewrite sees the whole old list or the whole new one, never a
-    /// half-written list (each rewrite is one transaction).
-    ///
-    /// Protects: FR-09.2 (the list matches the computed scores), NFR-14 (reads never wait for
-    /// the job).
-    #[sqlx::test(migrations = "../../db/migrations")]
-    async fn a_list_being_rewritten_is_read_whole(db: PgPool) {
-        let me = user(1);
-        let list = |from: u128, score: f32| -> Vec<Twin> {
-            (from..from + 5)
-                .map(|n| Twin {
-                    user: user(n),
-                    score,
-                })
-                .collect()
-        };
-        let (old, new) = (list(10, 0.5), list(20, 0.4));
-        let ids = |t: &[Twin]| t.iter().map(|t| t.user).collect::<Vec<_>>();
-        let (old_ids, new_ids) = (ids(&old), ids(&new));
-        replace_twins(&db, me, &old).await.unwrap();
-
-        let writer = async {
-            for i in 0..50 {
-                let next = if i % 2 == 0 { &new } else { &old };
-                replace_twins(&db, me, next).await.unwrap();
-            }
-        };
-        let reader = async {
-            for _ in 0..200 {
-                let seen = ids(&twins(&db, me).await.unwrap());
-                assert!(seen == old_ids || seen == new_ids, "half a list: {seen:?}");
-            }
-        };
-        tokio::join!(writer, reader);
-    }
-
-    #[sqlx::test(migrations = "../../db/migrations")]
     async fn dirty_users_are_taken_once(db: PgPool) {
         mark_dirty(&db, user(2)).await.unwrap();
         mark_dirty(&db, user(1)).await.unwrap();
@@ -523,12 +422,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "../../db/migrations")]
-    async fn a_user_cannot_request_or_be_twin_of_themself(db: PgPool) {
+    async fn a_user_cannot_request_themself(db: PgPool) {
         assert!(insert_request(&db, user(1), user(1)).await.is_err());
-        let me = [Twin {
-            user: user(1),
-            score: 1.0,
-        }];
-        assert!(replace_twins(&db, user(1), &me).await.is_err());
     }
 }

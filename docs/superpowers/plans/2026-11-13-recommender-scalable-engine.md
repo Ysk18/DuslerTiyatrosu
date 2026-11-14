@@ -182,22 +182,23 @@ count, version)` that writes only when `version` is the current one.
 
 ### Part 6 — `--light-job`: service and job on the new engine
 
-- [ ] Drop `recommender.similarities` (same migration), remove `replace_twins` and `twins`
+- [x] Drop `recommender.similarities` (same migration), remove `replace_twins` and `twins`
       (moved from part 5, choice 49).
-- [ ] `RatingsSource`: add `ratings_of(&[UserId])`.
-- [ ] `RecommenderService` holds the model and the twin index in memory
+- [x] `RatingsSource`: add `ratings_of(&[UserId])`.
+- [x] `RecommenderService` holds the model and the twin index in memory
       (`Arc<RwLock<Option<…>>>`), loaded from the store at startup.
-- [ ] `twins(actor)` reads the index. A user marked dirty is folded in first, so the list always
-      reflects their latest ratings.
-- [ ] Job (every `RECOMPUTE_EVERY`): take the dirty users; if there is no model or a refit is due
+- [x] `twins(actor)` reads the index. A user marked dirty is folded in first, so the list always
+      reflects their latest ratings. (Not needed: the event folds them in at once, D7, choice 51;
+      the job catches a failed fold-in.)
+- [x] Job (every `RECOMPUTE_EVERY`): take the dirty users; if there is no model or a refit is due
       (D6), fit on all ratings in `spawn_blocking`, save and swap; otherwise fold in each dirty
       user and upsert. On failure the dirty marks are put back.
-- [ ] D7: `handle_event` marks dirty and folds in at once.
-- [ ] Rewrite the job tests for the new behaviour and keep what they protect:
+- [x] D7: `handle_event` marks dirty and folds in at once.
+- [x] Rewrite the job tests for the new behaviour and keep what they protect:
       nothing dirty → nothing done; a failed run keeps the old model and the marks; a rating
-      logged during a run is left for the next run (risk 8); a fold-in that races a refit is not
+      logged during a refit is folded in right after it in the same run (risk 8, choice 53); a fold-in that races a refit is not
       lost (new); a list is never half-written (risk 13: now true by construction, keep one test).
-- [ ] `scale_check` section D: the real job at 100 000 users (refit run and fold-in run).
+- [x] `scale_check` section D: the real job at 100 000 users (refit run and fold-in run).
 
 ### Part 7 — `--engine-docs`: record
 

@@ -29,10 +29,13 @@ pub enum MatchRequestOutcome {
 }
 
 impl RecommenderService {
-    /// The actor's stored "Find your film twin" list, best match first (FR-09.2). Written by the
-    /// recompute job; empty until it has run or while the actor has too few ratings.
+    /// The actor's "Find your film twin" list, best match first (FR-09.2), computed from the
+    /// taste model in memory when asked (`TwinIndex`); a new rating changes it at once. Empty
+    /// before the first model or while the actor has too few ratings.
     pub async fn twins(&self, actor: &Actor) -> Result<Vec<Twin>, AppError> {
-        Ok(store::twins(&self.db, actor.id).await?)
+        self.ensure_engine().await?;
+        // FR-09.6: blocked and suspended users are skipped here once identity's policy lands.
+        Ok(self.twins_from_index(actor.id, |_| false))
     }
 
     /// Sends a match request to `target` (FR-09.4).
