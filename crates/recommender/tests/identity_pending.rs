@@ -4,7 +4,7 @@
 //! `identity.users` table are not on `develop` yet. Each test below states the rule and what it
 //! protects; when identity lands, write the body (users from `identity::testing`), remove the
 //! `#[ignore]` and make it pass. `cargo test -- --ignored` lists them.
-//! Risks 15–21 in `docs/recommender-design-choices.md`.
+//! Risks 15–23 in `docs/recommender-design-choices.md`.
 
 /// Risk 15: deniz blocks ada while ada's request to deniz is pending. Neither can approve,
 /// decline or see the request any more: every call answers `NotFound`, and no match appears.
@@ -27,8 +27,8 @@ fn a_block_ends_an_existing_match() {
     unimplemented!("identity gelince");
 }
 
-/// Risk 17: a block between two job runs. The stored twin list still contains the blocked
-/// user, but `twins` filters them out at read time, before the next recompute.
+/// Risk 17: a block between two job runs. The twin index still holds the blocked user, but
+/// `twins` leaves them out at read time (the `skip` of `TwinIndex::twins`), before any refit.
 ///
 /// Protects: FR-09.6 ("neither user appears in the other's list"), NFR-03, R-03.
 #[test]
@@ -75,5 +75,28 @@ fn a_repeated_user_blocked_event_is_harmless() {
 #[test]
 #[ignore = "identity gelince: needs identity.users and the foreign-key migration"]
 fn deleting_a_user_removes_their_matching_data() {
+    unimplemented!("identity gelince");
+}
+
+/// Risk 22: a match request to a user id that does not exist is refused with `NotFound`: nothing
+/// is stored and no `MatchRequested` is published. Before the foreign keys, `request_match`
+/// checks the target through identity; after them, a foreign-key violation on `target_id` is
+/// also mapped to `NotFound` (as profile does for unknown films). Found in the review of PR #44.
+///
+/// Protects: FR-09.4, FR-02.5 (hidden = not found), NFR-03.
+#[test]
+#[ignore = "identity gelince: needs identity.users and its user lookup"]
+fn a_request_to_an_unknown_user_is_not_found() {
+    unimplemented!("identity gelince");
+}
+
+/// Risk 23: ada sends a match request to deniz, who has blocked her (or whom she has blocked).
+/// The answer is `NotFound`, the same as for a user who does not exist, so ada cannot tell that
+/// she is blocked; nothing is stored and no `MatchRequested` is published.
+///
+/// Protects: FR-09.6, FR-02.6, FR-02.5, NFR-03, R-03.
+#[test]
+#[ignore = "identity gelince: needs identity's AccessPolicy (blocking)"]
+fn a_request_to_a_user_who_blocked_you_is_not_found() {
     unimplemented!("identity gelince");
 }
