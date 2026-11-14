@@ -16,17 +16,21 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile` (planned tables: lobby_items, shelves, lists, list_items, diary_entries, ratings, reviews, watchlist, photos). Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10). Planned: lobby_items, lists, list_items, diary_entries, reviews, watchlist, photos. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes: `/api/profiles/*`, `/api/diary/*`, `/api/lists/*`, `/api/watchlist/*`
 - Jobs: none
-- Events: publishes `RatingLogged` (after commit)
+- Events: publishes `RatingLogged` (after commit) whenever a user's rating of a film is set, replaced or removed; nothing is published when nothing changed
 
-## Public API (planned)
+## Public API
+
+- `ProfileService::rate(user, film, stars)`, `remove_rating`, `rating_of` (FR-08.2)
+- `ProfileService::all_ratings()`: every user's ratings in stars, the bulk read for the recommender's matrix
+
+Planned:
 
 - `DiaryService::log(actor, film, rating, review)`, watchlist add/remove
 - `ProfileService::lobby(viewer, owner)`, shelves and lists
 - `stats(user, year)`: top genre, favourite director, total watch time
-- `RatingsReader::all()`: bulk read for the recommender's matrix
 - `PhotoStore` trait: S3 API, Supabase Storage in production
 
 ## Rules for this area

@@ -30,16 +30,17 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(db: PgPool) -> Self {
+        let events = EventBus::default();
         Self {
-            events: EventBus::default(),
             identity: IdentityService::new(db.clone()),
             catalog: CatalogService::new(db.clone()),
-            profile: ProfileService::new(db.clone()),
+            profile: ProfileService::new(db.clone(), events.clone()),
             moderation: ModerationService::new(db.clone()),
             recommender: RecommenderService::new(db.clone()),
             notification: NotificationService::new(db.clone()),
             chat: ChatService::new(db.clone()),
             screenings: ScreeningsService::new(db.clone()),
+            events,
             db,
         }
     }
