@@ -25,11 +25,13 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   (nightly), release reminders (daily → `ReleaseUpcoming`)
 - Events: publishes `ReleaseUpcoming`
 
-## Public API (planned)
+## Public API
 
-- `CatalogService::film(id)`, `person(id)`, `search(query, filters)`
-- `summaries(&[FilmId])`: batch lookup other areas use instead of joining `catalog` tables
-- `popular(limit)`: fallback for recommendations (R-05)
+- `popular(limit)`: the most popular released films (at least 100 votes, average 6.0 or more),
+  most popular first; the fallback of recommendations (FR-10.4, NFR-22, R-05). `limit` is kept
+  between 1 and 100.
+- Planned: `film(id)`, `person(id)`, `search(query, filters)`, and `summaries(&[FilmId])`, the
+  batch lookup other areas use instead of joining `catalog` tables.
 
 ## Rules for this area
 
