@@ -26,7 +26,10 @@ admin and moderation screens (web only).
   `Layout`; an area exports its routes from `src/features/<area>/routes.tsx` and adds them to
   `featureRoutes` (`src/features/README.md`). `RouterProvider` comes from `react-router/dom`,
   everything else from `react-router`.
-- Handle the API error shape `{"error": {"code", "message"}}` in one place in the API client.
+- Call the API only through `api()` from `src/api/client.ts` (never `fetch` directly): it adds the
+  token, refreshes once on `401`, and turns the error shape `{"error": {"code", "message"}}`
+  into one `ApiError` (`status`, `code`, `retryAfterSeconds`). React to sign-in state with
+  `useSession()` from `src/api/session.ts`.
 - Auth (ADR 0013): keep the access token **in memory only** (never `localStorage`) and send it as
   `Authorization: Bearer`. The refresh token is an `HttpOnly` cookie: call
   `POST /api/auth/refresh` on startup and on `401`, single-flight across tabs with
