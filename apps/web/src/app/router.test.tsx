@@ -1,0 +1,65 @@
+import { render, screen, within } from '@testing-library/react';
+import { createMemoryRouter, type RouteObject } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
+import { beforeEach, expect, test, vi } from 'vitest';
+import { appRoutes } from './router.tsx';
+
+beforeEach(() => {
+  // The home page checks the API; these tests are about routing, not the API.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(Response.json({ status: 'ok', database: 'ok' })),
+  );
+});
+
+function renderAt(path: string, routes: RouteObject[] = appRoutes) {
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+test('the home page opens inside the layout', async () => {
+  renderAt('/');
+
+  expect(await screen.findByRole('heading', { name: 'Solaris' })).toBeInTheDocument();
+  const header = screen.getByRole('banner');
+  expect(within(header).getByRole('link', { name: 'Solaris home' })).toHaveAttribute('href', '/');
+  expect(screen.getByRole('main')).toBeInTheDocument();
+});
+
+test('an unknown address shows the not-found page with a way home', async () => {
+  renderAt('/no/such/page');
+
+  expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+  const main = screen.getByRole('main');
+  expect(within(main).getByRole('link', { name: 'Back to the lobby' })).toHaveAttribute(
+    'href',
+    '/',
+  );
+  // Still inside the layout, so the navigation stays usable.
+  expect(screen.getByRole('banner')).toBeInTheDocument();
+});
+
+test('a page that crashes shows the error page instead of a blank screen', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  function Broken(): never {
+    throw new Error('boom');
+  }
+  const [root] = appRoutes;
+  const routes: RouteObject[] = [
+    { ...root, children: [...(root.children ?? []), { path: 'broken', element: <Broken /> }] },
+  ];
+
+  renderAt('/broken', routes);
+
+  expect(await screen.findByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument();
+  expect(screen.queryByText('boom')).not.toBeInTheDocument();
+});
+
+test('a skip link lets keyboard users jump to the page content', async () => {
+  renderAt('/');
+
+  const skip = await screen.findByRole('link', { name: 'Skip to content' });
+  expect(skip).toHaveAttribute('href', '#content');
+  expect(screen.getByRole('main')).toHaveAttribute('id', 'content');
+});
