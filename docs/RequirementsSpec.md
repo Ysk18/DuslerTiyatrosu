@@ -256,10 +256,10 @@
 | FR-13.1 | T-13 | D-01, D-02, D-03 | The system shall let a member of a chat room (T-11) create a Movie Night in that room with a start date and time in the future, a voting deadline before the start, and an optional title. The creator becomes its first participant. | Must | Use-case tests: a room member creates a night; a non-member, a start time in the past and a voting deadline after the start are refused. |
 | FR-13.2 | T-13 | D-01, D-02, D-03 | The system shall let a user create a Movie Night from a private conversation with a match (T-09, T-11); such a night is visible only to the two users of the conversation. | Must | Use-case test: a night created in a private conversation is listed for both users and for nobody else. |
 | FR-13.3 | T-13 | D-01, D-02, D-03 | The system shall let room members join a Movie Night as participants and leave it until the voting deadline. Only participants can suggest films and vote. | Must | Use-case tests: join and leave before the deadline; joining after the deadline and voting as a non-participant are refused. |
-| FR-13.4 | T-13 | D-01, D-02, D-03 | When a Movie Night is created, the system shall add up to 5 candidates from group film suggestions for its participants (T-10, UC-10.2), falling back to popular films (NFR-22). When a participant joins, the suggested candidates that have no votes yet are replaced with suggestions for the new group; candidates with votes and films added by participants stay. Participants can add films from the film database (T-05) until the voting deadline. A night has at most 10 candidates, and a film appears only once. | Must | Use-case tests: a new night has at most 5 suggested candidates; after a participant joins, unvoted suggestions are replaced and voted ones stay; a participant adds a film; the 11th candidate and a duplicate film are refused; with no ratings, popular films are suggested. |
+| FR-13.4 | T-13 | D-01, D-02, D-03 | When a Movie Night is created, the system shall add up to 5 candidates from group film suggestions for its participants (T-10, UC-10.2), falling back to popular films (NFR-22). When a participant joins or leaves, the suggested candidates that nobody has voted on yet are replaced with suggestions for the new group, so that the night again holds up to 5 suggested candidates in all, those with votes included; candidates with votes and films added by participants stay. Participants can add films from the film database (T-05) until the voting deadline. A night has at most 10 candidates, and a film appears only once. | Must | Use-case tests: a new night has at most 5 suggested candidates; after a participant joins or leaves, unvoted suggestions are replaced, voted ones stay, and the night still has at most 5 suggested candidates; a participant adds a film; the 11th candidate and a duplicate film are refused; with no ratings, popular films are suggested. |
 | FR-13.5 | T-13 | D-01, D-02, D-03 | The system shall show each participant the candidates as cards (poster, title, year, runtime, short summary) and record a "yes" (swipe right) or "no" (swipe left) for each card. A participant has one vote per candidate and can change it until voting closes. | Must | Unit tests of the vote rules; API test: a second vote on the same candidate replaces the first. |
 | FR-13.6 | T-13 | D-01, D-02, D-03 | Voting shall close at the voting deadline, and not earlier, because participants can join and add films until then (FR-13.3, FR-13.4). While voting is open, participants see how many have voted but not the votes. | Must | Use-case tests: voting closes at the deadline; it stays open when every participant has already voted; the tally is not returned while voting is open. |
-| FR-13.7 | T-13 | D-01, D-02, D-03 | When voting closes, the system shall choose the candidate with the most "yes" votes. A tie is broken by the higher group-suggestion score, then by the candidate added first. If no candidate has a "yes" vote, the creator chooses the film. | Must | Table-driven unit test of the winner rule, including ties and the no-"yes" case. |
+| FR-13.7 | T-13 | D-01, D-02, D-03 | When voting closes, the system shall choose the candidate with the most "yes" votes. A tie is broken by the higher group score of the tied candidates for the final participants, computed when voting closes (T-10); if the scores are equal or the recommendation engine is unavailable, the candidate added first wins. If no candidate has a "yes" vote, the creator chooses the film. | Must | Table-driven unit test of the winner rule, including a tie broken by the group score, equal scores, an unavailable engine and the no-"yes" case. |
 | FR-13.8 | T-13 | D-01, D-02, D-03 | After the winner is chosen, the system shall show the participants the winning film, the start time, a countdown to the start and the film's "Where to watch" links (T-05). Films are watched on the users' own platforms; Solaris does not play them. | Must | API test: a closed night returns the winner, the start time and the platform links; E2E check of the countdown. |
 | FR-13.9 | T-13 | D-01, D-02, D-03 | At the start time the system shall mark the Movie Night as live, notify the participants (T-12) and keep it live for the film's runtime, while the room chat (T-11) is used for the live chat. After that the night ends and stays in the room's history. | Must | Job test with a controlled clock: a night becomes live at its start time, a notification is created and the night ends after the runtime. |
 | FR-13.10 | T-13 | D-01, D-02, D-03 | The creator and the room's moderators (T-11) shall be able to change the start time or cancel a Movie Night before it is live; participants are notified (T-12) of the change. | Should | Use-case tests: a change by the creator or a room moderator is accepted, by another member refused; participants receive a notification. |
@@ -1335,7 +1335,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-13 / FR-13.1–FR-13.13 / UC-13.1–UC-13.3
-**Diagram notes:** Any registered user can take part, but only inside a chat room they belong to or a private conversation with a match (FR-13.1, FR-13.2, FR-13.11). Planning a night, and joining it, always updates the suggested candidates from group recommendations (T-10, outside this boundary). Two steps are not «include» relationships because the system does them later, without the user: at the voting deadline it closes the vote and chooses the winner by the rule of FR-13.7, and at the start time it notifies the participants (T-12, FR-13.9). Watching together uses the existing room chat (T-11), which is specified with that task.
+**Diagram notes:** Any registered user can take part, but only inside a chat room they belong to or a private conversation with a match (FR-13.1, FR-13.2, FR-13.11). Planning a night, and joining or leaving it, always updates the suggested candidates from group recommendations (T-10, outside this boundary). Two steps are not «include» relationships because the system does them later, without the user: at the voting deadline it closes the vote and chooses the winner by the rule of FR-13.7, and at the start time it notifies the participants (T-12, FR-13.9). Watching together uses the existing room chat (T-11), which is specified with that task.
 
 
 #### 3.3.15 Functionality-Specific Use Case Diagram — T-14 Film Events
@@ -2425,19 +2425,19 @@ The actor sees a list of recommended films and can open them or add them to the 
 | **Use case ID** | UC-10.2 |
 | **Use case name** | Get group recommendations |
 | **Goal / Purpose** | The participants of a Movie Night get candidate films that suit the whole group |
-| **Actor(s)** | UT-02 — Registered user (the Movie Night creator, or a participant who joins); the system starts this use case inside UC-13.1 |
+| **Actor(s)** | UT-02 — Registered user (the Movie Night creator, or a participant who joins or leaves); the system starts this use case inside UC-13.1 |
 | **Related Project Plan task(s)** | T-10, T-13 |
 | **Related functional requirement(s)** | FR-10.3, FR-10.4, FR-13.4 |
 
 **Pre-condition(s):**
-A Movie Night is being created (UC-13.1, step 4), or a user has just joined it (UC-13.1, step 7).
+A Movie Night is being created (UC-13.1, step 4), or a participant has just joined or left it (UC-13.1, step 7).
 
 **Main success flow:**
 
-1. **Actor:** Creates the Movie Night or joins it (UC-13.1).
+1. **Actor:** Creates the Movie Night, joins it or leaves it (UC-13.1).
 2. **System:** Predicts each participant's rating for films that none of the participants has logged as watched.
 3. **System:** Ranks the films by how well they suit the whole group.
-4. **System:** Puts the best-ranked films on the candidate list as suggestions, up to 5, skipping films already on the list. Suggestions that have no votes yet are replaced; suggestions with votes and films added by participants stay (FR-13.4).
+4. **System:** Removes the suggestions that nobody has voted on yet, then adds the best-ranked films as suggestions, skipping films already on the list, until the list holds 5 suggestions in all (suggestions with votes count) or 10 candidates. Suggestions with votes and films added by participants stay (FR-13.4).
 5. **System:** Shows the updated candidate list; voting continues in UC-13.2.
 
 **Alternative flows:**
@@ -2790,8 +2790,8 @@ The user is logged in and is a member of the chat room, or has a private convers
 3. **Actor:** Fills in the form and confirms.
 4. **System:** Checks that the start is in the future and the deadline is before it, creates the night with the user as the first participant, and adds up to 5 group suggestions to the candidate list (UC-10.2).
 5. **System:** Posts the night card in the room and notifies the other room members.
-6. **Actor:** Other members join the night and add films from the film database.
-7. **System:** Adds each new candidate. For each new participant it replaces the suggestions that have no votes yet with suggestions for the new group (UC-10.2).
+6. **Actor:** Other members join or leave the night, and participants add films from the film database.
+7. **System:** Adds each new candidate. Each time a participant joins or leaves, it replaces the suggestions that nobody has voted on yet with suggestions for the new group (UC-10.2).
 
 **Alternative flows:**
 
