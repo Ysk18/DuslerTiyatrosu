@@ -1,9 +1,41 @@
 use std::collections::HashMap;
 
 use kernel::{AppError, DomainEvent, EventBus, FilmId, UserId};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
 
 use crate::{domain, domain::Stars, store};
+
+/// A film to log in the diary (FR-08.1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LogFilm {
+    pub film: FilmId,
+    /// `YYYY-MM-DD`, at most tomorrow in UTC (the app sends the user's local today by default).
+    pub watched_on: String,
+    /// 0.5–5 stars in half-star steps; it also becomes the current rating of the film.
+    pub rating: Option<f32>,
+    pub rewatch: bool,
+}
+
+/// The new values of a diary entry (FR-08.4). The film of an entry does not change.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntryChange {
+    pub watched_on: String,
+    pub rating: Option<f32>,
+    pub rewatch: bool,
+}
+
+/// One viewing in a diary.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiaryEntry {
+    pub id: Uuid,
+    pub film: FilmId,
+    /// `YYYY-MM-DD`.
+    pub watched_on: String,
+    /// The rating given in this log, if any.
+    pub rating: Option<f32>,
+    pub rewatch: bool,
+}
 
 /// Use cases of the profile area. Other crates reach profile data only through this type.
 #[derive(Clone)]
@@ -115,6 +147,144 @@ impl ProfileService {
         store::watchers(&self.db, films)
             .await
             .map_err(AppError::internal)
+    }
+
+    /// Logs a viewing of `entry.film` in `user`'s diary (FR-08.1) and returns the entry's id.
+    /// A rating also becomes the user's current rating of the film (FR-08.2, `RatingLogged`
+    /// is published), and the film leaves the watchlist (FR-08.6). All or nothing.
+    ///
+    /// - `Validation`: a bad rating, or a watch date that is malformed, does not exist or is
+    ///   later than tomorrow in UTC.
+    /// - `NotFound`: the film is not in the catalogue.
+    pub async fn log_film(&self, user: UserId, entry: LogFilm) -> Result<Uuid, AppError> {
+        let stars = entry.rating.map(Stars::new).transpose()?;
+        let half_stars = stars.map(Stars::half_stars);
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        check_watch_date(&mut tx, &entry.watched_on).await?;
+        let id = Uuid::now_v7();
+        store::insert_entry(
+            &mut *tx,
+            id,
+            user,
+            entry.film,
+            &entry.watched_on,
+            half_stars,
+            entry.rewatch,
+        )
+        .await
+        .map_err(unknown_film_is_not_found)?;
+        if let Some(half_stars) = half_stars {
+            store::upsert_rating(&mut *tx, user, entry.film, half_stars)
+                .await
+                .map_err(AppError::internal)?;
+        }
+        store::remove_from_watchlist(&mut *tx, user, entry.film)
+            .await
+            .map_err(AppError::internal)?;
+        tx.commit().await.map_err(AppError::internal)?;
+        if half_stars.is_some() {
+            self.events.publish(DomainEvent::RatingLogged {
+                user,
+                film: entry.film,
+            });
+        }
+        Ok(id)
+    }
+
+    /// Changes one of `user`'s diary entries (FR-08.4) under the same rules as a log. A rating
+    /// also becomes the current rating; removing the rating from an entry keeps the current one.
+    ///
+    /// - `NotFound`: `user` has no entry with this id (another user's entry included).
+    pub async fn edit_entry(
+        &self,
+        user: UserId,
+        id: Uuid,
+        change: EntryChange,
+    ) -> Result<(), AppError> {
+        let stars = change.rating.map(Stars::new).transpose()?;
+        let half_stars = stars.map(Stars::half_stars);
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        check_watch_date(&mut tx, &change.watched_on).await?;
+        let film = store::update_entry(
+            &mut *tx,
+            user,
+            id,
+            &change.watched_on,
+            half_stars,
+            change.rewatch,
+        )
+        .await
+        .map_err(AppError::internal)?
+        .ok_or(AppError::NotFound)?;
+        if let Some(half_stars) = half_stars {
+            store::upsert_rating(&mut *tx, user, film, half_stars)
+                .await
+                .map_err(AppError::internal)?;
+        }
+        tx.commit().await.map_err(AppError::internal)?;
+        if half_stars.is_some() {
+            self.events
+                .publish(DomainEvent::RatingLogged { user, film });
+        }
+        Ok(())
+    }
+
+    /// Deletes one of `user`'s diary entries (FR-08.4). The current rating of the film stays.
+    ///
+    /// - `NotFound`: `user` has no entry with this id (another user's entry included).
+    pub async fn delete_entry(&self, user: UserId, id: Uuid) -> Result<(), AppError> {
+        let deleted = store::delete_entry(&self.db, user, id)
+            .await
+            .map_err(AppError::internal)?;
+        if deleted {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
+    }
+
+    /// `user`'s diary, newest viewing first, optionally limited to a year or a month of a year
+    /// (FR-08.5). This is the user's own data: a view of another user's diary must pass
+    /// identity's privacy check (the diary section) first.
+    ///
+    /// - `Validation`: a month without a year, or a month outside 1–12.
+    pub async fn diary(
+        &self,
+        user: UserId,
+        year: Option<i32>,
+        month: Option<u32>,
+    ) -> Result<Vec<DiaryEntry>, AppError> {
+        domain::check_period(year, month)?;
+        let month = month.map(|month| month as i32);
+        let rows = store::diary(&self.db, user, year, month)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, film, watched_on, half_stars, rewatch)| DiaryEntry {
+                id,
+                film,
+                watched_on,
+                rating: half_stars.map(domain::stars_from_half),
+                rewatch,
+            })
+            .collect())
+    }
+}
+
+/// A watch date must be well formed, a real day, and at most tomorrow in UTC, so a user east of
+/// UTC (Turkey is UTC+3) can log a film on their local today.
+async fn check_watch_date(db: &mut PgConnection, date: &str) -> Result<(), AppError> {
+    domain::check_date_format(date)?;
+    match store::date_not_after_tomorrow(db, date).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(domain::future_date()),
+        Err(sqlx::Error::Database(error))
+            if matches!(error.code().as_deref(), Some("22007" | "22008")) =>
+        {
+            Err(domain::invalid_date())
+        }
+        Err(error) => Err(AppError::internal(error)),
     }
 }
 

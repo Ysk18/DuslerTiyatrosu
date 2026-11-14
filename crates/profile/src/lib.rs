@@ -8,4 +8,4 @@ mod service;
 mod store;
 
 pub use http::{ApiDoc, router};
-pub use service::ProfileService;
+pub use service::{DiaryEntry, EntryChange, LogFilm, ProfileService};
