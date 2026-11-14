@@ -1,5 +1,5 @@
 //! Scale check of the taste-matching engine. Measurement only: it changes no engine code and
-//! writes only to temporary tables.
+//! writes only to a temporary database, dropped at the end.
 //!
 //!     cargo run --release -p recommender --example scale_check
 //!
@@ -12,18 +12,24 @@
 //!   fold-in (old model) with a full refit. B3 does the same for 50 users who were not fitted.
 //! - C: twin list at request time on `TwinIndex` (random taste vectors): build, memory, one
 //!   list (also with 1000 users skipped, as blocks will be), and one upsert.
-//! - D: job writes: stored twin lists (today) against one vector per user. Needs `DATABASE_URL`.
+//! - D: the real service and job at 100 000 users, in a temporary database: first fit, a rating
+//!   folded in at once, twin lists, a fold-in run, a refit run and a restart. Needs `DATABASE_URL`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use async_trait::async_trait;
+use kernel::{Actor, AppError, DomainEvent, EventBus, Role};
 use kernel::{FilmId, UserId};
 use nalgebra::DMatrix;
 use recommender::Ratings;
 use recommender::taste::{TasteModel, TasteVector, Twin};
 use recommender::thresholds::{MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
 use recommender::twin_index::TwinIndex;
+use recommender::{RatingsSource, RecommenderService};
 use sqlx::Connection;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use uuid::Uuid;
 
 const GROUPS: u64 = 8;
@@ -465,109 +471,145 @@ fn section_c() {
     println!();
 }
 
-async fn section_d() -> Result<(), sqlx::Error> {
+/// Ratings the measurement changes while the service runs.
+struct LiveRatings(std::sync::Mutex<HashMap<UserId, Ratings>>);
+
+#[async_trait]
+impl RatingsSource for LiveRatings {
+    async fn all_ratings(&self) -> Result<HashMap<UserId, Ratings>, AppError> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+
+    async fn ratings_of(&self, users: &[UserId]) -> Result<HashMap<UserId, Ratings>, AppError> {
+        let all = self.0.lock().unwrap();
+        Ok(users
+            .iter()
+            .filter_map(|u| Some((*u, all.get(u)?.clone())))
+            .collect())
+    }
+}
+
+/// Mean and p95 of `times`, in ms.
+fn mean_p95(times: &mut [Duration]) -> (f64, f64) {
+    times.sort();
+    let mean = times.iter().map(|d| secs(*d)).sum::<f64>() / times.len() as f64;
+    let p95 = secs(times[times.len() * 95 / 100]);
+    (mean * 1e3, p95 * 1e3)
+}
+
+async fn section_d() -> Result<(), Box<dyn std::error::Error>> {
     let Ok(url) = std::env::var("DATABASE_URL") else {
         println!("D. skipped: DATABASE_URL is not set");
         return Ok(());
     };
-    println!("D. Job writes (temporary tables, dropped when the connection closes)");
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    sqlx::query(
-        "CREATE TEMP TABLE scale_lists (
-             user_id uuid NOT NULL, twin_id uuid NOT NULL, score real NOT NULL,
-             PRIMARY KEY (user_id, twin_id))",
-    )
-    .execute(&mut conn)
+    let name = format!("scale_check_{}", std::process::id());
+    let mut admin = sqlx::PgConnection::connect(&url).await?;
+    // `name` is built from the process id only.
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+        .execute(&mut admin)
+        .await?;
+    let options = url.parse::<PgConnectOptions>()?.database(&name);
+    let pool = PgPoolOptions::new()
+        .max_connections(8)
+        .connect_with(options)
+        .await?;
+    let result = section_d_in(&pool).await;
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&mut admin)
     .await?;
-    sqlx::query("CREATE INDEX ON scale_lists (user_id, score DESC)")
-        .execute(&mut conn)
-        .await?;
-    sqlx::query("CREATE TEMP TABLE scale_vectors (user_id uuid PRIMARY KEY, taste bytea NOT NULL)")
-        .execute(&mut conn)
-        .await?;
-    let id = |n: u64| Uuid::from_u128(u128::from(n) + 1);
-    let lists = TWIN_LIST_LEN as u64;
+    result
+}
 
-    // 1. Today's job: per user one transaction, delete, then one insert per twin.
-    let sample = 1000_u64;
-    let start = Instant::now();
-    for u in 0..sample {
-        let mut tx = conn.begin().await?;
-        sqlx::query("DELETE FROM scale_lists WHERE user_id = $1")
-            .bind(id(u))
-            .execute(&mut *tx)
-            .await?;
-        for t in 0..lists {
-            sqlx::query("INSERT INTO scale_lists VALUES ($1, $2, $3)")
-                .bind(id(u))
-                .bind(id(1_000_000 + t))
-                .bind(0.5_f32)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
-    }
-    let per_user = secs(start.elapsed()) / sample as f64;
-    println!(
-        "   today's job ({sample} users measured): {:.2} ms per user -> ~{:.0} s for 100 000 users",
-        per_user * 1e3,
-        per_user * 100_000.0
-    );
-
-    // 2. Twin lists of 100 000 users in bulk (2 000 000 rows), one transaction.
-    sqlx::query("TRUNCATE scale_lists")
-        .execute(&mut conn)
+async fn section_d_in(db: &sqlx::PgPool) -> Result<(), Box<dyn std::error::Error>> {
+    let migrations = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../db/migrations");
+    sqlx::migrate::Migrator::new(migrations)
+        .await?
+        .run(db)
         .await?;
+
     let users = 100_000_u64;
-    let start = Instant::now();
-    let mut tx = conn.begin().await?;
-    for chunk in (0..users).collect::<Vec<_>>().chunks(10_000) {
-        let mut user_ids = Vec::new();
-        let mut twin_ids = Vec::new();
-        let mut scores = Vec::new();
-        for &u in chunk {
-            for t in 0..lists {
-                user_ids.push(id(u));
-                twin_ids.push(id((u + 1 + t) % users));
-                scores.push(0.5_f32);
-            }
-        }
-        sqlx::query(
-            "INSERT INTO scale_lists SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::real[])",
-        )
-        .bind(&user_ids)
-        .bind(&twin_ids)
-        .bind(&scores)
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await?;
+    println!("D. The real service and job, {users} users, 1000 films (temporary database)");
+    let source = Arc::new(LiveRatings(std::sync::Mutex::new(synthetic(users, 7))));
+    let service = RecommenderService::new(db.clone(), EventBus::default(), source.clone());
+
+    let started = Instant::now();
+    let listed = service.recompute_twins().await?;
     println!(
-        "   twin lists in bulk: {} rows in {:.1} s",
-        users * lists,
-        secs(start.elapsed())
+        "   first run (fit, save, index): {:.1} s, {listed} users listed",
+        secs(started.elapsed())
     );
 
-    // 3. One vector (k = 20 floats) per user, in bulk, one transaction.
-    let start = Instant::now();
-    let user_ids: Vec<Uuid> = (0..users).map(id).collect();
-    let vectors: Vec<Vec<u8>> = (0..users)
-        .map(|u| {
-            (0..SVD_K)
-                .flat_map(|c| ((u as f32) * 0.001 + c as f32).to_le_bytes())
-                .collect()
-        })
-        .collect();
-    let mut tx = conn.begin().await?;
-    sqlx::query("INSERT INTO scale_vectors SELECT * FROM UNNEST($1::uuid[], $2::bytea[])")
-        .bind(&user_ids)
-        .bind(&vectors)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
+    // 200 users rate 3 new films each; every rating is folded in when its event arrives (D7).
+    let mut rng = Lcg(11);
+    let mut events = Vec::new();
+    for q in 0..200 {
+        let u = (q * 499) % users;
+        let mut mine = source.0.lock().unwrap()[&user(u)].clone();
+        for film in rate_user(&mut rng, u, 3) {
+            mine.insert(film.0, film.1);
+        }
+        source.0.lock().unwrap().insert(user(u), mine);
+        let event = DomainEvent::RatingLogged {
+            user: user(u),
+            film: FilmId(1),
+        };
+        let started = Instant::now();
+        service.handle_event(&event).await?;
+        events.push(started.elapsed());
+    }
+    let (mean, p95) = mean_p95(&mut events);
     println!(
-        "   one vector per user in bulk: {users} rows in {:.1} s",
-        secs(start.elapsed())
+        "   a rating folded in at once (mark, read, fold-in, store, index): {mean:.2} ms (p95 {p95:.2} ms)"
+    );
+
+    let mut lists = Vec::new();
+    for q in 0..200 {
+        let actor = Actor {
+            id: user((q * 7919) % users),
+            role: Role::User,
+        };
+        let started = Instant::now();
+        std::hint::black_box(service.twins(&actor).await?);
+        lists.push(started.elapsed());
+    }
+    let (mean, p95) = mean_p95(&mut lists);
+    println!("   twin list of one user (service.twins): {mean:.2} ms (p95 {p95:.2} ms)");
+
+    let started = Instant::now();
+    let folded = service.recompute_twins().await?;
+    println!(
+        "   job run without a refit ({folded} marked users folded in again): {:.2} s",
+        secs(started.elapsed())
+    );
+
+    sqlx::query("UPDATE recommender.models SET fitted_at = now() - interval '2 hours'")
+        .execute(db)
+        .await?;
+    let event = DomainEvent::RatingLogged {
+        user: user(1),
+        film: FilmId(1),
+    };
+    service.handle_event(&event).await?;
+    let started = Instant::now();
+    service.recompute_twins().await?;
+    println!(
+        "   job run with a refit (hourly, D6): {:.1} s",
+        secs(started.elapsed())
+    );
+
+    let restarted = RecommenderService::new(db.clone(), EventBus::default(), source);
+    let actor = Actor {
+        id: user(1),
+        role: Role::User,
+    };
+    let started = Instant::now();
+    restarted.twins(&actor).await?;
+    println!(
+        "   after a restart, first twin list (loads the stored model): {:.2} s",
+        secs(started.elapsed())
     );
     Ok(())
 }

@@ -42,6 +42,15 @@ pub const NEIGHBORS_L: usize = 20;
 /// Provisional — to be reconsidered later.
 pub const DECLINED_REQUEST_RETRY_DAYS: i32 = 30;
 
+/// Shortest time between two refits of the taste model (D6). The job refits only when ratings
+/// changed since the last fit; in between, changed users are folded in at once.
+///
+/// Decided by the product owner on 2026-11-14: a film takes longer than an hour to watch, so
+/// hardly any film the model has not seen gets ratings within an hour.
+///
+/// Provisional — to be reconsidered later.
+pub const REFIT_EVERY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
 /// Shrinkage of a film's bias: the sum of its ratings' distances from the mean is divided by
 /// `FILM_BIAS_SHRINK + raters`, so a film with few ratings stays close to the mean.
 ///

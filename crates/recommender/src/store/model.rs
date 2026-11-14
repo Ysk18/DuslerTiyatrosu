@@ -159,8 +159,8 @@ pub(crate) async fn upsert_user_vector(
     Ok(written)
 }
 
-/// Deletes the taste vector of `user` (they fell under `MIN_RATINGS`). `false`, and nothing
-/// deleted, when `version` is no longer the current model or there was no vector.
+/// Deletes the taste vector of `user` (they fell under `MIN_RATINGS`), if there is one. `false`,
+/// and nothing deleted, when `version` is no longer the current model.
 pub(crate) async fn remove_user_vector(
     db: &PgPool,
     version: ModelVersion,
@@ -168,18 +168,49 @@ pub(crate) async fn remove_user_vector(
 ) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     lock_model(&mut tx, false).await?;
-    let removed = sqlx::query(
-        "DELETE FROM recommender.user_vectors
-         WHERE user_id = $1 AND EXISTS (SELECT 1 FROM recommender.models WHERE version = $2)",
-    )
-    .bind(user)
-    .bind(version)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        == 1;
+    let current: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM recommender.models WHERE version = $1)")
+            .bind(version)
+            .fetch_one(&mut *tx)
+            .await?;
+    if current {
+        sqlx::query("DELETE FROM recommender.user_vectors WHERE user_id = $1")
+            .bind(user)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
-    Ok(removed)
+    Ok(current)
+}
+
+/// Records that ratings changed after model `version` was fitted (no-op for an older version).
+pub(crate) async fn note_ratings_changed(db: &PgPool, version: ModelVersion) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE recommender.models SET changed_since_fit = true
+         WHERE version = $1 AND NOT changed_since_fit",
+    )
+    .bind(version)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Whether model `version` should be refitted (D6): ratings changed since its fit and it is at
+/// least `every` old. `false` for an unknown version.
+pub(crate) async fn refit_due(
+    db: &PgPool,
+    version: ModelVersion,
+    every: std::time::Duration,
+) -> sqlx::Result<bool> {
+    let due: Option<bool> = sqlx::query_scalar(
+        "SELECT changed_since_fit AND fitted_at <= now() - make_interval(secs => $2)
+         FROM recommender.models WHERE version = $1",
+    )
+    .bind(version)
+    .bind(every.as_secs_f64())
+    .fetch_optional(db)
+    .await?;
+    Ok(due.unwrap_or(false))
 }
 
 /// The model lock, held until the transaction ends: exclusive for a save, shared otherwise.
@@ -340,12 +371,51 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "../../db/migrations")]
+    async fn a_refit_is_due_only_after_a_change_and_the_waiting_time(db: PgPool) {
+        let hour = std::time::Duration::from_secs(3600);
+        let version = save_model(&db, &TasteModel::fit(&ratings(0.0)).to_saved())
+            .await
+            .unwrap();
+        let fitted_hours_ago = |hours: f64| {
+            sqlx::query(
+                "UPDATE recommender.models SET fitted_at = now() - make_interval(secs => $1)",
+            )
+            .bind(hours * 3600.0)
+            .execute(&db)
+        };
+        fitted_hours_ago(2.0).await.unwrap();
+        assert!(
+            !refit_due(&db, version, hour).await.unwrap(),
+            "nothing changed"
+        );
+
+        note_ratings_changed(&db, version).await.unwrap();
+        assert!(refit_due(&db, version, hour).await.unwrap());
+        fitted_hours_ago(0.5).await.unwrap();
+        assert!(
+            !refit_due(&db, version, hour).await.unwrap(),
+            "fitted recently"
+        );
+        assert!(!refit_due(&db, version + 1, hour).await.unwrap(), "unknown");
+
+        // A new model starts unchanged.
+        let newer = save_model(&db, &TasteModel::fit(&ratings(0.1)).to_saved())
+            .await
+            .unwrap();
+        fitted_hours_ago(2.0).await.unwrap();
+        assert!(!refit_due(&db, newer, hour).await.unwrap());
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
     async fn a_user_vector_can_be_removed(db: PgPool) {
         let version = save_model(&db, &TasteModel::fit(&ratings(0.0)).to_saved())
             .await
             .unwrap();
         assert!(remove_user_vector(&db, version, user(3)).await.unwrap());
-        assert!(!remove_user_vector(&db, version, user(3)).await.unwrap());
+        assert!(
+            remove_user_vector(&db, version, user(3)).await.unwrap(),
+            "nothing left to delete, but the version is current"
+        );
         let (_, loaded) = load_model(&db).await.unwrap().unwrap();
         assert_eq!(loaded.users.len(), 38);
         assert!(loaded.users.iter().all(|v| v.user != user(3)));

@@ -16,10 +16,10 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `similarities` (stored twin lists, dropped in plan part 6), `match_requests`, `matches`, `dirty_users`; planned: `suggestions` (T-10). Migrations: `db/migrations/*_recommender_*.sql`. Foreign keys to `identity.users` follow in a later migration, once identity's tables are on `develop`.
+- Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `match_requests`, `matches`, `dirty_users`; planned: `suggestions` (T-10). Migrations: `db/migrations/*_recommender_*.sql`. Foreign keys to `identity.users` follow in a later migration, once identity's tables are on `develop`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
-- Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): similarity and suggestion recompute every 15 minutes, only when a user is marked dirty; then every user's list is rewritten, because the SVD is global
-- Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty), `UserBlocked` (hides the match)
+- Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): every 15 minutes; fits the first model, folds marked users in again (safety net) and refits on all ratings at most every `REFIT_EVERY` (1 h), only when ratings changed. The model and the twin index live in the service's memory (`src/service/engine.rs`); twin lists are computed per request
+- Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once), `UserBlocked` (hides the match)
 
 ## Public API
 
@@ -40,6 +40,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   (what each listed user's button shows, `relation::Relation`), `matches(actor)`,
   `are_matched(a, b)`.
 - Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `RECOMPUTE_EVERY`.
+- `RatingsSource` has `all_ratings()` (for a refit) and `ratings_of(users)` (for a fold-in; it
+  must not read everyone's ratings).
 - Implements `identity::RelationshipLookup`; wiring it into identity in `services/api/src/state.rs`
   waits for identity's access policy.
 - Planned: `group_suggestions(&[UserId])` for Movie Night candidates (T-10).
@@ -69,7 +71,8 @@ their branches; never guess one. A pure tooling or docs commit names the WBS ite
 
 - The engine in `domain/` stays pure and unit-tested; the job loads data, calls it and stores results.
 - Ratings come from `profile` through the `RatingsSource` port, never from `profile` tables.
-- Requests read precomputed results so recommendations answer in under 1 s (performance NFR).
+- Requests answer from the model in memory (no refit, no list table) so they stay under 1 s
+  (performance NFR). Never hold the engine lock across an `.await`.
 - Cold start: fall back to `catalog` popular films; seed demo users with ratings (R-05).
 - Matches between blocked users are never shown, even before the next recompute: check `identity`.
 
