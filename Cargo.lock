@@ -1223,8 +1223,10 @@ dependencies = [
  "kernel",
  "serde",
  "sqlx",
+ "tokio",
  "tracing",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
