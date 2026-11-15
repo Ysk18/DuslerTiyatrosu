@@ -22,6 +22,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0015](0015-rate-limiting-and-client-ip.md) | Keyed in-memory rate limits; client IP from trusted Caddy only             | Accepted                                           |
 | [0016](0016-closed-kernel.md)               | Kernel changes need an ADR (events and ids stay free)                      | Accepted                                           |
 | [0017](0017-same-layer-ports.md)            | Same-layer crates talk through ports and adapters in `services/api`        | Accepted                                           |
+| [0019](0019-design-handoff.md)              | The design lives in `design/`: one token source, frozen screen IDs         | Proposed                                           |
 
 ## Writing a new record
 

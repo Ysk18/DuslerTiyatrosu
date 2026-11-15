@@ -9,6 +9,8 @@
 | `dev-log/`                     | short notes from working sessions: what changed, what went wrong, what we learned       |
 | `Charter.MD`, `ProjectPlan.md` | course deliverables (on their own branches until merged)                                |
 
+The UI design (screens, e-mails, tokens, screen IDs) is not here but in `/design` (ADR 0019).
+
 The `CLAUDE.md` files next to the code (root, each app, `services/api`, each crate, `db/`) hold
 the rules for working in that folder; they are short and always current. These documents hold
 the longer reasoning.
