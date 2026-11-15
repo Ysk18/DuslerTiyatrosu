@@ -5,3 +5,11 @@ build/
 coverage/
 .yarn/
 yarn.lock
+
+# Claude Design export (design/README.md): replaced as a whole by the next export, never
+# formatted or edited by hand. The Markdown files in design/ are owned by the repository.
+design/mobile/
+design/web/
+design/email/
+design/tokens/
+design/id-map.json
