@@ -5,6 +5,9 @@ only). **Not scaffolded yet.**
 
 - **Shell (project, navigation, API client, theme):** WBS-16.4, @itu-itis23-ciftcia22
 - **Feature screens:** each feature's owner, within two weeks after its web part (plan rule)
+- **Design:** `/design` (rules in `design/CLAUDE.md`): mobile screens in `design/mobile/`
+  (`M-…` IDs, prototype `app.dc.html`), tokens in `design/tokens/solaris.tokens.json`, texts in
+  `design/copy.md`. Icons: Material Symbols Rounded (`material_symbols_icons`).
 
 ## When scaffolding
 
@@ -23,5 +26,5 @@ only). **Not scaffolded yet.**
   `403 account_suspended` → suspended screen, stop refreshing. Google sign-in: `google_sign_in`
   ID token → `POST /api/auth/google`. Passkeys and deep links wait for the project domain.
 - Organise by feature like the web app (`lib/features/<area>/`) and use the shared design tokens
-  from WBS-16.5.
+  from `design/tokens/solaris.tokens.json` (WBS-16.5); never hard-code design values.
 - Update this file and the root `CLAUDE.md` with the real commands once the app exists.
