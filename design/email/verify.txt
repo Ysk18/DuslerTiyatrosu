@@ -1,0 +1,18 @@
+Verify your e-mail
+
+Hi {{username}},
+
+Welcome to Solaris. Confirm that this e-mail address is yours to finish creating your account.
+
+Verify e-mail:
+{{action_url}}
+
+The link works for {{expires_in}}.
+
+If you didn't create a Solaris account, you can ignore this e-mail. The account will be removed in 7 days.
+
+--
+You get this e-mail because of an action on your Solaris account. Solaris will never ask for your password by e-mail.
+{{support_text}}
+
+Solaris · every profile is a small cinema
