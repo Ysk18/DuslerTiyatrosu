@@ -7,7 +7,7 @@ types and forward the call, with no rules of their own.
 ## Files
 
 - `src/main.rs`: config, connection pool, migrations on startup, server, graceful shutdown.
-- `src/config.rs`: environment variables (`DATABASE_URL`, `API_PORT` = 3000; `TMDB_API_KEY`,
+- `src/config.rs`: environment variables (`DATABASE_URL`, `API_PORT` = 3000; `TMDB_ACCESS_TOKEN`,
   secret, read only by the catalog jobs). Planned
   (auth-core): `JWT_SECRET`, `PUBLIC_BASE_URL`, `SMTP_URL`, `MAIL_FROM`, `TRUSTED_PROXIES`;
   `GOOGLE_CLIENT_IDS` (auth-google). List and rules: identity auth spec, section 14.
@@ -22,7 +22,7 @@ types and forward the call, with no rules of their own.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/bin/catalog_import.rs`: the one-off initial TMDB import, `yarn catalog:import` (needs
-  `TMDB_API_KEY`).
+  `TMDB_ACCESS_TOKEN`).
 - `src/routes/`: system routes only (`/api/health`).
 - `tests/`: HTTP tests with `tower::ServiceExt::oneshot` and `#[sqlx::test(migrator = "api::MIGRATOR")]`.
 
