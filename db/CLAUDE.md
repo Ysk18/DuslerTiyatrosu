@@ -19,6 +19,35 @@ Schema and sample data. Production database: PostgreSQL 17 on Supabase (see
   `citext` for e-mails and usernames, explicit `ON DELETE` behaviour.
 - Add the indexes the area's queries need in the same migration.
 
+## Foreign keys
+
+- **To `catalog.films(id)`: `ON DELETE RESTRICT`.** Catalog never deletes film rows, so an
+  accidental delete fails instead of silently removing users' data (issue #49).
+- **To `identity.users(id)`:** every user column gets one as soon as identity's tables are on
+  `develop`. Until then, list the column in the area's pending follow-up (as in #44, #49) and
+  seed only the fixed demo user ids, or adding the key later fails.
+  - `ON DELETE CASCADE` for data that belongs to the user (ratings, watchlist, matches, taste
+    vectors): deleting the account removes it.
+  - `ON DELETE SET NULL` on a nullable column for content other people still see (chat
+    messages, removals done by a moderator): the content stays and is shown as written by
+    "Deleted user".
+  - Whether account deletion removes the `identity.users` row or only marks it is identity's
+    decision. If it only marks it, the area cleans up on an event instead (#44).
+- **Index every user column that gets a foreign key**, in the same migration, unless it is the
+  first column of an existing primary key or index. Deleting an account looks up every row that
+  points at the user; without an index on, for example, `chat.messages (author_id)`, that is a
+  scan of the whole table. This includes columns like `removed_by`, `created_by` and
+  `deleted_by`.
+
+## Functions
+
+- Write `SET search_path = ''` on every function and name everything with its schema
+  (`chat.rooms`, `pg_catalog.to_char`). Then no object created later in another schema can take
+  the place of one the function uses, and Supabase's database linter stays quiet.
+- Keep the default `SECURITY INVOKER`; `SECURITY DEFINER` needs a review by the `db/` owner.
+- Mark volatility honestly (`IMMUTABLE` only when the result can never change for the same
+  input). A wrong `IMMUTABLE` on a function used in an index can give wrong query results.
+
 ## Seed data (`db/seed/`)
 
 Plain SQL loaded in file name order by `yarn db:reset` after all migrations, so every member has
