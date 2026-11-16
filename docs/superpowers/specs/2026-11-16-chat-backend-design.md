@@ -67,6 +67,7 @@ leaving subscribe and unsubscribe the user's open connections (`hub.join_room` /
 | `chat.message`         | a message or a card is added  | the timeline item |
 | `chat.message_deleted` | a message is deleted          | `{ room, id }`    |
 | `chat.member_left`     | a member leaves or is removed | `{ room, user }`  |
+| `chat.message_removed` | moderation removes a message  | `{ room, id }`    |
 
 **D7. Unread counters.** `chat.read_marks` keeps, per member and room, when they last opened
 it. Unread messages are the other members' visible messages after that time, or after joining

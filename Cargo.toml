@@ -29,6 +29,7 @@ screenings = { path = "crates/screenings" }
 anyhow = "1.0.104"
 async-trait = "0.1"
 futures = "0.3"
+getrandom = "0.4"
 axum = "0.8.9"
 http-body-util = "0.1.5"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

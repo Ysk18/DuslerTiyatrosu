@@ -14,6 +14,8 @@ types and forward the call, with no rules of their own.
 - `src/state.rs`: `AppState::new(db)` builds every service in dependency order. This is the
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
+  It also builds the one `realtime::Hub` (`state.realtime`), shares it with `chat`, and
+  registers chat's `MessageSource` and `RoomSource` with moderation.
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
   same layer (ADR 0017). Today: `ModerationTextScreen` (`profile::TextScreen` over
   `ModerationService`). Each adapter has a test in `tests/adapters.rs`.
