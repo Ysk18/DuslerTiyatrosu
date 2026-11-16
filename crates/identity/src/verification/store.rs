@@ -9,7 +9,7 @@ use super::domain::ValidForm;
 
 /// Columns of one row, in the order [`Row`] reads them.
 const COLUMNS: &str = "id, user_id, account_type, description, link, status, created_at, \
-                       decided_at, revoked_at IS NOT NULL AS revoked";
+                       decided_at, decided_by, revoked_at IS NOT NULL AS revoked";
 
 /// One stored application.
 #[derive(Debug, Clone)]
@@ -22,6 +22,7 @@ pub(crate) struct Row {
     pub(crate) status: String,
     pub(crate) created_at: OffsetDateTime,
     pub(crate) decided_at: Option<OffsetDateTime>,
+    pub(crate) decided_by: Option<UserId>,
     pub(crate) revoked: bool,
 }
 
@@ -37,6 +38,7 @@ impl FromRow<'_, PgRow> for Row {
             status: row.try_get("status")?,
             created_at: row.try_get("created_at")?,
             decided_at: row.try_get("decided_at")?,
+            decided_by: row.try_get("decided_by")?,
             revoked: row.try_get("revoked")?,
         })
     }
