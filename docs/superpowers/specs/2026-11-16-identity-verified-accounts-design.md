@@ -95,7 +95,11 @@ pub async fn revoke(&self, actor: &Actor, user: UserId) -> Result<(), AppError>;
 pub async fn is_verified(&self, users: &[UserId]) -> Result<HashSet<UserId>, AppError>;
 ```
 
-- `my_status` returns the latest application (V6: `revoked` when its approval was revoked).
+- `my_status` returns the latest application (V6: `revoked` when its approval was revoked),
+  with `decided_at` but without `decided_by`: which admin decided is for admins only.
+- `Application` carries `decided_at` and `decided_by` (the admin), so the admin screen can
+  show who decided and when (#56, W-ADMIN-08). The `409` of a second decision names them:
+  `the application is already approved (decided by <admin id> at <RFC 3339 time>)`.
 - Admin calls start with `actor.require(Role::Admin)` (`403` otherwise; FR-03.3 acceptance).
 - `apply` when already verified → `409` (UC-03.1 pre-condition); when pending → `409` (V2).
 - `revoke` of a user who is not verified → `404`.

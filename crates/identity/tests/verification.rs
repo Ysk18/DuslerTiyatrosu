@@ -42,6 +42,7 @@ async fn an_application_is_stored_as_pending_and_listed_for_admins(db: PgPool) {
     assert_eq!(app.status, VerificationStatus::Pending);
     assert_eq!(app.user, user.id);
     assert_eq!(app.decided_at, None);
+    assert_eq!(app.decided_by, None);
 
     assert_eq!(
         status(&service.my_status(&user).await.unwrap()),
@@ -98,11 +99,22 @@ async fn approval_makes_the_user_verified(db: PgPool) {
     let approved = service.approve(&admin, app.id).await.unwrap();
     assert_eq!(approved.status, VerificationStatus::Approved);
     assert!(approved.decided_at.is_some());
-    assert!(verified(&service, user.id).await);
+    assert_eq!(approved.decided_by, Some(admin.id));
     assert_eq!(
-        status(&service.my_status(&user).await.unwrap()),
-        Some(VerificationStatus::Approved)
+        service
+            .application(&admin, app.id)
+            .await
+            .unwrap()
+            .decided_by,
+        Some(admin.id)
     );
+    assert!(verified(&service, user.id).await);
+
+    // The applicant sees the decision and its time, not which admin made it.
+    let mine = service.my_status(&user).await.unwrap().unwrap();
+    assert_eq!(mine.status, VerificationStatus::Approved);
+    assert_eq!(mine.decided_at, approved.decided_at);
+    assert_eq!(mine.decided_by, None);
     assert!(
         service.pending(&admin, 0).await.unwrap().is_empty(),
         "leaves the pending list"
@@ -231,7 +243,11 @@ async fn a_second_decision_changes_nothing(db: PgPool) {
     service.approve(&first, app.id).await.unwrap();
 
     match service.reject(&second, app.id).await {
-        Err(AppError::Conflict(message)) => assert!(message.contains("approved"), "{message}"),
+        // Names the first admin, as the admin screen shows (W-ADMIN-08).
+        Err(AppError::Conflict(message)) => {
+            assert!(message.contains("approved"), "{message}");
+            assert!(message.contains(&first.id.0.to_string()), "{message}");
+        }
         other => panic!("expected a conflict, got {other:?}"),
     }
     assert!(verified(&service, user.id).await);

@@ -38,6 +38,10 @@ pub struct Application {
     /// When an admin approved or rejected it.
     #[serde(with = "time::serde::rfc3339::option")]
     pub decided_at: Option<OffsetDateTime>,
+    /// The admin who approved or rejected it. Shown to admins only: `my_status` leaves it out,
+    /// so an applicant does not learn which admin decided.
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub decided_by: Option<UserId>,
 }
 
 impl TryFrom<Row> for Application {
@@ -54,6 +58,7 @@ impl TryFrom<Row> for Application {
             status: VerificationStatus::from_db(&row.status, row.revoked).ok_or_else(corrupt)?,
             created_at: row.created_at,
             decided_at: row.decided_at,
+            decided_by: row.decided_by,
         })
     }
 }
@@ -89,12 +94,15 @@ impl VerificationService {
         }
     }
 
-    /// The actor's latest application, `None` if they never applied (FR-03.2).
+    /// The actor's latest application, `None` if they never applied (FR-03.2). Without
+    /// `decided_by`: which admin decided is for admins only.
     pub async fn my_status(&self, actor: &Actor) -> Result<Option<Application>, AppError> {
-        store::latest_of(&self.db, actor.id)
-            .await?
-            .map(Application::try_from)
-            .transpose()
+        let Some(row) = store::latest_of(&self.db, actor.id).await? else {
+            return Ok(None);
+        };
+        let mut app = Application::try_from(row)?;
+        app.decided_by = None;
+        Ok(Some(app))
     }
 
     /// Page `page` (from 0) of the pending applications, oldest first (FR-04.6). Admins only.
@@ -172,16 +180,14 @@ impl VerificationService {
         }
         match store::decide(&self.db, id.0, status, actor.id).await {
             Ok(Some(row)) => row.try_into(),
-            // Not pending any more: another admin decided first (UC-04.3 E1).
+            // Not pending any more: another admin decided first (UC-04.3 E1). The message names
+            // the deciding admin and the time, as the admin screen shows them (W-ADMIN-08).
             Ok(None) => {
                 let now = store::get(&self.db, id.0)
                     .await?
                     .ok_or(AppError::NotFound)?;
                 let now = Application::try_from(now)?;
-                Err(AppError::Conflict(format!(
-                    "the application is already {}",
-                    now.status.as_str()
-                )))
+                Err(AppError::Conflict(already_decided(&now)))
             }
             // The applicant is verified through another application already.
             Err(e) if is_unique_violation(&e) => Err(AppError::Conflict(
@@ -189,6 +195,23 @@ impl VerificationService {
             )),
             Err(e) => Err(e.into()),
         }
+    }
+}
+
+/// "the application is already approved (decided by <admin id> at <RFC 3339 time>)".
+fn already_decided(app: &Application) -> String {
+    let status = app.status.as_str();
+    match (app.decided_by, app.decided_at) {
+        (Some(by), Some(at)) => {
+            let at = at
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap_or_default();
+            format!(
+                "the application is already {status} (decided by {} at {at})",
+                by.0
+            )
+        }
+        _ => format!("the application is already {status}"),
     }
 }
 
