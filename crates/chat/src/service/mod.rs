@@ -1,0 +1,154 @@
+//! Use cases of the chat area. Design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`
+//! (and the room contract design for `ensure_member`, `members` and `post_card`).
+
+mod members;
+mod messages;
+mod rooms;
+mod sources;
+
+pub use sources::{MessageSource, RoomSource};
+
+use kernel::{AppError, EventBus, MessageId, RoomId, UserId};
+use moderation::ModerationService;
+use realtime::{Envelope, Hub, Topic};
+use serde::Serialize;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::domain::{ItemContent, Membership, RoomCard, RoomKind, RoomRole, Spoiler, TimelineItem};
+use crate::store;
+
+/// Use cases of the chat area. Other crates reach chat data only through this type.
+#[derive(Clone)]
+pub struct ChatService {
+    pub(crate) db: PgPool,
+    events: EventBus,
+    moderation: ModerationService,
+    hub: Hub,
+}
+
+impl ChatService {
+    /// `events`, `moderation` and `hub` are the shared ones of `services/api` (design D10).
+    pub fn new(db: PgPool, events: EventBus, moderation: ModerationService, hub: Hub) -> Self {
+        Self {
+            db,
+            events,
+            moderation,
+            hub,
+        }
+    }
+
+    // The room contract for `screenings` (docs/superpowers/specs/2026-11-16-chat-room-contract-design.md).
+
+    /// The membership of `user` in `room`. `NotFound` when the room does not exist, is closed,
+    /// or `user` is not a member: for a non-member a room does not exist (FR-02.5, FR-13.11,
+    /// FR-14.7). Checked against the database on every call, never cached (FR-11.5).
+    pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
+        let (kind, role) = store::membership(&self.db, user.0, room.0)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        Ok(Membership {
+            room,
+            kind: parse_kind(&kind)?,
+            role: parse_role(&role)?,
+        })
+    }
+
+    /// The current members of `room`, longest-standing first. `NotFound` for an unknown or
+    /// closed room. Not filtered by blocks: callers apply identity's rules where a list is shown.
+    pub async fn members(&self, room: RoomId) -> Result<Vec<UserId>, AppError> {
+        if !store::room_is_open(&self.db, room.0).await? {
+            return Err(AppError::NotFound);
+        }
+        let members = store::members(&self.db, room.0).await?;
+        Ok(members.into_iter().map(UserId).collect())
+    }
+
+    /// Adds the card of a new Movie Night or Film Event to the timeline of `room` (FR-11.15)
+    /// and returns its timeline item. `author` must be a member (`NotFound` otherwise). Posting
+    /// the same card again returns the first item and adds nothing; posting it to another room
+    /// is a `Conflict`. Call it after the night or event is committed.
+    pub async fn post_card(
+        &self,
+        author: UserId,
+        room: RoomId,
+        card: RoomCard,
+    ) -> Result<MessageId, AppError> {
+        self.ensure_member(author, room).await?;
+        let (item, in_room, added) =
+            store::insert_card(&self.db, Uuid::now_v7(), room.0, author.0, card.key()).await?;
+        if in_room != room.0 {
+            return Err(AppError::Conflict(
+                "this card is already in another room".into(),
+            ));
+        }
+        if added {
+            let item = self.item(item).await?;
+            self.push(room, "chat.message", &item);
+        }
+        Ok(MessageId(item))
+    }
+
+    /// Sends a frame to every connection subscribed to `room` (design D6). Delivery is best
+    /// effort: the data is already stored.
+    fn push(&self, room: RoomId, kind: &str, data: &impl Serialize) {
+        match serde_json::to_value(data) {
+            Ok(data) => {
+                self.hub.publish(
+                    Topic::Room(room),
+                    Envelope {
+                        kind: kind.to_owned(),
+                        data,
+                    },
+                );
+            }
+            Err(error) => tracing::error!(%error, kind, "could not serialize a chat frame"),
+        }
+    }
+
+    /// The stored timeline item `id`.
+    async fn item(&self, id: Uuid) -> Result<TimelineItem, AppError> {
+        let row = store::item(&self.db, id).await?.ok_or_else(|| {
+            AppError::internal(format!("timeline item {id} vanished after it was stored"))
+        })?;
+        timeline_item(row)
+    }
+}
+
+pub(crate) fn parse_kind(value: &str) -> Result<RoomKind, AppError> {
+    RoomKind::parse(value).ok_or_else(|| unknown("room kind", value))
+}
+
+pub(crate) fn parse_role(value: &str) -> Result<RoomRole, AppError> {
+    RoomRole::parse(value).ok_or_else(|| unknown("room role", value))
+}
+
+/// A stored item as the timeline shows it: deleted messages lose their text (FR-11.10).
+pub(crate) fn timeline_item(row: store::ItemRow) -> Result<TimelineItem, AppError> {
+    let content = match (row.card_kind.as_deref(), row.card_id, row.body) {
+        (Some(kind), Some(id), _) => ItemContent::Card {
+            card: RoomCard::from_key(kind, id).ok_or_else(|| unknown("card kind", kind))?,
+        },
+        _ if row.deleted => ItemContent::Deleted,
+        (None, None, Some(body)) => ItemContent::Text {
+            body,
+            spoiler: row.spoiler.then_some(Spoiler {
+                film: row.spoiler_film_id.map(kernel::FilmId),
+            }),
+        },
+        _ => return Err(unknown("timeline item", &row.id.to_string())),
+    };
+    Ok(TimelineItem {
+        id: MessageId(row.id),
+        room: RoomId(row.room_id),
+        author: UserId(row.author_id),
+        created_at: row.created_at,
+        content,
+        removed: row.removed,
+    })
+}
+
+/// A stored value outside the CHECK constraints: the schema and the code disagree.
+fn unknown(what: &str, value: &str) -> AppError {
+    AppError::internal(format!("unknown {what} {value:?} in the chat schema"))
+}

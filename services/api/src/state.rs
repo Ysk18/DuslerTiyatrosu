@@ -1,10 +1,13 @@
+use std::sync::Arc;
+
 use catalog::CatalogService;
-use chat::ChatService;
+use chat::{ChatService, MessageSource, RoomSource};
 use identity::IdentityService;
 use kernel::EventBus;
-use moderation::ModerationService;
+use moderation::{ContentKind, ModerationService};
 use notification::NotificationService;
 use profile::ProfileService;
+use realtime::Hub;
 use recommender::RecommenderService;
 use screenings::ScreeningsService;
 use sqlx::PgPool;
@@ -18,6 +21,8 @@ use sqlx::PgPool;
 pub struct AppState {
     pub db: PgPool,
     pub events: EventBus,
+    /// The WebSocket hub (WBS-16.6): `/ws` registers connections, the areas publish to it.
+    pub realtime: Hub,
     pub identity: IdentityService,
     pub catalog: CatalogService,
     pub profile: ProfileService,
@@ -30,16 +35,29 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(db: PgPool) -> Self {
+        let events = EventBus::default();
+        let realtime = Hub::new();
+        let moderation = ModerationService::new(db.clone());
+        let chat = ChatService::new(
+            db.clone(),
+            events.clone(),
+            moderation.clone(),
+            realtime.clone(),
+        );
+        // Moderation reads and removes chat content through these (moderation contract K5).
+        moderation.set_source(ContentKind::Message, Arc::new(MessageSource(chat.clone())));
+        moderation.set_source(ContentKind::Room, Arc::new(RoomSource(chat.clone())));
         Self {
-            events: EventBus::default(),
             identity: IdentityService::new(db.clone()),
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
-            moderation: ModerationService::new(db.clone()),
             recommender: RecommenderService::new(db.clone()),
             notification: NotificationService::new(db.clone()),
-            chat: ChatService::new(db.clone()),
             screenings: ScreeningsService::new(db.clone()),
+            moderation,
+            chat,
+            realtime,
+            events,
             db,
         }
     }
