@@ -40,6 +40,18 @@ pub enum DomainEvent {
         message: MessageId,
         author: UserId,
     },
+    /// The owner of `room` appointed `user` as a room moderator (FR-11.6); for the notification
+    /// that tells `user` (FR-12.1).
+    RoomModeratorAppointed {
+        room: RoomId,
+        user: UserId,
+    },
+    /// The owner or a room moderator removed `user` from `room` (FR-11.5); for the notification
+    /// that tells `user` (FR-12.1).
+    RoomMemberRemoved {
+        room: RoomId,
+        user: UserId,
+    },
     MovieNightCreated {
         night: MovieNightId,
         room: RoomId,
