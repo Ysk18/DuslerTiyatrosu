@@ -45,14 +45,14 @@ pub(crate) async fn save_model(db: &PgPool, model: &SavedModel) -> sqlx::Result<
 
     copy_rows(
         &mut tx,
-        "COPY recommender.film_vectors (model_version, position, film_id, bias, direction)
+        "COPY recommender.film_vectors (model_version, position, film_id, bias, raters, direction)
          FROM STDIN",
         model.films.iter().enumerate(),
         |line, (position, film)| {
             let _ = write!(
                 line,
-                "{version}\t{position}\t{}\t{}\t",
-                film.film.0, film.bias
+                "{version}\t{position}\t{}\t{}\t{}\t",
+                film.film.0, film.bias, film.raters
             );
             push_array(line, &film.direction);
         },
@@ -87,8 +87,8 @@ pub(crate) async fn load_model(db: &PgPool) -> sqlx::Result<Option<(ModelVersion
         return Ok(None);
     };
 
-    let films: Vec<(i64, f64, Vec<f64>)> = sqlx::query_as(
-        "SELECT film_id, bias, direction FROM recommender.film_vectors
+    let films: Vec<(i64, f64, i32, Vec<f64>)> = sqlx::query_as(
+        "SELECT film_id, bias, raters, direction FROM recommender.film_vectors
          WHERE model_version = $1 ORDER BY position",
     )
     .bind(version)
@@ -112,10 +112,11 @@ pub(crate) async fn load_model(db: &PgPool) -> sqlx::Result<Option<(ModelVersion
             rating_count: usize::try_from(ratings_at_fit).unwrap_or(0),
             films: films
                 .into_iter()
-                .map(|(film, bias, direction)| SavedFilm {
+                .map(|(film, bias, raters, direction)| SavedFilm {
                     film: FilmId(film),
                     bias,
                     direction,
+                    raters: u32::try_from(raters).unwrap_or(0),
                 })
                 .collect(),
             users: users
@@ -454,6 +455,7 @@ mod tests {
                     film: FilmId(f),
                     bias: next(),
                     direction: (0..SVD_K).map(|_| next()).collect(),
+                    raters: 40,
                 })
                 .collect(),
             users: (0..100_000_u128)

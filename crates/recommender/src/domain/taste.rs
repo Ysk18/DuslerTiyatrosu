@@ -83,16 +83,27 @@ pub struct SavedFilm {
     pub bias: f64,
     /// The film's column of `V_kᵀ` (`k` values).
     pub direction: Vec<f64>,
+    /// Users who rated the film at the fit (`MIN_FILM_RATERS`).
+    pub raters: u32,
 }
 
-/// The film side of a model: what a user's taste vector is computed from. Built from a
-/// [`SavedModel`], so it works after a restart without the rating matrix.
+/// The film side of a model: what a user's taste vector and predicted ratings are computed
+/// from. Built from a [`SavedModel`], so it works after a restart without the rating matrix.
+///
+/// Predictions use the application's neighbor values (`NEIGHBORS_L`, `NEIGHBOR_SHRINK`); they
+/// are not stored with the model.
 #[derive(Debug, Clone)]
 pub struct FilmSpace {
     films: HashMap<FilmId, usize>,
+    /// Film id and rater count by film index, in the order of the fit.
+    film_list: Vec<(FilmId, u32)>,
     baseline: Baseline,
     /// `V_kᵀ` (`k × films`).
     directions: DMatrix<f64>,
+    /// `√S_k·V_kᵀ` (`k × films`), as in [`TasteModel`]; predictions compare films with it.
+    factors: DMatrix<f64>,
+    /// Length of each column of `factors`.
+    norms: Vec<f64>,
 }
 
 impl FilmSpace {
@@ -110,11 +121,61 @@ impl FilmSpace {
             saved.user_bias_shrink,
         );
         let directions = DMatrix::from_fn(k, saved.films.len(), |c, j| saved.films[j].direction[c]);
+        // The same product as in the fit, so predictions equal `TasteModel::predict`.
+        let factors = DMatrix::from_fn(k, saved.films.len(), |c, j| {
+            saved.singular_values[c].sqrt() * directions[(c, j)]
+        });
+        let norms = factors.column_iter().map(|c| c.norm()).collect();
         Self {
             films,
+            film_list: saved.films.iter().map(|f| (f.film, f.raters)).collect(),
             baseline,
             directions,
+            factors,
+            norms,
         }
+    }
+
+    /// Every film of the model with its rater count, in the order of the fit.
+    pub fn films(&self) -> &[(FilmId, u32)] {
+        &self.film_list
+    }
+
+    /// Users who rated `film` at the fit; `None` when the model does not know it.
+    pub fn raters(&self, film: FilmId) -> Option<u32> {
+        Some(self.film_list[*self.films.get(&film)?].1)
+    }
+
+    /// Predicts ratings for one user from their current `ratings` (films the model does not know
+    /// are skipped). Build it once and call [`UserPredictor::predict`] for each film.
+    pub fn predictor(&self, ratings: &Ratings) -> UserPredictor<'_> {
+        let mut known: Vec<(usize, f32)> = ratings
+            .iter()
+            .filter_map(|(film, &rating)| Some((*self.films.get(film)?, rating)))
+            .collect();
+        // Film order, as a row of the rating matrix, so sums match the fit.
+        known.sort_unstable_by_key(|&(film, _)| film);
+        let user_bias = self.baseline.user_bias_of(known.iter().copied());
+        let known = known
+            .into_iter()
+            .map(|(film, rating)| (film, f64::from(rating) - self.expected(user_bias, film)))
+            .collect();
+        UserPredictor {
+            space: self,
+            user_bias,
+            known,
+        }
+    }
+
+    /// Predicted rating of `film` from `ratings` (see [`Self::predictor`]); `None` when the
+    /// model does not know the film.
+    pub fn predict(&self, ratings: &Ratings, film: FilmId) -> Option<f32> {
+        self.predictor(ratings).predict(film)
+    }
+
+    /// `mean + user bias + film bias`, added in the order of [`Baseline::expected`].
+    fn expected(&self, user_bias: f64, film: usize) -> f64 {
+        self.baseline.mean() + user_bias + self.baseline.film_bias(film)
     }
 
     /// Dimensions kept.
@@ -133,6 +194,37 @@ impl FilmSpace {
                 .filter_map(|(film, &rating)| Some((*self.films.get(film)?, rating)))
                 .collect(),
         )
+    }
+}
+
+/// Predicted ratings of one user, from a [`FilmSpace`] and the user's current ratings.
+#[derive(Debug, Clone)]
+pub struct UserPredictor<'a> {
+    space: &'a FilmSpace,
+    user_bias: f64,
+    /// The user's known ratings as `(film index, rating − expected)`, by film index.
+    known: Vec<(usize, f64)>,
+}
+
+impl UserPredictor<'_> {
+    /// Ratings of films the model knows.
+    pub fn known_count(&self) -> usize {
+        self.known.len()
+    }
+
+    /// The predicted rating of `film`, as [`TasteModel::predict`] computes it (choice 33);
+    /// `None` when the model does not know the film.
+    pub fn predict(&self, film: FilmId) -> Option<f32> {
+        let space = self.space;
+        let j = *space.films.get(&film)?;
+        Some(predict_rating(
+            &space.factors,
+            &space.norms,
+            Tuning::default(),
+            self.known.iter().copied(),
+            j,
+            space.expected(self.user_bias, j),
+        ))
     }
 }
 
@@ -328,6 +420,7 @@ impl TasteModel {
     /// The model in the form it is stored: films with bias and direction, and the taste vector
     /// of every user with at least `MIN_RATINGS` ratings.
     pub fn to_saved(&self) -> SavedModel {
+        let raters = self.matrix.film_raters();
         let films = self
             .matrix
             .films()
@@ -337,6 +430,7 @@ impl TasteModel {
                 film,
                 bias: self.baseline.film_bias(j),
                 direction: self.film_directions.column(j).iter().copied().collect(),
+                raters: raters[j],
             })
             .collect();
         SavedModel {
@@ -400,40 +494,61 @@ impl TasteModel {
     pub fn predict(&self, user: UserId, film: FilmId) -> Option<f32> {
         let u = self.matrix.user_index(user)?;
         let j = self.matrix.film_index(film)?;
-
-        let target = self.film_factors.column(j);
-        let mut neighbors: Vec<(usize, f64, f64)> = self
+        let known = self
             .matrix
             .row(u)
-            .filter(|&(f, _)| f != j)
-            .filter_map(|(f, rating)| {
-                let norms = self.film_norms[j] * self.film_norms[f];
-                if norms == 0.0 {
-                    return None;
-                }
-                let sim = target.dot(&self.film_factors.column(f)) / norms;
-                let above_expected = f64::from(rating) - self.baseline.expected(u, f);
-                (sim > 0.0).then_some((f, sim, above_expected))
-            })
-            .collect();
-        neighbors.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        neighbors.truncate(self.tuning.neighbors);
-
-        let (weighted, weights) = neighbors
-            .iter()
-            .fold((0.0, 0.0), |(sum, weights), &(_, sim, above_expected)| {
-                (sum + sim * above_expected, weights + sim)
-            });
-        let divisor = weights + self.tuning.neighbor_shrink;
-        let correction = if divisor == 0.0 {
-            0.0
-        } else {
-            weighted / divisor
-        };
-        let prediction = self.baseline.expected(u, j) + correction;
-
-        Some((prediction as f32).clamp(MIN_STARS, MAX_STARS))
+            .map(|(f, rating)| (f, f64::from(rating) - self.baseline.expected(u, f)));
+        Some(predict_rating(
+            &self.film_factors,
+            &self.film_norms,
+            self.tuning,
+            known,
+            j,
+            self.baseline.expected(u, j),
+        ))
     }
+}
+
+/// Baseline plus the item-based correction (choice 33), shared by [`TasteModel::predict`] and
+/// [`UserPredictor::predict`] so both give the same number.
+///
+/// `known`: the user's ratings as `(film index, rating − expected)`; `factors`/`norms`: the film
+/// factors `√S·Vᵀ` and their lengths; `expected`: the baseline of `film` for this user.
+fn predict_rating(
+    factors: &DMatrix<f64>,
+    norms: &[f64],
+    tuning: Tuning,
+    known: impl Iterator<Item = (usize, f64)>,
+    film: usize,
+    expected: f64,
+) -> f32 {
+    let target = factors.column(film);
+    let mut neighbors: Vec<(usize, f64, f64)> = known
+        .filter(|&(f, _)| f != film)
+        .filter_map(|(f, above_expected)| {
+            let product = norms[film] * norms[f];
+            if product == 0.0 {
+                return None;
+            }
+            let sim = target.dot(&factors.column(f)) / product;
+            (sim > 0.0).then_some((f, sim, above_expected))
+        })
+        .collect();
+    neighbors.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    neighbors.truncate(tuning.neighbors);
+
+    let (weighted, weights) = neighbors
+        .iter()
+        .fold((0.0, 0.0), |(sum, weights), &(_, sim, above_expected)| {
+            (sum + sim * above_expected, weights + sim)
+        });
+    let divisor = weights + tuning.neighbor_shrink;
+    let correction = if divisor == 0.0 {
+        0.0
+    } else {
+        weighted / divisor
+    };
+    ((expected + correction) as f32).clamp(MIN_STARS, MAX_STARS)
 }
 
 #[cfg(test)]
@@ -661,5 +776,88 @@ mod tests {
         let twins = TasteModel::fit(&all).twins(user(1));
         assert_eq!(twins.len(), TWIN_LIST_LEN);
         assert!(twins.windows(2).all(|w| w[0].score >= w[1].score));
+    }
+
+    /// 40 users, 30 films, about 60% of the cells rated with whole and half stars.
+    fn varied() -> HashMap<UserId, Ratings> {
+        let mut seed = 11_u64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) as u32
+        };
+        (1..=40)
+            .map(|u| {
+                let ratings = (1..=30)
+                    .filter_map(|f| {
+                        let roll = next();
+                        (roll % 10 < 6).then(|| (FilmId(f), 0.5 * (1 + next() % 10) as f32))
+                    })
+                    .collect();
+                (user(u), ratings)
+            })
+            .collect()
+    }
+
+    /// A restarted service predicts from the stored model exactly what the fitted model predicts.
+    #[test]
+    fn a_film_space_from_the_saved_model_predicts_like_the_model() {
+        let all = varied();
+        let model = TasteModel::fit(&all);
+        let space = FilmSpace::from_saved(&model.to_saved());
+        let mut compared = 0;
+        for (u, r) in &all {
+            let predictor = space.predictor(r);
+            assert_eq!(predictor.known_count(), r.len());
+            for &film in model.matrix().films() {
+                assert_eq!(
+                    predictor.predict(film),
+                    model.predict(*u, film),
+                    "{u:?} {film:?}"
+                );
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 40 * 30);
+    }
+
+    #[test]
+    fn the_saved_model_keeps_each_films_rater_count() {
+        let all = varied();
+        let space = FilmSpace::from_saved(&TasteModel::fit(&all).to_saved());
+        for &(film, raters) in space.films() {
+            let expected = all.values().filter(|r| r.contains_key(&film)).count();
+            assert_eq!(raters as usize, expected, "{film:?}");
+            assert_eq!(space.raters(film), Some(raters));
+        }
+        assert_eq!(space.raters(FilmId(999)), None);
+    }
+
+    #[test]
+    fn a_prediction_from_new_ratings_needs_no_refit() {
+        let all = varied();
+        let space = FilmSpace::from_saved(&TasteModel::fit(&all).to_saved());
+        assert_eq!(
+            space.predict(&ratings(&[5.0; 5]), FilmId(999)),
+            None,
+            "unknown film"
+        );
+
+        // A user the fit never saw, with no ratings: the film's baseline, inside the scale.
+        let none = space.predict(&Ratings::new(), FilmId(1)).unwrap();
+        assert!((MIN_STARS..=MAX_STARS).contains(&none));
+
+        // Ratings given after the fit move the prediction: a user who loved every other film is
+        // predicted to like film 1 more than one who disliked them all.
+        let mut fan = Ratings::new();
+        for f in 2..=30 {
+            fan.insert(FilmId(f), 5.0);
+        }
+        let mut critic = fan.clone();
+        critic.values_mut().for_each(|r| *r = 0.5);
+        let (fan, critic) = (
+            space.predict(&fan, FilmId(1)).unwrap(),
+            space.predict(&critic, FilmId(1)).unwrap(),
+        );
+        assert!(fan > critic, "fan {fan} critic {critic}");
     }
 }
