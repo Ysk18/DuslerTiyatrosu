@@ -2,6 +2,7 @@
 //! writes only to a temporary database, dropped at the end.
 //!
 //!     cargo run --release -p recommender --example scale_check
+//!     cargo run --release -p recommender --example scale_check -- E    (only section E)
 //!
 //! Synthetic, repeatable data: users in 8 taste groups, 1000 films, 40 ratings per user.
 //!
@@ -14,6 +15,8 @@
 //!   list (also with 1000 users skipped, as blocks will be), and one upsert.
 //! - D: the real service and job at 100 000 users, in a temporary database: first fit, a rating
 //!   folded in at once, twin lists, a fold-in run, a refit run and a restart. Needs `DATABASE_URL`.
+//! - E: predicted ratings from the stored model (`FilmSpace::predictor`, T-10): every film of
+//!   the model predicted for one user, as the "For you" list needs it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,7 +27,7 @@ use kernel::{Actor, AppError, DomainEvent, EventBus, Role};
 use kernel::{FilmId, UserId};
 use nalgebra::DMatrix;
 use recommender::Ratings;
-use recommender::taste::{TasteModel, TasteVector, Twin};
+use recommender::taste::{FilmSpace, TasteModel, TasteVector, Twin};
 use recommender::thresholds::{MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
 use recommender::twin_index::TwinIndex;
 use recommender::{RatingsSource, RecommenderService};
@@ -471,6 +474,35 @@ fn section_c() {
     println!();
 }
 
+fn section_e() {
+    println!("E. Every film predicted for one user from the stored model, 100 users each");
+    println!("     users |  films | factors | predict all mean | p95     | one prediction");
+    for (users, films) in [(10_000_u64, 1000_u64), (10_000, 10_000)] {
+        let all = synthetic_catalog(users, films, 17);
+        let saved = TasteModel::fit(&all).to_saved();
+        let space = FilmSpace::from_saved(&saved);
+        let ids: Vec<FilmId> = space.films().iter().map(|&(film, _)| film).collect();
+        let mut times = Vec::new();
+        for q in 0..100 {
+            let ratings = &all[&user((q * 97) % users)];
+            let started = Instant::now();
+            let predictor = space.predictor(ratings);
+            for &film in &ids {
+                std::hint::black_box(predictor.predict(film));
+            }
+            times.push(started.elapsed());
+        }
+        let (mean, p95) = mean_p95(&mut times);
+        println!(
+            "   {users:>7} | {:>6} | {:>4.1} MB | {mean:>13.1} ms | {p95:>4.1} ms | {:>5.2} µs",
+            ids.len(),
+            (saved.k() * ids.len() * 8) as f64 / 1e6,
+            mean * 1e3 / ids.len() as f64,
+        );
+    }
+    println!();
+}
+
 /// Ratings the measurement changes while the service runs.
 struct LiveRatings(std::sync::Mutex<HashMap<UserId, Ratings>>);
 
@@ -616,9 +648,23 @@ async fn section_d_in(db: &sqlx::PgPool) -> Result<(), Box<dyn std::error::Error
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    section_a();
-    section_b();
-    section_c();
-    section_d().await?;
+    // Sections named on the command line (`-- B E`), or all of them.
+    let chosen: Vec<String> = std::env::args().skip(1).map(|a| a.to_uppercase()).collect();
+    let run = |section: &str| chosen.is_empty() || chosen.iter().any(|c| c == section);
+    if run("A") {
+        section_a();
+    }
+    if run("B") {
+        section_b();
+    }
+    if run("C") {
+        section_c();
+    }
+    if run("E") {
+        section_e();
+    }
+    if run("D") {
+        section_d().await?;
+    }
     Ok(())
 }
