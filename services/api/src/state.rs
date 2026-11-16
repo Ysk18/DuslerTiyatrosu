@@ -1,6 +1,6 @@
 use catalog::CatalogService;
 use chat::ChatService;
-use identity::IdentityService;
+use identity::{IdentityService, VerificationService};
 use kernel::EventBus;
 use moderation::ModerationService;
 use notification::NotificationService;
@@ -19,6 +19,8 @@ pub struct AppState {
     pub db: PgPool,
     pub events: EventBus,
     pub identity: IdentityService,
+    /// Verified accounts (T-03): the blue tick and who may open public rooms.
+    pub verification: VerificationService,
     pub catalog: CatalogService,
     pub profile: ProfileService,
     pub moderation: ModerationService,
@@ -33,6 +35,7 @@ impl AppState {
         Self {
             events: EventBus::default(),
             identity: IdentityService::new(db.clone()),
+            verification: VerificationService::new(db.clone()),
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
             moderation: ModerationService::new(db.clone()),
