@@ -141,8 +141,9 @@ rate more films") is the client's text when `source` is `popular` and `reason` i
 
 `RatingsSource` gets a third method, `watched_films(users) -> HashMap<UserId, HashSet<FilmId>>`,
 with a default that returns the rated films (D10). The adapter over `ProfileService` in
-`services/api/src/state.rs` overrides it once profile has it. `catalog` is called through
-`CatalogService` (layer 1, already a dependency).
+`services/api/src/state.rs` overrides it once profile has it. Popular films come through a
+second port, `PopularFilms`, which `CatalogService` (layer 1, already a dependency) implements in
+`state.rs`; tests and the "engine off" case use a fixed list.
 
 Memory: `FilmSpace` also keeps the film factors (`√S·Vᵀ`) and their lengths, so it can predict
 after a restart: 100 000 films × k 20 × 8 bytes ≈ 16 MB. "Also liked": films × 20 ids.
@@ -166,7 +167,8 @@ pub struct Recommendations {
 ```
 
 Film details (poster, title) come from `catalog`'s routes; the lists carry ids only. The film
-route answers `404` for a film id `catalog` does not know. No route exposes a predicted rating
+route answers `404` for a film id `catalog` does not know, once catalog offers a film lookup;
+until then an unknown film gets an empty list (Temporary). No route exposes a predicted rating
 or another user's ratings.
 
 ## 6. Performance (NFR-14)
