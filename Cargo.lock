@@ -260,6 +260,7 @@ name = "chat"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "chat",
  "identity",
  "kernel",
  "moderation",
@@ -269,6 +270,7 @@ dependencies = [
  "sqlx",
  "tracing",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
