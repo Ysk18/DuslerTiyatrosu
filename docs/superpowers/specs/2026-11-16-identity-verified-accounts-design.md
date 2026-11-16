@@ -41,18 +41,18 @@ Identity's auth-core (WBS-1.1) is not on `develop` yet. Everything below that ne
 
 ## 3. Data model (schema `identity`)
 
-```sql
-CREATE TYPE identity.verified_account_type AS ENUM
-    ('film_club', 'independent_cinema', 'festival', 'critic');
-CREATE TYPE identity.verification_status AS ENUM ('pending', 'approved', 'rejected');
+The migration (`db/migrations/*_identity_create_verification_requests.sql`) uses `text` columns
+with `CHECK` lists instead of enum types (simpler to map in sqlx, same rule) and also checks the
+field lengths of V8. In short:
 
+```sql
 CREATE TABLE identity.verification_requests (
     id           uuid PRIMARY KEY,                -- Uuid::now_v7()
     user_id      uuid NOT NULL,                   -- FK to identity.users after auth-core
-    account_type identity.verified_account_type NOT NULL,
+    account_type text NOT NULL,                   -- film_club, independent_cinema, festival, critic
     description  text NOT NULL,
     link         text NOT NULL,
-    status       identity.verification_status NOT NULL DEFAULT 'pending',
+    status       text NOT NULL DEFAULT 'pending', -- pending, approved, rejected
     created_at   timestamptz NOT NULL DEFAULT now(),
     decided_at   timestamptz,
     decided_by   uuid,                            -- the admin

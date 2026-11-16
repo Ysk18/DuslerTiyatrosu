@@ -1,0 +1,197 @@
+//! Use cases of verified accounts (T-03): applying, the admin's decision, revoking, and the
+//! question other areas ask ("is this user verified?").
+
+use std::collections::HashSet;
+
+use kernel::{Actor, AppError, Role, UserId};
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::domain::{self, AccountType, ApplicationForm, VerificationStatus};
+use super::store::{self, Row};
+
+/// Pending applications per page of the admin list.
+pub const PENDING_PAGE_SIZE: u32 = 50;
+
+/// Id of one verification application.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(transparent)]
+pub struct ApplicationId(pub Uuid);
+
+/// A verification application with its current status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Application {
+    pub id: ApplicationId,
+    #[schema(value_type = uuid::Uuid)]
+    pub user: UserId,
+    pub account_type: AccountType,
+    pub description: String,
+    pub link: String,
+    pub status: VerificationStatus,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// When an admin approved or rejected it.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub decided_at: Option<OffsetDateTime>,
+}
+
+impl TryFrom<Row> for Application {
+    type Error = AppError;
+
+    fn try_from(row: Row) -> Result<Self, AppError> {
+        let corrupt = || AppError::Internal("unknown value in verification_requests".into());
+        Ok(Self {
+            id: ApplicationId(row.id),
+            user: row.user_id,
+            account_type: AccountType::from_db(&row.account_type).ok_or_else(corrupt)?,
+            description: row.description,
+            link: row.link,
+            status: VerificationStatus::from_db(&row.status, row.revoked).ok_or_else(corrupt)?,
+            created_at: row.created_at,
+            decided_at: row.decided_at,
+        })
+    }
+}
+
+/// Verified accounts. Other crates reach verification data only through this type.
+#[derive(Clone)]
+pub struct VerificationService {
+    db: PgPool,
+}
+
+impl VerificationService {
+    pub fn new(db: PgPool) -> Self {
+        Self { db }
+    }
+
+    /// Sends a verification application (FR-03.1, UC-03.1). `409` when the actor is already
+    /// verified or has a pending application (V2); `422` for an invalid field (V8).
+    pub async fn apply(
+        &self,
+        actor: &Actor,
+        form: ApplicationForm,
+    ) -> Result<Application, AppError> {
+        let form = domain::validate(&form)?;
+        if self.is_verified(&[actor.id]).await?.contains(&actor.id) {
+            return Err(AppError::Conflict("the account is already verified".into()));
+        }
+        match store::insert(&self.db, actor.id, &form).await {
+            Ok(row) => row.try_into(),
+            Err(e) if is_unique_violation(&e) => Err(AppError::Conflict(
+                "an application is already pending".into(),
+            )),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// The actor's latest application, `None` if they never applied (FR-03.2).
+    pub async fn my_status(&self, actor: &Actor) -> Result<Option<Application>, AppError> {
+        store::latest_of(&self.db, actor.id)
+            .await?
+            .map(Application::try_from)
+            .transpose()
+    }
+
+    /// Page `page` (from 0) of the pending applications, oldest first (FR-04.6). Admins only.
+    pub async fn pending(&self, actor: &Actor, page: u32) -> Result<Vec<Application>, AppError> {
+        actor.require(Role::Admin)?;
+        let limit = i64::from(PENDING_PAGE_SIZE);
+        store::pending(&self.db, i64::from(page) * limit, limit)
+            .await?
+            .into_iter()
+            .map(Application::try_from)
+            .collect()
+    }
+
+    /// One application, whatever its status. Admins only; `404` for an unknown id.
+    pub async fn application(
+        &self,
+        actor: &Actor,
+        id: ApplicationId,
+    ) -> Result<Application, AppError> {
+        actor.require(Role::Admin)?;
+        store::get(&self.db, id.0)
+            .await?
+            .ok_or(AppError::NotFound)?
+            .try_into()
+    }
+
+    /// Approves a pending application: the applicant becomes verified (FR-03.3).
+    pub async fn approve(&self, actor: &Actor, id: ApplicationId) -> Result<Application, AppError> {
+        self.decide(actor, id, "approved").await
+    }
+
+    /// Rejects a pending application: the applicant stays unverified and may apply again
+    /// (FR-03.3, V3).
+    pub async fn reject(&self, actor: &Actor, id: ApplicationId) -> Result<Application, AppError> {
+        self.decide(actor, id, "rejected").await
+    }
+
+    /// Removes `user`'s blue tick (FR-03.5, UC-03.2). Admins only; `404` when `user` is not
+    /// verified. The user may apply again (V4).
+    pub async fn revoke(&self, actor: &Actor, user: UserId) -> Result<(), AppError> {
+        actor.require(Role::Admin)?;
+        if store::revoke(&self.db, user, actor.id).await? {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
+    }
+
+    /// Those of `users` who are verified: the blue tick (FR-03.4) and public rooms (FR-03.6).
+    /// The tick is public, so no actor is needed.
+    pub async fn is_verified(&self, users: &[UserId]) -> Result<HashSet<UserId>, AppError> {
+        if users.is_empty() {
+            return Ok(HashSet::new());
+        }
+        Ok(store::verified_among(&self.db, users)
+            .await?
+            .into_iter()
+            .collect())
+    }
+
+    /// Approve or reject (V5, V9).
+    async fn decide(
+        &self,
+        actor: &Actor,
+        id: ApplicationId,
+        status: &'static str,
+    ) -> Result<Application, AppError> {
+        actor.require(Role::Admin)?;
+        let current = store::get(&self.db, id.0)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        if current.user_id == actor.id {
+            // Nobody gives themselves the blue tick (V5).
+            return Err(AppError::Forbidden);
+        }
+        match store::decide(&self.db, id.0, status, actor.id).await {
+            Ok(Some(row)) => row.try_into(),
+            // Not pending any more: another admin decided first (UC-04.3 E1).
+            Ok(None) => {
+                let now = store::get(&self.db, id.0)
+                    .await?
+                    .ok_or(AppError::NotFound)?;
+                let now = Application::try_from(now)?;
+                Err(AppError::Conflict(format!(
+                    "the application is already {}",
+                    now.status.as_str()
+                )))
+            }
+            // The applicant is verified through another application already.
+            Err(e) if is_unique_violation(&e) => Err(AppError::Conflict(
+                "the applicant is already verified".into(),
+            )),
+            Err(e) => Err(e.into()),
+        }
+    }
+}
+
+fn is_unique_violation(error: &sqlx::Error) -> bool {
+    matches!(error, sqlx::Error::Database(e) if e.is_unique_violation())
+}
