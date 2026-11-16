@@ -29,7 +29,9 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 
 - `popular(limit)`: the most popular released films (at least 100 votes, average 6.0 or more),
   most popular first; the fallback of recommendations (FR-10.4, NFR-22, R-05). `limit` is kept
-  between 1 and 100.
+  between 1 and 100. The thresholds are a product decision (accepted by the product owner in
+  #48), not a requirement: change `POPULAR_MIN_VOTES` / `POPULAR_MIN_AVERAGE` in `domain.rs` if
+  the catalogue turns out too small for the demo.
 - Planned: `film(id)`, `person(id)`, `search(query, filters)`, and `summaries(&[FilmId])`, the
   batch lookup other areas use instead of joining `catalog` tables.
 
