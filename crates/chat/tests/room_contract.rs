@@ -1,0 +1,272 @@
+//! The room contract `screenings` builds on: membership, members and timeline cards.
+//! See `docs/superpowers/specs/2026-11-16-chat-room-contract-design.md`.
+//! Each test gets a fresh database with every migration applied.
+
+use chat::{ChatService, Membership, RoomCard, RoomKind, RoomRole, testing};
+use kernel::{AppError, FilmEventId, MovieNightId, RoomId, UserId};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+fn new_user() -> UserId {
+    UserId(Uuid::now_v7())
+}
+
+fn night() -> RoomCard {
+    RoomCard::MovieNight(MovieNightId(Uuid::now_v7()))
+}
+
+fn assert_not_found<T: std::fmt::Debug>(result: Result<T, AppError>) {
+    assert!(
+        matches!(result, Err(AppError::NotFound)),
+        "expected NotFound, got {result:?}"
+    );
+}
+
+/// A private room of `owner` with `members`.
+async fn private_room(chat: &ChatService, owner: UserId, members: &[UserId]) -> RoomId {
+    testing::room(chat, RoomKind::Private, owner, members).await
+}
+
+// ensure_member (FR-02.5, FR-11.5, FR-11.6, FR-13.11, FR-14.7)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_owner_is_a_member_with_the_owner_role(db: PgPool) {
+    let chat = ChatService::new(db);
+    let owner = new_user();
+    let room = private_room(&chat, owner, &[]).await;
+
+    assert_eq!(
+        chat.ensure_member(owner, room).await.unwrap(),
+        Membership {
+            room,
+            kind: RoomKind::Private,
+            role: RoomRole::Owner,
+        }
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_member_of_a_public_room_has_the_member_role(db: PgPool) {
+    let chat = ChatService::new(db);
+    let member = new_user();
+    let room = testing::room(&chat, RoomKind::Public, new_user(), &[member]).await;
+
+    let membership = chat.ensure_member(member, room).await.unwrap();
+
+    assert_eq!(membership.kind, RoomKind::Public);
+    assert_eq!(membership.role, RoomRole::Member);
+    assert!(!membership.role.can_moderate());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_moderator_may_moderate(db: PgPool) {
+    let chat = ChatService::new(db);
+    let moderator = new_user();
+    let room = private_room(&chat, new_user(), &[moderator]).await;
+    testing::set_role(&chat, room, moderator, RoomRole::Moderator).await;
+
+    let membership = chat.ensure_member(moderator, room).await.unwrap();
+
+    assert_eq!(membership.role, RoomRole::Moderator);
+    assert!(membership.role.can_moderate());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_room_does_not_exist_for_a_non_member(db: PgPool) {
+    let chat = ChatService::new(db);
+    let room = private_room(&chat, new_user(), &[new_user()]).await;
+
+    assert_not_found(chat.ensure_member(new_user(), room).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_public_room_is_not_joined_by_asking(db: PgPool) {
+    let chat = ChatService::new(db);
+    let room = testing::room(&chat, RoomKind::Public, new_user(), &[]).await;
+
+    assert_not_found(chat.ensure_member(new_user(), room).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_unknown_room_is_not_found(db: PgPool) {
+    let chat = ChatService::new(db);
+
+    assert_not_found(chat.ensure_member(new_user(), RoomId(Uuid::now_v7())).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_member_who_left_or_was_removed_loses_access_at_once(db: PgPool) {
+    let chat = ChatService::new(db);
+    let member = new_user();
+    let room = private_room(&chat, new_user(), &[member]).await;
+    chat.ensure_member(member, room).await.unwrap();
+
+    testing::remove(&chat, room, member).await;
+
+    assert_not_found(chat.ensure_member(member, room).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_closed_room_does_not_exist_even_for_its_members(db: PgPool) {
+    let chat = ChatService::new(db);
+    let owner = new_user();
+    let room = private_room(&chat, owner, &[]).await;
+
+    testing::close(&chat, room).await;
+
+    assert_not_found(chat.ensure_member(owner, room).await);
+}
+
+// Direct rooms: the private conversation of two matched users (C1, FR-11.12, FR-13.2)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn both_users_of_a_conversation_are_plain_members(db: PgPool) {
+    let chat = ChatService::new(db);
+    let (a, b) = (new_user(), new_user());
+    let room = testing::conversation(&chat, a, b).await;
+
+    for user in [a, b] {
+        assert_eq!(
+            chat.ensure_member(user, room).await.unwrap(),
+            Membership {
+                room,
+                kind: RoomKind::Direct,
+                role: RoomRole::Member,
+            }
+        );
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_conversation_does_not_exist_for_a_third_user(db: PgPool) {
+    let chat = ChatService::new(db);
+    let room = testing::conversation(&chat, new_user(), new_user()).await;
+
+    assert_not_found(chat.ensure_member(new_user(), room).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn two_users_have_one_conversation_whoever_opens_it(db: PgPool) {
+    let chat = ChatService::new(db);
+    let (a, b) = (new_user(), new_user());
+
+    let first = testing::conversation(&chat, a, b).await;
+    let second = testing::conversation(&chat, b, a).await;
+
+    assert_eq!(first, second);
+}
+
+// members (FR-13.12)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn members_are_listed_longest_standing_first(db: PgPool) {
+    let chat = ChatService::new(db);
+    let (owner, first, second) = (new_user(), new_user(), new_user());
+    let room = private_room(&chat, owner, &[first, second]).await;
+
+    assert_eq!(
+        chat.members(room).await.unwrap(),
+        vec![owner, first, second]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_member_who_left_is_not_listed(db: PgPool) {
+    let chat = ChatService::new(db);
+    let (owner, gone) = (new_user(), new_user());
+    let room = private_room(&chat, owner, &[gone]).await;
+
+    testing::remove(&chat, room, gone).await;
+
+    assert_eq!(chat.members(room).await.unwrap(), vec![owner]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn members_of_an_unknown_or_closed_room_are_not_found(db: PgPool) {
+    let chat = ChatService::new(db);
+    let room = private_room(&chat, new_user(), &[]).await;
+    testing::close(&chat, room).await;
+
+    assert_not_found(chat.members(room).await);
+    assert_not_found(chat.members(RoomId(Uuid::now_v7())).await);
+}
+
+// post_card (C3, FR-11.15)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_member_posts_a_card_and_a_retry_adds_nothing(db: PgPool) {
+    let chat = ChatService::new(db.clone());
+    let member = new_user();
+    let room = private_room(&chat, new_user(), &[member]).await;
+    let card = night();
+
+    let first = chat.post_card(member, room, card).await.unwrap();
+    let retry = chat.post_card(member, room, card).await.unwrap();
+
+    assert_eq!(first, retry);
+    let items: i64 = sqlx::query_scalar("SELECT count(*) FROM chat.messages WHERE room_id = $1")
+        .bind(room)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(items, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn different_cards_are_different_timeline_items(db: PgPool) {
+    let chat = ChatService::new(db);
+    let owner = new_user();
+    let room = private_room(&chat, owner, &[]).await;
+
+    let night = chat.post_card(owner, room, night()).await.unwrap();
+    let event = chat
+        .post_card(
+            owner,
+            room,
+            RoomCard::FilmEvent(FilmEventId(Uuid::now_v7())),
+        )
+        .await
+        .unwrap();
+
+    assert_ne!(night, event);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_card_can_be_posted_in_a_conversation(db: PgPool) {
+    let chat = ChatService::new(db);
+    let (a, b) = (new_user(), new_user());
+    let room = testing::conversation(&chat, a, b).await;
+
+    chat.post_card(a, room, night()).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_non_member_cannot_post_a_card(db: PgPool) {
+    let chat = ChatService::new(db.clone());
+    let room = private_room(&chat, new_user(), &[]).await;
+
+    assert_not_found(chat.post_card(new_user(), room, night()).await);
+
+    let items: i64 = sqlx::query_scalar("SELECT count(*) FROM chat.messages")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(items, 0);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_card_belongs_to_one_room(db: PgPool) {
+    let chat = ChatService::new(db);
+    let owner = new_user();
+    let (first, second) = (
+        private_room(&chat, owner, &[]).await,
+        private_room(&chat, owner, &[]).await,
+    );
+    let card = night();
+    chat.post_card(owner, first, card).await.unwrap();
+
+    assert!(matches!(
+        chat.post_card(owner, second, card).await,
+        Err(AppError::Conflict(_))
+    ));
+}
