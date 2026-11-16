@@ -7,7 +7,7 @@ Shared kernel: the few types every crate uses. Layer 0, depends on no other crat
 
 ## Contents
 
-- `ids.rs`: typed ids. `UserId`, `RoomId`, `MessageId`, `MovieNightId`, `FilmEventId` are UUIDs
+- `ids.rs`: typed ids. `UserId`, `RoomId`, `MessageId`, `MovieNightId`, `FilmEventId`, `SessionId` are UUIDs
   (generate v7: `Uuid::now_v7()`); `FilmId`, `PersonId` are TMDB ids (`i64`). All are
   `sqlx::Type` + serde transparent.
 - `error.rs`: `AppError`, the only error type handlers return. JSON shape
