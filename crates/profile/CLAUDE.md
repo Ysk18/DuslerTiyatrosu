@@ -25,6 +25,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 - `ProfileService::rate(user, film, stars)`, `remove_rating`, `rating_of` (FR-08.2)
 - `ProfileService::all_ratings()`: every user's ratings in stars, the bulk read for the recommender's matrix
+- `ProfileService::ratings_of(&[user])`: the ratings of those users only, for the recommender's fold-in of changed users (an empty slice reads nothing)
 - `ProfileService::add_to_watchlist`, `remove_from_watchlist` (both harmless when repeated), `watchlist(user)` newest first (FR-07.5, FR-08.6), `is_on_watchlist`
 - `ProfileService::log_film(user, LogFilm)` → entry id (FR-08.1): the rating becomes the current rating, the film leaves the watchlist, all or nothing; `edit_entry`, `delete_entry` (own entries only, otherwise `NotFound`); `diary(user, year, month)` newest first (FR-08.5). Watch dates are `YYYY-MM-DD` text checked in SQL (no date crate): a real day, at most tomorrow in UTC.
 - `ProfileService::watchers(&[film])`: every `(user, film)` pair waiting for those films, for catalog's release reminders (FR-06.7)

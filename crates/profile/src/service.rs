@@ -93,14 +93,23 @@ impl ProfileService {
         let rows = store::all_ratings(&self.db)
             .await
             .map_err(AppError::internal)?;
-        let mut by_user: HashMap<UserId, HashMap<FilmId, f32>> = HashMap::new();
-        for (user, film, half_stars) in rows {
-            by_user
-                .entry(user)
-                .or_default()
-                .insert(film, domain::stars_from_half(half_stars));
+        Ok(group_by_user(rows))
+    }
+
+    /// The ratings of `users` in stars, for the recommender's fold-in of the users whose
+    /// ratings changed (T-09). Users without ratings are left out. A bulk read like
+    /// [`ProfileService::all_ratings`], so no privacy check applies.
+    pub async fn ratings_of(
+        &self,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, HashMap<FilmId, f32>>, AppError> {
+        if users.is_empty() {
+            return Ok(HashMap::new());
         }
-        Ok(by_user)
+        let rows = store::ratings_of(&self.db, users)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(group_by_user(rows))
     }
 
     /// Adds `film` to `user`'s watchlist (FR-08.6). A film that is already on it keeps its
@@ -274,6 +283,18 @@ impl ProfileService {
 
 /// A watch date must be well formed, a real day, and at most tomorrow in UTC, so a user east of
 /// UTC (Turkey is UTC+3) can log a film on their local today.
+/// Groups `(user, film, half stars)` rows into each user's ratings in stars.
+fn group_by_user(rows: Vec<(UserId, FilmId, i16)>) -> HashMap<UserId, HashMap<FilmId, f32>> {
+    let mut by_user: HashMap<UserId, HashMap<FilmId, f32>> = HashMap::new();
+    for (user, film, half_stars) in rows {
+        by_user
+            .entry(user)
+            .or_default()
+            .insert(film, domain::stars_from_half(half_stars));
+    }
+    by_user
+}
+
 async fn check_watch_date(db: &mut PgConnection, date: &str) -> Result<(), AppError> {
     domain::check_date_format(date)?;
     match store::date_not_after_tomorrow(db, date).await {

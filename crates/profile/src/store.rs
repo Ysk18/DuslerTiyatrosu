@@ -52,6 +52,21 @@ pub async fn all_ratings(db: &PgPool) -> Result<Vec<(UserId, FilmId, i16)>, sqlx
         .await
 }
 
+/// The ratings of `users` as `(user, film, half stars)`. The primary key starts with
+/// `user_id`, so this reads only those users' rows.
+pub async fn ratings_of(
+    db: &PgPool,
+    users: &[UserId],
+) -> Result<Vec<(UserId, FilmId, i16)>, sqlx::Error> {
+    let user_ids: Vec<Uuid> = users.iter().map(|user| user.0).collect();
+    sqlx::query_as(
+        "SELECT user_id, film_id, half_stars FROM profile.ratings WHERE user_id = ANY($1)",
+    )
+    .bind(&user_ids)
+    .fetch_all(db)
+    .await
+}
+
 /// Adds the film to the user's watchlist; a film already on it keeps its place.
 pub async fn add_to_watchlist(db: &PgPool, user: UserId, film: FilmId) -> Result<(), sqlx::Error> {
     sqlx::query(
