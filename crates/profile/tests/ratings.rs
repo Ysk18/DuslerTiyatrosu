@@ -151,6 +151,35 @@ async fn all_ratings_are_grouped_by_user(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn ratings_of_returns_only_the_asked_users(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let (ada, deniz, cem, ece) = (new_user(), new_user(), new_user(), new_user());
+    profile.rate(ada, DUNE, 4.5).await.unwrap();
+    profile.rate(ada, ARRIVAL, 3.0).await.unwrap();
+    profile.rate(deniz, ARRIVAL, 5.0).await.unwrap();
+    profile.rate(ece, DUNE, 1.0).await.unwrap();
+
+    let some = profile.ratings_of(&[ada, deniz, cem]).await.unwrap();
+
+    let expected = HashMap::from([
+        (ada, HashMap::from([(DUNE, 4.5), (ARRIVAL, 3.0)])),
+        (deniz, HashMap::from([(ARRIVAL, 5.0)])),
+    ]);
+    assert_eq!(
+        some, expected,
+        "a user without ratings (cem) and a user not asked for (ece) are left out"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn ratings_of_no_users_is_empty(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    profile.rate(new_user(), DUNE, 4.0).await.unwrap();
+
+    assert!(profile.ratings_of(&[]).await.unwrap().is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn setting_and_removing_a_rating_publishes_rating_logged(db: PgPool) {
     let (profile, events) = setup(&db).await;
     let mut received = events.subscribe();
