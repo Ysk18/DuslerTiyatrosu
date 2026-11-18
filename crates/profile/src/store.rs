@@ -189,6 +189,29 @@ pub async fn update_entry(
     .await
 }
 
+/// Whether the user has a newer viewing of the same film with a rating than the entry `id`.
+/// "Newer" is the diary order: a later watch date, or the same date logged later.
+pub async fn newer_rated_viewing_exists(
+    db: impl PgExecutor<'_>,
+    id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1
+             FROM profile.diary_entries entry
+             JOIN profile.diary_entries other
+               ON other.user_id = entry.user_id AND other.film_id = entry.film_id
+             WHERE entry.id = $1
+               AND other.id <> entry.id
+               AND other.half_stars IS NOT NULL
+               AND (other.watched_on, other.created_at) > (entry.watched_on, entry.created_at)
+         )",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
+}
+
 /// Deletes the user's diary entry; returns whether there was one.
 pub async fn delete_entry(db: &PgPool, user: UserId, id: Uuid) -> Result<bool, sqlx::Error> {
     let result = sqlx::query("DELETE FROM profile.diary_entries WHERE id = $1 AND user_id = $2")
