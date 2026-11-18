@@ -160,7 +160,9 @@ impl ProfileService {
 
     /// Logs a viewing of `entry.film` in `user`'s diary (FR-08.1) and returns the entry's id.
     /// A rating also becomes the user's current rating of the film (FR-08.2, `RatingLogged`
-    /// is published), and the film leaves the watchlist (FR-08.6). All or nothing.
+    /// is published), unless a newer viewing of the film has a rating: a back-dated log keeps
+    /// the rating of the newer viewing. The film leaves the watchlist (FR-08.6). All or
+    /// nothing.
     ///
     /// - `Validation`: a bad rating, or a watch date that is malformed, does not exist or is
     ///   later than tomorrow in UTC.
@@ -182,16 +184,12 @@ impl ProfileService {
         )
         .await
         .map_err(unknown_film_is_not_found)?;
-        if let Some(half_stars) = half_stars {
-            store::upsert_rating(&mut *tx, user, entry.film, half_stars)
-                .await
-                .map_err(AppError::internal)?;
-        }
+        let rating_changed = rate_if_newest(&mut tx, user, entry.film, id, half_stars).await?;
         store::remove_from_watchlist(&mut *tx, user, entry.film)
             .await
             .map_err(AppError::internal)?;
         tx.commit().await.map_err(AppError::internal)?;
-        if half_stars.is_some() {
+        if rating_changed {
             self.events.publish(DomainEvent::RatingLogged {
                 user,
                 film: entry.film,
@@ -201,7 +199,9 @@ impl ProfileService {
     }
 
     /// Changes one of `user`'s diary entries (FR-08.4) under the same rules as a log. A rating
-    /// also becomes the current rating; removing the rating from an entry keeps the current one.
+    /// becomes the current rating only if no newer viewing of the film has a rating, so
+    /// editing an older viewing keeps the rating of the newer one. Removing the rating from an
+    /// entry keeps the current one.
     ///
     /// - `NotFound`: `user` has no entry with this id (another user's entry included).
     pub async fn edit_entry(
@@ -225,13 +225,9 @@ impl ProfileService {
         .await
         .map_err(AppError::internal)?
         .ok_or(AppError::NotFound)?;
-        if let Some(half_stars) = half_stars {
-            store::upsert_rating(&mut *tx, user, film, half_stars)
-                .await
-                .map_err(AppError::internal)?;
-        }
+        let rating_changed = rate_if_newest(&mut tx, user, film, id, half_stars).await?;
         tx.commit().await.map_err(AppError::internal)?;
-        if half_stars.is_some() {
+        if rating_changed {
             self.events
                 .publish(DomainEvent::RatingLogged { user, film });
         }
@@ -283,6 +279,30 @@ impl ProfileService {
 
 /// A watch date must be well formed, a real day, and at most tomorrow in UTC, so a user east of
 /// UTC (Turkey is UTC+3) can log a film on their local today.
+/// Makes the rating of diary entry `id` the current rating of `film`, if it has one and no
+/// newer viewing of the film has a rating. Returns whether the current rating was set.
+async fn rate_if_newest(
+    db: &mut PgConnection,
+    user: UserId,
+    film: FilmId,
+    id: Uuid,
+    half_stars: Option<i16>,
+) -> Result<bool, AppError> {
+    let Some(half_stars) = half_stars else {
+        return Ok(false);
+    };
+    if store::newer_rated_viewing_exists(&mut *db, id)
+        .await
+        .map_err(AppError::internal)?
+    {
+        return Ok(false);
+    }
+    store::upsert_rating(&mut *db, user, film, half_stars)
+        .await
+        .map_err(AppError::internal)?;
+    Ok(true)
+}
+
 /// Groups `(user, film, half stars)` rows into each user's ratings in stars.
 fn group_by_user(rows: Vec<(UserId, FilmId, i16)>) -> HashMap<UserId, HashMap<FilmId, f32>> {
     let mut by_user: HashMap<UserId, HashMap<FilmId, f32>> = HashMap::new();
