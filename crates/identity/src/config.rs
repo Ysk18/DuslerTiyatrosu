@@ -52,22 +52,42 @@ impl fmt::Debug for SecretBytes {
 pub struct PublicBaseUrl(String);
 
 impl PublicBaseUrl {
-    /// Accepts `http(s)://host[:port]` with an optional trailing `/`, nothing else.
+    /// Accepts `http(s)://host[:port]` with an optional trailing `/`, nothing else, and stores it
+    /// the way browsers send `Origin`: scheme and host lowercased, the default port (80 / 443)
+    /// dropped, no trailing slash. So the `Origin` check and the mail links agree.
     pub fn parse(raw: &str) -> Result<Self, ConfigError> {
         let invalid = || ConfigError("must look like https://host[:port]".to_owned());
-        let trimmed = raw.trim().trim_end_matches('/');
-        let rest = trimmed
-            .strip_prefix("https://")
-            .or_else(|| trimmed.strip_prefix("http://"))
-            .ok_or_else(invalid)?;
-        let host_ok = !rest.is_empty()
-            && rest
+        let lowered = raw.trim().trim_end_matches('/').to_ascii_lowercase();
+        let (scheme, default_port, rest) = if let Some(rest) = lowered.strip_prefix("https://") {
+            ("https", "443", rest)
+        } else if let Some(rest) = lowered.strip_prefix("http://") {
+            ("http", "80", rest)
+        } else {
+            return Err(invalid());
+        };
+        // The port follows the last `:` outside an IPv6 literal (`[::1]:8080`).
+        let host_end = rest.rfind(']').map_or(0, |end| end + 1);
+        let (host, port) = match rest[host_end..].rfind(':') {
+            Some(colon) => {
+                let colon = host_end + colon;
+                (&rest[..colon], Some(&rest[colon + 1..]))
+            }
+            None => (rest, None),
+        };
+        let host_ok = !host.is_empty()
+            && host
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'));
-        if !host_ok {
+        let port_ok = port.is_none_or(|port| {
+            !port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit())
+        });
+        if !host_ok || !port_ok {
             return Err(invalid());
         }
-        Ok(Self(trimmed.to_owned()))
+        Ok(Self(match port {
+            Some(port) if port != default_port => format!("{scheme}://{host}:{port}"),
+            _ => format!("{scheme}://{host}"),
+        }))
     }
 
     pub fn as_str(&self) -> &str {
@@ -155,6 +175,28 @@ mod tests {
     }
 
     #[test]
+    fn public_base_url_is_normalised() {
+        // Browsers send the Origin in this form, so the check and the mail links agree (#69).
+        for (raw, expected) in [
+            ("HTTP://LocalHost:8080/", "http://localhost:8080"),
+            ("http://localhost:80", "http://localhost"),
+            ("https://Solaris.Example:443/", "https://solaris.example"),
+            (
+                "https://solaris.example:8443",
+                "https://solaris.example:8443",
+            ),
+            ("http://[::1]:80", "http://[::1]"),
+            ("http://[::1]:3000", "http://[::1]:3000"),
+        ] {
+            assert_eq!(
+                PublicBaseUrl::parse(raw).unwrap().origin(),
+                expected,
+                "{raw}"
+            );
+        }
+    }
+
+    #[test]
     fn public_base_url_must_be_an_http_origin() {
         for bad in [
             "",
@@ -163,6 +205,9 @@ mod tests {
             "http://",
             "http://x.test/app",
             "http://x .test",
+            "http://x.test:",
+            "http://x.test:port",
+            "http://:8080",
         ] {
             assert!(PublicBaseUrl::parse(bad).is_err(), "{bad}");
         }

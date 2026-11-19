@@ -1,6 +1,6 @@
 //! Password hashing with argon2id (identity auth spec §6, D3). Always off the async runtime.
 
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
 use argon2::{
     Algorithm, Argon2, Params, Version,
@@ -10,13 +10,29 @@ use kernel::AppError;
 
 /// A real argon2id hash of a random secret, verified against when the account is unknown or has
 /// no password, so the response time does not reveal whether an e-mail has an account.
-static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
-    let secret = crate::tokens::new_opaque_token().plain;
-    Argon2::default()
-        .hash_password(secret.as_bytes())
-        .expect("hashing a random secret")
-        .to_string()
-});
+static DUMMY_HASH: OnceLock<String> = OnceLock::new();
+
+fn dummy_hash() -> &'static str {
+    DUMMY_HASH.get_or_init(|| {
+        let secret = crate::tokens::new_opaque_token().plain;
+        Argon2::default()
+            .hash_password(secret.as_bytes())
+            .expect("hashing a random secret")
+            .to_string()
+    })
+}
+
+/// Computes [`DUMMY_HASH`] now (blocking, one argon2 hash per process), so the first login for an
+/// unknown e-mail costs the same as later ones. `IdentityService::new` calls it at startup.
+pub(crate) fn prepare_dummy_hash() {
+    dummy_hash();
+}
+
+/// Whether [`DUMMY_HASH`] has been computed (test helper).
+#[cfg(feature = "test-util")]
+pub(crate) fn dummy_hash_ready() -> bool {
+    DUMMY_HASH.get().is_some()
+}
 
 /// argon2id with the crate defaults (OWASP: m = 19 MiB, t = 2, p = 1), as a PHC string.
 pub(crate) async fn hash_password(password: String) -> Result<String, AppError> {
@@ -39,7 +55,7 @@ pub(crate) async fn verify_password(
     tokio::task::spawn_blocking(move || {
         let (phc, real) = match phc {
             Some(phc) => (phc, true),
-            None => (DUMMY_HASH.clone(), false),
+            None => (dummy_hash().to_owned(), false),
         };
         let Ok(hash) = PasswordHash::new(&phc) else {
             return false;

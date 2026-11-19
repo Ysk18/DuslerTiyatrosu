@@ -138,6 +138,36 @@ pub(crate) async fn lock(conn: &mut PgConnection, id: Uuid) -> Result<bool, sqlx
     Ok(row.is_some())
 }
 
+/// Holds the user row against deletion for the rest of the transaction (`FOR KEY SHARE`, the
+/// lock a foreign key takes; it blocks nothing else). `false` when the user is gone. Refresh and
+/// new sessions take it first, so they lock in the same order as account deletion.
+pub(crate) async fn lock_against_delete(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let row: Option<i32> =
+        sqlx::query_scalar("SELECT 1 FROM identity.users WHERE id = $1 FOR KEY SHARE")
+            .bind(id)
+            .fetch_optional(conn)
+            .await?;
+    Ok(row.is_some())
+}
+
+/// Locks the user row for deletion (`FOR UPDATE`) and returns the current role; `None` when the
+/// user is already gone. Account deletion takes it before anything else (user → sessions →
+/// tokens), the order every other writer follows.
+pub(crate) async fn lock_for_delete(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<Role>, sqlx::Error> {
+    let role: Option<String> =
+        sqlx::query_scalar("SELECT role::text FROM identity.users WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(conn)
+            .await?;
+    Ok(role.as_deref().map(role_from_db))
+}
+
 pub(crate) async fn set_password_hash(
     conn: &mut PgConnection,
     id: Uuid,
@@ -181,6 +211,19 @@ pub(crate) async fn delete_unless_admin(
     Ok(deleted.rows_affected() == 1)
 }
 
+/// Clean-up: deletes accounts still unverified that were created before `cutoff` (SEC-32).
+pub(crate) async fn delete_unverified_created_before(
+    conn: &mut PgConnection,
+    cutoff: OffsetDateTime,
+) -> Result<u64, sqlx::Error> {
+    let deleted = sqlx::query(
+        "DELETE FROM identity.users WHERE email_verified_at IS NULL AND created_at <= $1",
+    )
+    .bind(cutoff)
+    .execute(conn)
+    .await?;
+    Ok(deleted.rows_affected())
+}
 pub(crate) async fn set_role_admin(conn: &mut PgConnection, id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE identity.users SET role = 'admin', updated_at = now() WHERE id = $1")
         .bind(id)

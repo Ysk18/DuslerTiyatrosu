@@ -70,9 +70,24 @@ impl KeyedLimit {
         self.attempt(key, true)
     }
 
-    /// Like [`Self::check`] without counting: for rules where only failures count (login).
+    /// Like [`Self::check`] without counting. For rules where only failures count, prefer
+    /// `check` before the attempt and [`Self::refund`] after a success: `peek` then a later
+    /// `check` lets concurrent attempts all pass the peek and overshoot the quota.
     pub fn peek(&self, key: &str) -> Result<(), AppError> {
         self.attempt(key, false)
+    }
+
+    /// Gives back one counted attempt of `key` (the newest), for rules where only failures
+    /// count: `check` before the attempt, `refund` once it succeeded. A key left with no attempts
+    /// is forgotten.
+    pub fn refund(&self, key: &str) {
+        let mut keys = self.keys.lock().expect("rate limit lock");
+        if let Some(hits) = keys.get_mut(key) {
+            hits.pop_back();
+            if hits.is_empty() {
+                keys.remove(key);
+            }
+        }
     }
 
     /// Drops keys with no attempt inside the window.
@@ -132,7 +147,7 @@ fn prune(hits: &mut VecDeque<Instant>, now: Instant, period: Duration) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Rule {
     LoginPerIp,
-    /// Only failed logins count: `peek` before verifying, `check` after a failure.
+    /// Only failed logins count: `check` before verifying, `refund` after correct credentials.
     LoginFailuresPerEmail,
     RegisterPerIp,
     /// Resend and the "attempt" notice (E-02) share it; silent.
@@ -229,6 +244,10 @@ impl RateLimiter {
 
     pub fn peek(&self, rule: Rule, key: &str) -> Result<(), AppError> {
         self.limits[&rule].peek(key)
+    }
+
+    pub fn refund(&self, rule: Rule, key: &str) {
+        self.limits[&rule].refund(key);
     }
 
     pub fn retain_recent(&self) {

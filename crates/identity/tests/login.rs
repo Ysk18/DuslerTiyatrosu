@@ -222,3 +222,28 @@ async fn malformed_emails_do_not_create_limiter_keys(db: PgPool) {
         0
     );
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn concurrent_wrong_passwords_never_exceed_the_failure_limit(db: PgPool) {
+    // #69: every attempt peeked before any failure was counted, so ten parallel guesses were all
+    // verified. Counting comes before verifying now (throttle only, SEC-61).
+    let (svc, _) = verified(&db).await;
+    let mut attempts = tokio::task::JoinSet::new();
+    for n in 0..10u8 {
+        let svc = svc.clone();
+        attempts.spawn(async move {
+            let mut input = login_input("ada@solaris.test", "wrong horse battery staple");
+            input.ip = ip(150 + n);
+            svc.login(input).await
+        });
+    }
+    let (mut verified_guesses, mut throttled) = (0, 0);
+    while let Some(result) = attempts.join_next().await {
+        match result.unwrap() {
+            Err(AppError::Unauthorized) => verified_guesses += 1,
+            Err(AppError::RateLimited { .. }) => throttled += 1,
+            other => panic!("unexpected {:?}", other.map(|tokens| tokens.session)),
+        }
+    }
+    assert_eq!((verified_guesses, throttled), (5, 5));
+}

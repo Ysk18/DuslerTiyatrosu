@@ -55,10 +55,17 @@ async fn cleanup_deletes_expired_tokens_and_keeps_reuse_evidence(db: PgPool) {
         .unwrap();
     let second = svc.refresh(&first.refresh_token, ip(1)).await.unwrap();
 
-    // Used but unexpired: still needed to detect reuse.
+    // Used but unexpired: still needed to detect reuse. Presenting it again must still be seen
+    // as reuse and end the session, so the live successor stops working too.
     jobs::cleanup(&svc).await.unwrap();
-    assert!(svc.refresh(&first.refresh_token, ip(1)).await.is_err());
-    let _ = second;
+    assert!(matches!(
+        svc.refresh(&first.refresh_token, ip(1)).await,
+        Err(kernel::AppError::Unauthorized)
+    ));
+    assert!(
+        svc.refresh(&second.refresh_token, ip(1)).await.is_err(),
+        "the replayed token was recognised and revoked the session"
+    );
 
     let email_tokens: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.email_tokens")
         .fetch_one(&db)

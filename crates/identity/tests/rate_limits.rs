@@ -117,3 +117,24 @@ fn peek_does_not_store_keys() {
     limit.peek("never-counted").unwrap();
     assert_eq!(limit.tracked_keys(), 0);
 }
+
+#[test]
+fn refund_gives_back_one_attempt() {
+    let limit = KeyedLimit::new("test", Quota::per_minute(2));
+    limit.check("a").unwrap();
+    limit.check("a").unwrap();
+    assert!(limit.check("a").is_err());
+    limit.refund("a");
+    limit.check("a").unwrap();
+    assert!(limit.check("a").is_err());
+}
+
+#[test]
+fn refunding_the_last_attempt_forgets_the_key() {
+    let limit = KeyedLimit::new("test", Quota::per_minute(2));
+    limit.check("a").unwrap();
+    limit.refund("a");
+    assert_eq!(limit.tracked_keys(), 0);
+    limit.refund("never-seen");
+    assert_eq!(limit.tracked_keys(), 0);
+}

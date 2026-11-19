@@ -65,3 +65,22 @@ pub async fn suspend(db: &PgPool, user: Uuid) {
         .await
         .unwrap();
 }
+
+/// Waits until at least `n` backends of this database wait for a lock (a race test has parked
+/// its requests where it wants them). Panics after 10 seconds.
+pub async fn wait_for_lock_waiters(db: &PgPool, n: i64) {
+    for _ in 0..1000 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        if waiting >= n {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("fewer than {n} backends waited for a lock");
+}

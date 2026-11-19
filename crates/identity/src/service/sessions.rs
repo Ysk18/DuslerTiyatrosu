@@ -8,7 +8,7 @@ use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::IdentityService;
+use super::{IdentityService, resolver::session_access};
 use crate::{
     domain::parse_email,
     password::{hash_password, needs_rehash, verify_password},
@@ -114,8 +114,10 @@ impl IdentityService {
         // Only a well-formed address (at most 254 characters) becomes a per-e-mail key; malformed
         // input cannot match an account and is throttled by `LoginPerIp` alone.
         let failure_key = email.as_ref().map(|email| email.key());
+        // Counted before verifying, so concurrent guesses cannot all slip under the limit; given
+        // back below once the credentials are right (only failures count, SEC-61).
         if let Some(key) = &failure_key {
-            limits.peek(Rule::LoginFailuresPerEmail, key)?;
+            limits.check(Rule::LoginFailuresPerEmail, key)?;
         }
 
         let mut conn = self.inner.db.acquire().await?;
@@ -126,12 +128,11 @@ impl IdentityService {
         let stored = user.as_ref().and_then(|user| user.password_hash.clone());
         let ok = verify_password(input.password.clone(), stored.clone()).await?;
         let Some(user) = user.filter(|_| ok) else {
-            // Count the failure; the limit itself answers on the next attempt.
-            if let Some(key) = &failure_key {
-                let _ = limits.check(Rule::LoginFailuresPerEmail, key);
-            }
             return Err(AppError::Unauthorized);
         };
+        if let Some(key) = &failure_key {
+            limits.refund(Rule::LoginFailuresPerEmail, key);
+        }
         if user.email_verified_at.is_none() {
             return Err(AppError::EmailNotVerified);
         }
@@ -160,6 +161,11 @@ impl IdentityService {
         let user_agent = user_agent.map(|agent| truncate(agent, USER_AGENT_MAX));
 
         let mut tx = self.inner.db.begin().await?;
+        // A deletion that committed since the user was read: answer as for an unknown account
+        // (the session's foreign key would fail otherwise).
+        if !users::lock_against_delete(&mut tx, user.id).await? {
+            return Err(AppError::Unauthorized);
+        }
         sessions::insert_session(&mut tx, session, user.id, now, session_end, user_agent).await?;
         sessions::insert_refresh_token(
             &mut tx,
@@ -190,15 +196,25 @@ impl IdentityService {
 
 impl IdentityService {
     /// Rotates the refresh token (spec §7.2). A token that was already used revokes its whole
-    /// session (`refresh_reuse`) and answers `Unauthorized`; so does an expired token or session.
-    /// A suspended user gets `AccountSuspended`.
+    /// session (`refresh_reuse`) and answers `Unauthorized`; so does an expired token or session,
+    /// a deleted user or an e-mail that is no longer verified. A suspended user gets
+    /// `AccountSuspended`.
     pub async fn refresh(&self, refresh_token: &str, ip: IpAddr) -> Result<IssuedTokens, AppError> {
         self.inner
             .limits
             .check(Rule::RefreshPerIp, &ip.to_string())?;
         let now = self.now();
+        let hash = hash_opaque(refresh_token);
         let mut tx = self.inner.db.begin().await?;
-        let row = sessions::find_refresh_for_update(&mut tx, &hash_opaque(refresh_token))
+        // Lock order user → session → token, as account deletion takes them, so a refresh racing
+        // a deletion waits instead of deadlocking.
+        let Some((_, user_id)) = sessions::session_of_refresh(&mut tx, &hash).await? else {
+            return Err(AppError::Unauthorized);
+        };
+        if !users::lock_against_delete(&mut tx, user_id).await? {
+            return Err(AppError::Unauthorized);
+        }
+        let row = sessions::find_refresh_for_update(&mut tx, &hash)
             .await?
             .ok_or(AppError::Unauthorized)?;
 
@@ -211,15 +227,11 @@ impl IdentityService {
             }
             return Err(AppError::Unauthorized);
         }
-        if row.session_revoked_at.is_some()
-            || row.session_expires_at <= now
-            || row.token_expires_at <= now
-        {
+        if row.token_expires_at <= now {
             return Err(AppError::Unauthorized);
         }
-        if suspensions::is_active(&mut tx, row.user_id, now).await? {
-            return Err(AppError::AccountSuspended);
-        }
+        // The resolver's checks: session alive, e-mail verified, not suspended.
+        session_access(&mut tx, UserId(row.user_id), SessionId(row.session_id), now).await?;
         let user = users::find_by_id(&mut tx, row.user_id)
             .await?
             .ok_or(AppError::Unauthorized)?;
