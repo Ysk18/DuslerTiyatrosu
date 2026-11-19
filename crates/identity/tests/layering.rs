@@ -21,7 +21,19 @@ fn sql_lives_only_in_store() {
     let offenders: Vec<_> = files
         .iter()
         .filter(|path| !path.starts_with(src.join("store")) && *path != &src.join("testing.rs"))
-        .filter(|path| fs::read_to_string(path).unwrap().contains("sqlx::query"))
+        .filter(|path| {
+            let source = fs::read_to_string(path).unwrap();
+            [
+                "sqlx::query",
+                "query(",
+                "query_as",
+                "query_scalar",
+                "QueryBuilder",
+                "raw_sql",
+            ]
+            .iter()
+            .any(|needle| source.contains(needle))
+        })
         .map(|path| path.strip_prefix(&src).unwrap().display().to_string())
         .collect();
     assert!(offenders.is_empty(), "SQL outside store/: {offenders:?}");
