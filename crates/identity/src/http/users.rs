@@ -4,19 +4,23 @@ use axum::{
     Json, Router,
     extract::State,
     http::StatusCode,
-    routing::{get, patch, post},
+    http::header,
+    response::{IntoResponse, Response},
+    routing::{delete, get, patch, post},
 };
 use kernel::{Actor, AppError};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
-use crate::{IdentityService, Me};
+use super::transport::clear_refresh_cookie;
+use crate::{DeleteAccountInput, IdentityService, Me};
 
 pub(crate) fn router() -> Router<IdentityService> {
     Router::new()
         .route("/auth/me", get(me))
         .route("/auth/password/change", post(change_password))
         .route("/users/me/username", patch(change_username))
+        .route("/auth/account", delete(delete_account))
 }
 
 /// The logged-in user's account (same shape as `TokenResponse.user`).
@@ -95,4 +99,48 @@ pub(crate) async fn change_username(
     Json(body): Json<ChangeUsernameRequest>,
 ) -> Result<Json<Me>, AppError> {
     Ok(Json(service.change_username(&actor, &body.username).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct DeleteAccountRequest {
+    /// The current password (accounts with a password).
+    password: Option<String>,
+    /// The username, for accounts without a password (Google-only).
+    username: Option<String>,
+}
+
+/// Deletes the caller's account and all their data at once; cannot be undone (FR-01.19).
+#[utoipa::path(
+    delete,
+    path = "/api/auth/account",
+    tag = "auth",
+    security(("bearer" = [])),
+    request_body = DeleteAccountRequest,
+    responses(
+        (status = 204, description = "Deleted; the refresh cookie is cleared"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 409, description = "`conflict`: an Admin must be demoted by another Admin first"),
+        (status = 422, description = "`validation`: wrong password or username"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn delete_account(
+    State(service): State<IdentityService>,
+    actor: Actor,
+    Json(body): Json<DeleteAccountRequest>,
+) -> Result<Response, AppError> {
+    service
+        .delete_account(
+            &actor,
+            DeleteAccountInput {
+                password: body.password,
+                username: body.username,
+            },
+        )
+        .await?;
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, clear_refresh_cookie());
+    Ok(response)
 }

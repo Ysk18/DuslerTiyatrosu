@@ -195,3 +195,16 @@ pub(crate) async fn session_of_refresh(
     .fetch_optional(conn)
     .await
 }
+
+/// The user's sessions that are not revoked (their sockets must close).
+pub(crate) async fn live_sessions(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT id FROM identity.sessions WHERE user_id = $1 AND revoked_at IS NULL FOR UPDATE",
+    )
+    .bind(user)
+    .fetch_all(conn)
+    .await
+}

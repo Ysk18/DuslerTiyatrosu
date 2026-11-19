@@ -366,3 +366,27 @@ async fn register_and_verify_over_http(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::ACCEPTED);
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn delete_account_clears_the_cookie(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (body, _) = app.web_login().await;
+    let bearer = format!("Bearer {}", body["access_token"].as_str().unwrap());
+    let request = Request::delete("/api/auth/account")
+        .header("authorization", &bearer)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({"password": PASSWORD}).to_string()))
+        .unwrap();
+    let (status, headers, _) = app.send(request).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(refresh_cookie(&headers).unwrap().contains("Max-Age=0"));
+    let (status, _, _) = app
+        .post(
+            "/api/auth/login",
+            &[],
+            Some(json!({"email": "ada@solaris.test", "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

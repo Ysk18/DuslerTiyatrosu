@@ -11,11 +11,13 @@ use crate::{
 };
 
 pub(crate) mod accounts;
+mod delete;
 mod resolver;
 pub(crate) mod sessions;
 mod settings;
 
 pub use accounts::RegisterInput;
+pub use delete::DeleteAccountInput;
 pub use sessions::{IssuedTokens, LoginInput, Me, UserRole};
 
 /// Use cases of the identity area. Other crates reach identity data only through this type.

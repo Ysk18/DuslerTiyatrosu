@@ -154,3 +154,16 @@ pub(crate) async fn set_username(
         .await?;
     Ok(())
 }
+
+/// Deletes a user unless it is an Admin (ADR 0020); every user FK cascades or sets NULL.
+/// `false` when no row was deleted.
+pub(crate) async fn delete_unless_admin(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let deleted = sqlx::query("DELETE FROM identity.users WHERE id = $1 AND role <> 'admin'")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(deleted.rows_affected() == 1)
+}

@@ -24,6 +24,7 @@ pub(crate) mod users;
         users::me,
         users::change_password,
         users::change_username,
+        users::delete_account,
     ),
     components(schemas(
         auth::RegisterRequest,
@@ -34,6 +35,7 @@ pub(crate) mod users;
         transport::TokenResponse,
         users::ChangePasswordRequest,
         users::ChangeUsernameRequest,
+        users::DeleteAccountRequest,
         crate::Me,
         crate::UserRole,
     ))
