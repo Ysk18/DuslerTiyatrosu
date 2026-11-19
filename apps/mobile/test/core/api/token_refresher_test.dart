@@ -146,7 +146,7 @@ void main() {
     // The refresh call itself carries no access token.
     expect(adapter.requests[1].headers.containsKey('Authorization'), isFalse);
     expect(
-      session.tokens,
+      await session.tokens.read(),
       const Tokens(accessToken: 'new-access', refreshToken: 'new-refresh'),
     );
   });
