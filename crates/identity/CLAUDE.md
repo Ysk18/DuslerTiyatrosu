@@ -31,7 +31,7 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
   `db/seed/010_identity_users.sql` (fixed demo ids).
 - Routes: `/api/auth/*` (incl. `DELETE /api/auth/account`, `/api/auth/web-handoff`),
   `/api/users/*`, `/api/admin/*`, `/api/verification/*` (list in the spec, section 9)
-- Binary: `services/api` `grant-admin` (first Admin, FR-04.9) calls `identity::Operator`
+- Binary: `services/api` `grant_admin` (first Admin, FR-04.9) calls `identity::Operator`
 - Jobs (hourly): delete expired refresh/e-mail tokens and challenges, delete accounts unverified
   for 7 days, sweep WebSocket tickets, hand-off codes and idle rate-limit keys
 - Events: publishes `UserBlocked`, `UserSuspended`, `SessionsRevoked` (also on account
@@ -96,7 +96,7 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 - Account deletion deletes the `users` row (ADR 0020). Every FK to `users` is `ON DELETE CASCADE`
   and indexed, except columns recording what a user did to someone else (`*_by`): those are
   `SET NULL` with a `*_by_name` snapshot. An Admin cannot delete their account.
-- No route grants Admin except an Admin's role change; the first Admin comes from `grant-admin`.
+- No route grants Admin except an Admin's role change; the first Admin comes from `grant_admin`.
 - Every session revocation publishes `SessionsRevoked { user, sessions }` after commit.
 - Rate-limit every auth route through `RateLimiter` (limits in the spec, section 12); the client
   IP comes only from `ClientIp` (never read `X-Forwarded-For`).
