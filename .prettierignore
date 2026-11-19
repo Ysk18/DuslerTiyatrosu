@@ -5,3 +5,7 @@ build/
 coverage/
 .yarn/
 yarn.lock
+
+# E-mail HTML copied from design/email/ (identity auth spec §13): hand-tuned table markup for
+# mail clients, kept byte-for-byte like its source.
+crates/identity/src/mail/templates/*.html

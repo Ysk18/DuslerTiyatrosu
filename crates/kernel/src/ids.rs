@@ -32,3 +32,8 @@ id!(RoomId(Uuid));
 id!(MessageId(Uuid));
 id!(MovieNightId(Uuid));
 id!(FilmEventId(Uuid));
+id!(
+    /// A login session (the JWT `sid`, the refresh token family). The realtime hub closes sockets
+    /// per session (identity auth spec, section 10.2).
+    SessionId(Uuid)
+);

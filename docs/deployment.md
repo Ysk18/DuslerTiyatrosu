@@ -27,23 +27,23 @@ The choice gets an ADR once it is made.
 Do these while setting staging up; each one has a row in `docs/security.md`.
 
 1. **Supabase project** with PostgreSQL 17. `DATABASE_URL` is the **Session pooler** string with
-   `sslmode=require`, so the connection is always encrypted (SEC-43).
+   `sslmode=require`, so the connection is always encrypted (SEC-OPS-01).
 2. **Data API off** (Project Settings → Data API), and `REVOKE ALL` on every area schema from the
    `anon` and `authenticated` roles (SEC-42). Do this in the setup, not in a migration: these
    roles do not exist in the local database.
 3. **A database role for the API** that owns the area schemas, instead of Supabase's `postgres`
-   role (SEC-44).
+   role (SEC-OPS-02).
 4. **Storage bucket** for profile photos (private; see issue #52).
 5. **Secrets** in GitHub Actions secrets and the server environment only, never in the
    repository: `DATABASE_URL`, `TMDB_ACCESS_TOKEN` (TMDB's API Read Access Token, once #62 is
    merged; until then `TMDB_API_KEY`), the storage keys, `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM`,
    `GOOGLE_CLIENT_IDS` (identity auth spec, section 14).
 6. **Backups:** a scheduled `pg_dump` of the Supabase database to storage outside Supabase
-   (risk R-01, SEC-105). The free plan has no automatic backups.
+   (risk R-01, SEC-OPS-03). The free plan has no automatic backups.
 7. **Deploy pipeline:** GitHub Actions builds the images and deploys `develop` to staging (and
    `main` to production in WBS-16.7).
 8. **First catalogue:** run `yarn catalog:import` against the staging database once.
-9. **Update `docs/security.md`:** move SEC-42, SEC-43, SEC-44 and SEC-105 to `in force` with
+9. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
    the date they were checked.
 
 ## Dependency audit
