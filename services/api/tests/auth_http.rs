@@ -475,3 +475,26 @@ async fn redeem_from_a_foreign_origin_is_unauthorized(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn malformed_bodies_answer_with_the_error_contract(db: PgPool) {
+    let app = TestApp::new(db);
+    let (status, _, body) = app
+        .post(
+            "/api/auth/login",
+            &[],
+            Some(json!({"email": "ada@solaris.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation");
+
+    let request = Request::post("/api/auth/register")
+        .body(Body::from(
+            r#"{"email":"a@b.test","username":"ada","password":"x"}"#,
+        ))
+        .unwrap();
+    let (status, _, body) = app.send(request).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation");
+}

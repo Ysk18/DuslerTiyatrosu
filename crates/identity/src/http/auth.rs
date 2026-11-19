@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use kernel::{Actor, AppError};
+use kernel::{Actor, AppError, JsonBody};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
@@ -71,7 +71,7 @@ pub(crate) struct RegisterRequest {
 pub(crate) async fn register(
     State(service): State<IdentityService>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<RegisterRequest>,
+    JsonBody(body): JsonBody<RegisterRequest>,
 ) -> Result<StatusCode, AppError> {
     service
         .register(RegisterInput {
@@ -103,7 +103,7 @@ pub(crate) struct VerifyEmailRequest {
 )]
 pub(crate) async fn verify_email(
     State(service): State<IdentityService>,
-    Json(body): Json<VerifyEmailRequest>,
+    JsonBody(body): JsonBody<VerifyEmailRequest>,
 ) -> Result<StatusCode, AppError> {
     service.verify_email(&body.token).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -128,7 +128,7 @@ pub(crate) struct ResendRequest {
 pub(crate) async fn resend_verification(
     State(service): State<IdentityService>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<ResendRequest>,
+    JsonBody(body): JsonBody<ResendRequest>,
 ) -> Result<StatusCode, AppError> {
     service.resend_verification(&body.email, ip).await?;
     Ok(StatusCode::ACCEPTED)
@@ -159,7 +159,7 @@ pub(crate) async fn login(
     State(service): State<IdentityService>,
     ClientIp(ip): ClientIp,
     headers: HeaderMap,
-    Json(body): Json<LoginRequest>,
+    JsonBody(body): JsonBody<LoginRequest>,
 ) -> Result<Response, AppError> {
     let tokens = service
         .login(LoginInput {
@@ -307,7 +307,7 @@ pub(crate) async fn redeem_web_handoff(
     State(service): State<IdentityService>,
     ClientIp(ip): ClientIp,
     headers: HeaderMap,
-    Json(body): Json<RedeemHandoffRequest>,
+    JsonBody(body): JsonBody<RedeemHandoffRequest>,
 ) -> Result<Response, AppError> {
     require_site_origin(&service, &headers)?;
     let tokens = service

@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post},
 };
-use kernel::{Actor, AppError};
+use kernel::{Actor, AppError, JsonBody};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
@@ -65,7 +65,7 @@ pub(crate) struct ChangePasswordRequest {
 pub(crate) async fn change_password(
     State(service): State<IdentityService>,
     actor: Actor,
-    Json(body): Json<ChangePasswordRequest>,
+    JsonBody(body): JsonBody<ChangePasswordRequest>,
 ) -> Result<StatusCode, AppError> {
     service
         .change_password(&actor, body.current_password, body.new_password)
@@ -96,7 +96,7 @@ pub(crate) struct ChangeUsernameRequest {
 pub(crate) async fn change_username(
     State(service): State<IdentityService>,
     actor: Actor,
-    Json(body): Json<ChangeUsernameRequest>,
+    JsonBody(body): JsonBody<ChangeUsernameRequest>,
 ) -> Result<Json<Me>, AppError> {
     Ok(Json(service.change_username(&actor, &body.username).await?))
 }
@@ -127,7 +127,7 @@ pub(crate) struct DeleteAccountRequest {
 pub(crate) async fn delete_account(
     State(service): State<IdentityService>,
     actor: Actor,
-    Json(body): Json<DeleteAccountRequest>,
+    JsonBody(body): JsonBody<DeleteAccountRequest>,
 ) -> Result<Response, AppError> {
     service
         .delete_account(

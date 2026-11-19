@@ -75,6 +75,7 @@ Full description: `docs/architecture.md`. Decision: `docs/decisions/0003-modular
   `#[utoipa::path]`; a test calls every such route without a token and expects `401`.
 - **Errors**: handlers return `Result<_, kernel::AppError>`; clients always get
   `{"error": {"code": "...", "message": "..."}}`. Internal details are logged, never returned.
+  Take JSON request bodies with `kernel::JsonBody`, not `axum::Json` (ADR 0022).
 - **Realtime**: one WebSocket per client (`/ws`), frames are `{"type": "...", "data": {...}}`.
   Messages are stored before they are delivered.
 - **API contract**: handlers carry `#[utoipa::path]`, DTOs derive `ToSchema`, each crate lists
