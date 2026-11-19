@@ -2,6 +2,10 @@
 //!
 //! Plan tasks: T-13, T-14. See `CLAUDE.md` in this crate for the rules.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by the service part (WBS-13.1, WBS-14.1)")
+)]
 mod domain;
 mod http;
 mod service;
