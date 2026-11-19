@@ -5,3 +5,8 @@ build/
 coverage/
 .yarn/
 yarn.lock
+# Flutter: platform folders as `flutter create` writes them, build output, generated code
+apps/mobile/android/
+apps/mobile/ios/
+apps/mobile/.dart_tool/
+apps/mobile/lib/api/generated/
