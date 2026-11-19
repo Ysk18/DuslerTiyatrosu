@@ -7,6 +7,7 @@ use crate::IdentityService;
 
 pub(crate) mod auth;
 pub(crate) mod transport;
+pub(crate) mod users;
 
 /// OpenAPI description of the identity routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
@@ -20,6 +21,9 @@ pub(crate) mod transport;
         auth::refresh,
         auth::logout,
         auth::logout_all,
+        users::me,
+        users::change_password,
+        users::change_username,
     ),
     components(schemas(
         auth::RegisterRequest,
@@ -28,6 +32,8 @@ pub(crate) mod transport;
         auth::LoginRequest,
         transport::RefreshRequest,
         transport::TokenResponse,
+        users::ChangePasswordRequest,
+        users::ChangeUsernameRequest,
         crate::Me,
         crate::UserRole,
     ))
@@ -36,5 +42,8 @@ pub struct ApiDoc;
 
 /// Routes of the identity area. `services/api` mounts them under `/api`.
 pub fn router(service: IdentityService) -> Router {
-    Router::new().merge(auth::router()).with_state(service)
+    Router::new()
+        .merge(auth::router())
+        .merge(users::router())
+        .with_state(service)
 }

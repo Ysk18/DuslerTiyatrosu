@@ -10,7 +10,7 @@ use time::{Duration, OffsetDateTime};
 
 use std::net::IpAddr;
 
-use kernel::UserId;
+use kernel::{Actor, ActorResolver, UserId};
 
 use crate::{
     IdentityService, RegisterInput,
@@ -72,6 +72,22 @@ pub fn test_service(db: PgPool) -> (IdentityService, Arc<MemoryMailer>) {
 /// A service with the test configuration and the given mailer.
 pub fn service_with_mailer(db: PgPool, mailer: Arc<MemoryMailer>) -> IdentityService {
     IdentityService::new(db, test_config(), mailer, EventBus::default())
+}
+
+/// Logs in (a real session) and returns the `Actor` a handler would get for that token.
+pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor {
+    let tokens = svc
+        .login(crate::LoginInput {
+            email: email.to_owned(),
+            password: password.to_owned(),
+            user_agent: None,
+            ip: IpAddr::from([10, 0, 0, 1]),
+        })
+        .await
+        .expect("login succeeds");
+    svc.resolve(&tokens.access_token)
+        .await
+        .expect("the new token resolves")
 }
 
 /// Receives the events the service publishes from now on (`SessionsRevoked`, …).

@@ -139,3 +139,18 @@ pub(crate) async fn set_password_hash(
         .await?;
     Ok(())
 }
+
+pub(crate) async fn set_username(
+    conn: &mut PgConnection,
+    id: Uuid,
+    username: &str,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE identity.users SET username = $2, updated_at = $3 WHERE id = $1")
+        .bind(id)
+        .bind(username)
+        .bind(now)
+        .execute(conn)
+        .await?;
+    Ok(())
+}

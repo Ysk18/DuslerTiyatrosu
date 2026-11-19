@@ -1,0 +1,93 @@
+//! The logged-in user's own account: me, password change, username change (spec §6, §9.2).
+
+use kernel::{Actor, AppError};
+
+use super::{IdentityService, sessions::Me};
+use crate::{
+    domain::{Email, check_password, parse_email, parse_username},
+    mail::password_changed_mail,
+    password::{hash_password, verify_password},
+    rate_limit::Rule,
+    store::{unique_violation, users},
+};
+
+impl IdentityService {
+    pub(crate) async fn current_user(&self, actor: &Actor) -> Result<users::UserRow, AppError> {
+        let mut conn = self.inner.db.acquire().await?;
+        users::find_by_id(&mut conn, actor.id.0)
+            .await?
+            .ok_or(AppError::Unauthorized)
+    }
+
+    pub async fn me(&self, actor: &Actor) -> Result<Me, AppError> {
+        Ok(Me::from(&self.current_user(actor).await?))
+    }
+
+    /// Needs the current password (`Unauthorized` when wrong, or when the account has none:
+    /// Google-only accounts set one through the reset flow). Ends every other session and sends
+    /// the "password changed" mail (E-04).
+    pub async fn change_password(
+        &self,
+        actor: &Actor,
+        current: String,
+        new: String,
+    ) -> Result<(), AppError> {
+        self.inner
+            .limits
+            .check(Rule::PasswordChangePerUser, &actor.id.to_string())?;
+        let user = self.current_user(actor).await?;
+        if !verify_password(current, user.password_hash.clone()).await? {
+            return Err(AppError::Unauthorized);
+        }
+        let email = stored_email(&user)?;
+        check_password(&new, &email, &parse_username(&user.username)?)?;
+        let hash = hash_password(new).await?;
+        let now = self.now();
+        let mut conn = self.inner.db.acquire().await?;
+        users::set_password_hash(&mut conn, user.id, &hash, now).await?;
+        drop(conn);
+        self.revoke_sessions(actor.id, "password_change", Some(actor.session))
+            .await?;
+
+        let reset_url = self.inner.config.public_base_url.link("/forgot-password");
+        self.send_mail(password_changed_mail(
+            &user.email,
+            &user.username,
+            now,
+            &reset_url,
+        ))
+        .await;
+        Ok(())
+    }
+
+    /// The old name is free at once and not redirected (spec §6).
+    pub async fn change_username(&self, actor: &Actor, username: &str) -> Result<Me, AppError> {
+        self.inner
+            .limits
+            .check(Rule::UsernameChangePerUser, &actor.id.to_string())?;
+        let username = parse_username(username)?;
+        let taken = || AppError::Conflict("that username is taken".to_owned());
+        let mut tx = self.inner.db.begin().await?;
+        if users::username_taken(&mut tx, username.as_str(), Some(actor.id.0)).await? {
+            return Err(taken());
+        }
+        if let Err(error) =
+            users::set_username(&mut tx, actor.id.0, username.as_str(), self.now()).await
+        {
+            return Err(match unique_violation(&error) {
+                Some(_) => taken(),
+                None => error.into(),
+            });
+        }
+        let user = users::find_by_id(&mut tx, actor.id.0)
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+        tx.commit().await?;
+        Ok(Me::from(&user))
+    }
+}
+
+/// The stored e-mail as a domain value (it was validated at registration).
+fn stored_email(user: &users::UserRow) -> Result<Email, AppError> {
+    parse_email(&user.email)
+}

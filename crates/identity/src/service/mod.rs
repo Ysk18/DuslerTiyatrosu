@@ -13,6 +13,7 @@ use crate::{
 pub(crate) mod accounts;
 mod resolver;
 pub(crate) mod sessions;
+mod settings;
 
 pub use accounts::RegisterInput;
 pub use sessions::{IssuedTokens, LoginInput, Me, UserRole};
