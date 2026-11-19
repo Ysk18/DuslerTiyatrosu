@@ -400,3 +400,149 @@ async fn reset_answers_as_usual_when_the_mail_service_is_down(db: PgPool) {
         .await
         .unwrap();
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn forgot_racing_deletion_never_fails_internally(db: PgPool) {
+    // Review: forgot locked the older reset link before the user row (token → user), deletion
+    // the other way round (user → cascade to tokens): deadlock, 500.
+    let (svc, mailer, id) = ada(&db).await;
+    forgot(&svc, &mailer).await; // an unused older link that forgot will replace
+    let actor = identity::testing::log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    // Park the deletion after its user lock: something holds her session rows.
+    let mut holder = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM identity.sessions WHERE user_id = $1 FOR UPDATE")
+        .bind(id.0)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let delete = tokio::spawn({
+        let svc = svc.clone();
+        async move {
+            svc.delete_account(
+                &actor,
+                identity::DeleteAccountInput {
+                    password: Some(PASSWORD.to_owned()),
+                    username: None,
+                },
+            )
+            .await
+        }
+    });
+    wait_for_lock_waiters(&db, 1).await;
+    let forgot = tokio::spawn({
+        let svc = svc.clone();
+        async move { svc.forgot_password("ada@solaris.test", ip(2)).await }
+    });
+    wait_for_lock_waiters(&db, 2).await;
+    holder.commit().await.unwrap();
+
+    let deleted = delete.await.unwrap();
+    let forgot = forgot.await.unwrap();
+    assert!(deleted.is_ok(), "{deleted:?}");
+    assert!(forgot.is_ok(), "{forgot:?}");
+    assert_eq!(user_count(&db).await, 0);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_login_racing_a_reset_leaves_no_old_password_session(db: PgPool) {
+    // Review: a login that verified the old password just before a reset committed created a
+    // session the reset never saw, so it survived the reset (SEC-64).
+    let (svc, mailer, _) = ada(&db).await;
+    let token = forgot(&svc, &mailer).await;
+    let parked = park_session_inserts(&db).await;
+    let login = tokio::spawn({
+        let svc = svc.clone();
+        async move { svc.login(login_input("ada@solaris.test", PASSWORD)).await }
+    });
+    wait_for_lock_waiters(&db, 1).await;
+    let reset = tokio::spawn({
+        let svc = svc.clone();
+        async move { svc.reset_password(&token, NEW_PASSWORD.into(), ip(1)).await }
+    });
+    finished_or_waiting(&db, &reset, 2).await;
+    parked.commit().await.unwrap();
+
+    let reset = reset.await.unwrap();
+    assert!(reset.is_ok(), "{reset:?}");
+    if let Ok(tokens) = login.await.unwrap() {
+        assert!(
+            matches!(
+                kernel::ActorResolver::resolve(&svc, &tokens.access_token).await,
+                Err(AppError::Unauthorized)
+            ),
+            "a session made with the old password survived the reset"
+        );
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_handoff_redeem_racing_a_reset_leaves_no_session(db: PgPool) {
+    // The same race through the hand-off code: its issuing session is revoked by the reset.
+    let (svc, mailer, _) = ada(&db).await;
+    let app = identity::testing::log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    let code = svc.issue_web_handoff(&app).unwrap();
+    let token = forgot(&svc, &mailer).await;
+    let parked = park_session_inserts(&db).await;
+    let redeem = tokio::spawn({
+        let svc = svc.clone();
+        async move { svc.redeem_web_handoff(&code.code, None, ip(1)).await }
+    });
+    wait_for_lock_waiters(&db, 1).await;
+    let reset = tokio::spawn({
+        let svc = svc.clone();
+        async move { svc.reset_password(&token, NEW_PASSWORD.into(), ip(1)).await }
+    });
+    finished_or_waiting(&db, &reset, 2).await;
+    parked.commit().await.unwrap();
+
+    let reset = reset.await.unwrap();
+    assert!(reset.is_ok(), "{reset:?}");
+    if let Ok(tokens) = redeem.await.unwrap() {
+        assert!(
+            matches!(
+                kernel::ActorResolver::resolve(&svc, &tokens.access_token).await,
+                Err(AppError::Unauthorized)
+            ),
+            "a hand-off session survived the reset"
+        );
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_user_can_reset_but_not_log_in(db: PgPool) {
+    let (svc, mailer, id) = ada(&db).await;
+    identity::testing::suspend(&db, id).await;
+    let token = forgot(&svc, &mailer).await;
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+    assert!(matches!(
+        svc.login(login_input("ada@solaris.test", NEW_PASSWORD))
+            .await,
+        Err(AppError::AccountSuspended)
+    ));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn forgot_and_resend_have_separate_budgets(db: PgPool) {
+    // "Attempt" notices and resends must not use up the reset mails of an address (spec §22).
+    let (svc, mailer, _) = ada(&db).await;
+    for n in 0..3u8 {
+        // Each spends the shared resend budget (verified address: E-02 notices).
+        let mut input = input("ada@solaris.test", &format!("other_{n}"));
+        input.ip = ip(30 + n);
+        svc.register(input).await.unwrap();
+    }
+    assert_eq!(
+        mailer
+            .sent()
+            .iter()
+            .filter(|m| m.template == "attempt")
+            .count(),
+        3
+    );
+    svc.forgot_password("ada@solaris.test", ip(40))
+        .await
+        .unwrap();
+    assert_eq!(reset_mails(&mailer).len(), 1);
+}

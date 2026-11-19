@@ -8,7 +8,10 @@ use serde::Serialize;
 use time::Duration;
 use utoipa::ToSchema;
 
-use super::{IdentityService, sessions::IssuedTokens};
+use super::{
+    IdentityService,
+    sessions::{IssuedTokens, SessionProof},
+};
 use crate::{rate_limit::Rule, store::users};
 
 const WS_TICKET_SECS: i64 = 30;
@@ -111,6 +114,13 @@ impl IdentityService {
             .await?
             .ok_or(AppError::Unauthorized)?;
         drop(conn);
-        self.start_session(&user, user_agent).await
+        // Re-checked under the user row lock, so a reset or logout-all racing this redeem cannot
+        // leave the new web session alive.
+        self.start_session(
+            &user,
+            user_agent,
+            SessionProof::IssuingSession(actor.session),
+        )
+        .await
     }
 }

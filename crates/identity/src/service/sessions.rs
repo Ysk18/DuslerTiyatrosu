@@ -92,6 +92,15 @@ impl From<&users::UserRow> for Me {
     }
 }
 
+/// What a new session is created on, re-checked under the user row lock in `start_session` so a
+/// password change, reset or "log out of all devices" that commits meanwhile cannot miss it.
+pub(crate) enum SessionProof {
+    /// The password hash the login verified: it must still be the stored one.
+    PasswordHash(String),
+    /// The session that issued a hand-off code: it must still pass `session_access`.
+    IssuingSession(SessionId),
+}
+
 /// What a login or refresh hands out. The HTTP layer decides where the refresh token goes
 /// (cookie for the web, body for mobile).
 #[derive(Debug, Clone)]
@@ -140,19 +149,35 @@ impl IdentityService {
         if suspensions::is_active(&mut conn, user.id, now).await? {
             return Err(AppError::AccountSuspended);
         }
-        if stored.as_deref().is_some_and(needs_rehash) {
+        // `ok` implies a stored hash.
+        let mut verified_hash = stored.unwrap_or_default();
+        if needs_rehash(&verified_hash) {
             let rehashed = hash_password(input.password).await?;
-            users::set_password_hash(&mut conn, user.id, &rehashed, now).await?;
+            // Only over the hash just verified: a password change or reset that committed
+            // meanwhile wins, and this login with the old password fails.
+            if !users::replace_password_hash(&mut conn, user.id, &verified_hash, &rehashed, now)
+                .await?
+            {
+                return Err(AppError::Unauthorized);
+            }
+            verified_hash = rehashed;
         }
         drop(conn);
-        self.start_session(&user, input.user_agent.as_deref()).await
+        self.start_session(
+            &user,
+            input.user_agent.as_deref(),
+            SessionProof::PasswordHash(verified_hash),
+        )
+        .await
     }
 
-    /// A new session with its first refresh token, as after a login.
+    /// A new session with its first refresh token, as after a login. `proof` is re-checked under
+    /// the user row lock; a deleted user or a stale proof is `Unauthorized`.
     pub(crate) async fn start_session(
         &self,
         user: &users::UserRow,
         user_agent: Option<&str>,
+        proof: SessionProof,
     ) -> Result<IssuedTokens, AppError> {
         let now = self.now();
         let session = Uuid::now_v7();
@@ -161,10 +186,20 @@ impl IdentityService {
         let user_agent = user_agent.map(|agent| truncate(agent, USER_AGENT_MAX));
 
         let mut tx = self.inner.db.begin().await?;
-        // A deletion that committed since the user was read: answer as for an unknown account
-        // (the session's foreign key would fail otherwise).
-        if !users::lock_against_delete(&mut tx, user.id).await? {
+        // User row first (`FOR SHARE`): a deletion, password change, reset or logout-all either
+        // committed before (the proof below fails) or waits and then sees this session.
+        let Some(stored) = users::lock_for_new_session(&mut tx, user.id).await? else {
             return Err(AppError::Unauthorized);
+        };
+        match proof {
+            SessionProof::PasswordHash(verified) => {
+                if stored.as_deref() != Some(verified.as_str()) {
+                    return Err(AppError::Unauthorized);
+                }
+            }
+            SessionProof::IssuingSession(issuer) => {
+                session_access(&mut tx, user.user_id(), issuer, now).await?;
+            }
         }
         sessions::insert_session(&mut tx, session, user.id, now, session_end, user_agent).await?;
         sessions::insert_refresh_token(
@@ -206,12 +241,15 @@ impl IdentityService {
         let now = self.now();
         let hash = hash_opaque(refresh_token);
         let mut tx = self.inner.db.begin().await?;
-        // Lock order user → session → token, as account deletion takes them, so a refresh racing
-        // a deletion waits instead of deadlocking.
-        let Some((_, user_id)) = sessions::session_of_refresh(&mut tx, &hash).await? else {
+        // Lock order user → session → token, as account deletion and the clean-up's cascade take
+        // them, so a refresh racing either waits instead of deadlocking.
+        let Some((session_id, user_id)) = sessions::session_of_refresh(&mut tx, &hash).await?
+        else {
             return Err(AppError::Unauthorized);
         };
-        if !users::lock_against_delete(&mut tx, user_id).await? {
+        if !users::lock_against_delete(&mut tx, user_id).await?
+            || !sessions::lock(&mut tx, session_id).await?
+        {
             return Err(AppError::Unauthorized);
         }
         let row = sessions::find_refresh_for_update(&mut tx, &hash)
@@ -297,6 +335,8 @@ impl IdentityService {
         keep: Option<SessionId>,
     ) -> Result<(), AppError> {
         let mut tx = self.inner.db.begin().await?;
+        // User row first, so a session being created right now is either revoked too or waits.
+        users::lock(&mut tx, user.0).await?;
         let revoked =
             sessions::revoke_all(&mut tx, user.0, reason, self.now(), keep.map(|s| s.0)).await?;
         tx.commit().await?;

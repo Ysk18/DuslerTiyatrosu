@@ -123,3 +123,33 @@ async fn resend_works_after_the_mail_service_is_back(db: PgPool) {
     let token = link_token(&mailer.last_to("ada@solaris.test").unwrap());
     svc.verify_email(&token).await.unwrap();
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn verify_racing_deletion_never_fails_internally(db: PgPool) {
+    // Review: verify locked the token, then the user; deleting a pending account (register
+    // replacing it, the clean-up job) locks the user, then cascades to the tokens.
+    let (svc, mailer) = test_service(db.clone());
+    register(&svc, "ada@solaris.test", "ada").await;
+    let token = link_token(&mailer.last_to("ada@solaris.test").unwrap());
+    let id = user_id(&db, "ada@solaris.test").await;
+    let mut deletion = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM identity.users WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *deletion)
+        .await
+        .unwrap();
+    let verify = tokio::spawn({
+        let svc = svc.clone();
+        async move { svc.verify_email(&token).await }
+    });
+    wait_for_lock_waiters(&db, 1).await;
+    let deleted = sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(id)
+        .execute(&mut *deletion)
+        .await;
+    assert!(deleted.is_ok(), "{deleted:?}");
+    deletion.commit().await.unwrap();
+
+    let result = verify.await.unwrap();
+    assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+}

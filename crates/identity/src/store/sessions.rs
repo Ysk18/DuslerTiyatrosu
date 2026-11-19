@@ -84,6 +84,17 @@ pub(crate) async fn session_state(
     .await
 }
 
+/// Locks one session row (`FOR UPDATE`) before its tokens, the order of the cascade when a
+/// session or user is deleted. `false` when the session is gone.
+pub(crate) async fn lock(conn: &mut PgConnection, session: Uuid) -> Result<bool, sqlx::Error> {
+    let row: Option<i32> =
+        sqlx::query_scalar("SELECT 1 FROM identity.sessions WHERE id = $1 FOR UPDATE")
+            .bind(session)
+            .fetch_optional(conn)
+            .await?;
+    Ok(row.is_some())
+}
+
 /// A refresh token with its session, locked for the rotation.
 #[derive(Debug, sqlx::FromRow)]
 pub(crate) struct RefreshRow {

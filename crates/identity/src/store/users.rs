@@ -153,6 +153,42 @@ pub(crate) async fn lock_against_delete(
     Ok(row.is_some())
 }
 
+/// Locks the user row while a session is created (`FOR SHARE`) and returns its password hash:
+/// password change and reset (`FOR NO KEY UPDATE`) and deletion (`FOR UPDATE`) wait for it, and
+/// it waits for them, so a new session is either seen by their revocation or checked against
+/// their result. `None` when the user is gone.
+pub(crate) async fn lock_for_new_session(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<Option<String>>, sqlx::Error> {
+    sqlx::query_scalar("SELECT password_hash FROM identity.users WHERE id = $1 FOR SHARE")
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+}
+
+/// Replaces the hash only if it is still `old` (the rehash after a login must not undo a
+/// password change or reset that committed meanwhile). `false` when it was not replaced.
+pub(crate) async fn replace_password_hash(
+    conn: &mut PgConnection,
+    id: Uuid,
+    old: &str,
+    new: &str,
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let replaced = sqlx::query(
+        "UPDATE identity.users SET password_hash = $3, updated_at = $4
+          WHERE id = $1 AND password_hash = $2",
+    )
+    .bind(id)
+    .bind(old)
+    .bind(new)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(replaced.rows_affected() == 1)
+}
+
 /// Locks the user row for deletion (`FOR UPDATE`) and returns the current role; `None` when the
 /// user is already gone. Account deletion takes it before anything else (user → sessions →
 /// tokens), the order every other writer follows.
