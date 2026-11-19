@@ -109,6 +109,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/auth/password/forgot': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set
+     *     its first password). Always `202`, also over the limit (nothing is sent then).
+     */
+    post: operations['forgot_password'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/password/reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sets a new password with the token from the reset link and ends every session; the user then
+     *     logs in.
+     */
+    post: operations['reset_password'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/refresh': {
     parameters: {
       query?: never;
@@ -305,6 +345,9 @@ export interface components {
       /** @description The username, for accounts without a password (Google-only). */
       username?: string | null;
     };
+    ForgotPasswordRequest: {
+      email: string;
+    };
     HealthResponse: {
       database: components['schemas']['HealthStatus'];
       status: components['schemas']['HealthStatus'];
@@ -361,6 +404,11 @@ export interface components {
     ReportReason: 'spam' | 'harassment' | 'hate_speech' | 'sexual_content' | 'spoiler' | 'other';
     ResendRequest: {
       email: string;
+    };
+    ResetPasswordRequest: {
+      new_password: string;
+      /** @description The token from the link's fragment (`#token=…`). */
+      token: string;
     };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
@@ -628,6 +676,71 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: weak new password */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  forgot_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ForgotPasswordRequest'];
+      };
+    };
+    responses: {
+      /** @description Accepted; check the inbox */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: malformed e-mail */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  reset_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResetPasswordRequest'];
+      };
+    };
+    responses: {
+      /** @description Password set; every session ended */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: invalid, used or expired link, or weak password */
       422: {
         headers: {
           [name: string]: unknown;

@@ -7,12 +7,14 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Kind {
     VerifyEmail,
+    ResetPassword,
 }
 
 impl Kind {
     fn as_db(self) -> &'static str {
         match self {
             Kind::VerifyEmail => "verify_email",
+            Kind::ResetPassword => "reset_password",
         }
     }
 }
@@ -77,4 +79,58 @@ pub(crate) async fn invalidate(
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// The user of a valid (unused, unexpired) token, without using it up.
+pub(crate) async fn find_valid(
+    conn: &mut PgConnection,
+    kind: Kind,
+    hash: &[u8; 32],
+    now: OffsetDateTime,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT user_id FROM identity.email_tokens
+          WHERE token_hash = $1 AND kind = $2::identity.email_token_kind
+            AND used_at IS NULL AND expires_at > $3",
+    )
+    .bind(hash.as_slice())
+    .bind(kind.as_db())
+    .bind(now)
+    .fetch_optional(conn)
+    .await
+}
+
+/// A reset link for the account of `email`, in one statement whether or not the account exists
+/// (so both answers of `forgot` cost one round trip): finds the user, invalidates their unused
+/// reset tokens and stores the new one. Returns the stored address and username, `None` for an
+/// unknown e-mail.
+pub(crate) async fn issue_reset_token(
+    conn: &mut PgConnection,
+    email: &str,
+    hash: &[u8; 32],
+    now: OffsetDateTime,
+    expires_at: OffsetDateTime,
+) -> Result<Option<(String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "WITH target AS (
+             SELECT id, email::text AS email, username::text AS username
+               FROM identity.users WHERE email = $1::citext
+         ), replaced AS (
+             UPDATE identity.email_tokens SET used_at = $4
+              WHERE user_id IN (SELECT id FROM target)
+                AND kind = 'reset_password' AND used_at IS NULL
+         ), issued AS (
+             INSERT INTO identity.email_tokens
+                    (id, user_id, kind, token_hash, created_at, expires_at)
+             SELECT $2, id, 'reset_password', $3, $4, $5 FROM target
+         )
+         SELECT email, username FROM target",
+    )
+    .bind(email)
+    .bind(Uuid::now_v7())
+    .bind(hash.as_slice())
+    .bind(now)
+    .bind(expires_at)
+    .fetch_optional(conn)
+    .await
 }

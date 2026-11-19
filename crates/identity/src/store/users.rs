@@ -125,6 +125,19 @@ pub(crate) async fn mark_verified(
     Ok(())
 }
 
+/// Locks the user row against deletion and other writes for the rest of the transaction
+/// (`FOR NO KEY UPDATE`; sessions can still be created). `false` when the user is gone. Take it
+/// before touching the user's tokens or sessions, so every writer locks in the same order as
+/// account deletion (user → sessions → tokens).
+pub(crate) async fn lock(conn: &mut PgConnection, id: Uuid) -> Result<bool, sqlx::Error> {
+    let row: Option<i32> =
+        sqlx::query_scalar("SELECT 1 FROM identity.users WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(id)
+            .fetch_optional(conn)
+            .await?;
+    Ok(row.is_some())
+}
+
 pub(crate) async fn set_password_hash(
     conn: &mut PgConnection,
     id: Uuid,

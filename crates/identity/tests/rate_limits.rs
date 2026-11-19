@@ -99,6 +99,9 @@ fn identity_rules_have_the_spec_quotas() {
         (Rule::WebHandoffPerUser, 10),
         (Rule::WebHandoffRedeemPerIp, 30),
         (Rule::WsTicketPerUser, 30),
+        (Rule::ForgotPerEmail, 3),
+        (Rule::ForgotPerIp, 10),
+        (Rule::ResetPerIp, 30),
     ];
     for (rule, quota) in cases {
         for _ in 0..quota {
