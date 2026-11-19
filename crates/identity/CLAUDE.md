@@ -101,6 +101,11 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 
 ## Rules for this area
 
+- **Test-first, visible in history** (Project Plan Maintainability NFR, R-03, R-12, WBS-17.1):
+  every behaviour change starts with failing tests, committed alone as `test(identity): …`
+  before the `feat`/`fix` commit that makes them pass. Note the red result (the failing tests
+  and why they failed) in the part merge and in the PR. A test that strengthens an existing one
+  shows its red by breaking the code on purpose. Docs-only changes are exempt.
 - `AccessPolicy` is the single implementation of block, privacy and suspension rules. Other crates call it; they never re-implement or cache it.
 - Hidden resources return `AppError::NotFound` so a blocked user cannot tell they are blocked.
 - No endpoint may reveal whether an e-mail has an account: register, resend and forgot answer
