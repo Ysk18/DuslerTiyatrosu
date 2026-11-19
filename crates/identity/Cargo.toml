@@ -36,6 +36,6 @@ tokio.workspace = true
 http-body-util.workspace = true
 tower.workspace = true
 identity = { path = ".", features = ["test-util"] }
-tracing-test.workspace = true
+tracing-test = { workspace = true, features = ["no-env-filter"] }
 tokio.workspace = true
 uuid.workspace = true

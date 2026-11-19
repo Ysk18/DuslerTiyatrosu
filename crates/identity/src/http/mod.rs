@@ -1,0 +1,22 @@
+//! HTTP routes of the identity area (identity auth spec §9). `services/api` mounts them under
+//! `/api`. Handlers only translate HTTP to use cases; every rule lives in the service.
+
+use axum::Router;
+
+use crate::IdentityService;
+
+pub(crate) mod auth;
+
+/// OpenAPI description of the identity routes. List every handler under `paths(...)` and every
+/// request/response type under `components(schemas(...))`; `services/api` merges it.
+#[derive(utoipa::OpenApi)]
+#[openapi(
+    paths(auth::register, auth::verify_email, auth::resend_verification),
+    components(schemas(auth::RegisterRequest, auth::VerifyEmailRequest, auth::ResendRequest))
+)]
+pub struct ApiDoc;
+
+/// Routes of the identity area. `services/api` mounts them under `/api`.
+pub fn router(service: IdentityService) -> Router {
+    Router::new().merge(auth::router()).with_state(service)
+}
