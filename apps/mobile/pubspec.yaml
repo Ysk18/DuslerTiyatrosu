@@ -21,3 +21,20 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/fonts/big-shoulders-display/OFL.txt
+    - assets/fonts/instrument-sans/OFL.txt
+    - assets/fonts/ibm-plex-mono/OFL.txt
+  # Bundled, so the app never fetches fonts at run time (design/tokens: typography.family).
+  fonts:
+    - family: Big Shoulders Display
+      fonts:
+        - asset: assets/fonts/big-shoulders-display/BigShouldersDisplay-Variable.ttf
+    - family: Instrument Sans
+      fonts:
+        - asset: assets/fonts/instrument-sans/InstrumentSans-Variable.ttf
+    - family: IBM Plex Mono
+      fonts:
+        - asset: assets/fonts/ibm-plex-mono/IBMPlexMono-Regular.ttf
+        - asset: assets/fonts/ibm-plex-mono/IBMPlexMono-Medium.ttf
+          weight: 500
