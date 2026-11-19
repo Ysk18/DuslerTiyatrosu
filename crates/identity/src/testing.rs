@@ -10,7 +10,7 @@ use time::{Duration, OffsetDateTime};
 
 use std::net::IpAddr;
 
-use kernel::{Actor, ActorResolver, UserId};
+use kernel::{Actor, ActorResolver, Role, UserId};
 
 use crate::{
     IdentityService, RegisterInput,
@@ -88,6 +88,35 @@ pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor
     svc.resolve(&tokens.access_token)
         .await
         .expect("the new token resolves")
+}
+
+/// Suspends `user` indefinitely, as a moderator would, until authz-hardening and admin-api add
+/// the routes. The suspension starts a minute ago, so it is active for the system clock at once.
+pub async fn suspend(db: &PgPool, user: UserId) {
+    sqlx::query(
+        "INSERT INTO identity.suspensions (id, user_id, reason, starts_at)
+         VALUES ($1, $2, 'test suspension', now() - interval '1 minute')",
+    )
+    .bind(sqlx::types::Uuid::now_v7())
+    .bind(user.0)
+    .execute(db)
+    .await
+    .expect("insert a suspension");
+}
+
+/// Gives `user` a role directly, until admin-api adds the route. Takes effect on the next request.
+pub async fn set_role(db: &PgPool, user: UserId, role: Role) {
+    let role = match role {
+        Role::User => "user",
+        Role::Moderator => "moderator",
+        Role::Admin => "admin",
+    };
+    sqlx::query("UPDATE identity.users SET role = $2::identity.role WHERE id = $1")
+        .bind(user.0)
+        .bind(role)
+        .execute(db)
+        .await
+        .expect("update the role");
 }
 
 /// Receives the events the service publishes from now on (`SessionsRevoked`, …).

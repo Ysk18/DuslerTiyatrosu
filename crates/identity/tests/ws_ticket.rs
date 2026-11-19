@@ -25,7 +25,7 @@ async fn ada(db: &PgPool) -> (IdentityService, Actor, FixedClock) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn ticket_redeems_once(db: PgPool) {
     let (svc, actor, _) = ada(&db).await;
-    let ticket = svc.issue_ws_ticket(&actor);
+    let ticket = svc.issue_ws_ticket(&actor).unwrap();
     assert_eq!(ticket.expires_in, 30);
     assert_eq!(ticket.ticket.len(), 43);
     assert_eq!(svc.redeem_ws_ticket(&ticket.ticket).await.unwrap(), actor);
@@ -38,8 +38,8 @@ async fn ticket_redeems_once(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn ticket_expires_after_30_seconds(db: PgPool) {
     let (svc, actor, clock) = ada(&db).await;
-    let fresh = svc.issue_ws_ticket(&actor);
-    let stale = svc.issue_ws_ticket(&actor);
+    let fresh = svc.issue_ws_ticket(&actor).unwrap();
+    let stale = svc.issue_ws_ticket(&actor).unwrap();
     clock.advance(29);
     svc.redeem_ws_ticket(&fresh.ticket).await.unwrap();
     clock.advance(2);
@@ -61,7 +61,7 @@ async fn unknown_ticket_is_unauthorized(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn ticket_for_a_revoked_session_is_unauthorized(db: PgPool) {
     let (svc, actor, _) = ada(&db).await;
-    let ticket = svc.issue_ws_ticket(&actor);
+    let ticket = svc.issue_ws_ticket(&actor).unwrap();
     svc.logout_all(&actor).await.unwrap();
     assert!(matches!(
         svc.redeem_ws_ticket(&ticket.ticket).await,
@@ -72,7 +72,7 @@ async fn ticket_for_a_revoked_session_is_unauthorized(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn ticket_for_a_suspended_user_is_account_suspended(db: PgPool) {
     let (svc, actor, clock) = ada(&db).await;
-    let ticket = svc.issue_ws_ticket(&actor);
+    let ticket = svc.issue_ws_ticket(&actor).unwrap();
     suspend(&db, actor.id.0).await;
     clock.advance(5);
     assert!(matches!(
@@ -84,7 +84,7 @@ async fn ticket_for_a_suspended_user_is_account_suspended(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn ticket_carries_the_current_role(db: PgPool) {
     let (svc, actor, _) = ada(&db).await;
-    let ticket = svc.issue_ws_ticket(&actor);
+    let ticket = svc.issue_ws_ticket(&actor).unwrap();
     sqlx::query("UPDATE identity.users SET role = 'moderator'")
         .execute(&db)
         .await
@@ -98,10 +98,10 @@ async fn ticket_carries_the_current_role(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn sweep_removes_expired_tickets(db: PgPool) {
     let (svc, actor, clock) = ada(&db).await;
-    svc.issue_ws_ticket(&actor);
-    svc.issue_ws_ticket(&actor);
+    svc.issue_ws_ticket(&actor).unwrap();
+    svc.issue_ws_ticket(&actor).unwrap();
     clock.advance(31);
-    let live = svc.issue_ws_ticket(&actor);
+    let live = svc.issue_ws_ticket(&actor).unwrap();
     assert_eq!(svc.sweep_ws_tickets(), 2);
     svc.redeem_ws_ticket(&live.ticket).await.unwrap();
 }
@@ -143,5 +143,17 @@ async fn deleted_user_fails_the_recheck(db: PgPool) {
     assert!(matches!(
         svc.ensure_session_active(&actor).await,
         Err(AppError::Unauthorized)
+    ));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn thirty_first_ticket_in_a_minute_is_rate_limited(db: PgPool) {
+    let (svc, actor, _) = ada(&db).await;
+    for _ in 0..30 {
+        svc.issue_ws_ticket(&actor).unwrap();
+    }
+    assert!(matches!(
+        svc.issue_ws_ticket(&actor),
+        Err(AppError::RateLimited { .. })
     ));
 }

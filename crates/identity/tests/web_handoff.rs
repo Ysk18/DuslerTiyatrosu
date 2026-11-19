@@ -80,7 +80,7 @@ async fn code_of_a_suspended_user_is_account_suspended(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_ws_ticket_is_not_a_handoff_code(db: PgPool) {
     let (svc, actor, _) = ada(&db).await;
-    let ticket = svc.issue_ws_ticket(&actor);
+    let ticket = svc.issue_ws_ticket(&actor).unwrap();
     assert!(matches!(
         svc.redeem_web_handoff(&ticket.ticket, None, ip(1)).await,
         Err(AppError::Unauthorized)

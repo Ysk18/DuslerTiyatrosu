@@ -29,17 +29,20 @@ pub struct WebHandoff {
 }
 
 impl IdentityService {
-    /// A single-use ticket for the WebSocket handshake.
-    pub fn issue_ws_ticket(&self, actor: &Actor) -> WsTicket {
+    /// A single-use ticket for the WebSocket handshake. At most 30 per minute per user.
+    pub fn issue_ws_ticket(&self, actor: &Actor) -> Result<WsTicket, AppError> {
+        self.inner
+            .limits
+            .check(Rule::WsTicketPerUser, &actor.id.to_string())?;
         let now = self.now();
         let ticket =
             self.inner
                 .ws_tickets
                 .issue(*actor, now, now + Duration::seconds(WS_TICKET_SECS));
-        WsTicket {
+        Ok(WsTicket {
             ticket,
             expires_in: WS_TICKET_SECS,
-        }
+        })
     }
 
     /// Redeems a ticket before the WebSocket upgrade. Single use, 30 s. Re-checks that the

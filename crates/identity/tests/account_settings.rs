@@ -159,3 +159,37 @@ async fn sixth_username_change_in_a_day_is_rate_limited(db: PgPool) {
     let result = svc.change_username(&actor, "ada_5").await;
     assert!(matches!(result, Err(AppError::RateLimited { .. })));
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn password_change_is_all_or_nothing(db: PgPool) {
+    // If ending the other sessions fails, the password must not change either: otherwise a
+    // stolen session would survive the change (SEC-64).
+    let (svc, _, actor) = ada(&db).await;
+    // A second device whose session the change must end.
+    svc.login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+    sqlx::query(
+        "CREATE FUNCTION identity.fail_session_update() RETURNS trigger
+         LANGUAGE plpgsql SET search_path = '' AS $$
+         BEGIN RAISE EXCEPTION 'session update refused'; END $$",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER fail_session_update BEFORE UPDATE ON identity.sessions
+         FOR EACH ROW EXECUTE FUNCTION identity.fail_session_update()",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let result = svc
+        .change_password(&actor, PASSWORD.into(), NEW_PASSWORD.into())
+        .await;
+    assert!(result.is_err());
+    svc.login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+}

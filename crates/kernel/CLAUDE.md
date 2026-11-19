@@ -22,6 +22,9 @@ Shared kernel: the few types every crate uses. Layer 0, depends on no other crat
   `OptionalFromRequestParts` for `Option<Actor>`, resolving lazily (only when a handler asks,
   once per request). Behaviour table: identity auth spec, section 10.2. In tests of other
   crates, get an `Actor` from `identity::testing::log_in` rather than building one.
+- `extract.rs`: `JsonBody<T>`, the extractor for JSON request bodies (ADR 0022): rejections
+  answer `422 validation` in the error contract and never quote the body. Use it instead of
+  `axum::Json` for request bodies.
 - `events.rs`: `DomainEvent` and `EventBus` (tokio broadcast). Publish after commit; handlers
   idempotent; never use events for security rules.
 

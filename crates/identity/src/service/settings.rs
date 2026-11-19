@@ -8,7 +8,7 @@ use crate::{
     mail::password_changed_mail,
     password::{hash_password, verify_password},
     rate_limit::Rule,
-    store::{unique_violation, users},
+    store::{sessions, unique_violation, users},
 };
 
 impl IdentityService {
@@ -43,11 +43,21 @@ impl IdentityService {
         check_password(&new, &email, &parse_username(&user.username)?)?;
         let hash = hash_password(new).await?;
         let now = self.now();
-        let mut conn = self.inner.db.acquire().await?;
-        users::set_password_hash(&mut conn, user.id, &hash, now).await?;
-        drop(conn);
-        self.revoke_sessions(actor.id, "password_change", Some(actor.session))
-            .await?;
+        // One transaction: the new password and the end of every other session go together.
+        let mut tx = self.inner.db.begin().await?;
+        users::set_password_hash(&mut tx, user.id, &hash, now).await?;
+        let revoked = sessions::revoke_all(
+            &mut tx,
+            user.id,
+            "password_change",
+            now,
+            Some(actor.session.0),
+        )
+        .await?;
+        tx.commit().await?;
+        if !revoked.is_empty() {
+            self.publish_revoked(actor.id, revoked);
+        }
 
         let reset_url = self.inner.config.public_base_url.link("/forgot-password");
         self.send_mail(password_changed_mail(

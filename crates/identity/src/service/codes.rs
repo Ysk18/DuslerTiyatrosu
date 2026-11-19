@@ -12,15 +12,23 @@ use time::OffsetDateTime;
 
 use crate::tokens::{OpaqueToken, hash_opaque, new_opaque_token};
 
-/// Above this many entries an insert first drops the expired ones (flood guard).
+/// Above this many entries an insert drops the expired ones first (flood guard), at most once per
+/// `SWEEP_EVERY` inserts so a full map does not make every insert scan it.
 const SWEEP_ABOVE: usize = 10_000;
+const SWEEP_EVERY: usize = 1_000;
 
 /// SHA-256 of a code → the actor it was issued to and its expiry.
 type Entries = HashMap<[u8; 32], (Actor, OffsetDateTime)>;
 
+#[derive(Default)]
+struct State {
+    entries: Entries,
+    inserts_since_sweep: usize,
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct SingleUseCodes {
-    entries: Arc<Mutex<Entries>>,
+    state: Arc<Mutex<State>>,
 }
 
 impl SingleUseCodes {
@@ -32,11 +40,13 @@ impl SingleUseCodes {
         expires_at: OffsetDateTime,
     ) -> String {
         let OpaqueToken { plain, hash } = new_opaque_token();
-        let mut entries = self.entries.lock().expect("codes lock");
-        if entries.len() >= SWEEP_ABOVE {
-            entries.retain(|_, (_, expiry)| *expiry > now);
+        let mut state = self.state.lock().expect("codes lock");
+        state.inserts_since_sweep += 1;
+        if state.entries.len() >= SWEEP_ABOVE && state.inserts_since_sweep >= SWEEP_EVERY {
+            state.entries.retain(|_, (_, expiry)| *expiry > now);
+            state.inserts_since_sweep = 0;
         }
-        entries.insert(hash, (actor, expires_at));
+        state.entries.insert(hash, (actor, expires_at));
         plain
     }
 
@@ -44,18 +54,20 @@ impl SingleUseCodes {
     /// with the same code finds nothing.
     pub(crate) fn redeem(&self, code: &str, now: OffsetDateTime) -> Option<Actor> {
         let (actor, expires_at) = self
-            .entries
+            .state
             .lock()
             .expect("codes lock")
+            .entries
             .remove(&hash_opaque(code))?;
         (expires_at > now).then_some(actor)
     }
 
     /// Drops expired codes; returns how many.
     pub(crate) fn sweep(&self, now: OffsetDateTime) -> usize {
-        let mut entries = self.entries.lock().expect("codes lock");
-        let before = entries.len();
-        entries.retain(|_, (_, expiry)| *expiry > now);
-        before - entries.len()
+        let mut state = self.state.lock().expect("codes lock");
+        let before = state.entries.len();
+        state.entries.retain(|_, (_, expiry)| *expiry > now);
+        state.inserts_since_sweep = 0;
+        before - state.entries.len()
     }
 }

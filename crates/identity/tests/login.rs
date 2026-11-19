@@ -208,3 +208,17 @@ async fn staff_role_is_in_the_profile(db: PgPool) {
     assert_eq!(tokens.user.role, identity::UserRole::Moderator);
     assert_eq!(Role::from(tokens.user.role), Role::Moderator);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn malformed_emails_do_not_create_limiter_keys(db: PgPool) {
+    // A huge unparsable "e-mail" must not become a per-e-mail key (memory exhaustion).
+    let (svc, _) = verified(&db).await;
+    let junk = "x".repeat(100_000);
+    let result = svc.login(login_input(&junk, PASSWORD)).await;
+    assert!(matches!(result, Err(AppError::Unauthorized)));
+    assert_eq!(
+        svc.limits()
+            .tracked_keys(identity::Rule::LoginFailuresPerEmail),
+        0
+    );
+}

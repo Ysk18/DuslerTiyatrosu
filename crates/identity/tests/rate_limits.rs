@@ -98,6 +98,7 @@ fn identity_rules_have_the_spec_quotas() {
         (Rule::AccountDeletePerUser, 5),
         (Rule::WebHandoffPerUser, 10),
         (Rule::WebHandoffRedeemPerIp, 30),
+        (Rule::WsTicketPerUser, 30),
     ];
     for (rule, quota) in cases {
         for _ in 0..quota {
@@ -105,4 +106,11 @@ fn identity_rules_have_the_spec_quotas() {
         }
         assert!(limits.check(rule, "k").is_err(), "{rule:?}");
     }
+}
+
+#[test]
+fn peek_does_not_store_keys() {
+    let limit = KeyedLimit::new("test", Quota::per_minute(2));
+    limit.peek("never-counted").unwrap();
+    assert_eq!(limit.tracked_keys(), 0);
 }

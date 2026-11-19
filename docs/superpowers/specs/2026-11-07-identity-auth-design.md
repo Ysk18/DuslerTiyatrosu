@@ -106,7 +106,7 @@ Two outcomes matter:
 | D8  | Google                | Client gets an ID token, backend verifies it (JWKS, `iss`, `aud`, `exp`, `email_verified`), identity keyed by Google `sub`; **auto-link** to an existing verified account.                                                                                   |
 | D9  | Reset / verify e-mail | Links with the token in the URL fragment; reset 30 min, verify 24 h; single use, hashed; `forgot` always `202`; reset revokes all sessions.                                                                                                                  |
 | D10 | E-mail delivery       | `lettre` over SMTP behind a `Mailer` trait. Dev: Mailpit; CI: in-memory; staging before the domain: a project Gmail account; with the domain: Resend. No verification bypass.                                                                                |
-| D11 | Rate limiting         | `governor`-based keyed limiter in `identity`, called at the start of use cases (per IP and per e-mail/user). Client IP from `X-Real-IP` only when the peer is a trusted proxy.                                                                               |
+| D11 | Rate limiting         | In-memory sliding-window keyed limiter in `identity` (ADR 0021), called at the start of use cases (per IP and per e-mail/user). Client IP from `X-Real-IP` only when the peer is a trusted proxy.                                                            |
 | D12 | Errors                | `kernel::AppError` gains `EmailNotVerified`, `AccountSuspended` and `RateLimited { retry_after_secs }` (adds `Retry-After`).                                                                                                                                 |
 | D13 | Actor                 | Lazy resolution: `services/api` attaches an `ActorResolver`; the kernel extractors `Actor` / `Option<Actor>` resolve only when a handler asks. Protected routes are marked in OpenAPI and tested.                                                            |
 | D14 | WebSocket             | Single-use 30-second ticket from `POST /api/auth/ws-ticket`, connect with `/ws?ticket=…`, redeemed before the upgrade.                                                                                                                                       |
@@ -239,8 +239,10 @@ username?: string }` → `204`, and the refresh cookie is cleared.
        access token is enough to delete a Google-only account. auth-google replaces the username
        with a fresh Google ID token for accounts without a password, and FR-01.19's wording is
        adjusted then.
-     - Why not `401`: the web client treats `401` as "access token expired" and refreshes. A wrong
-       confirmation is not a failed authentication of the request _(designer's call)_.
+     - Why not `401`: the request itself is authenticated (valid Bearer token); only the typed
+       confirmation is wrong, which is a validation error _(designer's call)_. (Password change
+       keeps `401` for a wrong current password, as designed; the web client never refreshes or
+       retries `/api/auth/*`, so neither answer logs the user out.)
 - **Transaction:**
   - Read the user's live session ids.
   - Delete the row with `DELETE FROM identity.users WHERE id = $1 AND role <> 'admin'`, so a
@@ -547,6 +549,11 @@ sequenceDiagram
   the app's refresh family.
 - **Where the code travels:** only in the URL fragment and a POST body. It never reaches server
   or proxy logs or the `Referer`. It is never logged (SEC-ID-05).
+- **Known vulnerability (review of auth-core, recorded for the final security review):** any
+  session can issue a code, so a stolen 15-minute web access token (XSS) can be turned into a new
+  90-day web session; the `Origin` check stops CSRF only, not a script outside a browser. Options
+  for later: issue codes only from mobile sessions, or cap the new session at the issuing one's
+  end.
 - **Redeem route:**
   - It is for the web only. It answers the web transport (cookie, no `refresh_token` in the
     body) and requires `Origin` = `PUBLIC_BASE_URL`, like a cookie refresh, so a foreign page
@@ -609,7 +616,7 @@ Confirmed with the web shell (#46, Q4/Q5):
 | `GET /auth/me`                                     | Bearer                      | —                                  | `200 Me`                       | `401`, `403 account_suspended`                                  | auth-core     |
 | `POST /auth/password/change`                       | Bearer                      | `{current_password, new_password}` | `204`                          | `401` wrong current password, `422`, `429`                      | auth-core     |
 | `PATCH /users/me/username`                         | Bearer                      | `{username}`                       | `200 Me`                       | `409`, `422`, `429`                                             | auth-core     |
-| `POST /auth/ws-ticket`                             | Bearer                      | —                                  | `200 WsTicket`                 | `401`, `403`                                                    | auth-core     |
+| `POST /auth/ws-ticket`                             | Bearer                      | —                                  | `200 WsTicket`                 | `401`, `403`, `429`                                             | auth-core     |
 | `DELETE /auth/account`                             | Bearer                      | `DeleteAccountRequest`             | `204` (clears cookie)          | `401`, `409` Admin, `422` wrong confirmation, `429`             | auth-core     |
 | `POST /auth/web-handoff`                           | Bearer                      | —                                  | `200 WebHandoff`               | `401`, `403`, `429`                                             | auth-core     |
 | `POST /auth/web-handoff/redeem`                    | — (Origin checked)          | `{code}`                           | `200 TokenResponse` + cookie   | `401` unknown/used/expired, `403 account_suspended`, `429`      | auth-core     |
@@ -623,7 +630,8 @@ Confirmed with the web shell (#46, Q4/Q5):
 | `GET /auth/passkeys`, `DELETE /auth/passkeys/{id}` | Bearer                      | —                                  | list / `204`                   | `401`, `404`                                                    | auth-passkey  |
 
 Malformed e-mails get `422` even on the "always 202" routes: that reveals nothing about
-accounts.
+accounts. A malformed body (missing field, invalid JSON, no `Content-Type`) is `422 validation`
+in the error contract on every route (`kernel::JsonBody`, ADR 0022).
 
 ## 10. Kernel changes (one part, two reviews)
 
@@ -834,9 +842,11 @@ They reuse identity's limiter instead of writing their own (section 12):
 pub struct Quota;                       // Quota::per_minute(n), ::per_hour(n), ::per_day(n), ::new(n, Duration)
 pub struct KeyedLimit;                  // one rule: a quota per key
 impl KeyedLimit {
-    pub fn new(quota: Quota) -> Self;
+    pub fn new(name: &'static str, quota: Quota) -> Self;   // `name` appears in refusal logs
     /// Counts one attempt for `key`; over the quota → AppError::RateLimited { retry_after_secs }.
     pub fn check(&self, key: &str) -> Result<(), AppError>;
+    /// Checks without counting and without storing the key (rules where only failures count).
+    pub fn peek(&self, key: &str) -> Result<(), AppError>;
     /// Drops keys idle longer than the quota period; call it from the crate's hourly job.
     pub fn retain_recent(&self);
 }
@@ -854,7 +864,11 @@ pub struct ClientIp(pub IpAddr);        // extractor usable with any router stat
 recommender (#44) and chat (#60) have ignored tests waiting for these:
 
 ```rust
-pub fn test_service(db: PgPool) -> (IdentityService, Arc<MemoryMailer>);   // random secret, MemoryMailer, FixedClock
+pub fn test_service(db: PgPool) -> (IdentityService, Arc<MemoryMailer>);   // random secret, MemoryMailer
+pub fn service_with_mailer(db: PgPool, mailer: Arc<MemoryMailer>) -> IdentityService; // set_down(true) = mail outage
+pub fn test_config() -> IdentityConfig;
+pub struct FixedClock;                                                            // svc.with_clock(Arc::new(clock)); clock.advance(secs)
+pub fn subscribe(svc: &IdentityService) -> broadcast::Receiver<DomainEvent>;
 pub async fn register_and_verify(svc: &IdentityService, mailer: &MemoryMailer,
                                  email: &str, username: &str, password: &str) -> UserId;
 pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor;  // a real session
@@ -868,11 +882,12 @@ Other crates add `identity = { workspace = true, features = ["test-util"] }` und
 
 ## 12. Rate limiting and client IP (D11)
 
-**Limiter:** `identity::RateLimiter`, a thin wrapper over `governor` (0.10) keyed limiters
-(`DefaultKeyedRateLimiter<String>`), one per rule. A use case calls
-`limits.check(Rule::LoginPerIp, ip)?` at its start; on refusal it returns
-`AppError::RateLimited { retry_after_secs }`. Keys are normalised (lowercased e-mail). A
-background task calls `retain_recent()` to drop idle keys.
+**Limiter:** `identity::RateLimiter` holds one `KeyedLimit` per rule: an in-memory sliding
+window (the timestamps of the last attempts per key; ADR 0021 explains why not `governor`). A use
+case calls `limits.check(Rule::LoginPerIp, ip)?` at its start; on refusal it returns
+`AppError::RateLimited { retry_after_secs }` (rounded up). Keys are normalised (lowercased
+e-mail); only a well-formed e-mail becomes a key, and `peek` never stores one, so junk input
+cannot grow memory. The hourly job calls `retain_recent()` to drop idle keys.
 
 | Rule                           | Key           | Limit                                                                                                                 |
 | ------------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -882,6 +897,7 @@ background task calls `retain_recent()` to drop idle keys.
 | forgot / resend                | e-mail and IP | 3 / hour per e-mail, 10 / hour per IP; over the limit still `202`, nothing is sent                                    |
 | refresh, google, passkey login | IP            | 30 / minute                                                                                                           |
 | web hand-off redeem            | IP            | 30 / minute                                                                                                           |
+| WebSocket ticket               | user          | 30 / minute (review of auth-core)                                                                                     |
 | web hand-off issue             | user          | 10 / minute _(designer's call)_                                                                                       |
 | "attempt" notice (E-02)        | e-mail        | shares the resend budget, 3 / hour, silent                                                                            |
 | password change                | user          | 5 / 15 minutes                                                                                                        |

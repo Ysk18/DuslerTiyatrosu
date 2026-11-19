@@ -111,10 +111,12 @@ impl IdentityService {
         let limits = &self.inner.limits;
         limits.check(Rule::LoginPerIp, &input.ip.to_string())?;
         let email = parse_email(&input.email).ok();
-        let failure_key = email
-            .as_ref()
-            .map_or_else(|| input.email.trim().to_lowercase(), |email| email.key());
-        limits.peek(Rule::LoginFailuresPerEmail, &failure_key)?;
+        // Only a well-formed address (at most 254 characters) becomes a per-e-mail key; malformed
+        // input cannot match an account and is throttled by `LoginPerIp` alone.
+        let failure_key = email.as_ref().map(|email| email.key());
+        if let Some(key) = &failure_key {
+            limits.peek(Rule::LoginFailuresPerEmail, key)?;
+        }
 
         let mut conn = self.inner.db.acquire().await?;
         let user = match &email {
@@ -125,7 +127,9 @@ impl IdentityService {
         let ok = verify_password(input.password.clone(), stored.clone()).await?;
         let Some(user) = user.filter(|_| ok) else {
             // Count the failure; the limit itself answers on the next attempt.
-            let _ = limits.check(Rule::LoginFailuresPerEmail, &failure_key);
+            if let Some(key) = &failure_key {
+                let _ = limits.check(Rule::LoginFailuresPerEmail, key);
+            }
             return Err(AppError::Unauthorized);
         };
         if user.email_verified_at.is_none() {

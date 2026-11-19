@@ -24,6 +24,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0017](0017-same-layer-ports.md)            | Same-layer crates talk through ports and adapters in `services/api`        | Accepted                                           |
 | [0020](0020-account-deletion.md)            | Deleting an account removes the user row at once (CASCADE, name snapshots) | Accepted                                           |
 | [0021](0021-auth-additions.md)              | First Admin binary, web hand-off code, privacy additions, shared limiter   | Accepted                                           |
+| [0022](0022-json-body-extractor.md)         | Request bodies use `kernel::JsonBody` (rejections in the error contract)   | Accepted                                           |
 
 ## Writing a new record
 
