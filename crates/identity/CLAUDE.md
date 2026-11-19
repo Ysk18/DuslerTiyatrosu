@@ -60,12 +60,12 @@ Available since auth-core; signatures are fixed by the spec (sections 10–11).
   and `ensure_session_active(&Actor)`, which `/ws` calls right after `Hub::connect` (spec §8.4).
   `sweep_ws_tickets()` is called by the hourly job.
 - `KeyedLimit`, `Quota`, `ClientIp`, `TrustedProxies`: the rate limiter for every crate (usage
-  below). Identity's own rules: `RateLimiter` / `Rule`.
+  below). Identity's own rules: `RateLimiter` / `Rule`. JSON request bodies: `kernel::JsonBody` (ADR 0022).
 - `mail::{Mailer, Mail, SmtpMailer, MemoryMailer}`; `jobs::cleanup`; `Operator` (first Admin,
   `services/api` binary `grant_admin`; never reachable from a route).
 - `identity::testing` (feature `test-util`): `test_service`, `service_with_mailer`,
   `test_config`, `register_and_verify`, `log_in` (an `Actor` with a real session), `link_token`,
-  `subscribe` (domain events), `FixedClock`. Add
+  `subscribe` (domain events), `FixedClock`, `suspend(db, user)`, `set_role(db, user, role)`. Add
   `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
 - `RelationshipLookup` trait (already defined): implemented by `recommender`, late-bound into
   identity in `services/api/src/state.rs` (authz-policy).
