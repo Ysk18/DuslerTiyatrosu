@@ -63,6 +63,7 @@
 | FR-01.17 | T-01 | D-01, D-02 | The web and mobile apps shall provide registration, login (including "Continue with Google"), e-mail verification, forgotten-password and password-reset screens connected to the API, and shall show the reason when an action fails (invalid input, e-mail not verified, account suspended, too many attempts). | Must | E2E tests of each flow on the web (Playwright) and on mobile (Flutter integration tests). |
 | FR-01.18 | T-01 | D-02 | The mobile app shall keep the user logged in between app starts and shall store its tokens only in the device's secure storage (iOS Keychain, Android Keystore). | Must | Flutter test: tokens are written only through the secure-storage plugin; after an app restart the session is restored without a new login. |
 | FR-01.19 | T-01 | D-01, D-02, D-03 | The system shall let a logged-in user delete their account in the account settings, after confirming with their current password (or, for an account without a password, by typing their username). Deletion is immediate and cannot be undone: all of the user's sessions end, their open real-time connections are closed, and their account and their own data in every area are removed, so their e-mail address and username become free again. Rooms they owned pass to another member as when the owner leaves (FR-11.7). Records that concern other users keep the user's name, shown as deleted: the moderators' copy of reported content (T-15) and the decisions the user made as an Admin or Moderator (FR-04.5, FR-04.6). An account with the Admin role cannot be deleted until another Admin removes the role (FR-04.3). | Should | Use-case tests: after deletion, login is refused, the e-mail address can register again, and no area that stores user data has any of the user's data left; the moderator queue still shows a reported message's copy with the author's name; a wrong password and the deletion of an Admin are refused. |
+| FR-01.20 | T-01 | D-02, D-03 | When the mobile app opens a page that exists only in the web app (the yearly statistics, FR-08.9), the user shall arrive there logged in, without entering their password again. The app shall get a single-use code that is valid for 60 seconds, and the web page shall exchange it for a web session. The code shall never be sent in a part of the address that reaches the server, its logs or other sites. | Should | API tests: a code works once and only within 60 seconds, a used or expired code is refused, and the new web session belongs to the app's user; E2E check on Android and iOS that the statistics page opens logged in; log check that no code appears in the API or proxy logs. |
 
 
 #### 2.1.2 T-02 — Authorization & Security
@@ -324,7 +325,7 @@ The quality attributes below come from the Project Plan (Section 1.4) and from t
 | Requirement ID | Quality attribute | Non-functional requirement (natural language) | Applies to | Verification / measurement |
 |---|---|---|---|---|
 | NFR-01 | Security | The system shall store passwords only as salted hashes made with a slow, memory-hard password-hashing function, with at least the parameters the OWASP Password Storage Cheat Sheet recommends, and never store or log a password in plain text. | FR-01.1, FR-01.7, FR-01.12, FR-01.13 | Unit tests of hashing and verification; a test that captures the logs during register, login and reset and finds no password. |
-| NFR-02 | Security | Refresh, verification, reset and WebSocket tokens shall be random values of at least 256 bits and shall be stored only as a one-way hash, so that a copy of the database contains no usable token. Access tokens shall be signed with a server secret of at least 256 bits, and the API shall refuse unsigned, changed or differently signed tokens. | FR-01.4, FR-01.9, FR-01.12 | Token unit tests (an unsigned, a changed and a differently signed token, and a token for another audience, are refused); database check that no token is stored in plain text. |
+| NFR-02 | Security | Refresh, verification, reset, WebSocket and app-to-web tokens shall be random values of at least 256 bits and shall be stored only as a one-way hash, so that a copy of the database contains no usable token. Access tokens shall be signed with a server secret of at least 256 bits, and the API shall refuse unsigned, changed or differently signed tokens. | FR-01.4, FR-01.9, FR-01.12 | Token unit tests (an unsigned, a changed and a differently signed token, and a token for another audience, are refused); database check that no token is stored in plain text. |
 | NFR-03 | Security | All access rules (roles, privacy levels, blocks, suspensions and private-room access) shall be checked on the server in one central policy; clients are never trusted to enforce them. | FR-02.1–FR-02.6, FR-02.10, FR-04.1, T-11 | Tests for every role, privacy and block rule (table test of FR-02.4); private-room access tests of T-11. |
 | NFR-04 | Security | No response or response time of the API shall reveal whether an e-mail address has an account (registration, resend verification, forgotten password and login). | FR-01.6, FR-01.7, FR-01.12 | API tests that compare responses for known and unknown e-mail addresses; login with an unknown e-mail still runs a password hash. |
 | NFR-05 | Security | On the web, the refresh token shall be kept only in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie limited to the authentication routes, and the access token only in memory (never in `localStorage`). On mobile, tokens shall be kept only in the device's secure storage. | FR-01.9, FR-01.18 | HTTP test of the cookie attributes and of the response body; review of the web API client; Flutter test of FR-01.18. |
@@ -621,7 +622,7 @@ Each user-facing WBS activity of the Project Plan (Section 2) has at least one u
 | US-01.3 | SC-01.1 | WBS-1.1 | As a user, I want to stay logged in on my devices without logging in every day, so that using Solaris is quick, while a stolen token stops working soon. | FR-01.7, FR-01.9, FR-01.10 |
 | US-01.4 | SC-01.2 | WBS-1.1 | As a user who forgot their password or lost a device, I want to reset my password by e-mail and end my sessions, so that I get my account back and nobody else stays logged in. | FR-01.11, FR-01.12, FR-01.13 |
 | US-01.5 | SC-01.1 | WBS-1.2 | As a web user, I want clear sign-up, login, verification and password-reset pages that tell me what went wrong, so that I can get into my account without help. | FR-01.14, FR-01.16, FR-01.17 |
-| US-01.6 | SC-01.1 | WBS-1.3 | As a mobile user, I want the same screens in the app and to stay logged in after restarting it, with my tokens kept in the phone's secure storage, so that the app is convenient and my account stays safe. | FR-01.17, FR-01.18 |
+| US-01.6 | SC-01.1 | WBS-1.3 | As a mobile user, I want the same screens in the app and to stay logged in after restarting it, with my tokens kept in the phone's secure storage, so that the app is convenient and my account stays safe. | FR-01.17, FR-01.18, FR-01.20 |
 | US-01.7 | SC-01.3 | WBS-1.1 | As a user, I want to delete my account and my data myself, so that I can leave Solaris without asking anyone and nothing of mine stays behind. | FR-01.19 |
 
 ##### T-02 — Authorization & Security
@@ -949,7 +950,7 @@ flowchart LR
     SendMail --- Mail
 ```
 
-**Functionality covered:** T-01 / FR-01.1–FR-01.19 / UC-01.1–UC-01.6
+**Functionality covered:** T-01 / FR-01.1–FR-01.20 / UC-01.1–UC-01.6
 **Diagram notes:** A guest registers (UC-01.1), logs in (UC-01.2) or resets a forgotten password (UC-01.3); after logging in, the guest becomes a registered user, whose session is kept and ended in UC-01.4 and whose password, username, Google link and passkeys are managed in UC-01.5. A registered user can also delete their account (UC-01.6), which removes it at once (FR-01.19). "Continue with Google" extends both registration and login, because one Google Sign-In either creates or opens an account; passkey login is an optional extension (FR-01.16, Could). Registration and password reset always send an e-mail through the e-mail service, and every public authentication step applies the rate limits of FR-02.9 (T-02).
 
 
@@ -1431,7 +1432,7 @@ Every feature task of the Project Plan has at least one detailed use case with i
 
 | Project Plan task ID | Functional requirement ID(s) | Use case ID(s) | Scenario ID(s) |
 |---|---|---|---|
-| T-01 | FR-01.1–FR-01.19 | UC-01.1, UC-01.2, UC-01.3, UC-01.4, UC-01.5, UC-01.6 | SC-01.1, SC-01.2, SC-01.3 |
+| T-01 | FR-01.1–FR-01.20 | UC-01.1, UC-01.2, UC-01.3, UC-01.4, UC-01.5, UC-01.6 | SC-01.1, SC-01.2, SC-01.3 |
 | T-02 | FR-02.1–FR-02.12 | UC-02.1, UC-02.2, UC-02.3, UC-02.4 | SC-02.1, SC-02.2 |
 | T-03 | FR-03.1–FR-03.6 | UC-03.1, UC-03.2 | SC-03.1 |
 | T-04 | FR-04.1–FR-04.9 | UC-04.1, UC-04.2, UC-04.3, UC-04.4 | SC-04.1, SC-04.2 |
@@ -1610,7 +1611,7 @@ The account has the new password; every earlier session (including lost devices)
 | **Goal / Purpose** | A logged-in user keeps using Solaris without logging in again, and ends one or all of their sessions when they want. |
 | **Actor(s)** | UT-02 — Registered user |
 | **Related Project Plan task(s)** | T-01 |
-| **Related functional requirement(s)** | FR-01.9, FR-01.10, FR-01.11, FR-01.18, FR-02.2 |
+| **Related functional requirement(s)** | FR-01.9, FR-01.10, FR-01.11, FR-01.18, FR-01.20, FR-02.2 |
 
 **Pre-condition(s):**
 The user is logged in on the device (UC-01.2).
@@ -1630,6 +1631,10 @@ The user is logged in on the device (UC-01.2).
 - **A2 — Mobile app restart (branches from step 1):**
   1. The user closes and reopens the mobile app.
   2. The app reads the tokens from secure storage and continues with step 2 if the access token has expired (FR-01.18).
+- **A3 — Open a web-only page from the mobile app (branches from step 1):**
+  1. The user opens the yearly statistics in the mobile app (FR-08.9).
+  2. The app gets a single-use code from the system and opens the web page with it in the browser.
+  3. The web page exchanges the code for a web session and shows the statistics; the user is logged in on the web as well (FR-01.20). If the code is used or expired, the web page asks the user to log in and then shows the statistics.
 
 **Exception / error flows (if applicable):**
 
