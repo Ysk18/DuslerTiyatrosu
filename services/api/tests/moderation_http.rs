@@ -1,0 +1,252 @@
+//! Reports and the moderator queue over HTTP (FR-02.8, FR-15.5, FR-15.10; SEC-04, SEC-07,
+//! SEC-MOD-01). Design: `docs/superpowers/specs/2026-11-19-moderation-queue-design.md`.
+
+use std::{net::IpAddr, sync::Arc};
+
+use api::AppState;
+use async_trait::async_trait;
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use http_body_util::BodyExt;
+use identity::{LoginInput, mail::MemoryMailer, testing};
+use kernel::{Actor, AppError, Role, UserId};
+use moderation::{ContentKind, ContentSnapshot, ContentSource};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+/// One message by `author`; anything else is not found.
+struct OneMessage {
+    id: Uuid,
+    author: UserId,
+}
+
+#[async_trait]
+impl ContentSource for OneMessage {
+    async fn snapshot(&self, _viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
+        if id == self.id {
+            Ok(ContentSnapshot {
+                author: self.author,
+                text: "buy followers here".into(),
+            })
+        } else {
+            Err(AppError::NotFound)
+        }
+    }
+
+    async fn remove(&self, _id: Uuid) -> Result<(), AppError> {
+        Ok(())
+    }
+}
+
+struct TestApp {
+    app: Router,
+    state: AppState,
+    mailer: Arc<MemoryMailer>,
+}
+
+impl TestApp {
+    fn new(db: PgPool) -> Self {
+        let mailer = Arc::new(MemoryMailer::default());
+        let state = AppState::new(db, testing::test_config(), mailer.clone());
+        Self {
+            app: api::app(state.clone()),
+            state,
+            mailer,
+        }
+    }
+
+    /// A verified account with `role`; returns its id and an access token.
+    async fn user(&self, name: &str, role: Role) -> (UserId, String) {
+        let email = format!("{name}@solaris.test");
+        let id = testing::register_and_verify(
+            &self.state.identity,
+            &self.mailer,
+            &email,
+            name,
+            PASSWORD,
+        )
+        .await;
+        testing::set_role(&self.state.db, id, role).await;
+        let tokens = self
+            .state
+            .identity
+            .login(LoginInput {
+                email,
+                password: PASSWORD.into(),
+                user_agent: None,
+                ip: IpAddr::from([10, 0, 0, 1]),
+            })
+            .await
+            .unwrap();
+        (id, tokens.access_token)
+    }
+
+    async fn send(&self, request: Request<Body>) -> (StatusCode, Value) {
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        (status, body)
+    }
+
+    async fn get(&self, uri: &str, token: Option<&str>) -> (StatusCode, Value) {
+        let mut request = Request::get(uri);
+        if let Some(token) = token {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        self.send(request.body(Body::empty()).unwrap()).await
+    }
+
+    async fn report(&self, token: &str, body: Value) -> (StatusCode, Value) {
+        let request = Request::post("/api/reports")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        self.send(request).await
+    }
+
+    /// Registers a message by `author` as the only `Message` content.
+    fn message_by(&self, author: UserId) -> Uuid {
+        let id = Uuid::now_v7();
+        self.state
+            .moderation
+            .set_source(ContentKind::Message, Arc::new(OneMessage { id, author }));
+        id
+    }
+}
+
+fn spam(message: Uuid) -> Value {
+    json!({"target": {"kind": "message", "id": message}, "reason": "spam"})
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_reaches_the_queue_and_only_staff_read_it(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, ada_token) = app.user("ada", Role::User).await;
+    let (_, bob_token) = app.user("bob", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+    let message = app.message_by(ada);
+
+    let (status, body) = app.report(&bob_token, spam(message)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (status, page) = app.get("/api/moderation/queue", Some(&moderator)).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let item = &page["items"][0];
+    assert_eq!(item["target"], json!({"kind": "message", "id": message}));
+    assert_eq!(item["author_name"], "ada");
+    assert_eq!(item["report_count"], 1);
+    assert_eq!(item["report_reasons"], json!(["spam"]));
+    assert_eq!(page["next"], Value::Null);
+
+    let uri = format!("/api/moderation/queue/{}", item["id"].as_str().unwrap());
+    let (status, detail) = app.get(&uri, Some(&moderator)).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["reports"][0]["reporter_name"], "bob");
+
+    // The reported user can read neither the queue nor the reporter (FR-02.8).
+    for path in ["/api/moderation/queue", uri.as_str()] {
+        let (status, body) = app.get(path, Some(&ada_token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
+        assert_eq!(body["error"]["code"], "forbidden");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_queue_routes_follow_the_role_matrix(db: PgPool) {
+    let app = TestApp::new(db);
+    let (_, user) = app.user("ada", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+    let (_, admin) = app.user("burak", Role::Admin).await;
+    let unknown = format!("/api/moderation/queue/{}", Uuid::now_v7());
+
+    for (token, queue, item) in [
+        (None, StatusCode::UNAUTHORIZED, StatusCode::UNAUTHORIZED),
+        (Some(&user), StatusCode::FORBIDDEN, StatusCode::FORBIDDEN),
+        (Some(&moderator), StatusCode::OK, StatusCode::NOT_FOUND),
+        (Some(&admin), StatusCode::OK, StatusCode::NOT_FOUND),
+    ] {
+        let token = token.map(String::as_str);
+        let (status, body) = app.get("/api/moderation/queue", token).await;
+        assert_eq!(status, queue, "queue as {token:?}: {body}");
+        let (status, body) = app.get(&unknown, token).await;
+        assert_eq!(status, item, "item as {token:?}: {body}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_queue_filters_by_kind_and_refuses_unknown_ones(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, _) = app.user("ada", Role::User).await;
+    let (_, bob) = app.user("bob", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+    let message = app.message_by(ada);
+    app.report(&bob, spam(message)).await;
+
+    let (status, page) = app
+        .get("/api/moderation/queue?kind=message", Some(&moderator))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+
+    let (_, page) = app
+        .get("/api/moderation/queue?kind=review", Some(&moderator))
+        .await;
+    assert!(page["items"].as_array().unwrap().is_empty(), "{page}");
+
+    for query in ["kind=Message", "kind=films", "after=not-an-id"] {
+        let (status, body) = app
+            .get(&format!("/api/moderation/queue?{query}"), Some(&moderator))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}: {body}");
+        assert_eq!(body["error"]["code"], "validation");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn report_errors_use_the_error_contract(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, ada_token) = app.user("ada", Role::User).await;
+    let (_, bob) = app.user("bob", Role::User).await;
+    let message = app.message_by(ada);
+
+    let (status, body) = app.report(&bob, spam(Uuid::now_v7())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+
+    let (status, body) = app.report(&ada_token, spam(message)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    let (status, body) = app
+        .report(&bob, json!({"target": {"kind": "message", "id": message}}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "validation");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn too_many_reports_answer_429(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, _) = app.user("ada", Role::User).await;
+    let (_, bob) = app.user("bob", Role::User).await;
+    let message = app.message_by(ada);
+
+    for _ in 0..moderation::REPORTS_PER_HOUR {
+        let (status, body) = app.report(&bob, spam(message)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    }
+    let (status, body) = app.report(&bob, spam(message)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(body["error"]["code"], "rate_limited");
+}
