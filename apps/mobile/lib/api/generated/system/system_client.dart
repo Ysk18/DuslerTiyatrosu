@@ -27,8 +27,6 @@ class SystemClient {
       options: _options,
       cancelToken: cancelToken,
     );
-    return models.HealthResponse.fromJson(
-      response.data as Map<String, Object?>,
-    );
+    return models.HealthResponse.fromJson(response.data as Map<String, Object?>);
   }
 }
