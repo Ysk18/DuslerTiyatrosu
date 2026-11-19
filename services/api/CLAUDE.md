@@ -9,7 +9,8 @@ types and forward the call, with no rules of their own.
 - `src/main.rs`: config, connection pool, migrations on startup, server, graceful shutdown.
 - `src/config.rs`: environment variables (`DATABASE_URL`, `API_PORT` = 3000; `TMDB_API_KEY`,
   secret, read only by the catalog jobs). Planned
-  (auth-core): `JWT_SECRET`, `PUBLIC_BASE_URL`, `SMTP_URL`, `MAIL_FROM`, `TRUSTED_PROXIES`;
+  (auth-core): `JWT_SECRET`, `PUBLIC_BASE_URL`, `SMTP_URL`, `MAIL_FROM` (bare address),
+  `TRUSTED_PROXIES`;
   `GOOGLE_CLIENT_IDS` (auth-google). List and rules: identity auth spec, section 14.
 - `src/state.rs`: `AppState::new(db)` builds every service in dependency order. This is the
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
@@ -34,7 +35,12 @@ types and forward the call, with no rules of their own.
   `identity::ClientIp` can see the peer address (ADR 0015).
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
-- `/ws` lives here: redeem the ticket through `state.identity`, then hand over to `realtime`.
+- `/ws` lives here (wired by the realtime follow-up after #58): redeem the ticket through
+  `state.identity`, hand over to `realtime` (`Hub::connect`), then call
+  `state.identity.ensure_session_active(&actor)` and drop the connection on error (identity
+  auth spec §8.4).
+- `src/bin/grant_admin.rs` (planned, auth-core): the operator's first-Admin command,
+  `yarn admin:grant <email>` (ADR 0021).
 - Event wiring: `SessionsRevoked` and `UserSuspended` → realtime hub disconnects.
 
 ## Adding things
