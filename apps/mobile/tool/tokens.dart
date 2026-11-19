@@ -25,7 +25,7 @@ const _groups = {
 typedef _Json = Map<String, Object?>;
 
 /// The Dart source of `lib/theme/tokens.g.dart` for [tokens].
-String generateTokens(_Json tokens) {
+String generateTokens(Map<String, Object?> tokens) {
   final unknown = tokens.keys.where(
     (key) => !key.startsWith(r'$') && !_groups.contains(key),
   );
@@ -78,8 +78,9 @@ String generateTokens(_Json tokens) {
 
 _Json _group(_Json parent, String key) {
   final value = parent[key];
-  if (value is! _Json)
+  if (value is! _Json) {
     throw FormatException('Token group "$key" is missing or not a group.');
+  }
   return value;
 }
 
@@ -333,8 +334,9 @@ void _motion(StringBuffer out, _Json motion) {
         !key.startsWith(r'$') &&
         !{'duration', 'easing', 'reduced'}.contains(key),
   );
-  if (unknown.isNotEmpty)
+  if (unknown.isNotEmpty) {
     throw FormatException('Unknown motion group(s): ${unknown.join(', ')}');
+  }
 
   String duration(Object? value) {
     final ms = RegExp(r'^(\d+)ms$').firstMatch('$value');
