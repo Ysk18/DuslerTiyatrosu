@@ -48,3 +48,4 @@ time = { version = "0.3", features = ["serde", "serde-well-known"] }
 utoipa = { version = "6.0.0", features = ["uuid", "time"] }
 uuid = { version = "1", features = ["serde", "v7"] }
 wiremock = "0.6"
+zxcvbn = "3.1"
