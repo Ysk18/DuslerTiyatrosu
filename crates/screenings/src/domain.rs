@@ -34,6 +34,10 @@ pub const EVENT_REMINDER_BEFORE: Duration = Duration::hours(24);
 /// end of the event's day in their own time zone.
 pub const TICKET_CARD_AFTER_START: Duration = Duration::hours(36);
 
+fn invalid(message: impl Into<String>) -> AppError {
+    AppError::Validation(message.into())
+}
+
 /// The stored state of a Movie Night (section 4 of the design).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NightState {
@@ -57,17 +61,23 @@ impl NightState {
 
     /// The value stored in `movie_nights.state`.
     pub fn as_str(self) -> &'static str {
-        todo!()
+        match self {
+            Self::Voting => "voting",
+            Self::AwaitingPick => "awaiting_pick",
+            Self::Scheduled => "scheduled",
+            Self::Live => "live",
+            Self::Ended => "ended",
+            Self::Cancelled => "cancelled",
+        }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        let _ = value;
-        todo!()
+        Self::ALL.into_iter().find(|state| state.as_str() == value)
     }
 
     /// The time can be changed and the night cancelled (N6, N7, D2).
     pub fn is_changeable(self) -> bool {
-        todo!()
+        matches!(self, Self::Voting | Self::AwaitingPick | Self::Scheduled)
     }
 }
 
@@ -77,8 +87,25 @@ pub fn check_night_times(
     voting_deadline: OffsetDateTime,
     starts_at: OffsetDateTime,
 ) -> Result<(), AppError> {
-    let _ = (now, voting_deadline, starts_at);
-    todo!()
+    check_night_start(now, starts_at)?;
+    if voting_deadline <= now {
+        return Err(invalid("The voting deadline must be in the future."));
+    }
+    if voting_deadline >= starts_at {
+        return Err(invalid("The voting deadline must be before the start."));
+    }
+    Ok(())
+}
+
+/// The start of a night: in the future and within [`NIGHT_HORIZON`].
+fn check_night_start(now: OffsetDateTime, starts_at: OffsetDateTime) -> Result<(), AppError> {
+    if starts_at <= now {
+        return Err(invalid("The start must be in the future."));
+    }
+    if starts_at > now + NIGHT_HORIZON {
+        return Err(invalid("The start can be at most 90 days ahead."));
+    }
+    Ok(())
 }
 
 /// N6: the voting deadline after a time change. While voting is open both times may change and
@@ -91,20 +118,51 @@ pub fn check_time_change(
     new_start: OffsetDateTime,
     new_deadline: Option<OffsetDateTime>,
 ) -> Result<OffsetDateTime, AppError> {
-    let _ = (state, now, current_deadline, new_start, new_deadline);
-    todo!()
+    match state {
+        NightState::Voting => {
+            let deadline = new_deadline.unwrap_or(current_deadline);
+            check_night_times(now, deadline, new_start)?;
+            Ok(deadline)
+        }
+        NightState::AwaitingPick | NightState::Scheduled => {
+            if new_deadline.is_some() {
+                return Err(invalid("Voting has closed, so only the start can change."));
+            }
+            check_night_start(now, new_start)?;
+            Ok(current_deadline)
+        }
+        NightState::Live | NightState::Ended | NightState::Cancelled => Err(AppError::Conflict(
+            "This Movie Night can no longer be changed.".into(),
+        )),
+    }
 }
 
 /// N3: joining, leaving, adding films and voting happen only while voting is open.
 pub fn is_voting_open(state: NightState, now: OffsetDateTime, deadline: OffsetDateTime) -> bool {
-    let _ = (state, now, deadline);
-    todo!()
+    state == NightState::Voting && now < deadline
+}
+
+/// Trims `text`; `None` when nothing is left. Longer than `max` characters is `Validation`.
+fn clean_optional(text: Option<&str>, max: usize, what: &str) -> Result<Option<String>, AppError> {
+    let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    if text.chars().count() > max {
+        return Err(invalid(format!(
+            "The {what} can be at most {max} characters."
+        )));
+    }
+    Ok(Some(text.to_owned()))
+}
+
+/// Like [`clean_optional`], but an empty text is `Validation`.
+fn clean_required(text: &str, max: usize, what: &str) -> Result<String, AppError> {
+    clean_optional(Some(text), max, what)?.ok_or_else(|| invalid(format!("Enter the {what}.")))
 }
 
 /// N2: the trimmed title, `None` when empty. Longer than [`TITLE_MAX`] is `Validation`.
 pub fn clean_title(title: Option<&str>) -> Result<Option<String>, AppError> {
-    let _ = title;
-    todo!()
+    clean_optional(title, TITLE_MAX, "title")
 }
 
 /// Where a candidate came from (C1).
@@ -116,12 +174,16 @@ pub enum Source {
 
 impl Source {
     pub fn as_str(self) -> &'static str {
-        todo!()
+        match self {
+            Self::Suggested => "suggested",
+            Self::Added => "added",
+        }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        let _ = value;
-        todo!()
+        [Self::Suggested, Self::Added]
+            .into_iter()
+            .find(|source| source.as_str() == value)
     }
 }
 
@@ -136,8 +198,15 @@ pub struct CandidateState {
 
 /// C2: a participant may add `film` unless the list is full or already holds it.
 pub fn check_add(on_night: &[FilmId], film: FilmId) -> Result<(), AppError> {
-    let _ = (on_night, film);
-    todo!()
+    if on_night.contains(&film) {
+        return Err(invalid("This film is already a candidate."));
+    }
+    if on_night.len() >= MAX_CANDIDATES {
+        return Err(invalid(format!(
+            "A Movie Night can have at most {MAX_CANDIDATES} candidates."
+        )));
+    }
+    Ok(())
 }
 
 /// What a refresh does (C3): the suggestions to remove and how many new ones to ask for.
@@ -153,15 +222,33 @@ pub struct Refresh {
 
 /// C3 steps 1 and 2.
 pub fn plan_refresh(candidates: &[CandidateState]) -> Refresh {
-    let _ = candidates;
-    todo!()
+    let (remove, kept): (Vec<&CandidateState>, Vec<&CandidateState>) = candidates
+        .iter()
+        .partition(|c| c.source == Source::Suggested && !c.has_votes);
+    let kept_suggested = kept
+        .iter()
+        .filter(|c| c.source == Source::Suggested)
+        .count();
+    let ask = MAX_SUGGESTED
+        .saturating_sub(kept_suggested)
+        .min(MAX_CANDIDATES.saturating_sub(kept.len()));
+    Refresh {
+        remove: remove.iter().map(|c| c.film).collect(),
+        keep: kept.iter().map(|c| c.film).collect(),
+        ask,
+    }
 }
 
 /// C3 step 3: the recommender's answers to add, in order, without films already kept, without
 /// repeats and at most `plan.ask`.
 pub fn take_suggestions(plan: &Refresh, answers: &[FilmId]) -> Vec<FilmId> {
-    let _ = (plan, answers);
-    todo!()
+    let mut seen: HashSet<FilmId> = plan.keep.iter().copied().collect();
+    answers
+        .iter()
+        .copied()
+        .filter(|film| seen.insert(*film))
+        .take(plan.ask)
+        .collect()
 }
 
 /// V2: the participants who have voted on every current candidate ("6 of 7 voted"). Votes of
@@ -172,8 +259,25 @@ pub fn finished_voters(
     candidates: &[FilmId],
     votes: &[(UserId, FilmId)],
 ) -> HashSet<UserId> {
-    let _ = (participants, candidates, votes);
-    todo!()
+    if candidates.is_empty() {
+        return HashSet::new();
+    }
+    let candidates: HashSet<FilmId> = candidates.iter().copied().collect();
+    let mut voted: HashMap<UserId, HashSet<FilmId>> = HashMap::new();
+    for (user, film) in votes {
+        if candidates.contains(film) {
+            voted.entry(*user).or_default().insert(*film);
+        }
+    }
+    participants
+        .iter()
+        .copied()
+        .filter(|user| {
+            voted
+                .get(user)
+                .is_some_and(|films| films.len() == candidates.len())
+        })
+        .collect()
 }
 
 /// One candidate in the final count (V4).
@@ -197,8 +301,16 @@ pub enum Leaders {
 
 /// V4 first step: count, before the group scores are asked for.
 pub fn leaders(tally: &[Tallied]) -> Leaders {
-    let _ = tally;
-    todo!()
+    let most = tally.iter().map(|t| t.yes).max().unwrap_or(0);
+    if most == 0 {
+        return Leaders::NoYes;
+    }
+    let mut best: Vec<Tallied> = tally.iter().copied().filter(|t| t.yes == most).collect();
+    if let [only] = best.as_slice() {
+        return Leaders::Winner(only.film);
+    }
+    best.sort_by_key(|t| (t.added_at, t.film));
+    Leaders::Tie(best)
 }
 
 /// The recommender's group score of a film (`passes_floor` first, then `mean`).
@@ -208,24 +320,59 @@ pub struct TieScore {
     pub mean: f64,
 }
 
+impl TieScore {
+    fn beats(self, other: Self) -> bool {
+        (self.passes_floor, self.mean) > (other.passes_floor, other.mean)
+    }
+}
+
 /// V4 second step. The score decides only when every tied candidate has one and the best score
 /// is unique; otherwise the candidate added first among the best wins. `scores` is `None` when
 /// the recommendation engine is unavailable. `tied` must not be empty.
 pub fn break_tie(tied: &[Tallied], scores: Option<&HashMap<FilmId, TieScore>>) -> FilmId {
-    let _ = (tied, scores);
-    todo!()
+    let mut tied = tied.to_vec();
+    tied.sort_by_key(|t| (t.added_at, t.film));
+    let first_added = tied[0].film;
+
+    let Some(scores) = scores else {
+        return first_added;
+    };
+    let Some(scored) = tied
+        .iter()
+        .map(|t| scores.get(&t.film).map(|score| (t.film, *score)))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return first_added;
+    };
+    // `scored` keeps the added-first order, so the first best one is the added-first among them.
+    let mut best = scored[0];
+    for &(film, score) in &scored[1..] {
+        if score.beats(best.1) {
+            best = (film, score);
+        }
+    }
+    best.0
 }
 
 /// V5: the creator's pick must be one of the candidates and the night must be waiting for it.
 pub fn check_pick(state: NightState, candidates: &[FilmId], film: FilmId) -> Result<(), AppError> {
-    let _ = (state, candidates, film);
-    todo!()
+    if state != NightState::AwaitingPick {
+        return Err(AppError::Conflict(
+            "This Movie Night is not waiting for a pick.".into(),
+        ));
+    }
+    if !candidates.contains(&film) {
+        return Err(invalid("Pick one of the candidates."));
+    }
+    Ok(())
 }
 
 /// V6: when a live night ends.
 pub fn ends_at(starts_at: OffsetDateTime, runtime_minutes: Option<u32>) -> OffsetDateTime {
-    let _ = (starts_at, runtime_minutes);
-    todo!()
+    starts_at
+        + runtime_minutes
+            .map(|minutes| Duration::minutes(i64::from(minutes)))
+            .unwrap_or(DEFAULT_RUNTIME)
 }
 
 /// One step of the minute job for a night (J1 steps 2–4).
@@ -245,8 +392,13 @@ pub fn due_step(
     starts_at: OffsetDateTime,
     ends_at: Option<OffsetDateTime>,
 ) -> Option<Step> {
-    let _ = (state, now, voting_deadline, starts_at, ends_at);
-    todo!()
+    match state {
+        NightState::Voting if now >= voting_deadline => Some(Step::CloseVoting),
+        NightState::AwaitingPick if now >= starts_at => Some(Step::CancelWithoutFilm),
+        NightState::Scheduled if now >= starts_at => Some(Step::GoLive),
+        NightState::Live if ends_at.is_some_and(|end| now >= end) => Some(Step::End),
+        _ => None,
+    }
 }
 
 /// J1 step 1: the voting reminder is due one hour before the deadline, once.
@@ -256,14 +408,20 @@ pub fn vote_reminder_due(
     voting_deadline: OffsetDateTime,
     already_sent: bool,
 ) -> bool {
-    let _ = (state, now, voting_deadline, already_sent);
-    todo!()
+    !already_sent
+        && is_voting_open(state, now, voting_deadline)
+        && now >= voting_deadline - VOTE_REMINDER_BEFORE
 }
 
 /// E1: a Film Event starts in the future and at most 365 days ahead.
 pub fn check_event_start(now: OffsetDateTime, starts_at: OffsetDateTime) -> Result<(), AppError> {
-    let _ = (now, starts_at);
-    todo!()
+    if starts_at <= now {
+        return Err(invalid("The date and time must be in the future."));
+    }
+    if starts_at > now + EVENT_HORIZON {
+        return Err(invalid("The date can be at most 365 days ahead."));
+    }
+    Ok(())
 }
 
 /// The texts of a Film Event after trimming (E1).
@@ -280,15 +438,17 @@ pub fn clean_event_texts(
     venue_address: &str,
     note: Option<&str>,
 ) -> Result<EventTexts, AppError> {
-    let _ = (venue_name, venue_address, note);
-    todo!()
+    Ok(EventTexts {
+        venue_name: clean_required(venue_name, VENUE_NAME_MAX, "venue name")?,
+        venue_address: clean_required(venue_address, VENUE_ADDRESS_MAX, "venue address")?,
+        note: clean_optional(note, NOTE_MAX, "note")?,
+    })
 }
 
 /// E2, E4: joining, leaving, changing and cancelling happen before the start of an event that
 /// is not cancelled.
 pub fn is_event_open(now: OffsetDateTime, starts_at: OffsetDateTime, cancelled: bool) -> bool {
-    let _ = (now, starts_at, cancelled);
-    todo!()
+    !cancelled && now < starts_at
 }
 
 /// E5: the reminder is due 24 hours before the start, once, for an event that is not cancelled.
@@ -298,8 +458,9 @@ pub fn event_reminder_due(
     cancelled: bool,
     already_sent: bool,
 ) -> bool {
-    let _ = (now, starts_at, cancelled, already_sent);
-    todo!()
+    !already_sent
+        && is_event_open(now, starts_at, cancelled)
+        && now >= starts_at - EVENT_REMINDER_BEFORE
 }
 
 /// E3: a ticket card is returned until 36 hours after the start, for an event that is not
@@ -309,8 +470,7 @@ pub fn ticket_card_visible(
     starts_at: OffsetDateTime,
     cancelled: bool,
 ) -> bool {
-    let _ = (now, starts_at, cancelled);
-    todo!()
+    !cancelled && now < starts_at + TICKET_CARD_AFTER_START
 }
 
 #[cfg(test)]
