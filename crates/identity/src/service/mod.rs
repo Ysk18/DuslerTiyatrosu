@@ -11,6 +11,7 @@ use crate::{
 };
 
 pub(crate) mod accounts;
+mod resolver;
 pub(crate) mod sessions;
 
 pub use accounts::RegisterInput;
