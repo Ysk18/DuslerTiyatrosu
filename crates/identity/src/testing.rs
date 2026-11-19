@@ -74,6 +74,11 @@ pub fn service_with_mailer(db: PgPool, mailer: Arc<MemoryMailer>) -> IdentitySer
     IdentityService::new(db, test_config(), mailer, EventBus::default())
 }
 
+/// Receives the events the service publishes from now on (`SessionsRevoked`, …).
+pub fn subscribe(svc: &IdentityService) -> tokio::sync::broadcast::Receiver<kernel::DomainEvent> {
+    svc.inner.events.subscribe()
+}
+
 /// The token of a link mail: the text after `#token=` up to the end of the word.
 pub fn link_token(mail: &Mail) -> String {
     let start = mail

@@ -80,3 +80,118 @@ pub(crate) async fn session_state(
     .fetch_optional(conn)
     .await
 }
+
+/// A refresh token with its session, locked for the rotation.
+#[derive(Debug, sqlx::FromRow)]
+pub(crate) struct RefreshRow {
+    pub(crate) id: Uuid,
+    pub(crate) session_id: Uuid,
+    pub(crate) user_id: Uuid,
+    pub(crate) token_expires_at: OffsetDateTime,
+    pub(crate) used_at: Option<OffsetDateTime>,
+    pub(crate) session_revoked_at: Option<OffsetDateTime>,
+    pub(crate) session_expires_at: OffsetDateTime,
+}
+
+/// Locks the token and its session (`FOR UPDATE`), so two refreshes with the same token run one
+/// after the other: the second sees `used_at` and is treated as reuse.
+pub(crate) async fn find_refresh_for_update(
+    conn: &mut PgConnection,
+    hash: &[u8; 32],
+) -> Result<Option<RefreshRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT r.id, r.session_id, s.user_id, r.expires_at AS token_expires_at, r.used_at,
+                s.revoked_at AS session_revoked_at, s.expires_at AS session_expires_at
+           FROM identity.refresh_tokens r
+           JOIN identity.sessions s ON s.id = r.session_id
+          WHERE r.token_hash = $1
+            FOR UPDATE OF r, s",
+    )
+    .bind(hash.as_slice())
+    .fetch_optional(conn)
+    .await
+}
+
+/// Marks `old` used, inserts its successor and touches the session.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one statement batch, all values needed"
+)]
+pub(crate) async fn rotate(
+    conn: &mut PgConnection,
+    old: Uuid,
+    new: Uuid,
+    session: Uuid,
+    hash: &[u8; 32],
+    now: OffsetDateTime,
+    expires_at: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE identity.refresh_tokens SET used_at = $2, replaced_by = $3 WHERE id = $1")
+        .bind(old)
+        .bind(now)
+        .bind(new)
+        .execute(&mut *conn)
+        .await?;
+    insert_refresh_token(&mut *conn, new, session, hash, now, expires_at).await?;
+    sqlx::query("UPDATE identity.sessions SET last_used_at = $2 WHERE id = $1")
+        .bind(session)
+        .bind(now)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Revokes one session; `true` if it was still alive.
+pub(crate) async fn revoke(
+    conn: &mut PgConnection,
+    session: Uuid,
+    reason: &str,
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let revoked = sqlx::query(
+        "UPDATE identity.sessions SET revoked_at = $3, revoked_reason = $2
+          WHERE id = $1 AND revoked_at IS NULL",
+    )
+    .bind(session)
+    .bind(reason)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(revoked.rows_affected() == 1)
+}
+
+/// Revokes every live session of `user` except `keep`; returns the revoked ids.
+pub(crate) async fn revoke_all(
+    conn: &mut PgConnection,
+    user: Uuid,
+    reason: &str,
+    now: OffsetDateTime,
+    keep: Option<Uuid>,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "UPDATE identity.sessions SET revoked_at = $3, revoked_reason = $2
+          WHERE user_id = $1 AND revoked_at IS NULL AND ($4::uuid IS NULL OR id <> $4)
+         RETURNING id",
+    )
+    .bind(user)
+    .bind(reason)
+    .bind(now)
+    .bind(keep)
+    .fetch_all(conn)
+    .await
+}
+
+/// The session and user a refresh token belongs to, in any state.
+pub(crate) async fn session_of_refresh(
+    conn: &mut PgConnection,
+    hash: &[u8; 32],
+) -> Result<Option<(Uuid, Uuid)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT s.id, s.user_id FROM identity.refresh_tokens r
+           JOIN identity.sessions s ON s.id = r.session_id
+          WHERE r.token_hash = $1",
+    )
+    .bind(hash.as_slice())
+    .fetch_optional(conn)
+    .await
+}

@@ -2,7 +2,7 @@
 
 use std::net::IpAddr;
 
-use kernel::{AppError, Role, SessionId};
+use kernel::{Actor, AppError, DomainEvent, Role, SessionId, UserId};
 use serde::Serialize;
 use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
@@ -14,7 +14,7 @@ use crate::{
     password::{hash_password, needs_rehash, verify_password},
     rate_limit::Rule,
     store::{sessions, suspensions, users},
-    tokens::{ACCESS_TOKEN_SECS, issue_access_token, new_opaque_token},
+    tokens::{ACCESS_TOKEN_SECS, hash_opaque, issue_access_token, new_opaque_token},
 };
 
 /// A session ends 90 days after login, whatever happens.
@@ -181,6 +181,121 @@ impl IdentityService {
             session,
             user: Me::from(user),
         })
+    }
+}
+
+impl IdentityService {
+    /// Rotates the refresh token (spec §7.2). A token that was already used revokes its whole
+    /// session (`refresh_reuse`) and answers `Unauthorized`; so does an expired token or session.
+    /// A suspended user gets `AccountSuspended`.
+    pub async fn refresh(&self, refresh_token: &str, ip: IpAddr) -> Result<IssuedTokens, AppError> {
+        self.inner
+            .limits
+            .check(Rule::RefreshPerIp, &ip.to_string())?;
+        let now = self.now();
+        let mut tx = self.inner.db.begin().await?;
+        let row = sessions::find_refresh_for_update(&mut tx, &hash_opaque(refresh_token))
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+
+        if row.used_at.is_some() {
+            let revoked = sessions::revoke(&mut tx, row.session_id, "refresh_reuse", now).await?;
+            tx.commit().await?;
+            tracing::warn!(session = %row.session_id, "refresh token reuse; session revoked");
+            if revoked {
+                self.publish_revoked(UserId(row.user_id), vec![row.session_id]);
+            }
+            return Err(AppError::Unauthorized);
+        }
+        if row.session_revoked_at.is_some()
+            || row.session_expires_at <= now
+            || row.token_expires_at <= now
+        {
+            return Err(AppError::Unauthorized);
+        }
+        if suspensions::is_active(&mut tx, row.user_id, now).await? {
+            return Err(AppError::AccountSuspended);
+        }
+        let user = users::find_by_id(&mut tx, row.user_id)
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+
+        let next = new_opaque_token();
+        sessions::rotate(
+            &mut tx,
+            row.id,
+            Uuid::now_v7(),
+            row.session_id,
+            &next.hash,
+            now,
+            (now + REFRESH_LIFETIME).min(row.session_expires_at),
+        )
+        .await?;
+        tx.commit().await?;
+
+        let session = SessionId(row.session_id);
+        Ok(IssuedTokens {
+            access_token: issue_access_token(
+                &self.inner.config.jwt_secret,
+                user.user_id(),
+                session,
+                now,
+            ),
+            expires_in: ACCESS_TOKEN_SECS,
+            refresh_token: next.plain,
+            session,
+            user: Me::from(&user),
+        })
+    }
+
+    /// Ends the session of `refresh_token`. Idempotent: no token, an unknown one or an already
+    /// ended session is still `Ok`.
+    pub async fn logout(&self, refresh_token: Option<&str>) -> Result<(), AppError> {
+        let Some(token) = refresh_token else {
+            return Ok(());
+        };
+        let mut tx = self.inner.db.begin().await?;
+        let Some((session, user)) =
+            sessions::session_of_refresh(&mut tx, &hash_opaque(token)).await?
+        else {
+            return Ok(());
+        };
+        let revoked = sessions::revoke(&mut tx, session, "logout", self.now()).await?;
+        tx.commit().await?;
+        if revoked {
+            self.publish_revoked(UserId(user), vec![session]);
+        }
+        Ok(())
+    }
+
+    /// "Log out of all devices": every session of the caller, the current one included.
+    pub async fn logout_all(&self, actor: &Actor) -> Result<(), AppError> {
+        self.revoke_sessions(actor.id, "logout_all", None).await
+    }
+
+    /// Revokes the user's live sessions except `keep` and publishes them once (after commit).
+    pub(crate) async fn revoke_sessions(
+        &self,
+        user: UserId,
+        reason: &str,
+        keep: Option<SessionId>,
+    ) -> Result<(), AppError> {
+        let mut tx = self.inner.db.begin().await?;
+        let revoked =
+            sessions::revoke_all(&mut tx, user.0, reason, self.now(), keep.map(|s| s.0)).await?;
+        tx.commit().await?;
+        if !revoked.is_empty() {
+            self.publish_revoked(user, revoked);
+        }
+        Ok(())
+    }
+
+    /// `SessionsRevoked` closes the sockets of those sessions (spec §10.4). Call after commit.
+    pub(crate) fn publish_revoked(&self, user: UserId, sessions: Vec<Uuid>) {
+        self.inner.events.publish(DomainEvent::SessionsRevoked {
+            user,
+            sessions: sessions.into_iter().map(SessionId).collect(),
+        });
     }
 }
 

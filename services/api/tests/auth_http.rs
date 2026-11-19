@@ -1,0 +1,368 @@
+//! Auth routes over HTTP: transport, cookies, CSRF defences and error shapes (identity auth spec
+//! §7.3, §9; SEC-13, SEC-41, SEC-100, SEC-101).
+
+use std::sync::Arc;
+
+use api::AppState;
+use axum::{
+    Router,
+    body::Body,
+    http::{HeaderMap, Request, StatusCode, header},
+};
+use http_body_util::BodyExt;
+use identity::{mail::MemoryMailer, testing};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery staple";
+const ORIGIN: &str = "http://localhost:8080";
+
+struct TestApp {
+    app: Router,
+    state: AppState,
+    mailer: Arc<MemoryMailer>,
+}
+
+impl TestApp {
+    fn new(db: PgPool) -> Self {
+        let mailer = Arc::new(MemoryMailer::default());
+        let state = AppState::new(db, testing::test_config(), mailer.clone());
+        Self {
+            app: api::app(state.clone()),
+            state,
+            mailer,
+        }
+    }
+
+    async fn user(&self) {
+        testing::register_and_verify(
+            &self.state.identity,
+            &self.mailer,
+            "ada@solaris.test",
+            "ada",
+            PASSWORD,
+        )
+        .await;
+    }
+
+    async fn send(&self, request: Request<Body>) -> (StatusCode, HeaderMap, Value) {
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        (status, headers, body)
+    }
+
+    async fn post(
+        &self,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<Value>,
+    ) -> (StatusCode, HeaderMap, Value) {
+        let mut request = Request::post(uri);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let request = match body {
+            Some(body) => request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string())),
+            None => request.body(Body::empty()),
+        };
+        self.send(request.unwrap()).await
+    }
+
+    async fn web_login(&self) -> (Value, String) {
+        let (status, headers, body) = self
+            .post(
+                "/api/auth/login",
+                &[],
+                Some(json!({"email": "ada@solaris.test", "password": PASSWORD})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        (body, refresh_cookie(&headers).expect("a refresh cookie"))
+    }
+}
+
+/// The `solaris_refresh=…` part of the Set-Cookie header, if any.
+fn refresh_cookie(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|value| value.to_str().unwrap().to_owned())
+        .find(|cookie| cookie.starts_with("solaris_refresh="))
+}
+
+fn cookie_value(set_cookie: &str) -> String {
+    set_cookie.split(';').next().unwrap().to_owned()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn web_login_sets_a_strict_http_only_cookie(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (body, cookie) = app.web_login().await;
+
+    assert_eq!(body["token_type"], "Bearer");
+    assert_eq!(body["expires_in"], 900);
+    assert!(body["access_token"].as_str().unwrap().len() > 20);
+    assert!(
+        body.get("refresh_token").is_none(),
+        "web clients never see the refresh token"
+    );
+    assert_eq!(body["user"]["username"], "ada");
+    assert_eq!(body["user"]["role"], "user");
+    for attribute in [
+        "HttpOnly",
+        "Secure",
+        "SameSite=Strict",
+        "Path=/api/auth",
+        "Max-Age=2592000",
+    ] {
+        assert!(
+            cookie.contains(attribute),
+            "{attribute} missing in {cookie}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn mobile_login_returns_the_refresh_token_in_the_body(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/login",
+            &[("x-client", "mobile")],
+            Some(json!({"email": "ada@solaris.test", "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["refresh_token"].as_str().unwrap().len(), 43);
+    assert!(refresh_cookie(&headers).is_none());
+
+    let (status, _, refreshed) = app
+        .post(
+            "/api/auth/refresh",
+            &[("x-client", "mobile")],
+            Some(json!({"refresh_token": body["refresh_token"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(refreshed["refresh_token"], body["refresh_token"]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn cookie_refresh_with_no_body_answers_token_response(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (_, cookie) = app.web_login().await;
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/refresh",
+            &[("cookie", &cookie_value(&cookie)), ("origin", ORIGIN)],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["user"]["role"], "user");
+    assert!(body.get("refresh_token").is_none());
+    let rotated = refresh_cookie(&headers).expect("a new cookie");
+    assert_ne!(cookie_value(&rotated), cookie_value(&cookie));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn cookie_refresh_from_a_foreign_origin_is_unauthorized(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (_, cookie) = app.web_login().await;
+    let (status, _, body) = app
+        .post(
+            "/api/auth/refresh",
+            &[
+                ("cookie", &cookie_value(&cookie)),
+                ("origin", "https://evil.example"),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"]["code"], "unauthorized");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn cookie_refresh_without_origin_is_unauthorized(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (_, cookie) = app.web_login().await;
+    let (status, _, _) = app
+        .post(
+            "/api/auth/refresh",
+            &[("cookie", &cookie_value(&cookie))],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn refresh_without_any_token_is_unauthorized(db: PgPool) {
+    let app = TestApp::new(db);
+    let (status, _, _) = app
+        .post("/api/auth/refresh", &[("origin", ORIGIN)], None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn logout_clears_the_cookie_and_ends_the_session(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (_, cookie) = app.web_login().await;
+    let (status, headers, _) = app
+        .post(
+            "/api/auth/logout",
+            &[("cookie", &cookie_value(&cookie)), ("origin", ORIGIN)],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let cleared = refresh_cookie(&headers).expect("a clearing cookie");
+    assert!(
+        cleared.contains("Max-Age=0") && cleared.contains("Path=/api/auth"),
+        "{cleared}"
+    );
+
+    let (status, _, _) = app
+        .post(
+            "/api/auth/refresh",
+            &[("cookie", &cookie_value(&cookie)), ("origin", ORIGIN)],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn logout_without_a_token_is_no_content(db: PgPool) {
+    let app = TestApp::new(db);
+    let (status, _, _) = app.post("/api/auth/logout", &[], None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn logout_all_needs_a_bearer_token(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (body, cookie) = app.web_login().await;
+    let (status, _, _) = app.post("/api/auth/logout-all", &[], None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let bearer = format!("Bearer {}", body["access_token"].as_str().unwrap());
+    let (status, _, _) = app
+        .post("/api/auth/logout-all", &[("authorization", &bearer)], None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _, _) = app
+        .post(
+            "/api/auth/refresh",
+            &[("cookie", &cookie_value(&cookie)), ("origin", ORIGIN)],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn errors_have_the_contract_codes(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (status, _, body) = app
+        .post(
+            "/api/auth/login",
+            &[],
+            Some(json!({"email": "ada@solaris.test", "password": "wrong horse battery staple"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"]["code"], "unauthorized");
+
+    sqlx::query("UPDATE identity.users SET email_verified_at = NULL")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let (status, _, body) = app
+        .post(
+            "/api/auth/login",
+            &[],
+            Some(json!({"email": "ada@solaris.test", "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"]["code"], "email_not_verified");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn rate_limits_answer_429_with_retry_after_and_ignore_spoofed_ips(db: PgPool) {
+    // No trusted proxy in the test config: X-Real-IP and X-Forwarded-For cannot pick the key.
+    let app = TestApp::new(db);
+    for n in 0..5 {
+        let spoof = format!("203.0.113.{n}");
+        let (status, _, body) = app
+            .post(
+                "/api/auth/register",
+                &[("x-real-ip", &spoof), ("x-forwarded-for", &spoof)],
+                Some(json!({"email": format!("u{n}@solaris.test"), "username": format!("user_{n}"), "password": PASSWORD})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    }
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/register",
+            &[("x-real-ip", "203.0.113.99")],
+            Some(json!({"email": "u5@solaris.test", "username": "user_5", "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["error"]["code"], "rate_limited");
+    let retry: u64 = headers["retry-after"].to_str().unwrap().parse().unwrap();
+    assert!((1..=3600).contains(&retry));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn register_and_verify_over_http(db: PgPool) {
+    let app = TestApp::new(db);
+    let (status, _, _) = app
+        .post(
+            "/api/auth/register",
+            &[],
+            Some(json!({"email": "ada@solaris.test", "username": "ada", "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let token = testing::link_token(&app.mailer.last_to("ada@solaris.test").unwrap());
+    let (status, _, _) = app
+        .post("/api/auth/verify-email", &[], Some(json!({"token": token})))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _, _) = app
+        .post("/api/auth/verify-email", &[], Some(json!({"token": token})))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _, _) = app
+        .post(
+            "/api/auth/verify-email/resend",
+            &[],
+            Some(json!({"email": "nobody@solaris.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+}
