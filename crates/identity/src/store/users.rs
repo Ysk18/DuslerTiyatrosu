@@ -188,3 +188,16 @@ pub(crate) async fn set_role_admin(conn: &mut PgConnection, id: Uuid) -> Result<
         .await?;
     Ok(())
 }
+/// Clean-up: deletes accounts still unverified that were created before `cutoff` (SEC-32).
+pub(crate) async fn delete_unverified_created_before(
+    conn: &mut PgConnection,
+    cutoff: OffsetDateTime,
+) -> Result<u64, sqlx::Error> {
+    let deleted = sqlx::query(
+        "DELETE FROM identity.users WHERE email_verified_at IS NULL AND created_at <= $1",
+    )
+    .bind(cutoff)
+    .execute(conn)
+    .await?;
+    Ok(deleted.rows_affected())
+}

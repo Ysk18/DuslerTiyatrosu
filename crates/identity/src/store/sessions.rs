@@ -208,3 +208,34 @@ pub(crate) async fn live_sessions(
     .fetch_all(conn)
     .await
 }
+
+/// Clean-up: deletes sessions past their absolute end or revoked before `revoked_before` (their
+/// refresh tokens cascade). Returns the number deleted.
+pub(crate) async fn delete_ended(
+    conn: &mut PgConnection,
+    now: OffsetDateTime,
+    revoked_before: OffsetDateTime,
+) -> Result<u64, sqlx::Error> {
+    let deleted = sqlx::query(
+        "DELETE FROM identity.sessions
+          WHERE expires_at <= $1 OR (revoked_at IS NOT NULL AND revoked_at <= $2)",
+    )
+    .bind(now)
+    .bind(revoked_before)
+    .execute(conn)
+    .await?;
+    Ok(deleted.rows_affected())
+}
+
+/// Clean-up: deletes expired refresh tokens. Used but unexpired ones stay: they are what detects
+/// a replayed token (spec §7.2).
+pub(crate) async fn delete_expired_refresh_tokens(
+    conn: &mut PgConnection,
+    now: OffsetDateTime,
+) -> Result<u64, sqlx::Error> {
+    let deleted = sqlx::query("DELETE FROM identity.refresh_tokens WHERE expires_at <= $1")
+        .bind(now)
+        .execute(conn)
+        .await?;
+    Ok(deleted.rows_affected())
+}

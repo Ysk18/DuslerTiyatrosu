@@ -134,3 +134,17 @@ pub(crate) async fn issue_reset_token(
     .fetch_optional(conn)
     .await
 }
+
+/// Clean-up: deletes expired and used links. Returns the number deleted.
+pub(crate) async fn delete_spent(
+    conn: &mut PgConnection,
+    now: OffsetDateTime,
+) -> Result<u64, sqlx::Error> {
+    let deleted = sqlx::query(
+        "DELETE FROM identity.email_tokens WHERE expires_at <= $1 OR used_at IS NOT NULL",
+    )
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(deleted.rows_affected())
+}
