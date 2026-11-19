@@ -2,6 +2,8 @@
 //! (`scripts/check-schema-boundaries.sh` enforces this in CI).
 
 pub(crate) mod email_tokens;
+pub(crate) mod sessions;
+pub(crate) mod suspensions;
 pub(crate) mod users;
 
 /// The constraint a unique violation (23505) hit, if that is what `error` is.

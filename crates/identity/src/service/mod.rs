@@ -11,8 +11,10 @@ use crate::{
 };
 
 pub(crate) mod accounts;
+pub(crate) mod sessions;
 
 pub use accounts::RegisterInput;
+pub use sessions::{IssuedTokens, LoginInput, Me, UserRole};
 
 /// Use cases of the identity area. Other crates reach identity data only through this type.
 #[derive(Clone)]

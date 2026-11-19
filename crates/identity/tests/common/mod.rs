@@ -47,3 +47,21 @@ pub async fn user_id(db: &PgPool, email: &str) -> Uuid {
 pub async fn register(svc: &IdentityService, email: &str, username: &str) {
     svc.register(input(email, username)).await.unwrap();
 }
+
+pub fn login_input(email: &str, password: &str) -> identity::LoginInput {
+    identity::LoginInput {
+        email: email.to_owned(),
+        password: password.to_owned(),
+        user_agent: Some("tests".to_owned()),
+        ip: ip(1),
+    }
+}
+
+pub async fn suspend(db: &PgPool, user: Uuid) {
+    sqlx::query("INSERT INTO identity.suspensions (id, user_id, reason) VALUES ($1, $2, 'test')")
+        .bind(Uuid::now_v7())
+        .bind(user)
+        .execute(db)
+        .await
+        .unwrap();
+}

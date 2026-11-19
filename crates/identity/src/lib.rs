@@ -18,4 +18,4 @@ mod tokens;
 pub use http::{ApiDoc, router};
 pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies};
 pub use relationships::RelationshipLookup;
-pub use service::{IdentityService, RegisterInput};
+pub use service::{IdentityService, IssuedTokens, LoginInput, Me, RegisterInput, UserRole};
