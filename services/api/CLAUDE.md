@@ -28,19 +28,23 @@ types and forward the call, with no rules of their own.
 - `src/routes/`: system routes only (`/api/health`).
 - `tests/`: HTTP tests with `tower::ServiceExt::oneshot` and `#[sqlx::test(migrator = "api::MIGRATOR")]`.
 
-## Authentication wiring (planned, auth-core; ADR 0013)
+## Authentication wiring (auth-core; ADR 0013)
 
 - `app()` adds `Extension(kernel::ActorResolverHandle(Arc::new(state.identity.clone())))` to the
   `/api` router; handlers then take `actor: Actor` / `Option<Actor>`.
 - `main.rs` serves with `into_make_service_with_connect_info::<SocketAddr>()` so
-  `identity::ClientIp` can see the peer address (ADR 0015).
+  `identity::ClientIp` can see the peer address; `app()` adds `identity::TrustedProxies`
+  (from `TRUSTED_PROXIES`) as an extension (ADR 0015).
+- The request log (`TraceLayer`) records method and **path only**, never the query string
+  (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
+- `main.rs` runs `identity::jobs::cleanup` every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
 - `/ws` lives here (wired by the realtime follow-up after #58): redeem the ticket through
   `state.identity`, hand over to `realtime` (`Hub::connect`), then call
   `state.identity.ensure_session_active(&actor)` and drop the connection on error (identity
   auth spec §8.4).
-- `src/bin/grant_admin.rs` (planned, auth-core): the operator's first-Admin command,
+- `src/bin/grant_admin.rs`: the operator's first-Admin command,
   `yarn admin:grant <email>` (ADR 0021).
 - Event wiring: `SessionsRevoked` and `UserSuspended` → realtime hub disconnects.
 

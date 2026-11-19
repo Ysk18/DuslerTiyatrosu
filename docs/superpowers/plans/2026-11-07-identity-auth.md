@@ -109,7 +109,7 @@ disagrees with this list, this list wins.
 - **Task 16:** `Scope` has six variants (`Watchlist`); `twin_opt_outs()` returns an empty set.
 - **Task 17:** the sweep also clears expired hand-off codes; the no-secrets test covers the
   hand-off code.
-- **Task 17a (new):** `grant-admin` binary (spec §6.2).
+- **Task 17a (new):** `grant_admin` binary (spec §6.2).
 - **Security register:** new rows are `SEC-ID-nn` (#68); flip each to `done` with its test.
 
 ## File structure
@@ -726,7 +726,7 @@ Result<GrantAdmin, AppError>`, `GrantAdmin::{Granted, AlreadyAdmin}`),
 - [ ] **Step 1: Failing tests:** `grants_admin_to_a_verified_account`, `second_run_changes_nothing`,
       `unknown_or_unverified_email_is_refused`.
 - [ ] **Step 2–4:** FAIL → implement → PASS (exit codes 0 / 0 / 1).
-- [ ] **Step 5:** Commit `feat(api): add the grant-admin command for the first Admin`; flip
+- [ ] **Step 5:** Commit `feat(api): add the grant_admin command for the first Admin`; flip
       SEC-ID-01 (operator part); README (staging step) and `services/api/CLAUDE.md`.
 
 ### Task 18: Demo seed, docs, task PR

@@ -167,3 +167,11 @@ pub(crate) async fn delete_unless_admin(
         .await?;
     Ok(deleted.rows_affected() == 1)
 }
+
+pub(crate) async fn set_role_admin(conn: &mut PgConnection, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE identity.users SET role = 'admin', updated_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}

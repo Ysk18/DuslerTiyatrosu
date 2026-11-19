@@ -22,7 +22,7 @@ needs that change parts of its decision:
 
 ## Decision
 
-1. **First Admin:** the operator runs `services/api`'s `grant-admin` binary
+1. **First Admin:** the operator runs `services/api`'s `grant_admin` binary
    (`yarn admin:grant <email>`) on the server with `DATABASE_URL`.
    - It makes a verified account Admin and is idempotent.
    - It refuses unknown or unverified e-mails.

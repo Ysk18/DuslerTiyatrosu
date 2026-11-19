@@ -90,6 +90,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `yarn dev`                                     | API (watchexec hot reload) + web (Vite) behind Caddy on http://localhost:8080 |
 | `yarn db:reset`                                | recreate the local database: migrations + `db/seed/*.sql`                     |
 | `yarn api:generate`                            | regenerate `contracts/openapi.json` and `packages/api-types`                  |
+| `yarn admin:grant <email>`                     | first Admin on a server database (FR-04.9); no route grants Admin             |
 | `yarn lint` / `yarn typecheck` / `yarn format` | JS/TS checks, Prettier                                                        |
 | `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
 | `cargo test`                                   | Rust tests; `#[sqlx::test]` gives each test a fresh database                  |
@@ -178,4 +179,7 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
 - `cargo run -p api` runs the server (`default-run`); the contract printer is
   `--bin openapi`.
 - Raw strings containing `"#` need `r##"..."##`.
+- Crates that embed `db/migrations` (`identity`, `services/api`) have a `build.rs` with
+  `rerun-if-changed`; without it a new migration is not picked up until something else changes.
+- Bind `citext` comparisons as `$1::citext`; a plain `text` bind compares case-sensitively.
 - Postgres major version must match Supabase (17). Changing it needs a new volume name.
