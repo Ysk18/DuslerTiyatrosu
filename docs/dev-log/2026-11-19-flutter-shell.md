@@ -13,6 +13,8 @@ client, test ids and the toolchain.
 - CI: a Mobile job (format, analyze, test, generated client and tokens up to date).
 - `yarn api:generate` also regenerates the Dart client (`scripts/api-generate-dart.sh`, skipped
   without Flutter).
+- After #69 reached `develop`: the Dart client now has the auth routes, and `ApiTokenRefresher`
+  refreshes over the generated `AuthClient` on a Dio without the session interceptor.
 
 ## Problems and fixes
 
@@ -30,5 +32,4 @@ client, test ids and the toolchain.
 
 - Feature owners: build screens under `lib/features/<area>/`, with `TestId` on screens and
   controls (`apps/mobile/CLAUDE.md`, "Test ids").
-- After #69: `yarn api:generate` and a `TokenRefresher` over the generated `AuthClient` (WBS-1.3).
 - After #56: the CI token check runs; regenerate the tokens with the next export.

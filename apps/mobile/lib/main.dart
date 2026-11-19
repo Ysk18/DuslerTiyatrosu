@@ -16,10 +16,11 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   registerFontLicenses();
   final session = SessionController(SecureTokenStore());
+  final baseUrl = ApiConfig.baseUrl();
   final dio = createDio(
-    baseUrl: ApiConfig.baseUrl(),
+    baseUrl: baseUrl,
     session: session,
-    refresher: const PendingTokenRefresher(),
+    refresher: ApiTokenRefresher(AuthClient(createBaseDio(baseUrl: baseUrl))),
   );
   runApp(
     AppScope(

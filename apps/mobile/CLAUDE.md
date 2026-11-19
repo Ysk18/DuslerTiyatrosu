@@ -34,7 +34,7 @@ lib/
                        (bottom nav, bell), screen_ids.dart, app_scope.dart
   api/generated/       Dart client from contracts/openapi.json: never edit by hand
   core/
-    api/               createDio, AuthInterceptor, TokenRefresher, ApiError, ApiConfig
+    api/               createDio, AuthInterceptor, ApiTokenRefresher, ApiError, ApiConfig
     session/           SessionController, TokenStore (secure storage)
     widgets/           shared widgets (PlaceholderScreen)
     test_id.dart       TestId
@@ -81,9 +81,11 @@ assets/fonts/          bundled fonts with their OFL licenses
   second use logs the user out), no refresh for a token another request already replaced, one
   retry per request. A rejected refresh signs out; `403 account_suspended` shows M-AUTH-08; a
   network error keeps the session.
-- **Until #69 is on `develop`** the contract has no auth routes, so `main.dart` uses
-  `PendingTokenRefresher` (every refresh rejected). After it lands: run `yarn api:generate` and
-  implement `TokenRefresher` over the generated `AuthClient.refresh` (WBS-1.3).
+- `ApiTokenRefresher` calls the generated `AuthClient.refresh` with `{refresh_token}` over
+  `createBaseDio` (same settings, no session), so the refresh call carries no access token and
+  never starts another refresh. `401` → `RefreshRejected`, `403 account_suspended` →
+  `AccountSuspended`, an answer without a new refresh token → `RefreshRejected` (the old one is
+  spent); anything else (network, `429`, `5xx`) is rethrown and keeps the session.
 - Google sign-in: `google_sign_in` ID token → `POST /api/auth/google`. Passkeys and deep links
   wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
   see Welcome, log in and create account only.
