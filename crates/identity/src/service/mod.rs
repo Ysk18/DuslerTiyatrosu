@@ -2,12 +2,23 @@ use std::sync::Arc;
 
 use kernel::EventBus;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 
 use crate::{
     config::{Clock, IdentityConfig, SystemClock},
-    mail::Mailer,
+    mail::{Mail, Mailer, recipient_domain},
     rate_limit::RateLimiter,
 };
+
+pub(crate) mod accounts;
+mod delete;
+mod resolver;
+pub(crate) mod sessions;
+mod settings;
+
+pub use accounts::RegisterInput;
+pub use delete::DeleteAccountInput;
+pub use sessions::{IssuedTokens, LoginInput, Me, UserRole};
 
 /// Use cases of the identity area. Other crates reach identity data only through this type.
 #[derive(Clone)]
@@ -61,6 +72,20 @@ impl IdentityService {
     /// Identity's rate limits; the hourly job calls `retain_recent` on them.
     pub fn limits(&self) -> &RateLimiter {
         &self.inner.limits
+    }
+
+    pub(crate) fn now(&self) -> OffsetDateTime {
+        self.inner.clock.now()
+    }
+
+    /// Sends after the transaction committed. A failure never changes the answer (NFR-37): it
+    /// is logged with the template and the recipient's domain only, and the user can ask again.
+    pub(crate) async fn send_mail(&self, mail: Mail) {
+        let template = mail.template;
+        let domain = recipient_domain(&mail.to).to_owned();
+        if self.inner.mailer.send(mail).await.is_err() {
+            tracing::warn!(template, %domain, "mail not sent");
+        }
     }
 
     /// The configuration the service was built with.

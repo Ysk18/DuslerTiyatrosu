@@ -1,0 +1,239 @@
+//! `/api/auth/*`: accounts and sessions.
+
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::State,
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::post,
+};
+use kernel::{Actor, AppError};
+use serde::Deserialize;
+use utoipa::ToSchema;
+
+use super::transport::{
+    RefreshRequest, TokenResponse, Transport, clear_refresh_cookie, refresh_token_from,
+    token_response,
+};
+use crate::{ClientIp, IdentityService, LoginInput, RegisterInput};
+
+pub(crate) fn router() -> Router<IdentityService> {
+    Router::new()
+        .route("/auth/register", post(register))
+        .route("/auth/verify-email", post(verify_email))
+        .route("/auth/verify-email/resend", post(resend_verification))
+        .route("/auth/login", post(login))
+        .route("/auth/refresh", post(refresh))
+        .route("/auth/logout", post(logout))
+        .route("/auth/logout-all", post(logout_all))
+}
+
+fn user_agent(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
+}
+
+fn no_content_clearing_cookie() -> Response {
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, clear_refresh_cookie());
+    response
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct RegisterRequest {
+    email: String,
+    username: String,
+    password: String,
+}
+
+/// Creates an unverified account and e-mails a verification link. Answers `202` whether or not
+/// the e-mail already has an account.
+#[utoipa::path(
+    post,
+    path = "/api/auth/register",
+    tag = "auth",
+    request_body = RegisterRequest,
+    responses(
+        (status = 202, description = "Accepted; check the inbox"),
+        (status = 409, description = "`conflict`: the username is taken"),
+        (status = 422, description = "`validation`: malformed e-mail or username, weak password"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn register(
+    State(service): State<IdentityService>,
+    ClientIp(ip): ClientIp,
+    Json(body): Json<RegisterRequest>,
+) -> Result<StatusCode, AppError> {
+    service
+        .register(RegisterInput {
+            email: body.email,
+            username: body.username,
+            password: body.password,
+            ip,
+        })
+        .await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct VerifyEmailRequest {
+    /// The token from the link's fragment (`#token=…`).
+    token: String,
+}
+
+/// Verifies the e-mail address with the token from the link.
+#[utoipa::path(
+    post,
+    path = "/api/auth/verify-email",
+    tag = "auth",
+    request_body = VerifyEmailRequest,
+    responses(
+        (status = 204, description = "Verified; the user can log in"),
+        (status = 422, description = "`validation`: invalid, used or expired link"),
+    )
+)]
+pub(crate) async fn verify_email(
+    State(service): State<IdentityService>,
+    Json(body): Json<VerifyEmailRequest>,
+) -> Result<StatusCode, AppError> {
+    service.verify_email(&body.token).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct ResendRequest {
+    email: String,
+}
+
+/// Sends a new verification link if the account exists and is not verified. Always `202`.
+#[utoipa::path(
+    post,
+    path = "/api/auth/verify-email/resend",
+    tag = "auth",
+    request_body = ResendRequest,
+    responses(
+        (status = 202, description = "Accepted"),
+        (status = 422, description = "`validation`: malformed e-mail"),
+    )
+)]
+pub(crate) async fn resend_verification(
+    State(service): State<IdentityService>,
+    ClientIp(ip): ClientIp,
+    Json(body): Json<ResendRequest>,
+) -> Result<StatusCode, AppError> {
+    service.resend_verification(&body.email, ip).await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct LoginRequest {
+    email: String,
+    password: String,
+}
+
+/// Logs in with e-mail and password. The web gets the refresh token as an `HttpOnly` cookie;
+/// send `X-Client: mobile` to get it in the body instead.
+#[utoipa::path(
+    post,
+    path = "/api/auth/login",
+    tag = "auth",
+    request_body = LoginRequest,
+    params(("x-client" = Option<String>, Header, description = "`mobile` for the app")),
+    responses(
+        (status = 200, description = "Logged in", body = TokenResponse),
+        (status = 401, description = "`unauthorized`: e-mail or password is incorrect"),
+        (status = 403, description = "`email_not_verified` or `account_suspended`"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn login(
+    State(service): State<IdentityService>,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    Json(body): Json<LoginRequest>,
+) -> Result<Response, AppError> {
+    let tokens = service
+        .login(LoginInput {
+            email: body.email,
+            password: body.password,
+            user_agent: user_agent(&headers),
+            ip,
+        })
+        .await?;
+    Ok(token_response(tokens, Transport::of(&headers)))
+}
+
+/// Rotates the refresh token: the web sends the cookie and no body (with `Origin`), the app
+/// sends `{refresh_token}`. A reused token ends the session.
+#[utoipa::path(
+    post,
+    path = "/api/auth/refresh",
+    tag = "auth",
+    request_body(content = Option<RefreshRequest>, description = "Mobile only; the web sends no body"),
+    responses(
+        (status = 200, description = "New tokens", body = TokenResponse),
+        (status = 401, description = "`unauthorized`: missing, invalid, expired or reused token"),
+        (status = 403, description = "`account_suspended`"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn refresh(
+    State(service): State<IdentityService>,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let (token, transport) =
+        refresh_token_from(&service, &headers, &body)?.ok_or(AppError::Unauthorized)?;
+    let tokens = service.refresh(&token, ip).await?;
+    Ok(token_response(tokens, transport))
+}
+
+/// Ends the current session and clears the cookie. `204` even without a valid token.
+#[utoipa::path(
+    post,
+    path = "/api/auth/logout",
+    tag = "auth",
+    request_body(content = Option<RefreshRequest>, description = "Mobile only; the web sends no body"),
+    responses(
+        (status = 204, description = "Logged out"),
+        (status = 401, description = "`unauthorized`: the cookie came with a foreign `Origin`"),
+    )
+)]
+pub(crate) async fn logout(
+    State(service): State<IdentityService>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let token = refresh_token_from(&service, &headers, &body)?;
+    service
+        .logout(token.as_ref().map(|(token, _)| token.as_str()))
+        .await?;
+    Ok(no_content_clearing_cookie())
+}
+
+/// Ends every session of the caller ("log out of all devices").
+#[utoipa::path(
+    post,
+    path = "/api/auth/logout-all",
+    tag = "auth",
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "All sessions ended"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`account_suspended`"),
+    )
+)]
+pub(crate) async fn logout_all(
+    State(service): State<IdentityService>,
+    actor: Actor,
+) -> Result<Response, AppError> {
+    service.logout_all(&actor).await?;
+    Ok(no_content_clearing_cookie())
+}

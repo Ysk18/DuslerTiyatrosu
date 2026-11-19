@@ -6,14 +6,18 @@ pub mod config;
 mod domain;
 mod http;
 pub mod mail;
+mod password;
 mod rate_limit;
 mod relationships;
 mod service;
 mod store;
 #[cfg(feature = "test-util")]
 pub mod testing;
+mod tokens;
 
 pub use http::{ApiDoc, router};
 pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies};
 pub use relationships::RelationshipLookup;
-pub use service::IdentityService;
+pub use service::{
+    DeleteAccountInput, IdentityService, IssuedTokens, LoginInput, Me, RegisterInput, UserRole,
+};

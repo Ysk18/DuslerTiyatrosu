@@ -1,7 +1,10 @@
 //! E-mail: the `Mailer` port, its SMTP and in-memory implementations, and the account mails
 //! (identity auth spec §11.4 and §13; templates E-01, E-02 and E-04 of `design/email/`).
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use async_trait::async_trait;
 use kernel::AppError;
@@ -108,13 +111,19 @@ impl Mailer for SmtpMailer {
     }
 }
 
-/// Keeps the mails in memory for tests; `sent()` returns them in order.
+/// Keeps the mails in memory for tests; `sent()` returns them in order. `set_down(true)` makes
+/// it fail like an unreachable mail service (NFR-37 tests).
 #[derive(Default)]
 pub struct MemoryMailer {
     sent: Mutex<Vec<Mail>>,
+    down: AtomicBool,
 }
 
 impl MemoryMailer {
+    pub fn set_down(&self, down: bool) {
+        self.down.store(down, Ordering::SeqCst);
+    }
+
     pub fn sent(&self) -> Vec<Mail> {
         self.sent.lock().expect("mailer lock").clone()
     }
@@ -128,6 +137,9 @@ impl MemoryMailer {
 #[async_trait]
 impl Mailer for MemoryMailer {
     async fn send(&self, mail: Mail) -> Result<(), AppError> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err(AppError::internal("mail service is down"));
+        }
         self.sent.lock().expect("mailer lock").push(mail);
         Ok(())
     }
