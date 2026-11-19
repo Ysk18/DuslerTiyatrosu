@@ -97,6 +97,11 @@ impl IdentityService {
         }
     }
 
+    /// Block, privacy and suspension rules for other areas (spec §11.2).
+    pub fn policy(&self) -> crate::AccessPolicy {
+        crate::AccessPolicy::new(self.inner.db.clone(), self.inner.clock.clone())
+    }
+
     /// The configuration the service was built with.
     pub fn config(&self) -> &IdentityConfig {
         &self.inner.config

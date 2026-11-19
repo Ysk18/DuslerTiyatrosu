@@ -7,6 +7,7 @@ mod domain;
 mod http;
 pub mod mail;
 mod password;
+mod policy;
 mod rate_limit;
 mod relationships;
 mod service;
@@ -16,6 +17,7 @@ pub mod testing;
 mod tokens;
 
 pub use http::{ApiDoc, router};
+pub use policy::{AccessPolicy, PrivacyLevel, Scope};
 pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies};
 pub use relationships::RelationshipLookup;
 pub use service::{
