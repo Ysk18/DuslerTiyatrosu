@@ -8,6 +8,9 @@ mod http;
 mod service;
 mod store;
 
-pub use domain::{Filter, Verdict};
+pub use domain::{
+    ContentKind, ContentRef, Filter, NewReport, REPORT_COMMENT_MAX, Reason, ReportReason, Verdict,
+    WordAction,
+};
 pub use http::{ApiDoc, router};
-pub use service::ModerationService;
+pub use service::{ContentSnapshot, ContentSource, ModerationService};

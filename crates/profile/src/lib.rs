@@ -4,8 +4,10 @@
 
 mod domain;
 mod http;
+mod screen;
 mod service;
 mod store;
 
 pub use http::{ApiDoc, router};
+pub use screen::{ProfileText, TextScreen};
 pub use service::ProfileService;

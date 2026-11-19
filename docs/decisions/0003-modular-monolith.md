@@ -1,6 +1,6 @@
 # 0003. Modular monolith: one crate per area
 
-- **Status:** Accepted
+- **Status:** Accepted, extended by [0017](0017-same-layer-ports.md) (crates of the same layer)
 - **Date:** 2026-11-05
 - **Deciders:** team
 

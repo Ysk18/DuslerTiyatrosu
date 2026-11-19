@@ -6,6 +6,7 @@
 //! synchronously through `identity`.
 
 use tokio::sync::broadcast;
+use uuid::Uuid;
 
 use crate::{FilmId, MessageId, MovieNightId, RoomId, UserId};
 
@@ -38,6 +39,14 @@ pub enum DomainEvent {
     },
     ReleaseUpcoming {
         film: FilmId,
+    },
+    /// Moderation removed a piece of content (FR-15.6); the owning area has already hidden it.
+    /// `kind` is the content kind's `snake_case` name (`"review"`, `"movie_night"`, ...).
+    ContentRemoved {
+        author: UserId,
+        kind: &'static str,
+        id: Uuid,
+        reason: String,
     },
 }
 

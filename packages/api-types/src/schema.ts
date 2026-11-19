@@ -25,12 +25,35 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * @description A kind of content that moderation can screen, queue and remove.
+     * @enum {string}
+     */
+    ContentKind: 'user' | 'review' | 'list' | 'message' | 'room' | 'movie_night' | 'film_event';
+    /** @description One piece of content. `id` is the owning area's own id (a `UserId` for `User`). */
+    ContentRef: {
+      /** Format: uuid */
+      id: string;
+      kind: components['schemas']['ContentKind'];
+    };
     HealthResponse: {
       database: components['schemas']['HealthStatus'];
       status: components['schemas']['HealthStatus'];
     };
     /** @enum {string} */
     HealthStatus: 'ok' | 'unavailable';
+    /** @description A report of a user or a content item. */
+    NewReport: {
+      /** @description Optional, at most 500 characters. */
+      comment?: string | null;
+      reason: components['schemas']['ReportReason'];
+      target: components['schemas']['ContentRef'];
+    };
+    /**
+     * @description Why a user reports something.
+     * @enum {string}
+     */
+    ReportReason: 'spam' | 'harassment' | 'hate_speech' | 'sexual_content' | 'spoiler' | 'other';
   };
   responses: never;
   parameters: never;

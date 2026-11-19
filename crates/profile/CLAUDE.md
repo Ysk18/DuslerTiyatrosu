@@ -38,7 +38,9 @@ Planned:
 - Every read of another user's data calls `identity` `AccessPolicy::ensure_can_view` first (with its `Scope`).
 - Statistics need film metadata: get it with `catalog::CatalogService::summaries`, never by querying `catalog` tables.
 - Photos are compressed on the client and size-limited on the server; store only the object key, not the file.
-- Reviews go through `moderation`'s filter before they are stored.
+- Display name, bio and reviews go through the `TextScreen` port (`screen.rs`) before they are
+  stored. `profile` cannot depend on `moderation` (same layer); `services/api` implements the port
+  with the moderation filter (`adapters.rs`). Tests use a fake.
 
 ## Using identity
 
