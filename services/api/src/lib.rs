@@ -9,7 +9,7 @@ pub use state::AppState;
 
 use std::sync::Arc;
 
-use axum::{Extension, Router};
+use axum::{Extension, Router, body::Body, http::Request};
 use identity::TrustedProxies;
 use kernel::ActorResolverHandle;
 use sqlx::migrate::Migrator;
@@ -38,7 +38,14 @@ pub fn app(state: AppState) -> Router {
         .layer(Extension(trusted_proxies))
         .layer(Extension(resolver));
 
-    Router::new()
-        .nest("/api", api)
-        .layer(TraceLayer::new_for_http())
+    Router::new().nest("/api", api).layer(
+        // Log the path, never the query string: `/ws?ticket=…` carries a ticket (SEC-80).
+        TraceLayer::new_for_http().make_span_with(|request: &Request<Body>| {
+            tracing::info_span!(
+                "request",
+                method = %request.method(),
+                path = %request.uri().path(),
+            )
+        }),
+    )
 }

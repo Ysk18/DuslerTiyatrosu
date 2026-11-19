@@ -5,6 +5,7 @@
 pub mod config;
 mod domain;
 mod http;
+pub mod jobs;
 pub mod mail;
 mod password;
 mod policy;
