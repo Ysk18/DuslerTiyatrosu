@@ -174,6 +174,29 @@ pub async fn most_popular_film_ids(db: &PgPool, limit: i64) -> sqlx::Result<Vec<
         .await
 }
 
+/// Ids of the most popular released films with at least `min_votes` votes and an average of at
+/// least `min_average`, most popular first.
+pub async fn popular_film_ids(
+    db: &PgPool,
+    limit: i64,
+    min_votes: i32,
+    min_average: f32,
+) -> sqlx::Result<Vec<i64>> {
+    sqlx::query_scalar(
+        "SELECT id FROM catalog.films
+         WHERE release_date <= current_date
+           AND vote_count >= $2
+           AND vote_average >= $3
+         ORDER BY popularity DESC, id
+         LIMIT $1",
+    )
+    .bind(limit)
+    .bind(min_votes)
+    .bind(min_average)
+    .fetch_all(db)
+    .await
+}
+
 /// Writes a film's details, credits, providers and Turkish release date in one transaction,
 /// replacing what was stored before. A film already marked permanent stays permanent.
 /// Returns the number of people rows written.

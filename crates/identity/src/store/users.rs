@@ -1,0 +1,177 @@
+//! `identity.users`.
+
+use kernel::{Role, UserId};
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(crate) struct UserRow {
+    pub(crate) id: Uuid,
+    pub(crate) email: String,
+    pub(crate) username: String,
+    pub(crate) password_hash: Option<String>,
+    pub(crate) role: String,
+    pub(crate) email_verified_at: Option<OffsetDateTime>,
+    pub(crate) created_at: OffsetDateTime,
+}
+
+impl UserRow {
+    pub(crate) fn user_id(&self) -> UserId {
+        UserId(self.id)
+    }
+
+    pub(crate) fn role(&self) -> Role {
+        role_from_db(&self.role)
+    }
+}
+
+pub(crate) fn role_from_db(role: &str) -> Role {
+    match role {
+        "admin" => Role::Admin,
+        "moderator" => Role::Moderator,
+        _ => Role::User,
+    }
+}
+
+const COLUMNS: &str = "id, email::text AS email, username::text AS username, password_hash, \
+                       role::text AS role, email_verified_at, created_at";
+
+pub(crate) async fn find_by_email(
+    conn: &mut PgConnection,
+    email: &str,
+    for_update: bool,
+) -> Result<Option<UserRow>, sqlx::Error> {
+    let lock = if for_update { " FOR UPDATE" } else { "" };
+    let sql = format!("SELECT {COLUMNS} FROM identity.users WHERE email = $1::citext{lock}");
+    // Only constant fragments are formatted in; the e-mail is a bind parameter.
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(email)
+        .fetch_optional(conn)
+        .await
+}
+
+pub(crate) async fn find_by_id(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<UserRow>, sqlx::Error> {
+    let sql = format!("SELECT {COLUMNS} FROM identity.users WHERE id = $1");
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+}
+
+/// Whether `username` belongs to an account other than `except`.
+pub(crate) async fn username_taken(
+    conn: &mut PgConnection,
+    username: &str,
+    except: Option<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM identity.users
+                         WHERE username = $1::citext AND ($2::uuid IS NULL OR id <> $2))",
+    )
+    .bind(username)
+    .bind(except)
+    .fetch_one(conn)
+    .await
+}
+
+pub(crate) async fn insert(
+    conn: &mut PgConnection,
+    id: Uuid,
+    email: &str,
+    username: &str,
+    password_hash: &str,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO identity.users (id, email, username, password_hash, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $5)",
+    )
+    .bind(id)
+    .bind(email)
+    .bind(username)
+    .bind(password_hash)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn delete(conn: &mut PgConnection, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn mark_verified(
+    conn: &mut PgConnection,
+    id: Uuid,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE identity.users
+            SET email_verified_at = coalesce(email_verified_at, $2), updated_at = $2
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn set_password_hash(
+    conn: &mut PgConnection,
+    id: Uuid,
+    password_hash: &str,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE identity.users SET password_hash = $2, updated_at = $3 WHERE id = $1")
+        .bind(id)
+        .bind(password_hash)
+        .bind(now)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn set_username(
+    conn: &mut PgConnection,
+    id: Uuid,
+    username: &str,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE identity.users SET username = $2, updated_at = $3 WHERE id = $1")
+        .bind(id)
+        .bind(username)
+        .bind(now)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Deletes a user unless it is an Admin (ADR 0020); every user FK cascades or sets NULL.
+/// `false` when no row was deleted.
+pub(crate) async fn delete_unless_admin(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let deleted = sqlx::query("DELETE FROM identity.users WHERE id = $1 AND role <> 'admin'")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(deleted.rows_affected() == 1)
+}
+
+pub(crate) async fn set_role_admin(conn: &mut PgConnection, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE identity.users SET role = 'admin', updated_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}

@@ -42,7 +42,9 @@ wires config, the resolver extension, connect-info and jobs. Every rule lives in
   mobile header `X-Client: mobile`.
 - Error codes: `unauthorized` (401), `email_not_verified` (403), `account_suspended` (403),
   `validation` (422), `conflict` (409), `rate_limited` (429 + `Retry-After`), `not_found` (404).
-- Never log passwords, tokens, cookies, links or auth request bodies.
+- Never log passwords, tokens, cookies, links, hand-off codes or auth request bodies.
+- Foreign keys (spec §5, `db/CLAUDE.md`): every user column CASCADE + indexed; `*_by` columns
+  `SET NULL` with a `*_by_name` snapshot; functions `SET search_path = ''`.
 - Each finished security measure flips its `docs/security.md` row to `done` with the real test
   name, in the part that implements it.
 - Kernel and `services/api` changes need @cigdemahmet27's review (and @tahacali for
@@ -70,9 +72,45 @@ Spec-implied inputs no single happy-path test covers; each has a test in the own
 
 # Session auth-core (detailed)
 
-Task branch `feat/identity-auth-core`. Parts in order: `--kernel` (Tasks 1–3), `--foundation`
-(Tasks 4–6), `--limits` (Task 7), `--accounts` (Tasks 8–14), `--contracts` (Tasks 15–16),
-`--finish` (Tasks 17–18).
+Task branch `feat/identity-auth-core`. Parts in order: `--design-sync` (docs only, spec §21),
+`--kernel` (Tasks 1–3), `--foundation` (Tasks 4–6), `--limits` (Task 7), `--accounts`
+(Tasks 8–14, 14a), `--contracts` (Tasks 15, 15a, 16), `--finish` (Tasks 17, 17a, 18).
+
+## Design sync (2026-11-19): changes to the tasks below
+
+The spec was updated with decisions taken after it merged (spec §21). Where a task below
+disagrees with this list, this list wins.
+
+- **Task 2:** `SessionId` and `SessionsRevoked` are copied byte-identical from #58 (doc comments
+  and the kernel `CLAUDE.md` line included); skip them if #58 is on `develop`. Fix every literal
+  `Actor { .. }` in the workspace (`crates/moderation/tests/contract.rs`, and after each
+  `develop` merge the tests of profile, chat, recommender, verification).
+- **Task 4:** FK rules of spec §5. `suspended_by` / `lifted_by` are `ON DELETE SET NULL` with
+  `suspended_by_name` / `lifted_by_name`; every FK column indexed. The schema test also proves
+  the `SET NULL` + snapshot. sqlx/`time` lines identical to #66.
+- **Task 5:** templates E-01, E-02, E-04 (E-03 is auth-recovery's) copied from `design/email/`
+  into `crates/identity/src/mail/templates/`. Remove `{{support_text}}`. Sender
+  `Solaris Team <MAIL_FROM>`. `changed_at` is Istanbul time (fixed +03:00). NFR-37: send
+  failures logged with the template and recipient domain only.
+- **Task 6:** `MAIL_FROM` is a bare address (dev `no-reply@solaris.test`).
+- **Task 7:** `Quota`, `KeyedLimit` and `ClientIp` are public and usable by other crates (spec
+  §11.5). `ClientIp` reads the trusted proxies from a request extension. New rules:
+  `AccountDeletePerUser` (5/15 min), `WebHandoffPerUser` (10/min), `WebHandoffRedeemPerIp`
+  (30/min). Document the usage in `crates/identity/CLAUDE.md`.
+- **Task 10:** the "attempt" mail (E-02) consumes `ResendPerEmail` (silent). Add
+  `register_answers_202_when_the_mail_service_is_down` and
+  `resend_works_after_the_mail_service_is_back`. `testing` also gets `log_in`, `suspend` and
+  `set_role` (spec §11.6).
+- **Task 14:** password change sends E-04.
+- **Task 14a (new):** account deletion (spec §6.1).
+- **Task 15:** add `ensure_session_active(&Actor)` (spec §11.3). auth-core does not wire `/ws`
+  (@tahacali's follow-up after #58).
+- **Task 15a (new):** web hand-off code (spec §8.6).
+- **Task 16:** `Scope` has six variants (`Watchlist`); `twin_opt_outs()` returns an empty set.
+- **Task 17:** the sweep also clears expired hand-off codes; the no-secrets test covers the
+  hand-off code.
+- **Task 17a (new):** `grant_admin` binary (spec §6.2).
+- **Security register:** new rows are `SEC-ID-nn` (#68); flip each to `done` with its test.
 
 ## File structure
 
@@ -279,7 +317,7 @@ impl AppState { pub fn new(db: PgPool, config: &Config) -> anyhow::Result<Self> 
       every expiry in later tasks reads `self.clock.now()`, never `OffsetDateTime::now_utc()`. Add to
       `compose.yaml` `workspace.environment`: `JWT_SECRET` (dev-only value, commented as such),
       `PUBLIC_BASE_URL=http://localhost:8080`, `SMTP_URL=smtp://mailpit:1025`,
-      `MAIL_FROM=Solaris <no-reply@solaris.test>`,
+      `MAIL_FROM=no-reply@solaris.test`,
       `TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16`; add service
       `mailpit: image: axllent/mailpit:v1.33.0, ports: ['8025:8025']` (no volumes). Add the
       `MAIL`/`JWT` variables to the CI `rust` job env only if a test needs the real config.
@@ -570,7 +608,26 @@ HTTP: token from the `solaris_refresh` cookie (then `Origin` must equal the
       also assert the set contains `GET /api/auth/me` (so an empty set cannot pass).
 - [ ] **Step 3–5:** FAIL → implement → PASS. Run `yarn api:generate`.
 - [ ] **Step 6:** Commit `feat(identity): add me, password change and username change`; flip
-      SEC-01, SEC-64 (change). Merge part `--accounts`.
+      SEC-01, SEC-64 (change).
+
+### Task 14a: Account deletion (spec §6.1, ADR 0020)
+
+**Files:** Create `crates/identity/src/service/delete.rs`; Modify `http/auth.rs`; Test:
+`crates/identity/tests/delete_account.rs`, `services/api/tests/auth_http.rs`.
+
+**Interfaces:**
+
+- Produces: `delete_account(&Actor, DeleteAccountInput { password: Option<String>, username:
+Option<String> }) -> Result<(), AppError>`; route `DELETE /auth/account` (bearer) → `204`,
+  clears the cookie.
+
+- [ ] **Step 1: Failing tests:** the eight tests of spec §6.1, plus HTTP
+      `delete_account_clears_the_cookie`.
+- [ ] **Step 2–4:** FAIL → implement (limit → Admin `409` → confirmation `422` → one transaction:
+      read live session ids, `DELETE … WHERE id = $1 AND role <> 'admin'` → publish
+      `SessionsRevoked` after commit) → PASS. `yarn api:generate`.
+- [ ] **Step 5:** Commit `feat(identity): let users delete their account`; flip SEC-ID-02,
+      SEC-ID-03, SEC-ID-09 (identity part). Merge part `--accounts`.
 
 ## Part `--contracts`
 
@@ -594,6 +651,27 @@ HTTP: token from the `solaris_refresh` cookie (then `Origin` must equal the
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5:** Commit `feat(identity): issue single-use WebSocket tickets`; flip SEC-102
       (ticket part).
+
+Also in Task 15: `ensure_session_active(&Actor)` with tests
+`active_session_passes_the_recheck`, `revoked_session_fails_the_recheck`,
+`suspended_user_fails_the_recheck`, `deleted_user_fails_the_recheck`.
+
+### Task 15a: Web hand-off code (spec §8.6, ADR 0021)
+
+**Files:** Create `crates/identity/src/service/handoff.rs` (shares the in-memory store type with
+`ws.rs`); Modify `http/auth.rs`; Test: `crates/identity/tests/web_handoff.rs`,
+`services/api/tests/auth_http.rs`.
+
+**Interfaces:**
+
+- Produces: `issue_web_handoff(&Actor) -> WebHandoff { code, expires_in: 60 }`;
+  `redeem_web_handoff(code, user_agent, ip) -> IssuedTokens` (new session); routes
+  `POST /auth/web-handoff` (bearer), `POST /auth/web-handoff/redeem` (`Origin` checked, web
+  transport only).
+
+- [ ] **Step 1: Failing tests:** the tests of spec §8.6.
+- [ ] **Step 2–4:** FAIL → implement → PASS. `yarn api:generate`.
+- [ ] **Step 5:** Commit `feat(identity): hand a mobile session over to the web`; flip SEC-ID-05.
 
 ### Task 16: `AccessPolicy` first version
 
@@ -637,6 +715,19 @@ tokio interval); Test: `crates/identity/tests/cleanup.rs`,
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5:** Commit `feat(identity): clean up expired tokens and unverified accounts`; flip
       SEC-32, SEC-80, SEC-81.
+
+### Task 17a: First Admin (spec §6.2, ADR 0021)
+
+**Files:** Create `crates/identity/src/operator.rs` (`Operator::new(db).grant_admin(email) ->
+Result<GrantAdmin, AppError>`, `GrantAdmin::{Granted, AlreadyAdmin}`),
+`services/api/src/bin/grant_admin.rs` (reads only `DATABASE_URL`), root `package.json` script
+`admin:grant`; Test: `crates/identity/tests/grant_admin.rs`.
+
+- [ ] **Step 1: Failing tests:** `grants_admin_to_a_verified_account`, `second_run_changes_nothing`,
+      `unknown_or_unverified_email_is_refused`.
+- [ ] **Step 2–4:** FAIL → implement → PASS (exit codes 0 / 0 / 1).
+- [ ] **Step 5:** Commit `feat(api): add the grant_admin command for the first Admin`; flip
+      SEC-ID-01 (operator part); README (staging step) and `services/api/CLAUDE.md`.
 
 ### Task 18: Demo seed, docs, task PR
 

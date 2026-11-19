@@ -4,7 +4,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use async_trait::async_trait;
-use kernel::{Actor, AppError, Role, UserId};
+use kernel::{Actor, AppError, Role, SessionId, UserId};
 use moderation::{
     ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService, NewReport,
     ReportReason,
@@ -32,6 +32,7 @@ fn user() -> Actor {
     Actor {
         id: UserId(Uuid::now_v7()),
         role: Role::User,
+        session: SessionId(Uuid::now_v7()),
     }
 }
 
