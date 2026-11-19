@@ -2,11 +2,15 @@
 //!
 //! Plan tasks: T-01, T-02, T-03, T-04. See `CLAUDE.md` in this crate for the rules.
 
+pub mod config;
 mod domain;
 mod http;
+pub mod mail;
 mod relationships;
 mod service;
 mod store;
+#[cfg(feature = "test-util")]
+pub mod testing;
 
 pub use http::{ApiDoc, router};
 pub use relationships::RelationshipLookup;

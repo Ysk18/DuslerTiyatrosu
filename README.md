@@ -62,6 +62,7 @@ installed. Run all `git`, `yarn` and `cargo` commands from this terminal.
 | App entry  | http://localhost:8080 (Caddy reverse proxy: `/` → web, `/api` and `/ws` → API)                           |
 | API docs   | http://localhost:8080/api/docs (Swagger UI), contract in `contracts/openapi.json`                        |
 | PostgreSQL | `postgres:5432` from inside the container (Postgres 17, as on Supabase), user / password / db: `solaris` |
+| Mailpit    | http://localhost:8025: every e-mail the API sends in development (verification links, notices)           |
 
 The database is your own local copy. Nothing you do there affects anyone else.
 Connect with `psql "$DATABASE_URL"` or the PostgreSQL extension in VS Code.
