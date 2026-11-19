@@ -48,6 +48,7 @@ impl IdentityService {
         mailer: Arc<dyn Mailer>,
         events: EventBus,
     ) -> Self {
+        crate::password::prepare_dummy_hash();
         Self {
             inner: Arc::new(Inner {
                 db,
