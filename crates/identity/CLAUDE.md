@@ -3,6 +3,11 @@
 Accounts, sessions, roles, privacy, blocking, verified accounts and admin. (Reports live in
 `moderation`, #40.)
 
+**Pitfalls found in auth-core:** compare `citext` columns with `$1::citext` (a `text` bind
+makes the comparison case-sensitive); integration tests that assert on another crate's logs
+need `tracing-test`'s `no-env-filter` feature; `FixedClock` does not follow the database's
+`now()`, so advance it past SQL fixtures.
+
 - **Plan:** T-01 Authentication, T-02 Authorization & Security, T-03 Verified Accounts, T-04 Admin Panel (API)
 - **Owner:** @eemreyazc; `src/verification/` (T-03) is owned by @Ysk18
 - **Layer:** 1 (see the layer graph in `/CLAUDE.md`)
@@ -41,22 +46,27 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
 
 ## Public API
 
-Planned until the session in brackets lands; signatures are fixed by the spec (sections 10–11).
+Available since auth-core; signatures are fixed by the spec (sections 10–11).
 
 - `kernel::Actor` / `Option<Actor>` extractors, resolved lazily through `IdentityService` as
-  `kernel::ActorResolver` (auth-core). Other crates take `actor: Actor` and never parse tokens.
+  `kernel::ActorResolver`. Other crates take `actor: Actor` and never parse tokens. Mark such
+  handlers `security(("bearer" = []))`; `services/api/tests/protected_routes.rs` checks them.
 - `IdentityService::policy() -> AccessPolicy`: `ensure_can_view(viewer, owner, Scope)`,
   `visible_owners(viewer, owners, Scope)`, `is_blocked(a, b)`, `ensure_not_blocked(a, b)`,
-  `blocked_with(user)`, `is_suspended(user)`, `twin_opt_outs()` (FR-02.12). auth-core ships the
-  signatures with block/privacy/opt-out permissive (no tables yet); authz-policy makes them real.
+  `blocked_with(user)`, `is_suspended(user)`, `twin_opt_outs()` (FR-02.12). `Scope` has six
+  sections (`Watchlist` included). Suspension is real; blocks, privacy levels and the opt-out
+  are permissive until authz-policy makes them real.
 - `IdentityService::redeem_ws_ticket(&str) -> Result<Actor, AppError>` for the `/ws` handshake
-  and `ensure_session_active(&Actor)`, called by `/ws` right after `Hub::connect` (spec §8.4)
-  (auth-core).
-- `KeyedLimit`, `Quota`, `ClientIp`: the rate limiter for every crate (spec §11.5; usage below)
-  (auth-core).
-- `Mailer` trait (`SmtpMailer`, `MemoryMailer` for tests) (auth-core).
-- `identity::testing` (feature `test-util`): `test_service`, `register_and_verify`, `log_in`,
-  `link_token`, `suspend`, `set_role` for other crates' tests (spec §11.6) (auth-core).
+  and `ensure_session_active(&Actor)`, which `/ws` calls right after `Hub::connect` (spec §8.4).
+  `sweep_ws_tickets()` is called by the hourly job.
+- `KeyedLimit`, `Quota`, `ClientIp`, `TrustedProxies`: the rate limiter for every crate (usage
+  below). Identity's own rules: `RateLimiter` / `Rule`.
+- `mail::{Mailer, Mail, SmtpMailer, MemoryMailer}`; `jobs::cleanup`; `Operator` (first Admin,
+  `services/api` binary `grant_admin`; never reachable from a route).
+- `identity::testing` (feature `test-util`): `test_service`, `service_with_mailer`,
+  `test_config`, `register_and_verify`, `log_in` (an `Actor` with a real session), `link_token`,
+  `subscribe` (domain events), `FixedClock`. Add
+  `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
 - `RelationshipLookup` trait (already defined): implemented by `recommender`, late-bound into
   identity in `services/api/src/state.rs` (authz-policy).
 

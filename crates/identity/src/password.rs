@@ -124,6 +124,15 @@ mod tests {
         assert!(!needs_rehash(&phc));
     }
 
+    /// Prints the hash for `db/seed/010_identity_users.sql` (spec §15):
+    /// `cargo test -p identity print_demo_password_hash -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "prints the demo password hash for the seed"]
+    async fn print_demo_password_hash() {
+        let phc = hash_password("solaris-demo-2026".into()).await.unwrap();
+        println!("DEMO_HASH={phc}");
+    }
+
     #[test]
     fn weaker_parameters_need_a_rehash() {
         // m=4096: an older, weaker setting.
