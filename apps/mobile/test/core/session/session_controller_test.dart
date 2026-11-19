@@ -55,4 +55,9 @@ void main() {
     expect(session.status, SessionStatus.suspended);
     expect(await store.read(), isNull);
   });
+
+  test('tokens are never printed (SEC-MOB-03)', () {
+    expect('$_tokens', isNot(contains('access')));
+    expect('$_tokens', isNot(contains('refresh')));
+  });
 }
