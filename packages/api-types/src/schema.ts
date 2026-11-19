@@ -908,6 +908,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   health: {

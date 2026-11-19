@@ -436,6 +436,9 @@
           },
           "403": {
             "description": "`account_suspended`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
           }
         },
         "security": [
