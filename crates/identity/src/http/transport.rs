@@ -89,18 +89,28 @@ pub(crate) struct RefreshRequest {
 /// The cookie wins when present; it then requires `Origin` to equal `PUBLIC_BASE_URL`
 /// (defence in depth on top of `SameSite=Strict`, SEC-100), else `Unauthorized`. Without the
 /// cookie, the token comes from the JSON body (mobile). `Ok(None)`: no token at all.
+/// `Origin` must be the site itself (SEC-100): cookie refresh/logout and hand-off redeem.
+pub(crate) fn require_site_origin(
+    service: &IdentityService,
+    headers: &HeaderMap,
+) -> Result<(), AppError> {
+    let origin = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok());
+    if origin == Some(service.config().public_base_url.origin()) {
+        Ok(())
+    } else {
+        Err(AppError::Unauthorized)
+    }
+}
+
 pub(crate) fn refresh_token_from(
     service: &IdentityService,
     headers: &HeaderMap,
     body: &[u8],
 ) -> Result<Option<(String, Transport)>, AppError> {
     if let Some(token) = cookie(headers, REFRESH_COOKIE) {
-        let origin = headers
-            .get(header::ORIGIN)
-            .and_then(|value| value.to_str().ok());
-        if origin != Some(service.config().public_base_url.origin()) {
-            return Err(AppError::Unauthorized);
-        }
+        require_site_origin(service, headers)?;
         return Ok(Some((token, Transport::Web)));
     }
     if body.iter().all(u8::is_ascii_whitespace) {

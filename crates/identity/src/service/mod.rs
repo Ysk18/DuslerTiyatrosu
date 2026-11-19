@@ -11,14 +11,17 @@ use crate::{
 };
 
 pub(crate) mod accounts;
+mod codes;
 mod delete;
 mod resolver;
 pub(crate) mod sessions;
 mod settings;
+mod ws;
 
 pub use accounts::RegisterInput;
 pub use delete::DeleteAccountInput;
 pub use sessions::{IssuedTokens, LoginInput, Me, UserRole};
+pub use ws::{WebHandoff, WsTicket};
 
 /// Use cases of the identity area. Other crates reach identity data only through this type.
 #[derive(Clone)]
@@ -33,6 +36,8 @@ pub(crate) struct Inner {
     pub(crate) events: EventBus,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) limits: RateLimiter,
+    pub(crate) ws_tickets: codes::SingleUseCodes,
+    pub(crate) handoff_codes: codes::SingleUseCodes,
 }
 
 impl IdentityService {
@@ -50,6 +55,8 @@ impl IdentityService {
                 events,
                 clock: Arc::new(SystemClock),
                 limits: RateLimiter::new(),
+                ws_tickets: codes::SingleUseCodes::default(),
+                handoff_codes: codes::SingleUseCodes::default(),
             }),
         }
     }
@@ -63,6 +70,8 @@ impl IdentityService {
             events: shared.events.clone(),
             clock: shared.clock.clone(),
             limits: shared.limits.clone(),
+            ws_tickets: shared.ws_tickets.clone(),
+            handoff_codes: shared.handoff_codes.clone(),
         });
         Self {
             inner: Arc::new(Inner { clock, ..inner }),
@@ -86,6 +95,11 @@ impl IdentityService {
         if self.inner.mailer.send(mail).await.is_err() {
             tracing::warn!(template, %domain, "mail not sent");
         }
+    }
+
+    /// Block, privacy and suspension rules for other areas (spec §11.2).
+    pub fn policy(&self) -> crate::AccessPolicy {
+        crate::AccessPolicy::new(self.inner.db.clone(), self.inner.clock.clone())
     }
 
     /// The configuration the service was built with.

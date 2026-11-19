@@ -14,9 +14,9 @@ use utoipa::ToSchema;
 
 use super::transport::{
     RefreshRequest, TokenResponse, Transport, clear_refresh_cookie, refresh_token_from,
-    token_response,
+    require_site_origin, token_response,
 };
-use crate::{ClientIp, IdentityService, LoginInput, RegisterInput};
+use crate::{ClientIp, IdentityService, LoginInput, RegisterInput, WebHandoff, WsTicket};
 
 pub(crate) fn router() -> Router<IdentityService> {
     Router::new()
@@ -27,6 +27,9 @@ pub(crate) fn router() -> Router<IdentityService> {
         .route("/auth/refresh", post(refresh))
         .route("/auth/logout", post(logout))
         .route("/auth/logout-all", post(logout_all))
+        .route("/auth/ws-ticket", post(ws_ticket))
+        .route("/auth/web-handoff", post(web_handoff))
+        .route("/auth/web-handoff/redeem", post(redeem_web_handoff))
 }
 
 fn user_agent(headers: &HeaderMap) -> Option<String> {
@@ -236,4 +239,78 @@ pub(crate) async fn logout_all(
 ) -> Result<Response, AppError> {
     service.logout_all(&actor).await?;
     Ok(no_content_clearing_cookie())
+}
+
+/// A single-use, 30-second ticket for `GET /ws?ticket=…` (the access token never goes into a
+/// URL).
+#[utoipa::path(
+    post,
+    path = "/api/auth/ws-ticket",
+    tag = "auth",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Ticket", body = WsTicket),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`account_suspended`"),
+    )
+)]
+pub(crate) async fn ws_ticket(
+    State(service): State<IdentityService>,
+    actor: Actor,
+) -> Json<WsTicket> {
+    Json(service.issue_ws_ticket(&actor))
+}
+
+/// A single-use, 60-second code with which the browser opens a web-only page logged in
+/// (`/stats#code=…`, FR-01.20).
+#[utoipa::path(
+    post,
+    path = "/api/auth/web-handoff",
+    tag = "auth",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Code", body = WebHandoff),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`account_suspended`"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn web_handoff(
+    State(service): State<IdentityService>,
+    actor: Actor,
+) -> Result<Json<WebHandoff>, AppError> {
+    Ok(Json(service.issue_web_handoff(&actor)?))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct RedeemHandoffRequest {
+    /// The code from the page's fragment (`#code=…`).
+    code: String,
+}
+
+/// The web page exchanges a hand-off code for its own session (refresh cookie). Requires
+/// `Origin` to be this site.
+#[utoipa::path(
+    post,
+    path = "/api/auth/web-handoff/redeem",
+    tag = "auth",
+    request_body = RedeemHandoffRequest,
+    responses(
+        (status = 200, description = "Logged in on the web", body = TokenResponse),
+        (status = 401, description = "`unauthorized`: unknown, used or expired code, or foreign `Origin`"),
+        (status = 403, description = "`account_suspended`"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn redeem_web_handoff(
+    State(service): State<IdentityService>,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    Json(body): Json<RedeemHandoffRequest>,
+) -> Result<Response, AppError> {
+    require_site_origin(&service, &headers)?;
+    let tokens = service
+        .redeem_web_handoff(&body.code, user_agent(&headers).as_deref(), ip)
+        .await?;
+    Ok(token_response(tokens, Transport::Web))
 }

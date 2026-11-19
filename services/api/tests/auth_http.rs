@@ -390,3 +390,88 @@ async fn delete_account_clears_the_cookie(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn ws_ticket_route_issues_a_30_second_ticket(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (body, _) = app.web_login().await;
+    let bearer = format!("Bearer {}", body["access_token"].as_str().unwrap());
+    let (status, _, ticket) = app
+        .post("/api/auth/ws-ticket", &[("authorization", &bearer)], None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ticket["expires_in"], 30);
+    let actor = app
+        .state
+        .identity
+        .redeem_ws_ticket(ticket["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(actor.id.0.to_string(), body["user"]["id"].as_str().unwrap());
+}
+
+async fn handoff_code(app: &TestApp) -> String {
+    let (status, _, body) = app
+        .post(
+            "/api/auth/login",
+            &[("x-client", "mobile")],
+            Some(json!({"email": "ada@solaris.test", "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let bearer = format!("Bearer {}", body["access_token"].as_str().unwrap());
+    let (status, _, code) = app
+        .post("/api/auth/web-handoff", &[("authorization", &bearer)], None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(code["expires_in"], 60);
+    code["code"].as_str().unwrap().to_owned()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn redeem_sets_the_web_cookie(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let code = handoff_code(&app).await;
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/web-handoff/redeem",
+            &[("origin", ORIGIN), ("x-client", "mobile")],
+            Some(json!({"code": code})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["user"]["username"], "ada");
+    assert!(
+        body.get("refresh_token").is_none(),
+        "always the web transport"
+    );
+    assert!(refresh_cookie(&headers).unwrap().contains("HttpOnly"));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn redeem_from_a_foreign_origin_is_unauthorized(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let code = handoff_code(&app).await;
+    for headers in [vec![("origin", "https://evil.example")], vec![]] {
+        let (status, _, _) = app
+            .post(
+                "/api/auth/web-handoff/redeem",
+                &headers,
+                Some(json!({"code": code})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    // The refused attempts did not use the code up.
+    let (status, _, _) = app
+        .post(
+            "/api/auth/web-handoff/redeem",
+            &[("origin", ORIGIN)],
+            Some(json!({"code": code})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
