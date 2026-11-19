@@ -145,10 +145,17 @@ pub enum Rule {
     WebHandoffPerUser,
     WebHandoffRedeemPerIp,
     WsTicketPerUser,
+    /// Forgot-password mails per address; silent (still `202`).
+    ForgotPerEmail,
+    /// Forgot-password requests per IP; silent (still `202`).
+    ForgotPerIp,
+    /// Reset attempts per IP. The spec lists no reset rule; modelled on hand-off redeem, the
+    /// other anonymous route that redeems a single-use token.
+    ResetPerIp,
 }
 
 impl Rule {
-    const ALL: [Rule; 12] = [
+    const ALL: [Rule; 15] = [
         Rule::LoginPerIp,
         Rule::LoginFailuresPerEmail,
         Rule::RegisterPerIp,
@@ -161,6 +168,9 @@ impl Rule {
         Rule::WebHandoffPerUser,
         Rule::WebHandoffRedeemPerIp,
         Rule::WsTicketPerUser,
+        Rule::ForgotPerEmail,
+        Rule::ForgotPerIp,
+        Rule::ResetPerIp,
     ];
 
     fn spec(self) -> (&'static str, Quota) {
@@ -186,6 +196,9 @@ impl Rule {
             Rule::WebHandoffPerUser => ("web_handoff_per_user", Quota::per_minute(10)),
             Rule::WebHandoffRedeemPerIp => ("web_handoff_redeem_per_ip", Quota::per_minute(30)),
             Rule::WsTicketPerUser => ("ws_ticket_per_user", Quota::per_minute(30)),
+            Rule::ForgotPerEmail => ("forgot_per_email", Quota::per_hour(3)),
+            Rule::ForgotPerIp => ("forgot_per_ip", Quota::per_hour(10)),
+            Rule::ResetPerIp => ("reset_per_ip", Quota::per_minute(30)),
         }
     }
 }

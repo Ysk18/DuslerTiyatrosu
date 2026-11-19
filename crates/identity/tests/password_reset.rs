@@ -1,0 +1,402 @@
+//! Password forgot / reset (identity auth spec §8.5, §12, §13; SEC-30, SEC-64, SEC-66, SEC-69,
+//! SEC-ID-07).
+
+mod common;
+
+use std::sync::Arc;
+
+use common::*;
+use identity::{
+    IdentityService,
+    mail::{Mail, MemoryMailer},
+    testing::{
+        FixedClock, link_token, register_and_verify, service_with_mailer, subscribe, test_service,
+    },
+};
+use kernel::{AppError, DomainEvent, UserId};
+use sqlx::PgPool;
+
+const NEW_PASSWORD: &str = "purple elephant dances quietly";
+
+async fn ada(db: &PgPool) -> (IdentityService, Arc<MemoryMailer>, UserId) {
+    let (svc, mailer) = test_service(db.clone());
+    let id = register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    (svc, mailer, id)
+}
+
+fn reset_mails(mailer: &MemoryMailer) -> Vec<Mail> {
+    mailer
+        .sent()
+        .into_iter()
+        .filter(|mail| mail.template == "reset")
+        .collect()
+}
+
+/// Asks for a link and returns its token.
+async fn forgot(svc: &IdentityService, mailer: &MemoryMailer) -> String {
+    svc.forgot_password("ada@solaris.test", ip(1))
+        .await
+        .unwrap();
+    link_token(reset_mails(mailer).last().expect("a reset mail"))
+}
+
+fn assert_validation(result: Result<(), AppError>) {
+    assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn forgot_sends_a_30_minute_reset_link(db: PgPool) {
+    let (svc, mailer, _) = ada(&db).await;
+    svc.forgot_password(" ADA@solaris.test ", ip(1))
+        .await
+        .unwrap();
+
+    let mail = mailer.last_to("ada@solaris.test").unwrap();
+    assert_eq!(mail.template, "reset");
+    assert_eq!(mail.subject, "Reset your Solaris password");
+    assert!(mail.text.contains("Hi ada,"));
+    assert!(
+        mail.text
+            .contains("http://localhost:8080/reset-password#token=")
+    );
+    assert!(mail.text.contains("The link works for 30 minutes"));
+    assert_eq!(link_token(&mail).len(), 43);
+    assert!(!mail.html.unwrap().contains("{{"));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reset_sets_the_new_password_and_sends_the_changed_notice(db: PgPool) {
+    let (svc, mailer, _) = ada(&db).await;
+    let token = forgot(&svc, &mailer).await;
+
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+
+    svc.login(login_input("ada@solaris.test", NEW_PASSWORD))
+        .await
+        .unwrap();
+    assert!(matches!(
+        svc.login(login_input("ada@solaris.test", PASSWORD)).await,
+        Err(AppError::Unauthorized)
+    ));
+    let mail = mailer.last_to("ada@solaris.test").unwrap();
+    assert_eq!(mail.template, "changed");
+    assert!(mail.text.contains("(Istanbul time, UTC+3)"));
+    assert!(mail.text.contains("http://localhost:8080/forgot-password"));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn forgot_for_unknown_email_is_ok_and_sends_nothing(db: PgPool) {
+    let (svc, mailer, _) = ada(&db).await;
+    let before = mailer.sent().len();
+    svc.forgot_password("nobody@solaris.test", ip(1))
+        .await
+        .unwrap();
+    assert_eq!(mailer.sent().len(), before);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn malformed_email_on_forgot_is_validation(db: PgPool) {
+    let (svc, _, _) = ada(&db).await;
+    assert_validation(svc.forgot_password("not-an-email", ip(1)).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_used_link_is_rejected(db: PgPool) {
+    let (svc, mailer, _) = ada(&db).await;
+    let token = forgot(&svc, &mailer).await;
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+    assert_validation(
+        svc.reset_password(&token, "another quite long passphrase".into(), ip(1))
+            .await,
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_expired_link_is_rejected(db: PgPool) {
+    let (svc, mailer) = test_service(db.clone());
+    let clock = FixedClock::default();
+    let svc = svc.with_clock(Arc::new(clock.clone()));
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let token = forgot(&svc, &mailer).await;
+
+    clock.advance(30 * 60 + 1);
+    assert_validation(svc.reset_password(&token, NEW_PASSWORD.into(), ip(1)).await);
+    svc.login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_link_works_until_30_minutes(db: PgPool) {
+    let (svc, mailer) = test_service(db.clone());
+    let clock = FixedClock::default();
+    let svc = svc.with_clock(Arc::new(clock.clone()));
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let token = forgot(&svc, &mailer).await;
+
+    clock.advance(30 * 60 - 1);
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_new_link_replaces_the_older_one(db: PgPool) {
+    let (svc, mailer, _) = ada(&db).await;
+    let old = forgot(&svc, &mailer).await;
+    let new = forgot(&svc, &mailer).await;
+    assert_ne!(old, new);
+
+    assert_validation(svc.reset_password(&old, NEW_PASSWORD.into(), ip(1)).await);
+    svc.reset_password(&new, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unknown_link_is_rejected(db: PgPool) {
+    let (svc, _, _) = ada(&db).await;
+    assert_validation(svc.reset_password("nope", NEW_PASSWORD.into(), ip(1)).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_verification_link_is_not_a_reset_link(db: PgPool) {
+    let (svc, mailer) = test_service(db.clone());
+    register(&svc, "ada@solaris.test", "ada").await;
+    let verify = link_token(&mailer.last_to("ada@solaris.test").unwrap());
+    assert_validation(
+        svc.reset_password(&verify, NEW_PASSWORD.into(), ip(1))
+            .await,
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn weak_password_keeps_the_link_usable(db: PgPool) {
+    let (svc, mailer, _) = ada(&db).await;
+    let token = forgot(&svc, &mailer).await;
+
+    for weak in ["short", "password123", "adaadaadaada"] {
+        assert_validation(svc.reset_password(&token, weak.into(), ip(1)).await);
+    }
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reset_revokes_every_session_and_publishes_once(db: PgPool) {
+    let (svc, mailer, id) = ada(&db).await;
+    let a = svc
+        .login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+    let b = svc
+        .login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+    let token = forgot(&svc, &mailer).await;
+    let mut events = subscribe(&svc);
+
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+
+    for tokens in [&a, &b] {
+        assert!(matches!(
+            svc.refresh(&tokens.refresh_token, ip(1)).await,
+            Err(AppError::Unauthorized)
+        ));
+        assert!(matches!(
+            kernel::ActorResolver::resolve(&svc, &tokens.access_token).await,
+            Err(AppError::Unauthorized)
+        ));
+    }
+    match events.try_recv().unwrap() {
+        DomainEvent::SessionsRevoked { user, mut sessions } => {
+            assert_eq!(user, id);
+            sessions.sort();
+            let mut expected = vec![a.session, b.session];
+            expected.sort();
+            assert_eq!(sessions, expected);
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    assert!(events.try_recv().is_err());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reset_is_all_or_nothing(db: PgPool) {
+    // If ending the sessions fails, the password and the link stay as they were (SEC-64).
+    let (svc, mailer, _) = ada(&db).await;
+    svc.login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+    let token = forgot(&svc, &mailer).await;
+    sqlx::query(
+        "CREATE FUNCTION identity.fail_session_update() RETURNS trigger
+         LANGUAGE plpgsql SET search_path = '' AS $$
+         BEGIN RAISE EXCEPTION 'session update refused'; END $$",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER fail_session_update BEFORE UPDATE ON identity.sessions
+         FOR EACH ROW EXECUTE FUNCTION identity.fail_session_update()",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    assert!(
+        svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+            .await
+            .is_err()
+    );
+    sqlx::query("DROP TRIGGER fail_session_update ON identity.sessions")
+        .execute(&db)
+        .await
+        .unwrap();
+    svc.login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn google_only_account_sets_a_password(db: PgPool) {
+    let (svc, mailer, id) = ada(&db).await;
+    sqlx::query("UPDATE identity.users SET password_hash = NULL WHERE id = $1")
+        .bind(id.0)
+        .execute(&db)
+        .await
+        .unwrap();
+    let token = forgot(&svc, &mailer).await;
+
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+
+    let tokens = svc
+        .login(login_input("ada@solaris.test", NEW_PASSWORD))
+        .await
+        .unwrap();
+    assert!(tokens.user.has_password);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reset_verifies_an_unverified_account(db: PgPool) {
+    // The link reached the inbox, which proves the address as the verification link does.
+    let (svc, mailer) = test_service(db.clone());
+    register(&svc, "ada@solaris.test", "ada").await;
+    let token = forgot(&svc, &mailer).await;
+
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+
+    assert!(is_verified(&db, "ada@solaris.test").await);
+    svc.login(login_input("ada@solaris.test", NEW_PASSWORD))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn forgot_over_the_email_limit_is_silent(db: PgPool) {
+    let (svc, mailer, _) = ada(&db).await;
+    for n in 0..4u8 {
+        svc.forgot_password("ada@solaris.test", ip(20 + n))
+            .await
+            .unwrap();
+    }
+    assert_eq!(reset_mails(&mailer).len(), 3);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn forgot_over_the_ip_limit_is_silent(db: PgPool) {
+    let (svc, mailer) = test_service(db.clone());
+    for n in 0..11 {
+        let email = format!("u{n}@solaris.test");
+        register_and_verify(&svc, &mailer, &email, &format!("user_{n}"), PASSWORD).await;
+    }
+    for n in 0..11 {
+        svc.forgot_password(&format!("u{n}@solaris.test"), ip(7))
+            .await
+            .unwrap();
+    }
+    assert_eq!(reset_mails(&mailer).len(), 10);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn thirty_first_reset_in_a_minute_from_one_ip_is_rate_limited(db: PgPool) {
+    let (svc, _, _) = ada(&db).await;
+    for _ in 0..30 {
+        assert_validation(svc.reset_password("nope", NEW_PASSWORD.into(), ip(9)).await);
+    }
+    let result = svc.reset_password("nope", NEW_PASSWORD.into(), ip(9)).await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn concurrent_resets_with_one_token_succeed_once(db: PgPool) {
+    let (svc, mailer, _) = ada(&db).await;
+    let token = forgot(&svc, &mailer).await;
+    let (a, b) = tokio::join!(
+        svc.reset_password(&token, NEW_PASSWORD.into(), ip(1)),
+        svc.reset_password(&token, "another quite long passphrase".into(), ip(2)),
+    );
+    let ok = [&a, &b].iter().filter(|result| result.is_ok()).count();
+    assert_eq!(ok, 1, "{a:?} {b:?}");
+    assert!(
+        [a, b]
+            .into_iter()
+            .any(|r| matches!(r, Err(AppError::Validation(_))))
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+#[tracing_test::traced_test]
+async fn forgot_answers_as_usual_when_the_mail_service_is_down(db: PgPool) {
+    let mailer = Arc::new(MemoryMailer::default());
+    let svc = service_with_mailer(db.clone(), mailer.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    mailer.set_down(true);
+
+    svc.forgot_password("ada@solaris.test", ip(1))
+        .await
+        .unwrap();
+
+    assert!(logs_contain("mail not sent"));
+    assert!(logs_contain("template=\"reset\""));
+    assert!(!logs_contain("token="));
+    assert!(!logs_contain("ada@solaris.test"));
+
+    // Once the service is back, a new link works.
+    mailer.set_down(false);
+    let token = forgot(&svc, &mailer).await;
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reset_answers_as_usual_when_the_mail_service_is_down(db: PgPool) {
+    let (svc, mailer, _) = ada(&db).await;
+    let token = forgot(&svc, &mailer).await;
+    mailer.set_down(true);
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+    svc.login(login_input("ada@solaris.test", NEW_PASSWORD))
+        .await
+        .unwrap();
+}
