@@ -183,6 +183,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/auth/web-handoff': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * A single-use, 60-second code with which the browser opens a web-only page logged in
+     *     (`/stats#code=…`, FR-01.20).
+     */
+    post: operations['web_handoff'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/web-handoff/redeem': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The web page exchanges a hand-off code for its own session (refresh cookie). Requires
+     *     `Origin` to be this site.
+     */
+    post: operations['redeem_web_handoff'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/ws-ticket': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * A single-use, 30-second ticket for `GET /ws?ticket=…` (the access token never goes into a
+     *     URL).
+     */
+    post: operations['ws_ticket'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/health': {
     parameters: {
       query?: never;
@@ -281,6 +341,10 @@ export interface components {
       reason: components['schemas']['ReportReason'];
       target: components['schemas']['ContentRef'];
     };
+    RedeemHandoffRequest: {
+      /** @description The code from the page's fragment (`#code=…`). */
+      code: string;
+    };
     /** @description Body of `refresh` and `logout` for the mobile app. */
     RefreshRequest: {
       refresh_token: string;
@@ -320,6 +384,18 @@ export interface components {
     VerifyEmailRequest: {
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
+    };
+    /** @description `POST /api/auth/web-handoff`: open `/stats#code=…` within 60 seconds. */
+    WebHandoff: {
+      code: string;
+      /** Format: int64 */
+      expires_in: number;
+    };
+    /** @description `POST /api/auth/ws-ticket`: connect with `/ws?ticket=…` within 30 seconds. */
+    WsTicket: {
+      /** Format: int64 */
+      expires_in: number;
+      ticket: string;
     };
   };
   responses: never;
@@ -707,6 +783,126 @@ export interface operations {
       };
       /** @description `validation`: malformed e-mail */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  web_handoff: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Code */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WebHandoff'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  redeem_web_handoff: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RedeemHandoffRequest'];
+      };
+    };
+    responses: {
+      /** @description Logged in on the web */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TokenResponse'];
+        };
+      };
+      /** @description `unauthorized`: unknown, used or expired code, or foreign `Origin` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  ws_ticket: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ticket */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WsTicket'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

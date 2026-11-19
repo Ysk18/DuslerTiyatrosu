@@ -15,9 +15,12 @@ use crate::tokens::{OpaqueToken, hash_opaque, new_opaque_token};
 /// Above this many entries an insert first drops the expired ones (flood guard).
 const SWEEP_ABOVE: usize = 10_000;
 
+/// SHA-256 of a code → the actor it was issued to and its expiry.
+type Entries = HashMap<[u8; 32], (Actor, OffsetDateTime)>;
+
 #[derive(Clone, Default)]
 pub(crate) struct SingleUseCodes {
-    entries: Arc<Mutex<HashMap<[u8; 32], (Actor, OffsetDateTime)>>>,
+    entries: Arc<Mutex<Entries>>,
 }
 
 impl SingleUseCodes {

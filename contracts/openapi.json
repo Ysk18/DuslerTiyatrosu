@@ -344,6 +344,107 @@
         }
       }
     },
+    "/api/auth/web-handoff": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "A single-use, 60-second code with which the browser opens a web-only page logged in\n(`/stats#code=…`, FR-01.20).",
+        "operationId": "web_handoff",
+        "responses": {
+          "200": {
+            "description": "Code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebHandoff"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/web-handoff/redeem": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "The web page exchanges a hand-off code for its own session (refresh cookie). Requires\n`Origin` to be this site.",
+        "operationId": "redeem_web_handoff",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemHandoffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Logged in on the web",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: unknown, used or expired code, or foreign `Origin`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
+    "/api/auth/ws-ticket": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "A single-use, 30-second ticket for `GET /ws?ticket=…` (the access token never goes into a\nURL).",
+        "operationId": "ws_ticket",
+        "responses": {
+          "200": {
+            "description": "Ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WsTicket"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "tags": ["system"],
@@ -566,6 +667,16 @@
           }
         }
       },
+      "RedeemHandoffRequest": {
+        "type": "object",
+        "required": ["code"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code from the page's fragment (`#code=…`)."
+          }
+        }
+      },
       "RefreshRequest": {
         "type": "object",
         "description": "Body of `refresh` and `logout` for the mobile app.",
@@ -643,6 +754,34 @@
           "token": {
             "type": "string",
             "description": "The token from the link's fragment (`#token=…`)."
+          }
+        }
+      },
+      "WebHandoff": {
+        "type": "object",
+        "description": "`POST /api/auth/web-handoff`: open `/stats#code=…` within 60 seconds.",
+        "required": ["code", "expires_in"],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "WsTicket": {
+        "type": "object",
+        "description": "`POST /api/auth/ws-ticket`: connect with `/ws?ticket=…` within 30 seconds.",
+        "required": ["ticket", "expires_in"],
+        "properties": {
+          "expires_in": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ticket": {
+            "type": "string"
           }
         }
       }
