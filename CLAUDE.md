@@ -50,6 +50,12 @@ Full description: `docs/architecture.md`. Decision: `docs/decisions/0003-modular
   implement it in the higher one and wire it in `services/api/src/state.rs` (example:
   `identity::RelationshipLookup`, implemented by `recommender`).
 
+  When two crates in the **same layer** need each other (ADR 0017), the crate that needs the
+  answer declares the trait (a port), and an adapter in `services/api/src/adapters.rs`
+  implements it with the other crate's service (example: `profile::TextScreen`, implemented by
+  `ModerationTextScreen` over `ModerationService`). Adapters only map types and forward the
+  call.
+
 - **Every area crate has the same layout**: `domain.rs` (pure rules, no IO) · `store.rs` (SQL,
   own schema only) · `service.rs` (use cases, the only public door) · `http.rs` (axum routes +
   `ApiDoc`). Only the service, DTOs, `router` and `ApiDoc` are public.
