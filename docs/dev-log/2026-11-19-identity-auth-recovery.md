@@ -19,6 +19,12 @@ deferred, on `feat/identity-auth-recovery` (parts `--reset`, `--core-fixes`, `--
   tokens now takes the `users` row lock first. Race tests reproduce such bugs deterministically
   by holding a row lock in the test, polling `pg_stat_activity` until the request waits
   (`wait_for_lock_waiters` in `crates/identity/tests/common`), then committing.
+- **`FOR KEY SHARE` is not enough to serialise with a password change.** It conflicts only
+  with deletion; `UPDATE users` (reset, change) takes `FOR NO KEY UPDATE`, which coexists with
+  it. A login that verified the old password could create a session after a reset revoked
+  everything. New sessions now lock `FOR SHARE` and re-check the hash under the lock. The
+  whole-branch review found this and the forgot/verify lock-order deadlocks; race tests park a
+  session insert with a trigger waiting on an advisory lock (`park_session_inserts`).
 - **Peek-then-count limits overshoot.** Ten parallel wrong logins all passed `peek` before any
   failure was counted. Count first, `refund` on success.
 - **Fixtures on the database clock.** `lifted_or_ended_suspension_no_longer_blocks` passed
