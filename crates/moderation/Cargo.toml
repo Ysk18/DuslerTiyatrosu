@@ -19,4 +19,5 @@ async-trait.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+identity = { workspace = true, features = ["test-util"] }
 serde_json.workspace = true

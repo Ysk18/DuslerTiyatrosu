@@ -1,0 +1,124 @@
+#![allow(dead_code, reason = "each test file uses a different subset")]
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
+use async_trait::async_trait;
+use identity::{
+    IdentityService,
+    mail::MemoryMailer,
+    testing::{register_and_verify, test_service},
+};
+use kernel::{Actor, AppError, Role, SessionId, UserId};
+use moderation::{
+    ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService, NewReport,
+    ReportReason,
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+pub const PASSWORD: &str = "correct horse battery staple";
+
+/// An owner area whose content the test controls. Items it does not hold are `NotFound`, as
+/// hidden ones are.
+#[derive(Default)]
+pub struct FakeSource {
+    items: Mutex<HashMap<Uuid, ContentSnapshot>>,
+}
+
+impl FakeSource {
+    /// Adds or edits an item.
+    pub fn put(&self, id: Uuid, author: UserId, text: &str) {
+        self.items.lock().unwrap().insert(
+            id,
+            ContentSnapshot {
+                author,
+                text: text.to_owned(),
+            },
+        );
+    }
+}
+
+#[async_trait]
+impl ContentSource for FakeSource {
+    async fn snapshot(&self, _viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
+        self.items
+            .lock()
+            .unwrap()
+            .get(&id)
+            .cloned()
+            .ok_or(AppError::NotFound)
+    }
+
+    async fn remove(&self, _id: Uuid) -> Result<(), AppError> {
+        Ok(())
+    }
+}
+
+/// Moderation with real identity users and one fake source for every content kind.
+pub struct World {
+    pub db: PgPool,
+    pub identity: IdentityService,
+    pub mailer: Arc<MemoryMailer>,
+    pub moderation: ModerationService,
+    pub source: Arc<FakeSource>,
+}
+
+impl World {
+    pub fn new(db: PgPool) -> Self {
+        let (identity, mailer) = test_service(db.clone());
+        let moderation = ModerationService::new(db.clone(), identity.clone());
+        let source = Arc::new(FakeSource::default());
+        for kind in ContentKind::ALL {
+            moderation.set_source(kind, source.clone());
+        }
+        Self {
+            db,
+            identity,
+            mailer,
+            moderation,
+            source,
+        }
+    }
+
+    /// A verified account named `name`, as an `Actor` with `role`.
+    pub async fn user(&self, name: &str, role: Role) -> Actor {
+        let id = register_and_verify(
+            &self.identity,
+            &self.mailer,
+            &format!("{name}@solaris.test"),
+            name,
+            PASSWORD,
+        )
+        .await;
+        if role != Role::User {
+            identity::testing::set_role(&self.db, id, role).await;
+        }
+        Actor {
+            id,
+            role,
+            session: SessionId(Uuid::now_v7()),
+        }
+    }
+
+    /// A new message by `author` in the fake source.
+    pub fn message(&self, author: &Actor, text: &str) -> ContentRef {
+        self.content(ContentKind::Message, author, text)
+    }
+
+    pub fn content(&self, kind: ContentKind, author: &Actor, text: &str) -> ContentRef {
+        let id = Uuid::now_v7();
+        self.source.put(id, author.id, text);
+        ContentRef { kind, id }
+    }
+}
+
+pub fn report(target: ContentRef, reason: ReportReason) -> NewReport {
+    NewReport {
+        target,
+        reason,
+        comment: None,
+    }
+}
