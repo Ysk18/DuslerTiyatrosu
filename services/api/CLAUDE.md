@@ -7,12 +7,13 @@ types and forward the call, with no rules of their own.
 ## Files
 
 - `src/main.rs`: config, connection pool, migrations on startup, server, graceful shutdown.
-- `src/config.rs`: environment variables (`DATABASE_URL`, `API_PORT` = 3000; `TMDB_API_KEY`,
-  secret, read only by the catalog jobs). Planned
-  (auth-core): `JWT_SECRET`, `PUBLIC_BASE_URL`, `SMTP_URL`, `MAIL_FROM` (bare address),
-  `TRUSTED_PROXIES`;
-  `GOOGLE_CLIENT_IDS` (auth-google). List and rules: identity auth spec, section 14.
-- `src/state.rs`: `AppState::new(db)` builds every service in dependency order. This is the
+- `src/config.rs`: environment variables, read with `Config::from_vars` (tests pass a map):
+  `DATABASE_URL`, `API_PORT` (= 3000), `JWT_SECRET` (≥ 32 bytes), `PUBLIC_BASE_URL`, `SMTP_URL`,
+  `MAIL_FROM` (bare address), `TRUSTED_PROXIES`, `GOOGLE_CLIENT_IDS` (auth-google);
+  `TMDB_API_KEY`, secret, read only by the catalog jobs. Dev values in
+  `.devcontainer/compose.yaml`. List and rules: identity auth spec, section 14.
+- `src/state.rs`: `AppState::new(db, identity_config, mailer)` builds every service in
+  dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`). This is the
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the

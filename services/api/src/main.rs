@@ -1,7 +1,8 @@
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc};
 
 use anyhow::Context;
 use api::{AppState, config::Config};
+use identity::mail::SmtpMailer;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -32,7 +33,11 @@ async fn main() -> anyhow::Result<()> {
     let listener = TcpListener::bind(addr).await?;
     tracing::info!("listening on {addr}");
 
-    axum::serve(listener, api::app(AppState::new(db)))
+    let mailer = SmtpMailer::new(&config.smtp_url, &config.mail_from)
+        .map_err(|error| anyhow::anyhow!("mail settings: {error}"))?;
+    let state = AppState::new(db, config.identity, Arc::new(mailer));
+
+    axum::serve(listener, api::app(state))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
