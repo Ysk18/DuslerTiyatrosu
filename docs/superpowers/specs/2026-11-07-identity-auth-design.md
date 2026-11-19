@@ -235,6 +235,10 @@ username?: string }` → `204`, and the refresh cookie is cleared.
        (case-insensitive).
      - A missing or wrong value → `422 validation` ("wrong password" / "the username does not
        match").
+     - **Residual risk (security pass, accepted for now):** the username is public, so a stolen
+       access token is enough to delete a Google-only account. auth-google replaces the username
+       with a fresh Google ID token for accounts without a password, and FR-01.19's wording is
+       adjusted then.
      - Why not `401`: the web client treats `401` as "access token expired" and refreshes. A wrong
        confirmation is not a failed authentication of the request _(designer's call)_.
 - **Transaction:**
@@ -1050,7 +1054,7 @@ through `yarn db:reset`; deployment never loads `db/seed`.
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | auth-core     | kernel changes; identity migrations (deletion-ready FKs); register/verify/login/refresh/logout/me/password change/username; **account deletion**; Mailer + templates + Mailpit; reusable `KeyedLimit`, `ClientIp`, `TRUSTED_PROXIES`, Caddy `X-Real-IP`; Actor resolver; ws ticket + `ensure_session_active`; **web hand-off code**; first `AccessPolicy` (incl. `twin_opt_outs` signature); `identity::testing`; protected-routes test; seed; **`grant-admin` binary** |
 | auth-recovery | password forgot/reset (with their limits)                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| auth-google   | Google ID token verification, auto-linking, link/unlink, `GOOGLE_CLIENT_IDS`                                                                                                                                                                                                                                                                                                                                                                                            |
+| auth-google   | Google ID token verification, auto-linking, link/unlink, `GOOGLE_CLIENT_IDS`; Google re-auth to confirm deleting a Google-only account (section 6.1)                                                                                                                                                                                                                                                                                                                    |
 | auth-passkey  | webauthn-rs registration/login/list/delete on the web (mobile after the domain)                                                                                                                                                                                                                                                                                                                                                                                         |
 
 Rate limiting is part of auth-core _(designer's call, from the builder check)_: no auth route
