@@ -37,9 +37,13 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|error| anyhow::anyhow!("mail settings: {error}"))?;
     let state = AppState::new(db, config.identity, Arc::new(mailer));
 
-    axum::serve(listener, api::app(state))
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    // Connect info lets `identity::ClientIp` see the TCP peer (ADR 0015).
+    axum::serve(
+        listener,
+        api::app(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
 
     Ok(())
 }

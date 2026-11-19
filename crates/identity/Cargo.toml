@@ -25,6 +25,8 @@ time = { workspace = true, features = ["macros", "formatting"] }
 tokio.workspace = true
 
 [dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true
 identity = { path = ".", features = ["test-util"] }
 tracing-test.workspace = true
 tokio.workspace = true

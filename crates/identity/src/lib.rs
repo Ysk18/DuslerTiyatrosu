@@ -6,6 +6,7 @@ pub mod config;
 mod domain;
 mod http;
 pub mod mail;
+mod rate_limit;
 mod relationships;
 mod service;
 mod store;
@@ -13,5 +14,6 @@ mod store;
 pub mod testing;
 
 pub use http::{ApiDoc, router};
+pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies};
 pub use relationships::RelationshipLookup;
 pub use service::IdentityService;
