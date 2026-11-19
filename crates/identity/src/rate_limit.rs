@@ -1,0 +1,265 @@
+//! Keyed rate limits and the client IP (identity auth spec §11.5 and §12; ADR 0015, 0021).
+//!
+//! Any crate that depends on identity uses [`KeyedLimit`] for its own rules and [`ClientIp`] to
+//! key them by the caller's address. A refusal is `AppError::RateLimited { retry_after_secs }`
+//! (`429` + `Retry-After`).
+
+use std::{
+    collections::{HashMap, VecDeque},
+    net::{IpAddr, SocketAddr},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use axum::{
+    extract::{ConnectInfo, FromRequestParts},
+    http::request::Parts,
+};
+use ipnet::IpNet;
+use kernel::AppError;
+
+/// At most `limit` attempts per key in any `period` (a sliding window).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quota {
+    limit: u32,
+    period: Duration,
+}
+
+impl Quota {
+    pub const fn new(limit: u32, period: Duration) -> Self {
+        assert!(limit > 0, "a quota allows at least one attempt");
+        Self { limit, period }
+    }
+
+    pub const fn per_minute(limit: u32) -> Self {
+        Self::new(limit, Duration::from_secs(60))
+    }
+
+    pub const fn per_hour(limit: u32) -> Self {
+        Self::new(limit, Duration::from_secs(60 * 60))
+    }
+
+    pub const fn per_day(limit: u32) -> Self {
+        Self::new(limit, Duration::from_secs(24 * 60 * 60))
+    }
+}
+
+/// One rate-limit rule: a [`Quota`] per key (an IP address, a user id, a normalised e-mail).
+///
+/// In memory, per API instance (ADR 0015). Each key keeps at most `limit` timestamps; call
+/// [`KeyedLimit::retain_recent`] from an hourly job to forget idle keys. Cheap to clone.
+#[derive(Clone)]
+pub struct KeyedLimit {
+    name: &'static str,
+    quota: Quota,
+    keys: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
+}
+
+impl KeyedLimit {
+    /// `name` appears in the log line of a refusal (the key never does).
+    pub fn new(name: &'static str, quota: Quota) -> Self {
+        Self {
+            name,
+            quota,
+            keys: Arc::default(),
+        }
+    }
+
+    /// Counts one attempt for `key`. Over the quota → `RateLimited`; a refusal is not counted.
+    pub fn check(&self, key: &str) -> Result<(), AppError> {
+        self.attempt(key, true)
+    }
+
+    /// Like [`Self::check`] without counting: for rules where only failures count (login).
+    pub fn peek(&self, key: &str) -> Result<(), AppError> {
+        self.attempt(key, false)
+    }
+
+    /// Drops keys with no attempt inside the window.
+    pub fn retain_recent(&self) {
+        let now = Instant::now();
+        let mut keys = self.keys.lock().expect("rate limit lock");
+        keys.retain(|_, hits| {
+            prune(hits, now, self.quota.period);
+            !hits.is_empty()
+        });
+    }
+
+    /// Number of keys in memory (tests, metrics).
+    pub fn tracked_keys(&self) -> usize {
+        self.keys.lock().expect("rate limit lock").len()
+    }
+
+    fn attempt(&self, key: &str, count: bool) -> Result<(), AppError> {
+        let now = Instant::now();
+        let mut keys = self.keys.lock().expect("rate limit lock");
+        let hits = keys.entry(key.to_owned()).or_default();
+        prune(hits, now, self.quota.period);
+        if hits.len() >= self.quota.limit as usize {
+            let oldest = hits.front().copied().unwrap_or(now);
+            let wait = (oldest + self.quota.period).saturating_duration_since(now);
+            let retry_after_secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+            tracing::info!(limit = self.name, "rate limit refused");
+            return Err(AppError::RateLimited {
+                retry_after_secs: retry_after_secs.max(1),
+            });
+        }
+        if count {
+            hits.push_back(now);
+        }
+        Ok(())
+    }
+}
+
+fn prune(hits: &mut VecDeque<Instant>, now: Instant, period: Duration) {
+    while hits
+        .front()
+        .is_some_and(|hit| now.duration_since(*hit) >= period)
+    {
+        hits.pop_front();
+    }
+}
+
+/// The rules of identity's own routes (spec §12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Rule {
+    LoginPerIp,
+    /// Only failed logins count: `peek` before verifying, `check` after a failure.
+    LoginFailuresPerEmail,
+    RegisterPerIp,
+    /// Resend and the "attempt" notice (E-02) share it; silent.
+    ResendPerEmail,
+    ResendPerIp,
+    RefreshPerIp,
+    PasswordChangePerUser,
+    UsernameChangePerUser,
+    AccountDeletePerUser,
+    WebHandoffPerUser,
+    WebHandoffRedeemPerIp,
+}
+
+impl Rule {
+    const ALL: [Rule; 11] = [
+        Rule::LoginPerIp,
+        Rule::LoginFailuresPerEmail,
+        Rule::RegisterPerIp,
+        Rule::ResendPerEmail,
+        Rule::ResendPerIp,
+        Rule::RefreshPerIp,
+        Rule::PasswordChangePerUser,
+        Rule::UsernameChangePerUser,
+        Rule::AccountDeletePerUser,
+        Rule::WebHandoffPerUser,
+        Rule::WebHandoffRedeemPerIp,
+    ];
+
+    fn spec(self) -> (&'static str, Quota) {
+        match self {
+            Rule::LoginPerIp => ("login_per_ip", Quota::per_minute(10)),
+            Rule::LoginFailuresPerEmail => (
+                "login_failures_per_email",
+                Quota::new(5, Duration::from_secs(15 * 60)),
+            ),
+            Rule::RegisterPerIp => ("register_per_ip", Quota::per_hour(5)),
+            Rule::ResendPerEmail => ("resend_per_email", Quota::per_hour(3)),
+            Rule::ResendPerIp => ("resend_per_ip", Quota::per_hour(10)),
+            Rule::RefreshPerIp => ("refresh_per_ip", Quota::per_minute(30)),
+            Rule::PasswordChangePerUser => (
+                "password_change_per_user",
+                Quota::new(5, Duration::from_secs(15 * 60)),
+            ),
+            Rule::UsernameChangePerUser => ("username_change_per_user", Quota::per_day(5)),
+            Rule::AccountDeletePerUser => (
+                "account_delete_per_user",
+                Quota::new(5, Duration::from_secs(15 * 60)),
+            ),
+            Rule::WebHandoffPerUser => ("web_handoff_per_user", Quota::per_minute(10)),
+            Rule::WebHandoffRedeemPerIp => ("web_handoff_redeem_per_ip", Quota::per_minute(30)),
+        }
+    }
+}
+
+/// Identity's rules, one [`KeyedLimit`] each. Cheap to clone.
+#[derive(Clone)]
+pub struct RateLimiter {
+    limits: Arc<HashMap<Rule, KeyedLimit>>,
+}
+
+impl RateLimiter {
+    pub fn new() -> Self {
+        let limits = Rule::ALL
+            .into_iter()
+            .map(|rule| {
+                let (name, quota) = rule.spec();
+                (rule, KeyedLimit::new(name, quota))
+            })
+            .collect();
+        Self {
+            limits: Arc::new(limits),
+        }
+    }
+
+    pub fn check(&self, rule: Rule, key: &str) -> Result<(), AppError> {
+        self.limits[&rule].check(key)
+    }
+
+    pub fn peek(&self, rule: Rule, key: &str) -> Result<(), AppError> {
+        self.limits[&rule].peek(key)
+    }
+
+    pub fn retain_recent(&self) {
+        self.limits.values().for_each(KeyedLimit::retain_recent);
+    }
+}
+
+impl Default for RateLimiter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// `TRUSTED_PROXIES` as a request extension; `services/api` adds it to `/api`.
+#[derive(Debug, Clone, Default)]
+pub struct TrustedProxies(Arc<[IpNet]>);
+
+impl TrustedProxies {
+    pub fn new(proxies: Vec<IpNet>) -> Self {
+        Self(proxies.into())
+    }
+
+    fn contains(&self, ip: IpAddr) -> bool {
+        self.0.iter().any(|net| net.contains(&ip))
+    }
+}
+
+/// The caller's IP address (ADR 0015): the TCP peer, or `X-Real-IP` when the peer is a trusted
+/// proxy (Caddy overwrites that header). `X-Forwarded-For` is never read. Works with any router
+/// state. Without `ConnectInfo` (tests) it is `127.0.0.1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientIp(pub IpAddr);
+
+impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map_or(IpAddr::from([127, 0, 0, 1]), |info| info.0.ip());
+        let trusted = parts
+            .extensions
+            .get::<TrustedProxies>()
+            .is_some_and(|proxies| proxies.contains(peer));
+        if trusted {
+            let real = parts
+                .headers
+                .get("x-real-ip")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.trim().parse::<IpAddr>().ok());
+            if let Some(real) = real {
+                return Ok(Self(real));
+            }
+        }
+        Ok(Self(peer))
+    }
+}

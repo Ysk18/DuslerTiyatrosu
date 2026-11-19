@@ -60,6 +60,28 @@ Planned until the session in brackets lands; signatures are fixed by the spec (s
 - `RelationshipLookup` trait (already defined): implemented by `recommender`, late-bound into
   identity in `services/api/src/state.rs` (authz-policy).
 
+## Rate limits in other crates
+
+Every crate that depends on identity uses its limiter instead of writing one (spec §11.5,
+ADR 0021). Example for #66's `apply`:
+
+```rust
+use identity::{ClientIp, KeyedLimit, Quota};
+
+// In the service, built once (cheap to clone):
+apply_limit: KeyedLimit::new("verification_apply_per_user", Quota::per_day(3)),
+
+// At the start of the use case, before any other work:
+self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 429 + Retry-After
+```
+
+- Key by `actor.id` for logged-in routes; by `ClientIp` (an extractor that works with any router
+  state) for anonymous ones. Never read `X-Forwarded-For` or `X-Real-IP` yourself.
+- `peek(key)` checks without counting, for rules where only failures count.
+- Call `retain_recent()` on each of your limits from your crate's hourly job.
+- Put the numbers in your spec; the requirement is FR-02.9 / NFR-10. A refusal is logged with the
+  limit's name only, never the key.
+
 ## Rules for this area
 
 - `AccessPolicy` is the single implementation of block, privacy and suspension rules. Other crates call it; they never re-implement or cache it.

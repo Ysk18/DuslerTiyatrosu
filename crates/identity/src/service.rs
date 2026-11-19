@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use crate::{
     config::{Clock, IdentityConfig, SystemClock},
     mail::Mailer,
+    rate_limit::RateLimiter,
 };
 
 /// Use cases of the identity area. Other crates reach identity data only through this type.
@@ -20,6 +21,7 @@ pub(crate) struct Inner {
     pub(crate) mailer: Arc<dyn Mailer>,
     pub(crate) events: EventBus,
     pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) limits: RateLimiter,
 }
 
 impl IdentityService {
@@ -36,6 +38,7 @@ impl IdentityService {
                 mailer,
                 events,
                 clock: Arc::new(SystemClock),
+                limits: RateLimiter::new(),
             }),
         }
     }
@@ -48,10 +51,16 @@ impl IdentityService {
             mailer: shared.mailer.clone(),
             events: shared.events.clone(),
             clock: shared.clock.clone(),
+            limits: shared.limits.clone(),
         });
         Self {
             inner: Arc::new(Inner { clock, ..inner }),
         }
+    }
+
+    /// Identity's rate limits; the hourly job calls `retain_recent` on them.
+    pub fn limits(&self) -> &RateLimiter {
+        &self.inner.limits
     }
 
     /// The configuration the service was built with.

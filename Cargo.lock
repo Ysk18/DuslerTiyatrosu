@@ -945,6 +945,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "http-body-util",
  "identity",
  "ipnet",
  "kernel",
@@ -953,6 +954,7 @@ dependencies = [
  "sqlx",
  "time",
  "tokio",
+ "tower",
  "tracing",
  "tracing-test",
  "utoipa",

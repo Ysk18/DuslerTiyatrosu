@@ -42,6 +42,9 @@ needs that change parts of its decision:
 4. **Shared limiter:** `identity::KeyedLimit`, `Quota` and `ClientIp` are public for every crate
    that depends on identity. It stays in identity, which every area except `catalog` already
    depends on, so it does not move to the kernel (ADR 0016).
+   - It is a sliding-window log in memory (std only), not `governor` as ADR 0015 said. It gives the
+     exact "N per window" of the requirements and a non-consuming `peek`, which the login failure
+     rule needs ("only failures count").
 5. **`/ws` re-check:** identity offers `ensure_session_active(&Actor)`. The `/ws` handler calls it
    right after `Hub::connect` and drops the socket on error.
 

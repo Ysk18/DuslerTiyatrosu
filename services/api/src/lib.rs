@@ -7,7 +7,8 @@ mod state;
 pub use routes::{HealthResponse, HealthStatus};
 pub use state::AppState;
 
-use axum::Router;
+use axum::{Extension, Router};
+use identity::TrustedProxies;
 use sqlx::migrate::Migrator;
 use tower_http::trace::TraceLayer;
 
@@ -16,6 +17,8 @@ pub static MIGRATOR: Migrator = sqlx::migrate!("../../db/migrations");
 
 /// The whole HTTP API: system routes plus the routes of every area crate, under `/api`.
 pub fn app(state: AppState) -> Router {
+    // `identity::ClientIp` trusts `X-Real-IP` only from these proxies (ADR 0015).
+    let trusted_proxies = TrustedProxies::new(state.identity.config().trusted_proxies.clone());
     let api = Router::new()
         .merge(routes::router().with_state(state.clone()))
         .merge(openapi::router())
@@ -26,7 +29,8 @@ pub fn app(state: AppState) -> Router {
         .merge(recommender::router(state.recommender))
         .merge(notification::router(state.notification))
         .merge(chat::router(state.chat))
-        .merge(screenings::router(state.screenings));
+        .merge(screenings::router(state.screenings))
+        .layer(Extension(trusted_proxies));
 
     Router::new()
         .nest("/api", api)
