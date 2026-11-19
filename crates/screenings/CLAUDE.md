@@ -16,20 +16,26 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `screenings` (planned tables: movie_nights, candidates, votes, film_events, participants, tickets). Migrations: `db/migrations/*_screenings_*.sql`.
-- Routes: `/api/movie-nights/*`, `/api/film-events/*`
-- Jobs: Movie Night start and countdown (every minute)
-- Events: publishes `MovieNightCreated` (and later `VoteCast`, `MovieNightStarting`)
+Design: `docs/superpowers/specs/2026-11-19-screenings-design.md` (tables, rules N/C/V/E/A/M,
+jobs, routes).
+
+- Schema `screenings`: `movie_nights`, `night_participants`, `night_candidates`, `night_votes`,
+  `film_events`, `event_participants`. Migrations: `db/migrations/*_screenings_*.sql`.
+- Routes: `/api/movie-nights/*`, `/api/film-events/*`, `/api/rooms/{room}/movie-nights`,
+  `/api/rooms/{room}/film-events`
+- Jobs: `run_due(now)` every minute (voting reminder, closing, live, end, event reminder)
+- Events: publishes `ScreeningNotice` with its recipients (spec J2); listens to
+  `RoomMemberLeft`, `RoomMemberRemoved`, `RoomClosed`
 
 ## Public API (planned)
 
-- `MovieNightService::create`, `vote`, `start`
-- `FilmEventService::create`, `join`
+- `ScreeningsService`: Movie Night and Film Event use cases, `run_due`
+- `MovieNightSource`, `FilmEventSource`: moderation's `ContentSource` for the two kinds
 
 ## Rules for this area
 
 - Movie Nights live inside chat rooms: use `chat`'s room contract, never `chat` tables.
-- Candidates come from `recommender::group_suggestions`; film data from `catalog`.
+- Candidates come from `recommender`'s `group_suggestions`; film data from `catalog`'s `summaries`.
 - Creating a night checks membership, blocks and suggestions in one transaction; publish events only after commit.
 - This crate is on the critical path (R-07): until the chat backend is ready, build against the room contract.
 
