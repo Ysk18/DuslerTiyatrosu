@@ -8,7 +8,7 @@
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::{FilmId, MessageId, MovieNightId, RoomId, UserId};
+use crate::{FilmId, MessageId, MovieNightId, RoomId, SessionId, UserId};
 
 /// Every event one area announces to the others. Add variants as features land.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,6 +19,13 @@ pub enum DomainEvent {
     },
     UserSuspended {
         user: UserId,
+    },
+    /// These sessions of `user` ended (logout, logout everywhere, refresh token reuse, password
+    /// reset or change). The realtime hub closes the sockets opened from them (identity auth
+    /// spec, section 10.4).
+    SessionsRevoked {
+        user: UserId,
+        sessions: Vec<SessionId>,
     },
     RatingLogged {
         user: UserId,
