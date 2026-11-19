@@ -13,7 +13,26 @@ enforced and the test that proves it. This is the input for the plan's "OWASP ch
   A row is `done` only when its test exists and passes in CI.
 - **Where** names the crate/module or config file; **Test** names the test file (and function
   when useful). Design details live in the linked spec or ADR, not here.
-- Ids (`SEC-nn`) are stable; never reuse a removed id.
+- **Ids:** a new row takes the prefix of the area that enforces it, `SEC-<AREA>-nn`, numbered
+  from `01` within that area. Each area numbers only its own rows, so parallel PRs never pick the
+  same id. The rows that already have `SEC-nn` keep it. Ids are stable: never renumber one or
+  reuse a removed id. A new area adds its prefix to this table in the PR with its first row.
+
+  | Area                                        | Prefix       |
+  | ------------------------------------------- | ------------ |
+  | `identity` (auth, access policy, admin)     | `SEC-ID-`    |
+  | `identity::verification`                    | `SEC-VER-`   |
+  | `catalog`                                   | `SEC-CAT-`   |
+  | `profile`                                   | `SEC-PROF-`  |
+  | `moderation`                                | `SEC-MOD-`   |
+  | `recommender`                               | `SEC-REC-`   |
+  | `notification`                              | `SEC-NOTIF-` |
+  | `chat`                                      | `SEC-CHAT-`  |
+  | `realtime`                                  | `SEC-RT-`    |
+  | `screenings`                                | `SEC-SCR-`   |
+  | `apps/web`                                  | `SEC-WEB-`   |
+  | `apps/mobile`                               | `SEC-MOB-`   |
+  | `services/api`, `infra/`, CI and deployment | `SEC-OPS-`   |
 
 Sources: identity auth design (`docs/superpowers/specs/2026-11-07-identity-auth-design.md`,
 "spec §n" below), ADRs 0013–0016.
