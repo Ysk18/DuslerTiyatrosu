@@ -104,6 +104,20 @@ mod tests {
         assert_eq!(receiver.recv().await.unwrap(), event);
     }
 
+    #[tokio::test]
+    async fn sessions_revoked_is_delivered() {
+        let bus = EventBus::default();
+        let mut receiver = bus.subscribe();
+        let event = DomainEvent::SessionsRevoked {
+            user: UserId(Uuid::nil()),
+            sessions: vec![SessionId(Uuid::now_v7()), SessionId(Uuid::now_v7())],
+        };
+
+        bus.publish(event.clone());
+
+        assert_eq!(receiver.recv().await.unwrap(), event);
+    }
+
     #[test]
     fn publishing_without_subscribers_is_fine() {
         EventBus::default().publish(DomainEvent::ReleaseUpcoming { film: FilmId(1) });

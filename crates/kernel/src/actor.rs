@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{AppError, UserId};
+use crate::{AppError, SessionId, UserId};
 
 /// Platform roles, ordered by privilege: `Admin` can do everything a `Moderator` can.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -16,6 +16,9 @@ pub enum Role {
 pub struct Actor {
     pub id: UserId,
     pub role: Role,
+    /// The login session the token belongs to: password change keeps it, and the realtime hub
+    /// closes sockets per session (identity auth spec, section 10.2).
+    pub session: SessionId,
 }
 
 impl Actor {
@@ -39,6 +42,7 @@ mod tests {
         Actor {
             id: UserId(Uuid::nil()),
             role,
+            session: SessionId(Uuid::nil()),
         }
     }
 
