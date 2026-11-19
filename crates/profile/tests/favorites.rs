@@ -183,3 +183,33 @@ async fn each_user_has_their_own_favorites(db: PgPool) {
     assert_eq!(profile.favorites(deniz).await.unwrap(), vec![SOLARIS, DUNE]);
     assert_eq!(profile.favorites(ada).await.unwrap(), vec![HER]);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_limit_of_four_lives_in_the_code_not_in_the_table(db: PgPool) {
+    setup(&db).await;
+    let deniz = new_user();
+    let insert = |position: i16| {
+        sqlx::query(
+            "INSERT INTO profile.favorites (user_id, position, film_id) VALUES ($1, $2, $3)",
+        )
+        .bind(deniz)
+        .bind(position)
+        .bind(i64::from(position) + 1_000)
+    };
+    for position in 1..=5 {
+        sqlx::query("INSERT INTO catalog.films (id, title, original_title) VALUES ($1, 'x', 'x')")
+            .bind(i64::from(position) + 1_000)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+
+    insert(5).execute(&db).await.expect(
+        "a fifth position is allowed by the table, so changing the limit needs no migration",
+    );
+    let zero = insert(0).execute(&db).await;
+    assert!(
+        matches!(&zero, Err(sqlx::Error::Database(error)) if error.is_check_violation()),
+        "positions start at 1, got {zero:?}"
+    );
+}
