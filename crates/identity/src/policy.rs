@@ -1,0 +1,136 @@
+//! `AccessPolicy`: the single implementation of block, privacy and suspension rules (identity
+//! auth spec §11.2, ADR 0013). Hidden content answers `NotFound`, never `Forbidden`.
+//!
+//! **First version (auth-core):** all signatures exist so other areas call them in the right
+//! places now. Suspension is real (rules 1, 2 and 4); there are no block or privacy tables yet,
+//! so every section is `public`, nobody is blocked and nobody opted out of film twins.
+//! authz-policy makes them real without changing these signatures.
+
+use std::{collections::HashSet, sync::Arc};
+
+use kernel::{Actor, AppError, Role, UserId};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{config::Clock, store::suspensions};
+
+/// The six privacy sections of a profile (FR-02.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Scope {
+    Profile,
+    Diary,
+    Reviews,
+    Lists,
+    Watchlist,
+    Stats,
+}
+
+impl Scope {
+    pub const ALL: [Scope; 6] = [
+        Scope::Profile,
+        Scope::Diary,
+        Scope::Reviews,
+        Scope::Lists,
+        Scope::Watchlist,
+        Scope::Stats,
+    ];
+}
+
+/// Who may see a section (authz-policy stores one per `Scope`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PrivacyLevel {
+    Public,
+    MatchesOnly,
+    Private,
+}
+
+/// Cheap to clone; get it with `IdentityService::policy()`.
+#[derive(Clone)]
+pub struct AccessPolicy {
+    db: PgPool,
+    clock: Arc<dyn Clock>,
+}
+
+fn is_staff(viewer: Option<&Actor>) -> bool {
+    viewer.is_some_and(|actor| actor.role >= Role::Moderator)
+}
+
+impl AccessPolicy {
+    pub(crate) fn new(db: PgPool, clock: Arc<dyn Clock>) -> Self {
+        Self { db, clock }
+    }
+
+    /// Ok, or `NotFound` when `viewer` may not see `owner`'s content in `scope`.
+    pub async fn ensure_can_view(
+        &self,
+        viewer: Option<&Actor>,
+        owner: UserId,
+        scope: Scope,
+    ) -> Result<(), AppError> {
+        if self
+            .visible_owners(viewer, &[owner], scope)
+            .await?
+            .contains(&owner)
+        {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
+    }
+
+    /// The subset of `owners` whose content in `scope` `viewer` may see (lists and feeds).
+    pub async fn visible_owners(
+        &self,
+        viewer: Option<&Actor>,
+        owners: &[UserId],
+        _scope: Scope,
+    ) -> Result<HashSet<UserId>, AppError> {
+        if owners.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let ids: Vec<Uuid> = owners.iter().map(|owner| owner.0).collect();
+        let mut conn = self.db.acquire().await?;
+        let states = suspensions::owners_state(&mut conn, &ids, self.clock.now()).await?;
+        let staff = is_staff(viewer);
+        Ok(states
+            .into_iter()
+            .map(|(id, suspended)| (UserId(id), suspended))
+            .filter(|(id, suspended)| {
+                // 1. own content; 2. staff see everything; 4. suspended users are hidden.
+                viewer.is_some_and(|actor| actor.id == *id) || staff || !suspended
+            })
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    /// Blocked in either direction. Always `false` until authz-policy.
+    pub async fn is_blocked(&self, _a: UserId, _b: UserId) -> Result<bool, AppError> {
+        Ok(false)
+    }
+
+    /// `NotFound` when blocked in either direction (DMs, invites, room joins, match requests).
+    pub async fn ensure_not_blocked(&self, a: UserId, b: UserId) -> Result<(), AppError> {
+        if self.is_blocked(a, b).await? {
+            Err(AppError::NotFound)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Everyone `user` blocked or is blocked by, to filter lists in the caller's own SQL. Empty
+    /// until authz-policy.
+    pub async fn blocked_with(&self, _user: UserId) -> Result<HashSet<UserId>, AppError> {
+        Ok(HashSet::new())
+    }
+
+    pub async fn is_suspended(&self, user: UserId) -> Result<bool, AppError> {
+        let mut conn = self.db.acquire().await?;
+        Ok(suspensions::is_active(&mut conn, user.0, self.clock.now()).await?)
+    }
+
+    /// Users who turned off "Use my ratings for film twins" (FR-02.12): recommender leaves them
+    /// out of everyone else's twins, suggestions and shared favorites. Empty until authz-policy.
+    pub async fn twin_opt_outs(&self) -> Result<HashSet<UserId>, AppError> {
+        Ok(HashSet::new())
+    }
+}

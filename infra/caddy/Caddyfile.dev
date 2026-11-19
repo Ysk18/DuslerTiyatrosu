@@ -2,12 +2,18 @@
 # Dev servers run inside the "workspace" container.
 # After editing this file run "Dev Containers: Rebuild Container" (it is baked into the image).
 :80 {
+	# X-Real-IP is overwritten with the TCP peer, so a client cannot choose its own address; the
+	# API trusts it only from TRUSTED_PROXIES (ADR 0015). X-Forwarded-For is never read.
 	handle /api/* {
-		reverse_proxy workspace:3000
+		reverse_proxy workspace:3000 {
+			header_up X-Real-IP {remote_host}
+		}
 	}
 
 	handle /ws {
-		reverse_proxy workspace:3000
+		reverse_proxy workspace:3000 {
+			header_up X-Real-IP {remote_host}
+		}
 	}
 
 	handle {

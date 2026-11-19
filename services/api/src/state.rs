@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use catalog::CatalogService;
 use chat::ChatService;
-use identity::IdentityService;
+use identity::{IdentityService, config::IdentityConfig, mail::Mailer};
 use kernel::EventBus;
 use moderation::ModerationService;
 use notification::NotificationService;
@@ -29,10 +31,13 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(db: PgPool) -> Self {
+    /// `main` passes the SMTP mailer; tests pass `identity::mail::MemoryMailer` and
+    /// `identity::testing::test_config()`.
+    pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
+        let events = EventBus::default();
         Self {
-            events: EventBus::default(),
-            identity: IdentityService::new(db.clone()),
+            identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
+            events,
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
             moderation: ModerationService::new(db.clone()),

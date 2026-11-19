@@ -1,0 +1,116 @@
+//! WebSocket tickets, the `/ws` session re-check and the mobile → web hand-off code
+//! (identity auth spec §8.4, §8.6, §11.3).
+
+use std::net::IpAddr;
+
+use kernel::{Actor, AppError};
+use serde::Serialize;
+use time::Duration;
+use utoipa::ToSchema;
+
+use super::{IdentityService, sessions::IssuedTokens};
+use crate::{rate_limit::Rule, store::users};
+
+const WS_TICKET_SECS: i64 = 30;
+const HANDOFF_SECS: i64 = 60;
+
+/// `POST /api/auth/ws-ticket`: connect with `/ws?ticket=…` within 30 seconds.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WsTicket {
+    pub ticket: String,
+    pub expires_in: i64,
+}
+
+/// `POST /api/auth/web-handoff`: open `/stats#code=…` within 60 seconds.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WebHandoff {
+    pub code: String,
+    pub expires_in: i64,
+}
+
+impl IdentityService {
+    /// A single-use ticket for the WebSocket handshake. At most 30 per minute per user.
+    pub fn issue_ws_ticket(&self, actor: &Actor) -> Result<WsTicket, AppError> {
+        self.inner
+            .limits
+            .check(Rule::WsTicketPerUser, &actor.id.to_string())?;
+        let now = self.now();
+        let ticket =
+            self.inner
+                .ws_tickets
+                .issue(*actor, now, now + Duration::seconds(WS_TICKET_SECS));
+        Ok(WsTicket {
+            ticket,
+            expires_in: WS_TICKET_SECS,
+        })
+    }
+
+    /// Redeems a ticket before the WebSocket upgrade. Single use, 30 s. Re-checks that the
+    /// session is alive and the user not suspended, and returns the actor with the current role.
+    /// Errors: `Unauthorized` (unknown, used, expired, session ended), `AccountSuspended`.
+    pub async fn redeem_ws_ticket(&self, ticket: &str) -> Result<Actor, AppError> {
+        let actor = self
+            .inner
+            .ws_tickets
+            .redeem(ticket, self.now())
+            .ok_or(AppError::Unauthorized)?;
+        let role = self.check_session(actor.id, actor.session).await?;
+        Ok(Actor { role, ..actor })
+    }
+
+    /// `Ok` while `actor.session` is alive and the user is not suspended (one indexed query).
+    /// `/ws` calls it right after `Hub::connect` and drops the socket on error, which closes the
+    /// race with a revocation handled in between (spec §8.4).
+    pub async fn ensure_session_active(&self, actor: &Actor) -> Result<(), AppError> {
+        self.check_session(actor.id, actor.session)
+            .await
+            .map(|_| ())
+    }
+
+    /// Drops expired WebSocket tickets and hand-off codes (hourly job); returns how many.
+    pub fn sweep_ws_tickets(&self) -> usize {
+        let now = self.now();
+        self.inner.ws_tickets.sweep(now) + self.inner.handoff_codes.sweep(now)
+    }
+
+    /// A single-use code with which the browser gets its own session (FR-01.20).
+    pub fn issue_web_handoff(&self, actor: &Actor) -> Result<WebHandoff, AppError> {
+        self.inner
+            .limits
+            .check(Rule::WebHandoffPerUser, &actor.id.to_string())?;
+        let now = self.now();
+        let code =
+            self.inner
+                .handoff_codes
+                .issue(*actor, now, now + Duration::seconds(HANDOFF_SECS));
+        Ok(WebHandoff {
+            code,
+            expires_in: HANDOFF_SECS,
+        })
+    }
+
+    /// Exchanges a hand-off code for a **new** session (the browser is another device).
+    /// Errors: `Unauthorized` (unknown, used, expired, issuing session ended), `AccountSuspended`.
+    pub async fn redeem_web_handoff(
+        &self,
+        code: &str,
+        user_agent: Option<&str>,
+        ip: IpAddr,
+    ) -> Result<IssuedTokens, AppError> {
+        self.inner
+            .limits
+            .check(Rule::WebHandoffRedeemPerIp, &ip.to_string())?;
+        let actor = self
+            .inner
+            .handoff_codes
+            .redeem(code, self.now())
+            .ok_or(AppError::Unauthorized)?;
+        self.check_session(actor.id, actor.session).await?;
+        let mut conn = self.inner.db.acquire().await?;
+        let user = users::find_by_id(&mut conn, actor.id.0)
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+        drop(conn);
+        self.start_session(&user, user_agent).await
+    }
+}
