@@ -7,7 +7,7 @@ pub mod error;
 pub mod events;
 pub mod ids;
 
-pub use actor::{Actor, Role};
+pub use actor::{Actor, ActorResolver, ActorResolverHandle, Role};
 pub use error::AppError;
 pub use events::{DomainEvent, EventBus};
 pub use ids::{FilmEventId, FilmId, MessageId, MovieNightId, PersonId, RoomId, SessionId, UserId};
