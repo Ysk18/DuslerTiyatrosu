@@ -75,6 +75,7 @@ Full description: `docs/architecture.md`. Decision: `docs/decisions/0003-modular
   `#[utoipa::path]`; a test calls every such route without a token and expects `401`.
 - **Errors**: handlers return `Result<_, kernel::AppError>`; clients always get
   `{"error": {"code": "...", "message": "..."}}`. Internal details are logged, never returned.
+  Take JSON request bodies with `kernel::JsonBody`, not `axum::Json` (ADR 0022).
 - **Realtime**: one WebSocket per client (`/ws`), frames are `{"type": "...", "data": {...}}`.
   Messages are stored before they are delivered.
 - **API contract**: handlers carry `#[utoipa::path]`, DTOs derive `ToSchema`, each crate lists
@@ -90,6 +91,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `yarn dev`                                     | API (watchexec hot reload) + web (Vite) behind Caddy on http://localhost:8080 |
 | `yarn db:reset`                                | recreate the local database: migrations + `db/seed/*.sql`                     |
 | `yarn api:generate`                            | regenerate `contracts/openapi.json`, `packages/api-types` and the Dart client |
+| `yarn admin:grant <email>`                     | first Admin on a server database (FR-04.9); no route grants Admin             |
 | `flutter test` / `flutter analyze`             | mobile tests and lints, run in `apps/mobile` (`apps/mobile/CLAUDE.md`)        |
 | `yarn lint` / `yarn typecheck` / `yarn format` | JS/TS checks, Prettier                                                        |
 | `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
@@ -181,4 +183,7 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
 - `cargo run -p api` runs the server (`default-run`); the contract printer is
   `--bin openapi`.
 - Raw strings containing `"#` need `r##"..."##`.
+- Crates that embed `db/migrations` (`identity`, `services/api`) have a `build.rs` with
+  `rerun-if-changed`; without it a new migration is not picked up until something else changes.
+- Bind `citext` comparisons as `$1::citext`; a plain `text` bind compares case-sensitively.
 - Postgres major version must match Supabase (17). Changing it needs a new volume name.
