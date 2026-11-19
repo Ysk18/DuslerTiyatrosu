@@ -1,4 +1,16 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-/// Entry point. The router, theme and session arrive with the rest of the shell (WBS-16.4).
-void main() => runApp(const MaterialApp(home: SizedBox.shrink()));
+import 'package:flutter/widgets.dart';
+
+import 'app/app.dart';
+import 'core/session/session_controller.dart';
+import 'core/session/token_store.dart';
+import 'theme/font_licenses.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  registerFontLicenses();
+  final session = SessionController(SecureTokenStore());
+  runApp(SolarisApp(session: session));
+  unawaited(session.restore());
+}
