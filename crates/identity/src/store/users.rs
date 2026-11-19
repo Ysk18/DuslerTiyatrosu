@@ -175,3 +175,14 @@ pub(crate) async fn set_role_admin(conn: &mut PgConnection, id: Uuid) -> Result<
         .await?;
     Ok(())
 }
+
+/// Current usernames of `ids`; ids without an account are missing.
+pub(crate) async fn usernames(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT id, username::text FROM identity.users WHERE id = ANY($1)")
+        .bind(ids)
+        .fetch_all(conn)
+        .await
+}
