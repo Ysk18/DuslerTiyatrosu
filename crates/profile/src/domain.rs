@@ -4,7 +4,8 @@ use std::collections::HashSet;
 
 use kernel::{AppError, FilmId};
 
-/// The lobby shows at most this many favorite films (FR-07.2).
+/// The lobby shows at most this many favorite films (FR-07.2): the four poster slots of the
+/// lobby design. The table does not check it, so changing it needs no migration.
 pub const MAX_FAVORITES: usize = 4;
 
 /// A new list of favorite films is valid when it has at most four films and none twice.

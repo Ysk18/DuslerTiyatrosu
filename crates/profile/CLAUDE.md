@@ -16,7 +16,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile`. Tables: `favorites` (at most four films per user, by position 1–4). Planned: lists, list_items, diary_entries, ratings, reviews, watchlist, photos. Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check). Planned: lists, list_items, diary_entries, ratings, reviews, watchlist, photos. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes: `/api/profiles/*`, `/api/diary/*`, `/api/lists/*`, `/api/watchlist/*`
 - Jobs: none
 - Events: publishes `RatingLogged` (after commit)
