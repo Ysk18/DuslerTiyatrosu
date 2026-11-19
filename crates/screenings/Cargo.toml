@@ -12,6 +12,7 @@ kernel.workspace = true
 axum.workspace = true
 serde.workspace = true
 sqlx.workspace = true
+time.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
 identity.workspace = true
@@ -19,3 +20,7 @@ catalog.workspace = true
 recommender.workspace = true
 chat.workspace = true
 moderation.workspace = true
+
+[dev-dependencies]
+time = { workspace = true, features = ["macros"] }
+uuid.workspace = true
