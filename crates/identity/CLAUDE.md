@@ -119,6 +119,9 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
   hand-off code) uses `service::resolver::session_access`: session alive, e-mail verified, not
   suspended. Do not add a second copy of these checks.
 - Lock order in transactions: user row → sessions → tokens (account deletion's cascade order).
+  A new session goes through `start_session` with a `SessionProof`, which locks the user row
+  `FOR SHARE` and re-checks the proof, so a concurrent reset, password change or logout-all
+  cannot miss it. `FOR KEY SHARE` alone does not conflict with `UPDATE users`.
 - Reset links (forgot) and verification links: 32 random bytes in the URL fragment, SHA-256
   stored, single use; a new link invalidates the older ones of its kind. Limits: forgot 3/hour
   per e-mail and 10/hour per IP (silent `202`), reset 30/minute per IP (spec §12, §22).

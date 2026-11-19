@@ -101,9 +101,10 @@ pub(crate) async fn find_valid(
 }
 
 /// A reset link for the account of `email`, in one statement whether or not the account exists
-/// (so both answers of `forgot` cost one round trip): finds the user, invalidates their unused
-/// reset tokens and stores the new one. Returns the stored address and username, `None` for an
-/// unknown e-mail.
+/// (so both answers of `forgot` cost one round trip): locks the user row first (`FOR NO KEY
+/// UPDATE`: the lock order of account deletion and reset), invalidates their unused reset tokens
+/// and stores the new one. Returns the stored address and username, `None` for an unknown e-mail
+/// or an account deleted meanwhile.
 pub(crate) async fn issue_reset_token(
     conn: &mut PgConnection,
     email: &str,
@@ -115,6 +116,7 @@ pub(crate) async fn issue_reset_token(
         "WITH target AS (
              SELECT id, email::text AS email, username::text AS username
                FROM identity.users WHERE email = $1::citext
+                FOR NO KEY UPDATE
          ), replaced AS (
              UPDATE identity.email_tokens SET used_at = $4
               WHERE user_id IN (SELECT id FROM target)

@@ -79,7 +79,7 @@ impl PublicBaseUrl {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'));
         let port_ok = port.is_none_or(|port| {
-            !port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit())
+            port.parse::<u16>().is_ok_and(|port| port > 0) && !port.starts_with('+')
         });
         if !host_ok || !port_ok {
             return Err(invalid());
@@ -208,6 +208,8 @@ mod tests {
             "http://x.test:",
             "http://x.test:port",
             "http://:8080",
+            "http://x.test:0",
+            "http://x.test:65536",
         ] {
             assert!(PublicBaseUrl::parse(bad).is_err(), "{bad}");
         }
