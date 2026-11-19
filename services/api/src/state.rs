@@ -35,12 +35,13 @@ impl AppState {
     /// `identity::testing::test_config()`.
     pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
         let events = EventBus::default();
+        let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         Self {
-            identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
+            moderation: ModerationService::new(db.clone(), identity.clone()),
+            identity,
             events,
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
-            moderation: ModerationService::new(db.clone()),
             recommender: RecommenderService::new(db.clone()),
             notification: NotificationService::new(db.clone()),
             chat: ChatService::new(db.clone()),
