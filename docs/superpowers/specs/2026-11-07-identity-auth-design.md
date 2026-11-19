@@ -4,10 +4,15 @@
 - **Owner:** @eemreyazc (`identity`, T-01 / T-02 / T-04)
 - **Status:** Agreed in the `auth-design` session; implementation plan:
   [`../plans/2026-11-07-identity-auth.md`](../plans/2026-11-07-identity-auth.md)
+- **Updated:** 2026-11-19 (auth-core design sync): decisions taken on later PRs (#40, #44, #46,
+  #56, #57, #58, #63, #66, #67, #68) are folded in; the list is in section 21.
 - **Decisions recorded as ADRs:** [0013](../../decisions/0013-authentication-and-sessions.md)
   (authentication and sessions), [0014](../../decisions/0014-email-delivery.md) (email),
   [0015](../../decisions/0015-rate-limiting-and-client-ip.md) (rate limiting),
-  [0016](../../decisions/0016-closed-kernel.md) (kernel changes need an ADR)
+  [0016](../../decisions/0016-closed-kernel.md) (kernel changes need an ADR),
+  [0020](../../decisions/0020-account-deletion.md) (account deletion),
+  [0021](../../decisions/0021-auth-additions.md) (first Admin, web hand-off code, privacy
+  additions; amends 0013)
 - **Security register:** every measure below is listed in [`docs/security.md`](../../security.md)
 
 This document is the single description of how Solaris authenticates users and what the
@@ -44,16 +49,23 @@ Two outcomes matter:
 - Short-lived access tokens, rotating refresh tokens with reuse detection, logout and "log out
   of all devices".
 - Password reset by e-mail link; password change; username change.
-- Rate limiting on every auth route, using the real client IP behind Caddy.
-- Public contracts: `Actor` extractor, `AccessPolicy`, WebSocket ticket, `Mailer`.
+- Account deletion by the user, immediate and complete (section 6.1, FR-01.19).
+- The first Admin appointed by the operator on the server (section 6.2, FR-04.9).
+- The mobile app opens a web-only page already logged in with a 60-second code (section 8.6,
+  FR-01.20).
+- Rate limiting on every auth route, using the real client IP behind Caddy; the limiter is
+  reusable by other crates (section 12).
+- Public contracts: `Actor` extractor, `AccessPolicy`, WebSocket ticket and session re-check,
+  `Mailer`, rate limiter, test helpers.
 
 **Non-goals (not in this design; may come later)**
 
-- Changing the e-mail address, deleting the account, two-factor authentication (passkeys cover
-  strong login), "list my devices" screen, login with username.
+- Changing the e-mail address, two-factor authentication (passkeys cover strong login), "list
+  my devices" screen, login with username.
 - Passkey registration without a password/Google account (passkeys are only an extra method).
 - Passkeys and deep links in the Flutter app before the project has a domain (section 13).
-- Reports storage and admin statistics aggregation (open, section 16).
+- Reports: they live in `moderation` (#40); identity only answers its `AccessPolicy` questions.
+- Admin statistics aggregation (open, section 16).
 
 **Anti-goals (would make this a failure even if it works)**
 
@@ -82,24 +94,27 @@ Two outcomes matter:
 
 ## 4. Decisions at a glance
 
-| #   | Topic                 | Decision                                                                                                                                                                                          |
-| --- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | Identity              | E-mail (citext, unique) is the login name. `username` (citext, unique, **changeable**) is the public handle. Other areas reference users only by `UserId`.                                        |
-| D2  | Sign-in methods       | Sign up: e-mail + password, or Google. Log in: password, Google, passkey. Passkeys are an optional extra added from settings; no passkey-only sign-up.                                            |
-| D3  | Passwords             | 10–128 characters, no composition rules, `zxcvbn` score ≥ 3 (with e-mail and username as user inputs). argon2id with the `argon2` crate defaults (m = 19 MiB, t = 2, p = 1).                      |
-| D4  | E-mail verification   | Mandatory: a password account cannot log in until the link is clicked. Google sign-ups are verified by Google. Unverified accounts are deleted after 7 days.                                      |
-| D5  | Access token          | JWT, HS256, 15 minutes, claims `sub`, `sid`, `iat`, `exp`, `iss`, `aud`; no role in the token. Every resolution does one indexed query (session alive, suspension, role).                         |
-| D6  | Refresh token         | Opaque 32 random bytes, SHA-256 stored, rotated on every use, **strict** reuse detection (any reuse revokes the session family), 30 days sliding, session 90 days absolute.                       |
-| D7  | Token transport       | Web: refresh token in an `HttpOnly; Secure; SameSite=Strict; Path=/api/auth` cookie, access token in memory, `Authorization: Bearer`. Mobile (`X-Client: mobile`): both in JSON.                  |
-| D8  | Google                | Client gets an ID token, backend verifies it (JWKS, `iss`, `aud`, `exp`, `email_verified`), identity keyed by Google `sub`; **auto-link** to an existing verified account.                        |
-| D9  | Reset / verify e-mail | Links with the token in the URL fragment; reset 30 min, verify 24 h; single use, hashed; `forgot` always `202`; reset revokes all sessions.                                                       |
-| D10 | E-mail delivery       | `lettre` over SMTP behind a `Mailer` trait. Dev: Mailpit; CI: in-memory; staging before the domain: a project Gmail account; with the domain: Resend. No verification bypass.                     |
-| D11 | Rate limiting         | `governor`-based keyed limiter in `identity`, called at the start of use cases (per IP and per e-mail/user). Client IP from `X-Real-IP` only when the peer is a trusted proxy.                    |
-| D12 | Errors                | `kernel::AppError` gains `EmailNotVerified`, `AccountSuspended` and `RateLimited { retry_after_secs }` (adds `Retry-After`).                                                                      |
-| D13 | Actor                 | Lazy resolution: `services/api` attaches an `ActorResolver`; the kernel extractors `Actor` / `Option<Actor>` resolve only when a handler asks. Protected routes are marked in OpenAPI and tested. |
-| D14 | WebSocket             | Single-use 30-second ticket from `POST /api/auth/ws-ticket`, connect with `/ws?ticket=…`, redeemed before the upgrade.                                                                            |
-| D15 | Privacy               | Per-section privacy: `Scope::{Profile, Diary, Reviews, Lists, Stats}`, each `public` / `matches_only` / `private`; the effective level is the stricter of the section and `Profile`.              |
-| D16 | Kernel                | All kernel changes of this design land in one part; afterwards the kernel changes only through an ADR (new `DomainEvent` variants and id types stay free).                                        |
+| #   | Topic                 | Decision                                                                                                                                                                                                                                                     |
+| --- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D1  | Identity              | E-mail (citext, unique) is the login name. `username` (citext, unique, **changeable**) is the public handle. Other areas reference users only by `UserId`.                                                                                                   |
+| D2  | Sign-in methods       | Sign up: e-mail + password, or Google. Log in: password, Google, passkey. Passkeys are an optional extra added from settings; no passkey-only sign-up.                                                                                                       |
+| D3  | Passwords             | 10–128 characters, no composition rules, `zxcvbn` score ≥ 3 (with e-mail and username as user inputs). argon2id with the `argon2` crate defaults (m = 19 MiB, t = 2, p = 1).                                                                                 |
+| D4  | E-mail verification   | Mandatory: a password account cannot log in until the link is clicked. Google sign-ups are verified by Google. Unverified accounts are deleted after 7 days.                                                                                                 |
+| D5  | Access token          | JWT, HS256, 15 minutes, claims `sub`, `sid`, `iat`, `exp`, `iss`, `aud`; no role in the token. Every resolution does one indexed query (session alive, suspension, role).                                                                                    |
+| D6  | Refresh token         | Opaque 32 random bytes, SHA-256 stored, rotated on every use, **strict** reuse detection (any reuse revokes the session family), 30 days sliding, session 90 days absolute.                                                                                  |
+| D7  | Token transport       | Web: refresh token in an `HttpOnly; Secure; SameSite=Strict; Path=/api/auth` cookie, access token in memory, `Authorization: Bearer`. Mobile (`X-Client: mobile`): both in JSON.                                                                             |
+| D8  | Google                | Client gets an ID token, backend verifies it (JWKS, `iss`, `aud`, `exp`, `email_verified`), identity keyed by Google `sub`; **auto-link** to an existing verified account.                                                                                   |
+| D9  | Reset / verify e-mail | Links with the token in the URL fragment; reset 30 min, verify 24 h; single use, hashed; `forgot` always `202`; reset revokes all sessions.                                                                                                                  |
+| D10 | E-mail delivery       | `lettre` over SMTP behind a `Mailer` trait. Dev: Mailpit; CI: in-memory; staging before the domain: a project Gmail account; with the domain: Resend. No verification bypass.                                                                                |
+| D11 | Rate limiting         | `governor`-based keyed limiter in `identity`, called at the start of use cases (per IP and per e-mail/user). Client IP from `X-Real-IP` only when the peer is a trusted proxy.                                                                               |
+| D12 | Errors                | `kernel::AppError` gains `EmailNotVerified`, `AccountSuspended` and `RateLimited { retry_after_secs }` (adds `Retry-After`).                                                                                                                                 |
+| D13 | Actor                 | Lazy resolution: `services/api` attaches an `ActorResolver`; the kernel extractors `Actor` / `Option<Actor>` resolve only when a handler asks. Protected routes are marked in OpenAPI and tested.                                                            |
+| D14 | WebSocket             | Single-use 30-second ticket from `POST /api/auth/ws-ticket`, connect with `/ws?ticket=…`, redeemed before the upgrade.                                                                                                                                       |
+| D15 | Privacy               | Six sections: `Scope::{Profile, Diary, Reviews, Lists, Watchlist, Stats}`, each `public` / `matches_only` / `private`; the effective level is the stricter of the section and `Profile`. Plus the one-way "Use my ratings for film twins" switch (FR-02.12). |
+| D16 | Kernel                | All kernel changes of this design land in one part; afterwards the kernel changes only through an ADR (new `DomainEvent` variants and id types stay free).                                                                                                   |
+| D17 | Account deletion      | Immediate hard delete of `identity.users`; `ON DELETE CASCADE` removes the user's data everywhere; records about other people keep a name snapshot with `SET NULL`; Admins cannot delete themselves (ADR 0020).                                              |
+| D18 | First Admin           | Operator runs `yarn admin:grant <email>` (`services/api --bin grant-admin`) on the server; idempotent; verified e-mail required; no HTTP route grants Admin except an Admin's (ADR 0021).                                                                    |
+| D19 | Web hand-off code     | The app gets a single-use 60-second code (Bearer) and opens `/stats#code=…`; the web page redeems it for a new web session. Hashed, in memory, never logged (ADR 0021).                                                                                      |
 
 ## 5. Data model (schema `identity`)
 
@@ -107,21 +122,21 @@ Migrations are named `<UTC timestamp>_identity_<description>.sql` (see `db/CLAUD
 keys are UUIDv7 generated in Rust. All times are `timestamptz`. The session that creates each
 table is in the last column.
 
-| Table                   | Columns (main)                                                                                                                                                                                                                            | Created by        |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `users`                 | `id uuid PK`, `email citext UNIQUE NOT NULL`, `username citext UNIQUE NOT NULL`, `password_hash text NULL` (null for Google-only accounts), `role identity.role NOT NULL DEFAULT 'user'`, `email_verified_at`, `created_at`, `updated_at` | auth-core         |
-| `sessions`              | `id uuid PK` (= JWT `sid`, the refresh "family"), `user_id → users ON DELETE CASCADE`, `created_at`, `last_used_at`, `expires_at` (created + 90 d), `revoked_at NULL`, `revoked_reason text NULL`, `user_agent text NULL`                 | auth-core         |
-| `refresh_tokens`        | `id uuid PK`, `session_id → sessions ON DELETE CASCADE`, `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`, `replaced_by uuid NULL`                                                                                   | auth-core         |
-| `email_tokens`          | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `kind identity.email_token_kind` (`verify_email`, `reset_password`), `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`                                             | auth-core         |
-| `suspensions`           | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `reason text`, `suspended_by → users NULL`, `starts_at`, `ends_at NULL` (null = indefinite), `lifted_at NULL`, `lifted_by → users NULL`                                                | auth-core (table) |
-| `oauth_identities`      | `provider text`, `subject text`, `user_id → users ON DELETE CASCADE`, `email citext`, `created_at`; `PRIMARY KEY (provider, subject)`, `UNIQUE (user_id, provider)`                                                                       | auth-google       |
-| `passkeys`              | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `credential_id bytea UNIQUE`, `passkey jsonb` (webauthn-rs `Passkey`), `name text`, `created_at`, `last_used_at`                                                                       | auth-passkey      |
-| `webauthn_challenges`   | `id uuid PK`, `user_id NULL`, `kind text` (`register`/`login`), `state jsonb`, `expires_at` (5 min)                                                                                                                                       | auth-passkey      |
-| `privacy_settings`      | `user_id PK → users`, one `identity.privacy_level` column per `Scope` (`profile`, `diary`, `reviews`, `lists`, `stats`), default `public`                                                                                                 | authz-policy      |
-| `blocks`                | `blocker`, `blocked` (both `→ users ON DELETE CASCADE`), `created_at`; `PRIMARY KEY (blocker, blocked)`, index on `blocked`                                                                                                               | authz-policy      |
-| `role_changes`          | audit of role changes: `user_id`, `old_role`, `new_role`, `changed_by`, `changed_at`                                                                                                                                                      | admin-api         |
-| `verification_requests` | owned by T-03 (@Ysk18), designed there                                                                                                                                                                                                    | T-03              |
-| `reports`               | **open** (section 16)                                                                                                                                                                                                                     | —                 |
+| Table                   | Columns (main)                                                                                                                                                                                                                                                                              | Created by        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `users`                 | `id uuid PK`, `email citext UNIQUE NOT NULL`, `username citext UNIQUE NOT NULL`, `password_hash text NULL` (null for Google-only accounts), `role identity.role NOT NULL DEFAULT 'user'`, `email_verified_at`, `created_at`, `updated_at`                                                   | auth-core         |
+| `sessions`              | `id uuid PK` (= JWT `sid`, the refresh "family"), `user_id → users ON DELETE CASCADE`, `created_at`, `last_used_at`, `expires_at` (created + 90 d), `revoked_at NULL`, `revoked_reason text NULL`, `user_agent text NULL`                                                                   | auth-core         |
+| `refresh_tokens`        | `id uuid PK`, `session_id → sessions ON DELETE CASCADE`, `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`, `replaced_by uuid NULL`                                                                                                                                     | auth-core         |
+| `email_tokens`          | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `kind identity.email_token_kind` (`verify_email`, `reset_password`), `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`                                                                                               | auth-core         |
+| `suspensions`           | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `reason text`, `suspended_by → users ON DELETE SET NULL NULL`, `suspended_by_name text NULL`, `starts_at`, `ends_at NULL` (null = indefinite), `lifted_at NULL`, `lifted_by → users ON DELETE SET NULL NULL`, `lifted_by_name text NULL` | auth-core (table) |
+| `oauth_identities`      | `provider text`, `subject text`, `user_id → users ON DELETE CASCADE`, `email citext`, `created_at`; `PRIMARY KEY (provider, subject)`, `UNIQUE (user_id, provider)`                                                                                                                         | auth-google       |
+| `passkeys`              | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `credential_id bytea UNIQUE`, `passkey jsonb` (webauthn-rs `Passkey`), `name text`, `created_at`, `last_used_at`                                                                                                                         | auth-passkey      |
+| `webauthn_challenges`   | `id uuid PK`, `user_id NULL`, `kind text` (`register`/`login`), `state jsonb`, `expires_at` (5 min)                                                                                                                                                                                         | auth-passkey      |
+| `privacy_settings`      | `user_id PK → users ON DELETE CASCADE`, one `identity.privacy_level` column per `Scope` (`profile`, `diary`, `reviews`, `lists`, `watchlist`, `stats`), default `public`; `use_ratings_for_twins boolean NOT NULL DEFAULT true` (FR-02.12)                                                  | authz-policy      |
+| `blocks`                | `blocker`, `blocked` (both `→ users ON DELETE CASCADE`), `created_at`; `PRIMARY KEY (blocker, blocked)`, index on `blocked`                                                                                                                                                                 | authz-policy      |
+| `role_changes`          | audit of role changes: `user_id → users ON DELETE CASCADE`, `old_role`, `new_role`, `changed_by → users ON DELETE SET NULL NULL` (null = the operator's `grant-admin`), `changed_by_name text NULL`, `changed_at`                                                                           | admin-api         |
+| `verification_requests` | owned by T-03 (@Ysk18), designed there (#66). Its follow-up adds the FKs: `user_id` CASCADE; `decided_by` / `revoked_by` `SET NULL` with name snapshots                                                                                                                                     | T-03              |
+| `reports`               | **not in identity**: `moderation.reports` (#40). Moderation's report snapshots keep the author's name and use `SET NULL` (section 6.1)                                                                                                                                                      | moderation        |
 
 Types: `CREATE TYPE identity.role AS ENUM ('user', 'moderator', 'admin')`,
 `identity.email_token_kind AS ENUM ('verify_email', 'reset_password')`,
@@ -131,11 +146,24 @@ Indexes the queries need: `sessions(user_id)`, `refresh_tokens(session_id)`,
 `email_tokens(user_id, kind)`, `suspensions(user_id) WHERE lifted_at IS NULL`,
 `users(created_at) WHERE email_verified_at IS NULL` (cleanup job).
 
+**Foreign keys** (`db/CLAUDE.md`, #63; account deletion, section 6.1). Every identity migration
+follows these rules, because a migration on `develop` can never be edited later:
+
+- A column that holds the user's own data (`user_id`, `session_id`) is `ON DELETE CASCADE`.
+- A column that records what a user did to **someone else** (`suspended_by`, `lifted_by`,
+  `changed_by`, #66's `decided_by` / `revoked_by`) is nullable, `ON DELETE SET NULL`, and has a
+  `<column>_name text` snapshot of the username at that moment, so the record reads
+  "<name> (deleted)" after the account is gone.
+- Every FK column has an index (partial is fine), unless it is the first column of an existing
+  index or primary key. Deleting a user looks up every row that points at it.
+- Functions (none planned) use `SET search_path = ''` and schema-qualified names.
+
 "Active suspension" means `lifted_at IS NULL AND starts_at <= now() AND (ends_at IS NULL OR
 ends_at > now())`.
 
-**Not stored in the database** _(designer's call)_: WebSocket tickets and rate-limit counters
-(in memory, single instance), client IP addresses (not needed; avoids storing personal data).
+**Not stored in the database** _(designer's call)_: WebSocket tickets, web hand-off codes and
+rate-limit counters (in memory, single instance), client IP addresses (not needed; avoids
+storing personal data).
 
 ## 6. Accounts, passwords and verification
 
@@ -165,8 +193,10 @@ whether an account exists.
 - New e-mail and free username → create the user (unverified), send the verification e-mail,
   answer `202`.
 - E-mail belongs to a **verified** account → answer the same `202`, create nothing, and send that
-  address a short "someone tried to register with your e-mail; if it was you, log in or reset
-  your password" message. The response does not reveal anything.
+  address the "attempt" mail (E-02, section 13): "someone tried to sign up with your e-mail; if
+  it was you, log in or reset your password". The response does not reveal anything. The notice
+  shares the resend budget of that e-mail address (3 per hour, silent), so registering with
+  someone's address cannot flood their inbox _(designer's call)_.
 - E-mail belongs to an **unverified** account → that pending account is deleted and replaced by
   the new registration (unverified accounts hold no data), and a new verification link is sent.
 - Username taken by another account → `409 conflict`. Usernames are public, so this leaks nothing.
@@ -185,6 +215,77 @@ e-mail or username.
 clicks the unexpected verification link. The verification e-mail says "if you did not create
 this account, ignore this e-mail"; the real owner can always take the account over with a
 password reset.
+
+### 6.1 Account deletion (FR-01.19, UC-01.6; ADR 0020)
+
+Decided on #57: deletion is **immediate and complete**. There is no grace period, no "deleted"
+flag and no clean-up event.
+
+- **Route:** `DELETE /api/auth/account` (Bearer) with `DeleteAccountRequest { password?: string,
+username?: string }` → `204`, and the refresh cookie is cleared.
+- **Order of checks:**
+  1. Rate limit `AccountDeletePerUser` (5 attempts per 15 minutes per user, #67). Every attempt
+     counts, successful or not.
+  2. An account with the Admin role → `409 conflict` ("an Admin account cannot be deleted;
+     another Admin must remove the role first"). This comes before the confirmation, as in UC-01.6
+     E2.
+  3. Confirmation:
+     - An account with a password needs `password`, verified with argon2id (`spawn_blocking`).
+     - An account without one (Google-only) needs `username`, equal to the current username
+       (case-insensitive).
+     - A missing or wrong value → `422 validation` ("wrong password" / "the username does not
+       match").
+     - Why not `401`: the web client treats `401` as "access token expired" and refreshes. A wrong
+       confirmation is not a failed authentication of the request _(designer's call)_.
+- **Transaction:**
+  - Read the user's live session ids.
+  - Delete the row with `DELETE FROM identity.users WHERE id = $1 AND role <> 'admin'`, so a
+    promotion that races the request cannot delete an Admin. Zero rows → re-read and answer
+    `409`.
+- **Effects of the delete:**
+  - `ON DELETE CASCADE` removes the user's sessions, tokens, suspensions and settings, and their
+    data in every other area (each area's FKs to `identity.users`, `db/CLAUDE.md`).
+  - Records about other people keep a name snapshot and `SET NULL` (section 5): moderation's
+    report snapshots, #66's verification decisions, `suspended_by`, `lifted_by`, `changed_by`.
+    They show "<name> (deleted)".
+  - The e-mail address and username are free at once.
+- **After commit:** publish `SessionsRevoked { user, sessions }`. The hub closes the sockets.
+  Open ws tickets and hand-off codes die, because redemption re-checks the session (sections
+  11.3, 8.6). Log `account deleted` with the user id only.
+- **Other areas:** nothing to call and no event to handle. One exception is the owner of a chat
+  room (FR-11.7). `chat.rooms.owner_id` must not cascade a room that still has members away; chat
+  decides how (for example `SET NULL` plus "the longest member becomes owner"). Open item for
+  @tahacali, section 20.
+- **Tests** (`crates/identity/tests/delete_account.rs`):
+  - `delete_removes_the_user_and_frees_email_and_username`
+  - `delete_publishes_sessions_revoked_and_refresh_fails`
+  - `wrong_password_is_validation_and_deletes_nothing`
+  - `google_only_account_confirms_with_its_username`
+  - `admin_cannot_delete_their_account`
+  - `sixth_attempt_in_15_minutes_is_rate_limited`
+  - `delete_cascades_to_sessions_tokens_and_suspensions`
+  - `suspension_by_a_deleted_admin_keeps_the_name` (`SET NULL` + snapshot)
+
+### 6.2 First Admin (FR-04.9; ADR 0021)
+
+- **How:** the operator runs `yarn admin:grant <email>` on the server. That is
+  `cargo run -p api --bin grant-admin -- <email>`, or the `grant-admin` binary in the API image.
+  It needs only `DATABASE_URL` and calls `identity::Operator::new(db).grant_admin(email)`.
+- **Outcomes:**
+  - A verified account → role `admin`, prints "granted", exit 0.
+  - Already an Admin → nothing changes, prints "already an Admin", exit 0.
+  - Unknown or unverified e-mail → nothing changes, an error message, exit 1. The operator is
+    trusted, so naming the reason is fine here.
+- **No HTTP route** grants Admin, except the Admin role change of admin-api (FR-04.3).
+  `Operator` is not reachable from any router.
+- **Audit:** when admin-api adds `role_changes`, the binary writes a row with
+  `changed_by = NULL`, meaning the operator.
+- **Development:** the seed already has `admin@solaris.test`. Staging and production (#64) run
+  the binary once per database.
+- **Tests:** `crates/identity/tests/grant_admin.rs`:
+  - `grants_admin_to_a_verified_account`
+  - `second_run_changes_nothing`
+  - `unknown_or_unverified_email_is_refused`
 
 ## 7. Tokens and sessions
 
@@ -239,7 +340,9 @@ account_suspended`) and still verified.
   user. **Password reset** revokes every session. **Password change** revokes every session
   except the current one _(designer's call: the user stays logged in where they changed it)_;
   the current session is `actor.session`.
-- **Every revocation** (logout, logout-all, refresh reuse, password reset/change) publishes
+- **Account deletion** ends every session of the user (section 6.1).
+- **Every revocation** (logout, logout-all, refresh reuse, password reset/change, account
+  deletion) publishes
   `SessionsRevoked { user, sessions }` after commit, listing the revoked session ids, so the
   WebSocket hub closes exactly the sockets opened from those sessions.
 
@@ -363,10 +466,28 @@ sequenceDiagram
         A-->>WS: AccountSuspended → 403, no upgrade
     else ok
         A-->>WS: Actor
-        WS->>H: hand over socket, subscribe Topic::User(actor.id)
+        WS->>H: connect(socket, actor), subscribe Topic::User(actor.id)
+        WS->>A: identity.ensure_session_active(&actor)
+        alt session revoked / user suspended meanwhile
+            WS->>H: disconnect that connection
+        end
     end
     Note over H: UserSuspended → all user's sockets, SessionsRevoked → those sessions' sockets closed
 ```
+
+**The race between redemption and `connect`** (found by @cigdemahmet27 on #58):
+
+- Suppose `SessionsRevoked` or `UserSuspended` is handled after `redeem_ws_ticket` checked the
+  session but before `Hub::connect` registered the socket. The hub has nothing to close, and the
+  socket stays open.
+- **Fix:** the `/ws` handler calls `identity.ensure_session_active(&actor)` **after** `connect`
+  and drops the connection on any error.
+- An event handled after `connect` closes the socket through the hub. An event handled before
+  the re-check makes the re-check fail. So no ordering leaves a revoked socket open.
+- `ensure_session_active` is the resolver's query without the JWT: one indexed lookup (section
+  11.3).
+- **Ownership:** auth-core provides the check and its tests. The `/ws` route is wired by
+  @tahacali's realtime follow-up after #58. SEC-05 names the re-check.
 
 ### 8.5 Password reset (auth-recovery)
 
@@ -389,6 +510,55 @@ sequenceDiagram
 
 A user without a password (Google-only) can use the same flow to set one.
 
+### 8.6 Mobile → web hand-off code (FR-01.20, #56 Q6; ADR 0021)
+
+The yearly statistics page (FR-08.9) exists only on the web. The app opens it with the user
+already logged in:
+
+```mermaid
+sequenceDiagram
+    participant App as Mobile app
+    participant A as API (identity)
+    participant B as Browser (web app)
+    App->>A: POST /api/auth/web-handoff (Bearer)
+    A-->>App: {code, expires_in: 60}
+    App->>B: open PUBLIC_BASE_URL/stats#code=…
+    B->>B: read code from location.hash, remove it from the address
+    B->>A: POST /api/auth/web-handoff/redeem {code} (Origin checked)
+    alt unknown / used / expired
+        A-->>B: 401 → the page shows "log in first" (W-STATS-01)
+    else suspended
+        A-->>B: 403 account_suspended
+    else ok
+        A->>A: new session for that user (like a login)
+        A-->>B: 200 TokenResponse + Set-Cookie solaris_refresh
+    end
+```
+
+- **The code** is 32 random bytes, base64url, single use, valid for 60 seconds. It is kept in
+  memory like the ws tickets: the same store type, keyed by its SHA-256, holding the issuing
+  `Actor` and its expiry. Redeeming removes it.
+- **Redemption** re-checks that the issuing session is alive and the user not suspended. It then
+  creates a **new** session, because the browser is another device; the web session never shares
+  the app's refresh family.
+- **Where the code travels:** only in the URL fragment and a POST body. It never reaches server
+  or proxy logs or the `Referer`. It is never logged (SEC-ID-05).
+- **Redeem route:**
+  - It is for the web only. It answers the web transport (cookie, no `refresh_token` in the
+    body) and requires `Origin` = `PUBLIC_BASE_URL`, like a cookie refresh, so a foreign page
+    cannot plant a session.
+  - Limit: `RefreshPerIp`-style, 30 per minute per IP.
+- **Issue route:** Bearer, limit `WebHandoffPerUser`, 10 per minute per user _(designer's
+  call)_.
+- **Tests** (`crates/identity/tests/web_handoff.rs`, `services/api/tests/auth_http.rs`):
+  - `code_redeems_once_into_a_new_session`
+  - `code_expires_after_60_seconds`
+  - `code_of_a_revoked_session_is_unauthorized`
+  - `code_of_a_suspended_user_is_account_suspended`
+  - `redeem_from_a_foreign_origin_is_unauthorized`
+  - `redeem_sets_the_web_cookie`
+  - the no-secrets log test includes the code.
+
 ## 9. HTTP API
 
 All routes are under `/api`, listed in `identity::ApiDoc`, and documented in
@@ -405,7 +575,21 @@ Me            { id: uuid, email: string, username: string, role: "user"|"moderat
                 has_password: bool, google_linked: bool, passkey_count: int,
                 created_at: datetime }
 WsTicket      { ticket: string, expires_in: 30 }
+WebHandoff    { code: string, expires_in: 60 }
+DeleteAccountRequest { password?: string, username?: string }
 ```
+
+Confirmed with the web shell (#46, Q4/Q5):
+
+- The name stays `TokenResponse`, and it carries `user: Me`. `Me.role` is `user` / `moderator` /
+  `admin`, so clients keep the role from the token response; `GET /auth/me` gives the same
+  shape after a reload.
+- `POST /api/auth/refresh` with the cookie and **no body** answers `200 TokenResponse` (new
+  cookie). It can also answer `403 account_suspended`, which moves the client to its suspended
+  state, not to anonymous.
+- The auth error codes are exactly `unauthorized`, `account_suspended`, `email_not_verified`
+  and `rate_limited` (plus the generic `validation`, `conflict`, `not_found`). `Retry-After`
+  is in whole seconds, rounded up.
 
 ### 9.2 Routes
 
@@ -422,6 +606,9 @@ WsTicket      { ticket: string, expires_in: 30 }
 | `POST /auth/password/change`                       | Bearer                      | `{current_password, new_password}` | `204`                          | `401` wrong current password, `422`, `429`                      | auth-core     |
 | `PATCH /users/me/username`                         | Bearer                      | `{username}`                       | `200 Me`                       | `409`, `422`, `429`                                             | auth-core     |
 | `POST /auth/ws-ticket`                             | Bearer                      | —                                  | `200 WsTicket`                 | `401`, `403`                                                    | auth-core     |
+| `DELETE /auth/account`                             | Bearer                      | `DeleteAccountRequest`             | `204` (clears cookie)          | `401`, `409` Admin, `422` wrong confirmation, `429`             | auth-core     |
+| `POST /auth/web-handoff`                           | Bearer                      | —                                  | `200 WebHandoff`               | `401`, `403`, `429`                                             | auth-core     |
+| `POST /auth/web-handoff/redeem`                    | — (Origin checked)          | `{code}`                           | `200 TokenResponse` + cookie   | `401` unknown/used/expired, `403 account_suspended`, `429`      | auth-core     |
 | `POST /auth/password/forgot`                       | —                           | `{email}`                          | `202` always                   | `422` malformed e-mail                                          | auth-recovery |
 | `POST /auth/password/reset`                        | —                           | `{token, new_password}`            | `204`                          | `422`, `429`                                                    | auth-recovery |
 | `POST /auth/google`                                | —                           | `{id_token}`                       | `200 TokenResponse + created`  | `401` invalid token, `403`, `404` when Google is not configured | auth-google   |
@@ -513,7 +700,9 @@ router. `kernel` gains `async-trait` as a dependency (already in the workspace).
 ### 10.4 Events
 
 `DomainEvent` gains `SessionsRevoked { user: UserId, sessions: Vec<SessionId> }`, published
-after every revocation (logout, logout-all, refresh reuse, password reset and change). Listener:
+after every revocation (logout, logout-all, refresh reuse, password reset and change, account
+deletion). `SessionId` and this variant are also in #58 and #60 (approved): auth-core adds them
+byte-identical to #58, so whichever lands first, the other merges cleanly. Listener:
 `realtime` (close the sockets opened from those sessions), wired in `services/api`.
 `UserSuspended` keeps closing all of the user's sockets. New variants are in the free category (kernel `CLAUDE.md`).
 
@@ -538,7 +727,7 @@ Crates take `kernel::Actor`; they do not depend on identity for authentication.
 
 ```rust
 // identity::AccessPolicy — cheap to clone; get it with identity_service.policy()
-pub enum Scope { Profile, Diary, Reviews, Lists, Stats }
+pub enum Scope { Profile, Diary, Reviews, Lists, Watchlist, Stats }   // six sections (FR-02.3, #56 Q18/Q25)
 pub enum PrivacyLevel { Public, MatchesOnly, Private }
 
 impl AccessPolicy {
@@ -553,8 +742,25 @@ impl AccessPolicy {
     /// Everyone `user` blocked or is blocked by, to filter lists in the caller's own SQL.
     pub async fn blocked_with(&self, user: UserId) -> Result<HashSet<UserId>, AppError>;
     pub async fn is_suspended(&self, user: UserId) -> Result<bool, AppError>;
+    /// Users who turned off "Use my ratings for film twins" (FR-02.12). recommender leaves them
+    /// out of everyone else's twin lists, suggestions and shared favorites (its `skip` filter),
+    /// but still computes their own.
+    pub async fn twin_opt_outs(&self) -> Result<HashSet<UserId>, AppError>;
 }
 ```
+
+**"Use my ratings for film twins"** (FR-02.12, #44, #49, #56 Q25; built by authz-policy):
+
+- The setting is stored in identity next to the privacy levels:
+  `privacy_settings.use_ratings_for_twins`, default `true`.
+- It is changed on the Privacy screen through authz-policy's privacy route.
+- It is **one-way**. While it is off:
+  - the user is missing from other users' twin lists, match suggestions and shared favorites;
+  - the user keeps their own twin list and recommendations.
+- recommender asks identity, as it does for blocks: per request,
+  `skip = blocked_with(me) ∪ twin_opt_outs()`. It never stores the setting.
+- Turning the setting on again shows the user again after the next recomputation (FR-09.1).
+- auth-core ships the signature returning an empty set; authz-policy makes it real (section 19).
 
 **Rules (draft; authz-policy finalises them with the block × privacy × match × role table
 test, R-03):**
@@ -584,6 +790,10 @@ once `recommender` exists; until then `matches_only` behaves like `private` (fai
 impl IdentityService {
     /// Single use, 30 s. Errors: Unauthorized (unknown/used/expired), AccountSuspended.
     pub async fn redeem_ws_ticket(&self, ticket: &str) -> Result<Actor, AppError>;
+    /// Ok while `actor.session` is alive and the user is not suspended; one indexed query.
+    /// Errors: Unauthorized (revoked, expired or deleted), AccountSuspended. `/ws` calls it right
+    /// after `Hub::connect` (section 8.4).
+    pub async fn ensure_session_active(&self, actor: &Actor) -> Result<(), AppError>;
 }
 ```
 
@@ -607,7 +817,50 @@ pub struct Mail { pub to: String, pub subject: String, pub text: String, pub htm
 
 Implementations: `SmtpMailer` (`lettre`, used by the API) and `MemoryMailer` (tests; exposes
 the sent mails so a test can pull the link out). It lives in `identity` for now; if another area
-needs to send e-mail it moves under the closed-kernel rule (ADR 0016).
+needs to send e-mail it moves under the closed-kernel rule (ADR 0016). Sender, templates and the
+outage behaviour: section 13.
+
+### 11.5 Rate limiter for other crates
+
+Other areas need limits soon: verification `apply` (#66), reports (moderation), chat messages.
+They reuse identity's limiter instead of writing their own (section 12):
+
+```rust
+// identity (public)
+pub struct Quota;                       // Quota::per_minute(n), ::per_hour(n), ::per_day(n), ::new(n, Duration)
+pub struct KeyedLimit;                  // one rule: a quota per key
+impl KeyedLimit {
+    pub fn new(quota: Quota) -> Self;
+    /// Counts one attempt for `key`; over the quota → AppError::RateLimited { retry_after_secs }.
+    pub fn check(&self, key: &str) -> Result<(), AppError>;
+    /// Drops keys idle longer than the quota period; call it from the crate's hourly job.
+    pub fn retain_recent(&self);
+}
+pub struct ClientIp(pub IpAddr);        // extractor usable with any router state
+```
+
+- A crate keeps its `KeyedLimit`s in its service, keyed by `UserId` (`actor.id.to_string()`)
+  or by IP, and calls `check` at the start of the use case.
+- `ClientIp` reads the trusted-proxy list from a request extension that `services/api` adds to
+  `/api`, so it works in every crate's router, not only identity's.
+- Limits are part of the requirement (`#67`, FR-02.9); put the numbers in the crate's spec.
+
+### 11.6 Test helpers (`identity::testing`, feature `test-util`)
+
+recommender (#44) and chat (#60) have ignored tests waiting for these:
+
+```rust
+pub fn test_service(db: PgPool) -> (IdentityService, Arc<MemoryMailer>);   // random secret, MemoryMailer, FixedClock
+pub async fn register_and_verify(svc: &IdentityService, mailer: &MemoryMailer,
+                                 email: &str, username: &str, password: &str) -> UserId;
+pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor;  // a real session
+pub fn link_token(mail: &Mail) -> String;                                         // text after "#token="
+pub async fn suspend(db: &PgPool, user: UserId);                                  // until authz/admin add the route
+pub async fn set_role(db: &PgPool, user: UserId, role: Role);
+```
+
+Other crates add `identity = { workspace = true, features = ["test-util"] }` under
+`[dev-dependencies]`.
 
 ## 12. Rate limiting and client IP (D11)
 
@@ -624,15 +877,19 @@ background task calls `retain_recent()` to drop idle keys.
 | register                       | IP            | 5 / hour                                                                                                              |
 | forgot / resend                | e-mail and IP | 3 / hour per e-mail, 10 / hour per IP; over the limit still `202`, nothing is sent                                    |
 | refresh, google, passkey login | IP            | 30 / minute                                                                                                           |
+| web hand-off redeem            | IP            | 30 / minute                                                                                                           |
+| web hand-off issue             | user          | 10 / minute _(designer's call)_                                                                                       |
+| "attempt" notice (E-02)        | e-mail        | shares the resend budget, 3 / hour, silent                                                                            |
 | password change                | user          | 5 / 15 minutes                                                                                                        |
 | username change                | user          | 5 / day                                                                                                               |
+| account deletion               | user          | 5 attempts / 15 minutes (#67)                                                                                         |
 
 **Client IP:** Caddy sets `header_up X-Real-IP {remote_host}` on `/api/*` and `/ws`, which
 overwrites any value the client sent. The API reads `X-Real-IP` only when the TCP peer
 (`ConnectInfo<SocketAddr>`, so `main.rs` serves with `into_make_service_with_connect_info`) is
 inside `TRUSTED_PROXIES`; otherwise it uses the peer address. `X-Forwarded-For` is never read.
 `identity::ClientIp` is the extractor for this. In tests without `ConnectInfo` it falls back to
-`127.0.0.1`.
+`127.0.0.1`. The limiter types are public for other crates (section 11.5).
 
 ## 13. E-mail delivery (D10)
 
@@ -643,9 +900,47 @@ inside `TRUSTED_PROXIES`; otherwise it uses the peer address. `X-Forwarded-For` 
 | Staging before the domain         | Project Gmail account + app password, `smtps://…@smtp.gmail.com:465` | ~500 mails/day, sender is the Gmail address                                           |
 | Production / demo with the domain | Resend over SMTP                                                     | Verify the domain, add SPF/DKIM/DMARC records, change `SMTP_URL` and `MAIL_FROM` only |
 
-Mails are sent from a spawned task after the transaction commits; a failure is logged without
-the link or token. Every mail has a plain-text body (HTML optional). Mails: verify e-mail,
-"someone tried to register", reset password, "your password was changed".
+Mails are sent from a spawned task after the transaction commits. Every mail has a plain-text
+and an HTML body.
+
+**When the mail service fails (NFR-37):**
+
+- The request that sent the mail is answered exactly as usual: `202` with the same shape for
+  register / resend / forgot, `204` for password change.
+- `SmtpMailer::send` hands the message to a spawned task and returns at once, so an outage
+  never shows in the response or its timing.
+- The failure is logged at `warn` with the template id and the recipient's **domain** only,
+  never the link, token, address or body.
+- The user can ask for a new link (resend, forgot) once the service is back.
+- **Tests:**
+  - `register_answers_202_when_the_mail_service_is_down`: a `Mailer` that always fails, plus a
+    log assertion that the token does not appear.
+  - `resend_works_after_the_mail_service_is_back`.
+
+**Templates** (#56, design E-01 to E-04; texts in `design/copy.md`, files in
+`design/email/{verify,attempt,reset,changed}.{html,txt}`):
+
+| Id   | Template  | Subject                                   | Sent by                                                     | Placeholders                                          |
+| ---- | --------- | ----------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------- |
+| E-01 | `verify`  | Verify your Solaris e-mail                | register (new or replacing a pending account), resend       | `username`, `action_url`, `expires_in` ("24 hours")   |
+| E-02 | `attempt` | Someone tried to sign up with your e-mail | register with the e-mail of a **verified** account          | `username`, `login_url`, `reset_url`                  |
+| E-03 | `reset`   | Reset your Solaris password               | forgot (auth-recovery)                                      | `username`, `action_url`, `expires_in` ("30 minutes") |
+| E-04 | `changed` | Your Solaris password was changed         | password change (auth-core), password reset (auth-recovery) | `username`, `changed_at`, `reset_url`                 |
+
+- **Sender:** display name **"Solaris Team"**, address from `MAIL_FROM` (#56 Q16).
+- **No support line:** `{{support_text}}` is removed (#56 Q17). The security mails keep their "if
+  this wasn't you, reset your password" step.
+- **`{{changed_at}}`** is Europe/Istanbul time with the zone, for example "19 Nov 2026, 14:05
+  (Istanbul time, UTC+3)" (#56 Q26). Istanbul has no daylight saving time, so a fixed `UtcOffset`
+  of +3 with `time` is enough; no time-zone database.
+- **Escaping:** values are HTML-escaped in the HTML body. Only the username is user-chosen, and
+  it matches `[a-z0-9_]`, so this is defence in depth.
+- **The templates are copied into the crate** (`crates/identity/src/mail/templates/`), so the
+  crate builds on its own. A unit test checks that every placeholder is filled. When `design/`
+  changes a text, the same PR updates the copy _(designer's call)_.
+- **Links:** `action_url` is the verify or reset link below. `login_url` =
+  `{PUBLIC_BASE_URL}/login`. `reset_url` = `{PUBLIC_BASE_URL}/forgot-password` (the page that asks
+  for a reset link). auth-web builds these pages under these paths.
 
 Links: `{PUBLIC_BASE_URL}/verify-email#token=…` and `{PUBLIC_BASE_URL}/reset-password#token=…`.
 The token is in the fragment, so it never reaches server logs or the `Referer` header; the web
@@ -662,14 +957,14 @@ No default values in code. Missing or invalid → the API refuses to start with 
 Development values live in `.devcontainer/compose.yaml`, labelled dev-only; production values
 live in GitHub Actions secrets and the server environment.
 
-| Variable            | Required | Dev value                                 | Notes                                                                                                                    |
-| ------------------- | -------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `JWT_SECRET`        | yes      | a dev-only constant in compose            | **Secret.** At least 32 bytes; shorter → refuse to start.                                                                |
-| `PUBLIC_BASE_URL`   | yes      | `http://localhost:8080`                   | Links in mails, `Origin` check, WebAuthn RP ID and origin.                                                               |
-| `SMTP_URL`          | yes      | `smtp://mailpit:1025`                     | **Secret** in production (contains the password).                                                                        |
-| `MAIL_FROM`         | yes      | `Solaris <no-reply@solaris.test>`         |                                                                                                                          |
-| `GOOGLE_CLIENT_IDS` | no       | added by auth-google                      | Comma-separated web/iOS/Android client ids (not secret). Unset → Google sign-in disabled (`404`) with a startup warning. |
-| `TRUSTED_PROXIES`   | no       | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | CIDRs whose `X-Real-IP` is trusted. Unset → trust none. Production: `127.0.0.1/32`.                                      |
+| Variable            | Required | Dev value                                 | Notes                                                                                                                       |
+| ------------------- | -------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_SECRET`        | yes      | a dev-only constant in compose            | **Secret.** At least 32 bytes; shorter → refuse to start.                                                                   |
+| `PUBLIC_BASE_URL`   | yes      | `http://localhost:8080`                   | Links in mails, `Origin` check, WebAuthn RP ID and origin.                                                                  |
+| `SMTP_URL`          | yes      | `smtp://mailpit:1025`                     | **Secret** in production (contains the password).                                                                           |
+| `MAIL_FROM`         | yes      | `no-reply@solaris.test`                   | A bare address; the display name "Solaris Team" is added by the code (#56 Q16). The project Gmail address until the domain. |
+| `GOOGLE_CLIENT_IDS` | no       | added by auth-google                      | Comma-separated web/iOS/Android client ids (not secret). Unset → Google sign-in disabled (`404`) with a startup warning.    |
+| `TRUSTED_PROXIES`   | no       | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | CIDRs whose `X-Real-IP` is trusted. Unset → trust none. Production: `127.0.0.1/32`.                                         |
 
 `AppState::new(db)` becomes `AppState::new(db, &config)` (services/api). Tests build the state
 with a test config (random secret, `MemoryMailer`).
@@ -699,16 +994,13 @@ through `yarn db:reset`; deployment never loads `db/seed`.
 
 ## 16. Open questions (not decided here)
 
-1. **Where reports are stored.** `identity.reports` (T-02 lists reporting under identity) or
-   `moderation.reports` (the moderator queue lives in moderation, layer 2, which can call
-   identity but not the other way round). To agree with @itu-itis23-ciftcia22 before
-   authz-reports. Option A: reports in `moderation`, identity only exposes the reporting UI
-   rules; option B: reports in `identity`, moderation reads them through `IdentityService`.
+1. _(Closed by #40: reports live in `moderation` (`moderation.reports`, `POST /api/reports`).
+   identity offers only `AccessPolicy` and suspension; moderation's report snapshots keep the
+   author's name with `SET NULL` (section 6.1).)_
 2. **Admin statistics.** identity (layer 1) cannot see messages, ratings or films. Options: (a)
    the admin statistics route lives in `services/api` and calls each service; (b) each crate
    implements an `identity::StatsSource` trait wired in `state.rs`. Decided in admin-api.
-3. **Exact privacy sections.** `Scope` has five sections now; @cigdemahmet27 confirms them
-   against the T-07/T-08 screens. Adding a variant later does not break callers.
+3. _(Closed by #56 Q18/Q25 and FR-02.3: six sections, `Scope::Watchlist` added.)_
 
 ## 17. Security notes
 
@@ -723,7 +1015,12 @@ through `yarn db:reset`; deployment never loads `db/seed`.
 | A09 Logging and monitoring                     | Never log passwords, tokens, links or auth request bodies; log refresh reuse and rate-limit refusals (without secrets)                                                                  |
 | CSRF                                           | Bearer everywhere except `refresh`/`logout`; cookie is `SameSite=Strict`, path-scoped, plus `Origin` check                                                                              |
 | XSS token theft                                | Refresh token `HttpOnly`; access token only in memory, 15 minutes                                                                                                                       |
-| Token leakage in URLs                          | Mail links carry the token in the fragment; `/ws` uses a 30-second single-use ticket, not the access token                                                                              |
+| Token leakage in URLs                          | Mail links carry the token in the fragment; `/ws` uses a 30-second single-use ticket, not the access token; the web hand-off code travels only in the fragment and a POST body          |
+| A01 Privilege escalation to Admin              | No route grants Admin except an Admin's; the first Admin comes from the operator's `grant-admin` on the server                                                                          |
+| A07 Account deletion with a stolen token       | Deletion needs the password (or username for Google-only accounts), is rate limited, and an Admin cannot delete their account                                                           |
+| A09 Evidence lost when an account is deleted   | Records about other people keep a name snapshot with `SET NULL` instead of cascading                                                                                                    |
+| Revoked session keeps a socket (race)          | `/ws` re-checks the session after `Hub::connect`                                                                                                                                        |
+| Mail outage                                    | Same `202`; failure logged without the link; the user can ask again (NFR-37)                                                                                                            |
 
 `docs/security.md` is the presentable register of these measures with their tests.
 
@@ -735,8 +1032,11 @@ through `yarn db:reset`; deployment never loads `db/seed`.
   verify (ok, expired, reused), login (ok, wrong password, unknown e-mail, unverified,
   suspended), refresh (rotation, reuse revokes family, expired, absolute expiry, suspended),
   logout, logout-all, password change keeps the current session only, username change,
-  ws ticket (single use, expiry), resolver (revoked session, suspended, role change takes
-  effect), cleanup job.
+  ws ticket (single use, expiry), `ensure_session_active`, resolver (revoked session,
+  suspended, role change takes effect), cleanup job, account deletion (section 6.1), first
+  Admin (section 6.2), web hand-off code (section 8.6), mail outage (section 13).
+- **Migrations:** a test proves that deleting a user cascades to every identity table holding
+  their data and sets the `*_by` columns of other people's records to `NULL` with the name kept.
 - **HTTP (`services/api/tests/`):** cookie attributes, `X-Client: mobile` body tokens,
   `Origin` check on cookie refresh, error JSON shapes, `Retry-After`, the protected-routes test
   (section 10.3).
@@ -746,22 +1046,27 @@ through `yarn db:reset`; deployment never loads `db/seed`.
 
 ## 19. Sessions
 
-| Session       | Builds                                                                                                                                                                                                                                                                 |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| auth-core     | kernel changes; identity migrations; register/verify/login/refresh/logout/me/password change/username; Mailer + Mailpit; `RateLimiter`, `ClientIp`, `TRUSTED_PROXIES`, Caddy `X-Real-IP`; Actor resolver; ws ticket; first `AccessPolicy`; protected-routes test; seed |
-| auth-recovery | password forgot/reset (with their limits)                                                                                                                                                                                                                              |
-| auth-google   | Google ID token verification, auto-linking, link/unlink, `GOOGLE_CLIENT_IDS`                                                                                                                                                                                           |
-| auth-passkey  | webauthn-rs registration/login/list/delete on the web (mobile after the domain)                                                                                                                                                                                        |
+| Session       | Builds                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| auth-core     | kernel changes; identity migrations (deletion-ready FKs); register/verify/login/refresh/logout/me/password change/username; **account deletion**; Mailer + templates + Mailpit; reusable `KeyedLimit`, `ClientIp`, `TRUSTED_PROXIES`, Caddy `X-Real-IP`; Actor resolver; ws ticket + `ensure_session_active`; **web hand-off code**; first `AccessPolicy` (incl. `twin_opt_outs` signature); `identity::testing`; protected-routes test; seed; **`grant-admin` binary** |
+| auth-recovery | password forgot/reset (with their limits)                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| auth-google   | Google ID token verification, auto-linking, link/unlink, `GOOGLE_CLIENT_IDS`                                                                                                                                                                                                                                                                                                                                                                                            |
+| auth-passkey  | webauthn-rs registration/login/list/delete on the web (mobile after the domain)                                                                                                                                                                                                                                                                                                                                                                                         |
 
 Rate limiting is part of auth-core _(designer's call, from the builder check)_: no auth route
 reaches `develop` without its limits.
 
 **Not in the implementation plan of this spec** (separate sessions, each with its own plan, all
-owned by @eemreyazc unless noted): `auth-web` (login, register, verify-email, reset-password and
-settings pages; the web refresh client logic itself is in @cigdemahmet27's API client),
-`auth-mobile` (the same screens in Flutter, after the Flutter shell), `authz-policy` (T-02:
-blocks, privacy settings, real `AccessPolicy` rules and the table test, `RelationshipLookup`
-wiring), `admin-api`, and the rest of T-02/T-04.
+owned by @eemreyazc unless noted):
+
+| Session              | Builds                                                                                                                                                                                                                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth-web`           | login, register, verify-email, forgot/reset-password (`/login`, `/forgot-password`, `/reset-password`, `/verify-email`) and account settings pages incl. **Delete account**; the `/stats#code=` exchange on the web; the web refresh logic itself is in @cigdemahmet27's API client |
+| `auth-mobile`        | the same screens in Flutter after the Flutter shell, incl. Delete account and opening `/stats` with a hand-off code                                                                                                                                                                 |
+| `authz-policy`       | T-02: blocks, privacy settings (six sections incl. `Watchlist`), **"Use my ratings for film twins"** (`twin_opt_outs`, FR-02.12), real `AccessPolicy` rules and the table test, `RelationshipLookup` wiring                                                                         |
+| `authz-hardening`    | the rest of T-02 (formerly `authz-reports-hardening`; reports moved to moderation, #40): suspension API that moderation calls, global limits, security headers, dependency scanning with @akifdundar                                                                                |
+| `admin-api`          | T-04: role changes with the `role_changes` audit (incl. the operator rows of `grant-admin`), suspensions, statistics                                                                                                                                                                |
+| realtime (@tahacali) | `/ws` route: redeem the ticket, `Hub::connect`, then `ensure_session_active` (section 8.4); `SessionsRevoked` / `UserSuspended` wiring                                                                                                                                              |
 
 Details and order: [`../plans/2026-11-07-identity-auth.md`](../plans/2026-11-07-identity-auth.md).
 
@@ -777,10 +1082,18 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
   `ensure_not_blocked`. A hidden resource is `AppError::NotFound`, never `Forbidden`.
 - Store users as `UserId` (`REFERENCES identity.users(id)`), never username or e-mail;
   usernames change.
-- In tests, create users with the identity test helper `register_and_verify(...)` (or the
-  seeded demo users locally), and log in through the API to get a token.
+- In tests, create users with the identity test helpers (section 11.6: `register_and_verify`,
+  `log_in` for an `Actor` with a real session), or use the seeded demo users locally.
 - These calls exist from auth-core on; blocks and privacy start working with authz-policy
   without changes on your side.
+- **Account deletion (section 6.1):**
+  - Give every user column `REFERENCES identity.users(id)` with an index (`db/CLAUDE.md`).
+  - Use `ON DELETE CASCADE` for the user's own data.
+  - Use `ON DELETE SET NULL` plus a `<column>_name` snapshot for records about other people.
+  - There is no deletion event to handle.
+- **Rate limits** in your area: use `identity::KeyedLimit` and `ClientIp` (section 11.5).
+- **`Actor` gained `session`.** auth-core fixes the literal `Actor { .. }` constructions in tests
+  already on `develop`. In new tests, use `identity::testing::log_in`.
 
 **@cigdemahmet27 (web shell, API client; profile):**
 
@@ -793,7 +1106,10 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
 - On `403 account_suspended` show the suspended screen and stop refreshing; on
   `403 email_not_verified` offer "resend verification". `429` carries `Retry-After`.
 - Pages `/verify-email` and `/reset-password` read the token from `location.hash`.
-- Confirm the privacy sections (`Scope`) against the profile screens.
+- `TokenResponse.user` is `Me` with `role`; keep it in the session (#46 Q5). Refresh may answer
+  `403 account_suspended` → suspended state.
+- `/stats#code=…`: if a code is in the fragment, remove it from the address, POST it to
+  `/api/auth/web-handoff/redeem`, then continue as after a login (built in `auth-web`).
 - Kernel and `services/api` changes in auth-core need your review.
 
 **@itu-itis23-ciftcia22 (Flutter shell, mobile; moderation, screenings):**
@@ -804,13 +1120,22 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
 - Google: use `google_sign_in`, send the ID token to `POST /api/auth/google`; the iOS and
   Android client ids must be in `GOOGLE_CLIENT_IDS`.
 - Passkeys and deep links on mobile wait for the domain.
-- Open question 1 (where reports live) needs your input.
+- The statistics page: call `POST /api/auth/web-handoff` (Bearer), open
+  `{PUBLIC_BASE_URL}/stats#code=<code>` in the browser at once (60 seconds).
+- Reports live in moderation (#40). `POST /api/reports` can take `actor: Actor` once auth-core
+  is on `develop`. When the snapshot author column gets its key to `identity.users`, use
+  `ON DELETE SET NULL` with the stored name, so the evidence survives a deleted account.
 
 **@tahacali (realtime, chat, notification):**
 
 - `/ws` handshake: the client calls `POST /api/auth/ws-ticket` (Bearer), then opens
   `/ws?ticket=…`. In `services/api`, redeem with `state.identity.redeem_ws_ticket(&ticket)`
-  **before** the upgrade; `401`/`403` on failure. Subscribe `Topic::User(actor.id)`.
+  **before** the upgrade; `401`/`403` on failure. Subscribe `Topic::User(actor.id)`. **Right
+  after `Hub::connect`, call `state.identity.ensure_session_active(&actor)` and drop the
+  connection on error** (the race of section 8.4; you wire `/ws` after #58).
+- `chat.messages.author_id`: `REFERENCES identity.users(id) ON DELETE CASCADE` plus an index (#57).
+- Room ownership on deletion (FR-11.7) is chat's: `rooms.owner_id` must not cascade a room
+  with members away (section 6.1).
 - Listen to `UserSuspended { user }` (close all of the user's sockets) and
   `SessionsRevoked { user, sessions }` (close the sockets opened from those sessions; remember
   `actor.session` per socket).
@@ -824,6 +1149,13 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
 - Demo users have fixed ids (section 15) for the rating seeds (R-05).
 - `verification_requests` stays yours; mandatory e-mail verification means every logged-in user
   already has a verified e-mail.
+- Your FK follow-up (#66):
+  - `user_id` gets `ON DELETE CASCADE`.
+  - `decided_by` and `revoked_by` get `ON DELETE SET NULL` plus `decided_by_name` /
+    `revoked_by_name` snapshots, and indexes.
+  - Rate limit `apply` with `identity::KeyedLimit`.
+- Film twins (FR-02.12): build `skip` from `policy.blocked_with(me)` and
+  `policy.twin_opt_outs()`. Both are empty until authz-policy.
 
 **@akifdundar (db, CI, deployment):**
 
@@ -833,4 +1165,24 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
   `GOOGLE_CLIENT_IDS`, `TRUSTED_PROXIES` in the server environment; never load `db/seed`.
 - Domain checklist in ADR 0014 (mail DNS records, passkey RP ID, `.well-known` files).
 - The workspace `sqlx` needs the `time` feature (timestamps) — auth-core adds it to the root
-  `Cargo.toml`.
+  `Cargo.toml` with the same lines as #66.
+- `MAIL_FROM` is a bare address (the code adds "Solaris Team").
+- The API image needs the `grant-admin` binary. Staging (#64) runs it once for the first Admin
+  (section 6.2).
+
+## 21. Design sync of 2026-11-19 (auth-core `--design-sync`)
+
+| Decision                                                                                                                                     | Source                                | Sections             |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------- |
+| Reports live in `moderation`                                                                                                                 | #40                                   | 2, 5, 16, 20         |
+| Account deletion: immediate hard delete, CASCADE, name snapshot + `SET NULL`, no Admin self-delete; built in auth-core                       | #57, #67 (FR-01.19, UC-01.6), #56 Q24 | 4, 5, 6.1, 9, 12, 17 |
+| First Admin via `grant-admin` binary, built in auth-core `--finish`                                                                          | #67 (FR-04.9)                         | 4, 6.2, 19           |
+| Mobile → web hand-off code (60 s), built in auth-core `--contracts`                                                                          | #56 Q6, #67 (FR-01.20)                | 4, 8.6, 9, 12        |
+| NFR-37: mail outage answers as usual, logged without link                                                                                    | #67                                   | 13, 18               |
+| E-mail templates E-01–E-04, sender "Solaris Team", no support line, Istanbul time; "attempt" = E-02 for verified e-mails, limited per e-mail | #56 Q16, Q17, Q26                     | 6, 13, 14            |
+| `TokenResponse` name, `Me.role`, refresh `200` / `403`, exact error codes, `Retry-After` seconds                                             | #46 Q4, Q5                            | 9.1                  |
+| `Scope::Watchlist`; "Use my ratings for film twins" (one-way) in identity, read by recommender; authz-policy builds it                       | #44, #49, #56 Q18/Q25, #67 (FR-02.12) | 4, 5, 11.2, 19       |
+| `/ws` re-check after `connect`; auth-core ships `ensure_session_active`, @tahacali wires `/ws`                                               | #58                                   | 8.4, 11.3, 17, 20    |
+| FK rules: CASCADE + index on every FK column, `SET NULL` + snapshot for records about others                                                 | #63, #57                              | 5                    |
+| New security rows use `SEC-ID-nn`                                                                                                            | #68                                   | `docs/security.md`   |
+| Rate limiter reusable by other crates (`KeyedLimit`, `ClientIp`)                                                                             | auth-core prompt; #66                 | 11.5, 12             |
