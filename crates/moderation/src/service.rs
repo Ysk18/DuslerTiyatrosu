@@ -4,12 +4,18 @@ use std::{
 };
 
 use async_trait::async_trait;
-use kernel::{Actor, AppError, UserId};
+use identity::{IdentityService, KeyedLimit, Quota};
+use kernel::{Actor, AppError, Role, UserId};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::domain::{
-    ContentKind, ContentRef, Filter, NewReport, REPORT_COMMENT_MAX, Reason, Verdict,
+use crate::{
+    domain::{
+        ContentKind, ContentRef, Filter, NewReport, QUEUE_PAGE, QueueFlag, QueueItem,
+        QueueItemDetail, QueuePage, QueueQuery, QueueReport, REPORT_COMMENT_MAX, REPORTS_PER_HOUR,
+        Reason, ReportReason, Verdict, distinct_in_order,
+    },
+    store::{self, ItemRow, NewReportRow, Signal},
 };
 
 /// The author and text of a content item, as its owner area returns it.
@@ -39,21 +45,35 @@ type Sources = HashMap<ContentKind, Arc<dyn ContentSource>>;
 /// Use cases of the moderation area. Other crates reach moderation data only through this type.
 #[derive(Clone)]
 pub struct ModerationService {
-    #[expect(dead_code, reason = "read by the moderation backend (WBS-15.1)")]
     db: PgPool,
+    /// Usernames for the snapshots next to reporter and author ids (ADR 0020).
+    identity: IdentityService,
     /// Word lists, blocked domains and mode, kept in memory (NFR-31).
     filter: Arc<RwLock<Filter>>,
     /// Bound after the owner areas are built, in `services/api/src/state.rs`.
     sources: Arc<RwLock<Sources>>,
+    /// SEC-MOD-01; idle keys are forgotten by `jobs::hourly`.
+    pub(crate) report_limit: KeyedLimit,
 }
 
 impl ModerationService {
-    pub fn new(db: PgPool) -> Self {
+    pub fn new(db: PgPool, identity: IdentityService) -> Self {
         Self {
             db,
+            identity,
             filter: Arc::default(),
             sources: Arc::default(),
+            report_limit: KeyedLimit::new(
+                "moderation_report_per_user",
+                Quota::per_hour(REPORTS_PER_HOUR),
+            ),
         }
+    }
+
+    /// Replaces the word lists, blocked domains and mode at once. The word-list routes call it
+    /// after a change, so new content meets the change immediately (FR-15.9).
+    pub fn set_filter(&self, filter: Filter) {
+        *self.filter.write().unwrap_or_else(PoisonError::into_inner) = filter;
     }
 
     /// Checks `text` written by `author` for `target` before the caller stores it.
@@ -73,11 +93,7 @@ impl ModerationService {
         let verdict = self.with_filter(|filter| filter.check(text));
         match verdict {
             Verdict::Allow => Ok(()),
-            Verdict::Flag(reasons) => {
-                // Contract stage: the moderation backend stores the flag and a copy of the text.
-                tracing::info!(%author, ?target, ?reasons, "content flagged");
-                Ok(())
-            }
+            Verdict::Flag(reasons) => self.store_flag(author, target, text, &reasons).await,
             Verdict::Block(reason) => Err(blocked(reason)),
         }
     }
@@ -96,7 +112,9 @@ impl ModerationService {
     ///   with a link that breaks the link rule (FR-15.3). Words in a comment are not filtered,
     ///   because a report often has to quote them; staff see the comment as plain text.
     /// - Reporting the same target twice is `Ok` and counts once.
+    /// - `RateLimited`: more than 20 reports in an hour (SEC-MOD-01); checked first.
     pub async fn report(&self, reporter: &Actor, input: NewReport) -> Result<(), AppError> {
+        self.report_limit.check(&reporter.id.to_string())?;
         let comment_len = input.comment.as_deref().map_or(0, |c| c.chars().count());
         if comment_len > REPORT_COMMENT_MAX {
             return Err(AppError::Validation(format!(
@@ -118,9 +136,139 @@ impl ModerationService {
             ));
         }
 
-        // Contract stage: the moderation backend stores the report and the snapshot.
-        tracing::info!(target = ?input.target, reason = ?input.reason, "content reported");
+        let names = self.names(&[reporter.id, snapshot.author]).await?;
+        let mut tx = self.db.begin().await?;
+        let item_id = store::join_item(
+            &mut tx,
+            &Signal {
+                kind: input.target.kind.as_str(),
+                target_id: input.target.id,
+                author_id: snapshot.author.0,
+                author_name: &names[&snapshot.author],
+                text: &snapshot.text,
+            },
+        )
+        .await?;
+        let new = store::insert_report(
+            &mut tx,
+            &NewReportRow {
+                item_id,
+                reporter_id: reporter.id.0,
+                reporter_name: &names[&reporter.id],
+                reason: input.reason.as_str(),
+                comment: input.comment.as_deref(),
+                text: &snapshot.text,
+            },
+        )
+        .await?;
+        if new {
+            tx.commit().await?;
+        } else {
+            // Reported before: leave the item as it was.
+            tx.rollback().await?;
+        }
         Ok(())
+    }
+
+    /// Open queue items, oldest first, in pages of 50 (FR-15.5). Moderators and Admins only
+    /// (FR-15.10).
+    pub async fn queue(&self, actor: &Actor, query: QueueQuery) -> Result<QueuePage, AppError> {
+        actor.require(Role::Moderator)?;
+        let page = i64::try_from(QUEUE_PAGE).map_err(AppError::internal)?;
+        let mut conn = self.db.acquire().await?;
+        let mut rows = store::open_items(
+            &mut conn,
+            query.kind.map(ContentKind::as_str),
+            query.after,
+            page + 1,
+        )
+        .await?;
+        let more = rows.len() > QUEUE_PAGE;
+        rows.truncate(QUEUE_PAGE);
+        let items = rows
+            .into_iter()
+            .map(queue_item)
+            .collect::<Result<Vec<_>, _>>()?;
+        let next = if more {
+            items.last().map(|item| item.id)
+        } else {
+            None
+        };
+        Ok(QueuePage { items, next })
+    }
+
+    /// One item with its reports, reporters and flags. Moderators and Admins only (FR-15.10).
+    pub async fn queue_item(&self, actor: &Actor, id: Uuid) -> Result<QueueItemDetail, AppError> {
+        actor.require(Role::Moderator)?;
+        let mut conn = self.db.acquire().await?;
+        let item = store::find_item(&mut conn, id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        let reports = store::reports_of(&mut conn, id)
+            .await?
+            .into_iter()
+            .map(|row| {
+                Ok(QueueReport {
+                    reporter_id: row.reporter_id,
+                    reporter_name: row.reporter_name,
+                    reason: parse_report_reason(&row.reason)?,
+                    comment: row.comment,
+                    text: row.text,
+                    created_at: row.created_at,
+                })
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
+        let flags = store::flags_of(&mut conn, id)
+            .await?
+            .into_iter()
+            .map(|row| {
+                Ok(QueueFlag {
+                    reasons: parse_filter_reasons(&row.reasons)?,
+                    text: row.text,
+                    created_at: row.created_at,
+                })
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
+        Ok(QueueItemDetail {
+            item: queue_item(item)?,
+            reports,
+            flags,
+        })
+    }
+
+    async fn store_flag(
+        &self,
+        author: UserId,
+        target: ContentRef,
+        text: &str,
+        reasons: &[Reason],
+    ) -> Result<(), AppError> {
+        let names = self.names(&[author]).await?;
+        let reasons: Vec<&str> = reasons.iter().map(|reason| reason.as_str()).collect();
+        let mut tx = self.db.begin().await?;
+        let item_id = store::join_item(
+            &mut tx,
+            &Signal {
+                kind: target.kind.as_str(),
+                target_id: target.id,
+                author_id: author.0,
+                author_name: &names[&author],
+                text,
+            },
+        )
+        .await?;
+        store::insert_flag(&mut tx, item_id, &reasons, text).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Names of logged-in users: a missing account is an internal error.
+    async fn names(&self, ids: &[UserId]) -> Result<HashMap<UserId, String>, AppError> {
+        let names = self.identity.usernames(ids).await?;
+        match ids.iter().find(|id| !names.contains_key(id)) {
+            Some(id) => Err(AppError::internal(format!("no account for user {id}"))),
+            None => Ok(names),
+        }
     }
 
     /// Registers the area that owns `kind`. Called once per kind in `services/api`.
@@ -153,6 +301,47 @@ impl ModerationService {
     fn with_filter<T>(&self, check: impl FnOnce(&Filter) -> T) -> T {
         check(&self.filter.read().unwrap_or_else(PoisonError::into_inner))
     }
+}
+
+fn queue_item(row: ItemRow) -> Result<QueueItem, AppError> {
+    let kind = ContentKind::parse(&row.kind)
+        .ok_or_else(|| AppError::internal(format!("unknown content kind {}", row.kind)))?;
+    let report_reasons = row
+        .report_reasons
+        .iter()
+        .map(|reason| parse_report_reason(reason))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(QueueItem {
+        id: row.id,
+        target: ContentRef {
+            kind,
+            id: row.target_id,
+        },
+        author_id: row.author_id,
+        author_name: row.author_name,
+        text: row.text,
+        report_reasons: distinct_in_order(report_reasons),
+        filter_reasons: distinct_in_order(parse_filter_reasons(&row.filter_reasons)?),
+        report_count: row.report_count,
+        flag_count: row.flag_count,
+        opened_at: row.opened_at,
+        updated_at: row.updated_at,
+    })
+}
+
+fn parse_report_reason(name: &str) -> Result<ReportReason, AppError> {
+    ReportReason::parse(name)
+        .ok_or_else(|| AppError::internal(format!("unknown report reason {name}")))
+}
+
+fn parse_filter_reasons(names: &[String]) -> Result<Vec<Reason>, AppError> {
+    names
+        .iter()
+        .map(|name| {
+            Reason::parse(name)
+                .ok_or_else(|| AppError::internal(format!("unknown filter reason {name}")))
+        })
+        .collect()
 }
 
 fn blocked(reason: Reason) -> AppError {
