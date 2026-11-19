@@ -252,13 +252,14 @@ pub(crate) async fn logout_all(
         (status = 200, description = "Ticket", body = WsTicket),
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`account_suspended`"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
 )]
 pub(crate) async fn ws_ticket(
     State(service): State<IdentityService>,
     actor: Actor,
-) -> Json<WsTicket> {
-    Json(service.issue_ws_ticket(&actor))
+) -> Result<Json<WsTicket>, AppError> {
+    Ok(Json(service.issue_ws_ticket(&actor)?))
 }
 
 /// A single-use, 60-second code with which the browser opens a web-only page logged in

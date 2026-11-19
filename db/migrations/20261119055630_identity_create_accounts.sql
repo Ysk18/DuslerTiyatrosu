@@ -14,7 +14,7 @@ CREATE TABLE identity.users (
     -- Login name; compared case-insensitively.
     email             citext        NOT NULL UNIQUE CHECK (char_length(email) <= 254),
     -- Public handle, changeable; other areas never store it (they store the id).
-    username          citext        NOT NULL UNIQUE CHECK (username ~ '^[a-z0-9_]{3,30}$'),
+    username          citext        NOT NULL UNIQUE CHECK (username::text ~ '^[a-z0-9_]{3,30}$'),
     -- PHC string (argon2id); NULL for Google-only accounts.
     password_hash     text,
     role              identity.role NOT NULL DEFAULT 'user',

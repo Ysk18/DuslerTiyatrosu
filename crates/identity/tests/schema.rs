@@ -105,7 +105,7 @@ async fn migrations_create_the_accounts_schema(db: PgPool) {
         Some("23505")
     );
     let duplicate = sqlx::query(
-        "INSERT INTO identity.users (id, email, username) VALUES ($1, 'x@solaris.test', 'ADA')",
+        "INSERT INTO identity.users (id, email, username) VALUES ($1, 'x@solaris.test', 'ada')",
     )
     .bind(Uuid::now_v7())
     .execute(&db)
@@ -169,5 +169,21 @@ async fn every_foreign_key_column_is_indexed(db: PgPool) {
     assert!(
         unindexed.is_empty(),
         "unindexed foreign keys: {unindexed:?}"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn usernames_are_stored_lowercase_only(db: PgPool) {
+    // citext's `~` matches case-insensitively; the CHECK must compare the text itself.
+    let result = sqlx::query(
+        "INSERT INTO identity.users (id, email, username) VALUES ($1, 'x@solaris.test', 'ADA')",
+    )
+    .bind(Uuid::now_v7())
+    .execute(&db)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        result.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
     );
 }

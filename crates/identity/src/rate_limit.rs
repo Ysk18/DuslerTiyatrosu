@@ -93,7 +93,15 @@ impl KeyedLimit {
     fn attempt(&self, key: &str, count: bool) -> Result<(), AppError> {
         let now = Instant::now();
         let mut keys = self.keys.lock().expect("rate limit lock");
-        let hits = keys.entry(key.to_owned()).or_default();
+        // `peek` never stores a key: only counted attempts take memory.
+        let hits = if count {
+            keys.entry(key.to_owned()).or_default()
+        } else {
+            match keys.get_mut(key) {
+                Some(hits) => hits,
+                None => return Ok(()),
+            }
+        };
         prune(hits, now, self.quota.period);
         if hits.len() >= self.quota.limit as usize {
             let oldest = hits.front().copied().unwrap_or(now);
@@ -136,10 +144,11 @@ pub enum Rule {
     AccountDeletePerUser,
     WebHandoffPerUser,
     WebHandoffRedeemPerIp,
+    WsTicketPerUser,
 }
 
 impl Rule {
-    const ALL: [Rule; 11] = [
+    const ALL: [Rule; 12] = [
         Rule::LoginPerIp,
         Rule::LoginFailuresPerEmail,
         Rule::RegisterPerIp,
@@ -151,6 +160,7 @@ impl Rule {
         Rule::AccountDeletePerUser,
         Rule::WebHandoffPerUser,
         Rule::WebHandoffRedeemPerIp,
+        Rule::WsTicketPerUser,
     ];
 
     fn spec(self) -> (&'static str, Quota) {
@@ -175,6 +185,7 @@ impl Rule {
             ),
             Rule::WebHandoffPerUser => ("web_handoff_per_user", Quota::per_minute(10)),
             Rule::WebHandoffRedeemPerIp => ("web_handoff_redeem_per_ip", Quota::per_minute(30)),
+            Rule::WsTicketPerUser => ("ws_ticket_per_user", Quota::per_minute(30)),
         }
     }
 }
@@ -209,6 +220,11 @@ impl RateLimiter {
 
     pub fn retain_recent(&self) {
         self.limits.values().for_each(KeyedLimit::retain_recent);
+    }
+
+    /// Keys in memory for `rule` (tests, metrics).
+    pub fn tracked_keys(&self, rule: Rule) -> usize {
+        self.limits[&rule].tracked_keys()
     }
 }
 
