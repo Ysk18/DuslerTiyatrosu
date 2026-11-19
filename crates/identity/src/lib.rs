@@ -4,6 +4,7 @@
 
 mod domain;
 mod http;
+pub mod mail;
 mod relationships;
 mod service;
 mod store;
