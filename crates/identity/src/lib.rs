@@ -20,4 +20,5 @@ pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProx
 pub use relationships::RelationshipLookup;
 pub use service::{
     DeleteAccountInput, IdentityService, IssuedTokens, LoginInput, Me, RegisterInput, UserRole,
+    WebHandoff, WsTicket,
 };
