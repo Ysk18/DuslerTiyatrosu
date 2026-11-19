@@ -48,13 +48,15 @@ pub(crate) async fn insert_refresh_token(
     Ok(())
 }
 
-/// What every token resolution needs, in one indexed query (spec §7.1): the user's current role,
-/// whether the session is alive (not revoked, not past its absolute end) and whether the user is
-/// suspended. `None` when the session does not exist for that user (or the user was deleted).
+/// What every token resolution and refresh needs, in one indexed query (spec §7.1, §7.2): the
+/// user's current role, whether the session is alive (not revoked, not past its absolute end),
+/// whether the e-mail is still verified and whether the user is suspended. `None` when the session
+/// does not exist for that user (or the user was deleted).
 #[derive(Debug, sqlx::FromRow)]
 pub(crate) struct SessionState {
     pub(crate) role: String,
     pub(crate) alive: bool,
+    pub(crate) verified: bool,
     pub(crate) suspended: bool,
 }
 
@@ -67,6 +69,7 @@ pub(crate) async fn session_state(
     sqlx::query_as(
         "SELECT u.role::text AS role,
                 (s.revoked_at IS NULL AND s.expires_at > $3) AS alive,
+                u.email_verified_at IS NOT NULL AS verified,
                 EXISTS (SELECT 1 FROM identity.suspensions p
                          WHERE p.user_id = u.id AND p.lifted_at IS NULL AND p.starts_at <= $3
                            AND (p.ends_at IS NULL OR p.ends_at > $3)) AS suspended
@@ -89,7 +92,6 @@ pub(crate) struct RefreshRow {
     pub(crate) user_id: Uuid,
     pub(crate) token_expires_at: OffsetDateTime,
     pub(crate) used_at: Option<OffsetDateTime>,
-    pub(crate) session_revoked_at: Option<OffsetDateTime>,
     pub(crate) session_expires_at: OffsetDateTime,
 }
 
@@ -101,7 +103,7 @@ pub(crate) async fn find_refresh_for_update(
 ) -> Result<Option<RefreshRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT r.id, r.session_id, s.user_id, r.expires_at AS token_expires_at, r.used_at,
-                s.revoked_at AS session_revoked_at, s.expires_at AS session_expires_at
+                s.expires_at AS session_expires_at
            FROM identity.refresh_tokens r
            JOIN identity.sessions s ON s.id = r.session_id
           WHERE r.token_hash = $1

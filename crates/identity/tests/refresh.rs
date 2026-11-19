@@ -150,3 +150,17 @@ async fn thirty_first_refresh_in_a_minute_from_one_ip_is_rate_limited(db: PgPool
         Err(AppError::RateLimited { .. })
     ));
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn refresh_for_an_unverified_user_is_unauthorized(db: PgPool) {
+    // The same checks as the access-token resolver (spec §7.2: "still verified").
+    let (svc, first, _) = logged_in(&db).await;
+    sqlx::query("UPDATE identity.users SET email_verified_at = NULL")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(matches!(
+        svc.refresh(&first.refresh_token, ip(1)).await,
+        Err(AppError::Unauthorized)
+    ));
+}

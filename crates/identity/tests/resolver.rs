@@ -141,3 +141,16 @@ async fn garbage_token_is_unauthorized_without_a_query(db: PgPool) {
         Err(AppError::Unauthorized)
     ));
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unverified_user_is_unauthorized(db: PgPool) {
+    let (svc, tokens, _) = logged_in(&db).await;
+    sqlx::query("UPDATE identity.users SET email_verified_at = NULL")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(matches!(
+        svc.resolve(&tokens.access_token).await,
+        Err(AppError::Unauthorized)
+    ));
+}

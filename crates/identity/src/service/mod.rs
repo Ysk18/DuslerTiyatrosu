@@ -14,7 +14,7 @@ pub(crate) mod accounts;
 mod codes;
 mod delete;
 mod recovery;
-mod resolver;
+pub(crate) mod resolver;
 pub(crate) mod sessions;
 mod settings;
 mod ws;
