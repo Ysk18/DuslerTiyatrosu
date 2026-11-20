@@ -117,8 +117,9 @@ tables are on `develop` by then; otherwise in a follow-up migration, as #57 did.
 
 ## 5. Creating, joining and changing (FR-13.1–FR-13.3, FR-13.10)
 
-- **N1. Times.** `now < voting_deadline < starts_at ≤ now + 90 days`. The 90-day limit keeps
-  forgotten nights out of the rooms (open question 1). Clients send times with their UTC offset;
+- **N1. Times.** `now < voting_deadline < starts_at ≤ now + 180 days`. The limit catches a
+  mistyped year and keeps nights with a stale vote out of the rooms; 180 days leaves room for a
+  night planned around a season or a holiday (open question 1, answered on #70). Clients send times with their UTC offset;
   the server stores UTC (NFR-34).
 - **N2. Create.** The creator must be a member of the room (`ensure_member`). The title is
   screened with `ContentRef { MovieNight, id }` before the insert. The creator is the first
@@ -310,9 +311,9 @@ routes get the shared per-user rate limit (ADR 0015) as `SEC-SCR-01`.
 
 ## 14. Open questions
 
-1. **@cigdemahmet27, @eemreyazc:** the 90-day limit for a Movie Night start and 365 days for a
-   Film Event (N1, E1). They are not in the requirements; the design's date pickers have no
-   limit.
+1. **Answered (PM, #70):** a Movie Night starts at most 180 days ahead (N1, raised from 90), a
+   Film Event at most 365 days ahead (E1). Both go into FR-13.1 and FR-14.1 with an acceptance
+   test each. Open for @eemreyazc: the date pickers (N1, E1) should stop at the same dates.
 2. **@Ysk18 (Product Owner):** FR-13.7 says the creator picks when nobody said yes, but not what
    happens if nobody picks. Proposal: a room moderator may pick when the creator has left the
    room, and the night is cancelled if nobody picks before the start (V5).

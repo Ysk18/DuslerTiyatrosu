@@ -21,7 +21,7 @@ pub const VENUE_ADDRESS_MAX: usize = 200;
 /// Longest Film Event note, in characters.
 pub const NOTE_MAX: usize = 500;
 /// How far ahead a Movie Night can start (N1).
-pub const NIGHT_HORIZON: Duration = Duration::days(90);
+pub const NIGHT_HORIZON: Duration = Duration::days(180);
 /// How far ahead a Film Event can start (E1).
 pub const EVENT_HORIZON: Duration = Duration::days(365);
 /// Live time of a night whose film has no known runtime (V6).
@@ -81,7 +81,7 @@ impl NightState {
     }
 }
 
-/// N1: `now < voting_deadline < starts_at ≤ now + 90 days`. The message names the field.
+/// N1: `now < voting_deadline < starts_at ≤ now + 180 days`. The message names the field.
 pub fn check_night_times(
     now: OffsetDateTime,
     voting_deadline: OffsetDateTime,
@@ -103,7 +103,7 @@ fn check_night_start(now: OffsetDateTime, starts_at: OffsetDateTime) -> Result<(
         return Err(invalid("The start must be in the future."));
     }
     if starts_at > now + NIGHT_HORIZON {
-        return Err(invalid("The start can be at most 90 days ahead."));
+        return Err(invalid("The start can be at most 180 days ahead."));
     }
     Ok(())
 }
