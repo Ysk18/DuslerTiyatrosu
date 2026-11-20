@@ -255,7 +255,7 @@
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-13.1 | T-13 | D-01, D-02, D-03 | The system shall let a member of a chat room (T-11) create a Movie Night in that room with a start date and time in the future, a voting deadline before the start, and an optional title. The creator becomes its first participant. | Must | Use-case tests: a room member creates a night; a non-member, a start time in the past and a voting deadline after the start are refused. |
+| FR-13.1 | T-13 | D-01, D-02, D-03 | The system shall let a member of a chat room (T-11) create a Movie Night in that room with a start date and time in the future and at most 180 days ahead, a voting deadline before the start, and an optional title. The creator becomes its first participant. | Must | Use-case tests: a room member creates a night; a non-member, a start time in the past, a start more than 180 days ahead and a voting deadline after the start are refused. |
 | FR-13.2 | T-13 | D-01, D-02, D-03 | The system shall let a user create a Movie Night from a private conversation with a match (T-09, T-11); such a night is visible only to the two users of the conversation. | Must | Use-case test: a night created in a private conversation is listed for both users and for nobody else. |
 | FR-13.3 | T-13 | D-01, D-02, D-03 | The system shall let room members join a Movie Night as participants and leave it until the voting deadline. Only participants can suggest films and vote. | Must | Use-case tests: join and leave before the deadline; joining after the deadline and voting as a non-participant are refused. |
 | FR-13.4 | T-13 | D-01, D-02, D-03 | When a Movie Night is created, the system shall add up to 5 candidates from group film suggestions for its participants (T-10, UC-10.2), falling back to popular films (NFR-22). When a participant joins or leaves, the suggested candidates that nobody has voted on yet are replaced with suggestions for the new group, so that the night again holds up to 5 suggested candidates in all, those with votes included; candidates with votes and films added by participants stay. Participants can add films from the film database (T-05) until the voting deadline. A night has at most 10 candidates, and a film appears only once. | Must | Use-case tests: a new night has at most 5 suggested candidates; after a participant joins or leaves, unvoted suggestions are replaced, voted ones stay, and the night still has at most 5 suggested candidates; a participant adds a film; the 11th candidate and a duplicate film are refused; with no ratings, popular films are suggested. |
@@ -264,7 +264,7 @@
 | FR-13.7 | T-13 | D-01, D-02, D-03 | When voting closes, the system shall choose the candidate with the most "yes" votes. A tie is broken by the higher group score of the tied candidates for the final participants, computed when voting closes (T-10); if the scores are equal or the recommendation engine is unavailable, the candidate added first wins. If no candidate has a "yes" vote, the creator chooses the film. | Must | Table-driven unit test of the winner rule, including a tie broken by the group score, equal scores, an unavailable engine and the no-"yes" case. |
 | FR-13.8 | T-13 | D-01, D-02, D-03 | After the winner is chosen, the system shall show the participants the winning film, the start time, a countdown to the start and the film's "Where to watch" links (T-05). Films are watched on the users' own platforms; Solaris does not play them. | Must | API test: a closed night returns the winner, the start time and the platform links; E2E check of the countdown. |
 | FR-13.9 | T-13 | D-01, D-02, D-03 | At the start time the system shall mark the Movie Night as live, notify the participants (T-12) and keep it live for the film's runtime, while the room chat (T-11) is used for the live chat. After that the night ends and stays in the room's history. | Must | Job test with a controlled clock: a night becomes live at its start time, a notification is created and the night ends after the runtime. |
-| FR-13.10 | T-13 | D-01, D-02, D-03 | The creator and the room's moderators (T-11) shall be able to change the start time or cancel a Movie Night before it is live; participants are notified (T-12) of the change. | Should | Use-case tests: a change by the creator or a room moderator is accepted, by another member refused; participants receive a notification. |
+| FR-13.10 | T-13 | D-01, D-02, D-03 | The creator and the room's moderators (T-11) shall be able to change the start time (within the limits of FR-13.1) or cancel a Movie Night before it is live; participants are notified (T-12) of the change. | Should | Use-case tests: a change by the creator or a room moderator is accepted, by another member refused; participants receive a notification. |
 | FR-13.11 | T-13 | D-01, D-02, D-03 | A Movie Night shall be visible only to the members of its room (or the two users of its private conversation); for anyone else it does not exist ("not found", FR-02.5). Block and suspension rules (FR-02.6, FR-02.10) apply to its suggestions and participants. | Must | Use-case tests: a non-member gets "not found"; a blocked user's suggestion and participation are hidden from the user who blocked them. |
 | FR-13.12 | T-13 | D-01, D-02, D-03 | The system shall send these notifications (T-12): when a Movie Night is created, to the other members of its room (or the other user of the private conversation); one hour before the voting deadline, to each participant who has not voted; when the winner is chosen, to the participants. | Should | Use-case tests: each event creates the expected notification for the expected users only; the creator gets no creation notice. |
 | FR-13.13 | T-13 | D-01, D-02 | The web and mobile apps shall provide the Movie Night screens: creating a night in a room or a private conversation, the candidate list with adding a film, the swipe voting cards (with buttons as an alternative to swiping), the result with the countdown, and the night card in the room. | Must | E2E tests on the web (Playwright) and on mobile (Flutter integration tests): create, vote, see the winner. |
@@ -276,7 +276,7 @@
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-14.1 | T-14 | D-01, D-02, D-03 | The system shall let a member of a chat room (T-11) create a Film Event in that room: a film from the film database (T-05), a date and time in the future, a venue (name and address) and optionally a festival link, a ticket link and a short note. Links must use HTTPS and pass the link check (FR-15.3). Solaris does not sell tickets; links open the external site. | Must | Use-case tests: a member creates an event; a date in the past, a missing venue, an `http://` link and a blocked domain are refused. |
+| FR-14.1 | T-14 | D-01, D-02, D-03 | The system shall let a member of a chat room (T-11) create a Film Event in that room: a film from the film database (T-05), a date and time in the future and at most 365 days ahead, a venue (name and address) and optionally a festival link, a ticket link and a short note. Links must use HTTPS and pass the link check (FR-15.3). Solaris does not sell tickets; links open the external site. | Must | Use-case tests: a member creates an event; a date in the past, a date more than 365 days ahead, a missing venue, an `http://` link and a blocked domain are refused. |
 | FR-14.2 | T-14 | D-01, D-02, D-03 | The system shall show the event as a card in the room with the film poster and title, date, time, venue, links and the number and names of participants. | Must | API test: the room's event list returns all card fields; E2E check of the card. |
 | FR-14.3 | T-14 | D-01, D-02, D-03 | The system shall let room members join an event ("Going") and leave it until it starts. | Must | Use-case tests: join and leave before the start; joining after the start is refused. |
 | FR-14.4 | T-14 | D-01, D-02, D-03 | The system shall let a participant mark that they have a ticket and undo it. For each such event the participant's home screen shows a ticket card (poster, title, date, time, venue, ticket link), ordered by date, until the end of the event's day. | Must | Use-case tests: marking a ticket adds the card to the participant's home data, undoing removes it, and it disappears after the event's day; the card is shown only to that participant. |
@@ -2791,7 +2791,7 @@ The user is logged in and is a member of the chat room, or has a private convers
 1. **Actor:** Chooses "New Movie Night" in a room.
 2. **System:** Shows a form for the start date and time, the voting deadline and an optional title.
 3. **Actor:** Fills in the form and confirms.
-4. **System:** Checks that the start is in the future and the deadline is before it, creates the night with the user as the first participant, and adds up to 5 group suggestions to the candidate list (UC-10.2).
+4. **System:** Checks that the start is in the future and at most 180 days ahead and the deadline is before it, creates the night with the user as the first participant, and adds up to 5 group suggestions to the candidate list (UC-10.2).
 5. **System:** Posts the night card in the room and notifies the other room members.
 6. **Actor:** Other members join or leave the night, and participants add films from the film database.
 7. **System:** Adds each new candidate. Each time a participant joins or leaves, it replaces the suggestions that nobody has voted on yet with suggestions for the new group (UC-10.2).
@@ -2807,7 +2807,7 @@ The user is logged in and is a member of the chat room, or has a private convers
 
 **Exception / error flows (if applicable):**
 
-- **E1 — Invalid times (occurs at step 4):** The start is in the past or the deadline is not before the start. The system names the field, creates nothing and returns to step 3.
+- **E1 — Invalid times (occurs at step 4):** The start is in the past or more than 180 days ahead, or the deadline is not before the start. The system names the field, creates nothing and returns to step 3.
 - **E2 — Candidate limit or duplicate film (occurs at step 7):** The night already has 10 candidates or the film is already in the list. The system refuses the addition and the list stays as it was.
 - **E3 — Not a member (occurs at step 4 or 7):** The user is not a member of the room (or was removed). The system answers "not found" and changes nothing.
 
@@ -2917,7 +2917,7 @@ The user is logged in and is a member of the chat room.
 1. **Actor:** Chooses "New Film Event" in a room.
 2. **System:** Shows a form for the film, the date, the time, the venue and the optional festival link, ticket link and note.
 3. **Actor:** Picks the film from the film database, fills in the details and confirms.
-4. **System:** Checks that the date is in the future, that a venue is given and that every link uses HTTPS and passes the link check, then creates the event.
+4. **System:** Checks that the date is in the future and at most 365 days ahead, that a venue is given and that every link uses HTTPS and passes the link check, then creates the event.
 5. **System:** Shows the event card in the room.
 
 **Alternative flows:**
@@ -2928,7 +2928,7 @@ The user is logged in and is a member of the chat room.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — Invalid details (occurs at step 4):** The date is in the past or the venue is missing. The system names the field and returns to step 3.
+- **E1 — Invalid details (occurs at step 4):** The date is in the past or more than 365 days ahead, or the venue is missing. The system names the field and returns to step 3.
 - **E2 — Link refused (occurs at step 4):** A link does not use HTTPS or points to a blocked domain. The system names the link and returns to step 3.
 
 **Post-condition(s):**
