@@ -120,7 +120,7 @@ pub(crate) fn validate(form: &ApplicationForm) -> Result<ValidForm, AppError> {
     let link = form.link.trim();
     if !is_web_link(link) {
         return Err(AppError::Validation(format!(
-            "link must be an http or https address of at most {LINK_MAX_CHARS} characters"
+            "link must be an https address of at most {LINK_MAX_CHARS} characters"
         )));
     }
 
@@ -160,10 +160,8 @@ fn is_web_link(link: &str) -> bool {
         return false;
     }
     let lower = link.to_ascii_lowercase();
-    let Some(rest) = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))
-    else {
+    // HTTPS only, like the other user links (FR-14.1): an admin opens it (review of #66).
+    let Some(rest) = lower.strip_prefix("https://") else {
         return false;
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
@@ -237,10 +235,10 @@ mod tests {
     }
 
     #[test]
-    fn only_plain_web_links_are_accepted() {
+    fn only_plain_https_links_are_accepted() {
         for good in [
             "https://kadraj.org",
-            "http://kadraj.org/club?id=3#top",
+            "https://kadraj.org/club?id=3#top",
             "HTTPS://Festival.Example.com:8443/2026",
             "https://sinema.com.tr/kadıköy",
         ] {
@@ -250,6 +248,7 @@ mod tests {
             "",
             "kadraj.org",
             "ftp://kadraj.org",
+            "http://kadraj.org",
             "javascript:alert(1)",
             "https://",
             "https://localhost",

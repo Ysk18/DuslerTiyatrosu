@@ -461,3 +461,33 @@ async fn a_revocation_by_a_deleted_admin_stays_revoked(db: PgPool) {
     );
     assert!(!verified(&service, user.id).await);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_user_may_apply_three_times_a_day(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let (user, admin) = (actor(&db, Role::User).await, actor(&db, Role::Admin).await);
+
+    // An invalid form is refused before it counts.
+    let bad = ApplicationForm {
+        link: "http://kadraj.org".into(),
+        ..form()
+    };
+    assert!(matches!(
+        service.apply(&user, bad).await,
+        Err(AppError::Validation(_))
+    ));
+    for _ in 0..3 {
+        let app = service.apply(&user, form()).await.unwrap();
+        service.reject(&admin, app.id, None).await.unwrap();
+    }
+    assert!(matches!(
+        service.apply(&user, form()).await,
+        Err(AppError::RateLimited { .. })
+    ));
+
+    // The limit is per user.
+    service
+        .apply(&actor(&db, Role::User).await, form())
+        .await
+        .unwrap();
+}
