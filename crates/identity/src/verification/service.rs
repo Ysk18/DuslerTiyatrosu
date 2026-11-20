@@ -42,6 +42,10 @@ pub struct Application {
     /// so an applicant does not learn which admin decided.
     #[schema(value_type = Option<uuid::Uuid>)]
     pub decided_by: Option<UserId>,
+    /// The deciding admin's username at decision time. It stays when that admin's account is
+    /// deleted (`decided_by` becomes `None`), so the screen can show "<name> (deleted)".
+    /// Admins only, like `decided_by`.
+    pub decided_by_name: Option<String>,
     /// The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7).
     pub rejection_reason: Option<String>,
 }
@@ -61,6 +65,7 @@ impl TryFrom<Row> for Application {
             created_at: row.created_at,
             decided_at: row.decided_at,
             decided_by: row.decided_by,
+            decided_by_name: row.decided_by_name,
             rejection_reason: row.rejection_reason,
         })
     }
@@ -105,6 +110,7 @@ impl VerificationService {
         };
         let mut app = Application::try_from(row)?;
         app.decided_by = None;
+        app.decided_by_name = None;
         Ok(Some(app))
     }
 
@@ -209,18 +215,15 @@ impl VerificationService {
     }
 }
 
-/// "the application is already approved (decided by <admin id> at <RFC 3339 time>)".
+/// "the application is already approved (decided by <admin username> at <RFC 3339 time>)".
 fn already_decided(app: &Application) -> String {
     let status = app.status.as_str();
-    match (app.decided_by, app.decided_at) {
-        (Some(by), Some(at)) => {
+    match (&app.decided_by_name, app.decided_at) {
+        (Some(name), Some(at)) => {
             let at = at
                 .format(&time::format_description::well_known::Rfc3339)
                 .unwrap_or_default();
-            format!(
-                "the application is already {status} (decided by {} at {at})",
-                by.0
-            )
+            format!("the application is already {status} (decided by {name} at {at})")
         }
         _ => format!("the application is already {status}"),
     }
