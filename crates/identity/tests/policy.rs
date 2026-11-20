@@ -1,0 +1,170 @@
+//! `AccessPolicy`, first version (identity auth spec §11.2): every signature exists; suspension
+//! is real; blocks, privacy levels and the film-twins opt-out arrive with authz-policy.
+
+mod common;
+
+use std::collections::HashSet;
+
+use common::*;
+use identity::{
+    IdentityService, Scope,
+    testing::{log_in, register_and_verify, test_service},
+};
+use kernel::{Actor, AppError, Role, UserId};
+use sqlx::PgPool;
+
+struct World {
+    svc: IdentityService,
+    ada: Actor,
+    baran: Actor,
+    moderator: Actor,
+}
+
+async fn world(db: &PgPool) -> World {
+    let (svc, mailer) = test_service(db.clone());
+    for (email, name) in [
+        ("ada@solaris.test", "ada"),
+        ("baran@solaris.test", "baran"),
+        ("mod@solaris.test", "moddy"),
+    ] {
+        register_and_verify(&svc, &mailer, email, name, PASSWORD).await;
+    }
+    sqlx::query("UPDATE identity.users SET role = 'moderator' WHERE username = 'moddy'")
+        .execute(db)
+        .await
+        .unwrap();
+    World {
+        ada: log_in(&svc, "ada@solaris.test", PASSWORD).await,
+        baran: log_in(&svc, "baran@solaris.test", PASSWORD).await,
+        moderator: log_in(&svc, "mod@solaris.test", PASSWORD).await,
+        svc,
+    }
+}
+
+#[test]
+fn there_are_six_privacy_sections() {
+    assert_eq!(Scope::ALL.len(), 6);
+    assert!(Scope::ALL.contains(&Scope::Watchlist));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn anyone_sees_a_normal_users_content(db: PgPool) {
+    let w = world(&db).await;
+    let policy = w.svc.policy();
+    for scope in Scope::ALL {
+        policy
+            .ensure_can_view(Some(&w.baran), w.ada.id, scope)
+            .await
+            .unwrap();
+        policy.ensure_can_view(None, w.ada.id, scope).await.unwrap();
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn suspended_owner_is_hidden_from_users_and_anonymous(db: PgPool) {
+    let w = world(&db).await;
+    suspend(&db, w.ada.id.0).await;
+    let policy = w.svc.policy();
+    for viewer in [Some(&w.baran), None] {
+        let result = policy
+            .ensure_can_view(viewer, w.ada.id, Scope::Reviews)
+            .await;
+        assert!(matches!(result, Err(AppError::NotFound)), "{result:?}");
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn suspended_owner_is_visible_to_moderators(db: PgPool) {
+    let w = world(&db).await;
+    suspend(&db, w.ada.id.0).await;
+    w.svc
+        .policy()
+        .ensure_can_view(Some(&w.moderator), w.ada.id, Scope::Reviews)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn owner_sees_own_content_while_suspended(db: PgPool) {
+    let w = world(&db).await;
+    suspend(&db, w.ada.id.0).await;
+    w.svc
+        .policy()
+        .ensure_can_view(Some(&w.ada), w.ada.id, Scope::Diary)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unknown_owner_is_not_found(db: PgPool) {
+    let w = world(&db).await;
+    let ghost = UserId(uuid::Uuid::now_v7());
+    let result = w
+        .svc
+        .policy()
+        .ensure_can_view(Some(&w.ada), ghost, Scope::Profile)
+        .await;
+    assert!(matches!(result, Err(AppError::NotFound)));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn visible_owners_filters_suspended_owners(db: PgPool) {
+    let w = world(&db).await;
+    suspend(&db, w.baran.id.0).await;
+    let owners = [w.ada.id, w.baran.id, UserId(uuid::Uuid::now_v7())];
+    let policy = w.svc.policy();
+
+    let seen = policy
+        .visible_owners(None, &owners, Scope::Lists)
+        .await
+        .unwrap();
+    assert_eq!(seen, HashSet::from([w.ada.id]));
+    let seen = policy
+        .visible_owners(Some(&w.baran), &owners, Scope::Lists)
+        .await
+        .unwrap();
+    assert_eq!(
+        seen,
+        HashSet::from([w.ada.id, w.baran.id]),
+        "own content stays visible"
+    );
+    let seen = policy
+        .visible_owners(Some(&w.moderator), &owners, Scope::Lists)
+        .await
+        .unwrap();
+    assert_eq!(
+        seen,
+        HashSet::from([w.ada.id, w.baran.id]),
+        "staff see suspended users too"
+    );
+    assert!(
+        policy
+            .visible_owners(None, &[], Scope::Lists)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn is_suspended_is_real(db: PgPool) {
+    let w = world(&db).await;
+    let policy = w.svc.policy();
+    assert!(!policy.is_suspended(w.ada.id).await.unwrap());
+    suspend(&db, w.ada.id.0).await;
+    assert!(policy.is_suspended(w.ada.id).await.unwrap());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn nobody_is_blocked_or_opted_out_yet(db: PgPool) {
+    let w = world(&db).await;
+    let policy = w.svc.policy();
+    assert!(!policy.is_blocked(w.ada.id, w.baran.id).await.unwrap());
+    policy
+        .ensure_not_blocked(w.ada.id, w.baran.id)
+        .await
+        .unwrap();
+    assert!(policy.blocked_with(w.ada.id).await.unwrap().is_empty());
+    assert!(policy.twin_opt_outs().await.unwrap().is_empty());
+    assert_eq!(w.moderator.role, Role::Moderator);
+}

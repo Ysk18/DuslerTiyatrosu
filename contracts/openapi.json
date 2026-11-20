@@ -9,6 +9,445 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/auth/account": {
+      "delete": {
+        "tags": ["auth"],
+        "summary": "Deletes the caller's account and all their data at once; cannot be undone (FR-01.19).",
+        "operationId": "delete_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Deleted; the refresh cookie is cleared"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "409": {
+            "description": "`conflict`: an Admin must be demoted by another Admin first"
+          },
+          "422": {
+            "description": "`validation`: wrong password or username"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Logs in with e-mail and password. The web gets the refresh token as an `HttpOnly` cookie;\nsend `X-Client: mobile` to get it in the body instead.",
+        "operationId": "login",
+        "parameters": [
+          {
+            "name": "x-client",
+            "in": "header",
+            "description": "`mobile` for the app",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Logged in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: e-mail or password is incorrect"
+          },
+          "403": {
+            "description": "`email_not_verified` or `account_suspended`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Ends the current session and clears the cookie. `204` even without a valid token.",
+        "operationId": "logout",
+        "requestBody": {
+          "description": "Mobile only; the web sends no body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Logged out"
+          },
+          "401": {
+            "description": "`unauthorized`: the cookie came with a foreign `Origin`"
+          }
+        }
+      }
+    },
+    "/api/auth/logout-all": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Ends every session of the caller (\"log out of all devices\").",
+        "operationId": "logout_all",
+        "responses": {
+          "204": {
+            "description": "All sessions ended"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "The logged-in user's account (same shape as `TokenResponse.user`).",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "The current user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/password/change": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Changes the password; every other session ends, this one stays.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "401": {
+            "description": "`unauthorized`: wrong current password or no token"
+          },
+          "422": {
+            "description": "`validation`: weak new password"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/refresh": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Rotates the refresh token: the web sends the cookie and no body (with `Origin`), the app\nsends `{refresh_token}`. A reused token ends the session.",
+        "operationId": "refresh",
+        "requestBody": {
+          "description": "Mobile only; the web sends no body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: missing, invalid, expired or reused token"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Creates an unverified account and e-mails a verification link. Answers `202` whether or not\nthe e-mail already has an account.",
+        "operationId": "register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; check the inbox"
+          },
+          "409": {
+            "description": "`conflict`: the username is taken"
+          },
+          "422": {
+            "description": "`validation`: malformed e-mail or username, weak password"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
+    "/api/auth/verify-email": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Verifies the e-mail address with the token from the link.",
+        "operationId": "verify_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Verified; the user can log in"
+          },
+          "422": {
+            "description": "`validation`: invalid, used or expired link"
+          }
+        }
+      }
+    },
+    "/api/auth/verify-email/resend": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Sends a new verification link if the account exists and is not verified. Always `202`.",
+        "operationId": "resend_verification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "422": {
+            "description": "`validation`: malformed e-mail"
+          }
+        }
+      }
+    },
+    "/api/auth/web-handoff": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "A single-use, 60-second code with which the browser opens a web-only page logged in\n(`/stats#code=…`, FR-01.20).",
+        "operationId": "web_handoff",
+        "responses": {
+          "200": {
+            "description": "Code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebHandoff"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/web-handoff/redeem": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "The web page exchanges a hand-off code for its own session (refresh cookie). Requires\n`Origin` to be this site.",
+        "operationId": "redeem_web_handoff",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemHandoffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Logged in on the web",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: unknown, used or expired code, or foreign `Origin`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
+    "/api/auth/ws-ticket": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "A single-use, 30-second ticket for `GET /ws?ticket=…` (the access token never goes into a\nURL).",
+        "operationId": "ws_ticket",
+        "responses": {
+          "200": {
+            "description": "Ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WsTicket"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "tags": ["system"],
@@ -37,10 +476,109 @@
           }
         }
       }
+    },
+    "/api/users/me/username": {
+      "patch": {
+        "tags": ["users"],
+        "summary": "Changes the public username; the old one is free at once.",
+        "operationId": "change_username",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeUsernameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "409": {
+            "description": "`conflict`: the username is taken"
+          },
+          "422": {
+            "description": "`validation`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
+      "ChangePasswordRequest": {
+        "type": "object",
+        "required": ["current_password", "new_password"],
+        "properties": {
+          "current_password": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": "string"
+          }
+        }
+      },
+      "ChangeUsernameRequest": {
+        "type": "object",
+        "required": ["username"],
+        "properties": {
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "ContentKind": {
+        "type": "string",
+        "description": "A kind of content that moderation can screen, queue and remove.",
+        "enum": ["user", "review", "list", "message", "room", "movie_night", "film_event"]
+      },
+      "ContentRef": {
+        "type": "object",
+        "description": "One piece of content. `id` is the owning area's own id (a `UserId` for `User`).",
+        "required": ["kind", "id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ContentKind"
+          }
+        }
+      },
+      "DeleteAccountRequest": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": ["string", "null"],
+            "description": "The current password (accounts with a password)."
+          },
+          "username": {
+            "type": ["string", "null"],
+            "description": "The username, for accounts without a password (Google-only)."
+          }
+        }
+      },
       "HealthResponse": {
         "type": "object",
         "required": ["status", "database"],
@@ -56,6 +594,207 @@
       "HealthStatus": {
         "type": "string",
         "enum": ["ok", "unavailable"]
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": ["email", "password"],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "description": "The logged-in user's own account (spec §9.1).",
+        "required": [
+          "id",
+          "email",
+          "username",
+          "role",
+          "has_password",
+          "google_linked",
+          "passkey_count",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "email": {
+            "type": "string"
+          },
+          "google_linked": {
+            "type": "boolean",
+            "description": "Always `false` until auth-google."
+          },
+          "has_password": {
+            "type": "boolean",
+            "description": "`false` for Google-only accounts."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "passkey_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Always `0` until auth-passkey."
+          },
+          "role": {
+            "$ref": "#/components/schemas/UserRole"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "NewReport": {
+        "type": "object",
+        "description": "A report of a user or a content item.",
+        "required": ["target", "reason"],
+        "properties": {
+          "comment": {
+            "type": ["string", "null"],
+            "description": "Optional, at most 500 characters."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ContentRef"
+          }
+        }
+      },
+      "RedeemHandoffRequest": {
+        "type": "object",
+        "required": ["code"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code from the page's fragment (`#code=…`)."
+          }
+        }
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "description": "Body of `refresh` and `logout` for the mobile app.",
+        "required": ["refresh_token"],
+        "properties": {
+          "refresh_token": {
+            "type": "string"
+          }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "required": ["email", "username", "password"],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "ReportReason": {
+        "type": "string",
+        "description": "Why a user reports something.",
+        "enum": ["spam", "harassment", "hate_speech", "sexual_content", "spoiler", "other"]
+      },
+      "ResendRequest": {
+        "type": "object",
+        "required": ["email"],
+        "properties": {
+          "email": {
+            "type": "string"
+          }
+        }
+      },
+      "TokenResponse": {
+        "type": "object",
+        "description": "A login or refresh answer (spec §9.1).",
+        "required": ["access_token", "token_type", "expires_in", "user"],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until the access token expires (900)."
+          },
+          "refresh_token": {
+            "type": ["string", "null"],
+            "description": "Only for `X-Client: mobile`; the web gets an `HttpOnly` cookie instead."
+          },
+          "token_type": {
+            "type": "string",
+            "description": "Always `Bearer`."
+          },
+          "user": {
+            "$ref": "#/components/schemas/Me"
+          }
+        }
+      },
+      "UserRole": {
+        "type": "string",
+        "description": "The role as clients see it (`Me.role`).",
+        "enum": ["user", "moderator", "admin"]
+      },
+      "VerifyEmailRequest": {
+        "type": "object",
+        "required": ["token"],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token from the link's fragment (`#token=…`)."
+          }
+        }
+      },
+      "WebHandoff": {
+        "type": "object",
+        "description": "`POST /api/auth/web-handoff`: open `/stats#code=…` within 60 seconds.",
+        "required": ["code", "expires_in"],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "WsTicket": {
+        "type": "object",
+        "description": "`POST /api/auth/ws-ticket`: connect with `/ws?ticket=…` within 30 seconds.",
+        "required": ["ticket", "expires_in"],
+        "properties": {
+          "expires_in": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ticket": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Access token from login or refresh (15 minutes)."
       }
     }
   }

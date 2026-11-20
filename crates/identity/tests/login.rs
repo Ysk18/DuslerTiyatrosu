@@ -1,0 +1,224 @@
+//! Login with e-mail and password (identity auth spec §6, §7, §8.2; SEC-10, SEC-30, SEC-61,
+//! SEC-65).
+
+mod common;
+
+use argon2::{Algorithm, Argon2, Params, Version, password_hash::PasswordHasher};
+use common::*;
+use identity::testing::{register_and_verify, test_service};
+use kernel::{AppError, Role};
+use sqlx::PgPool;
+
+async fn verified(db: &PgPool) -> (identity::IdentityService, kernel::UserId) {
+    let (svc, mailer) = test_service(db.clone());
+    let id = register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    (svc, id)
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn login_returns_tokens_for_a_verified_user(db: PgPool) {
+    let (svc, id) = verified(&db).await;
+    let tokens = svc
+        .login(login_input("Ada@Solaris.test", PASSWORD))
+        .await
+        .unwrap();
+
+    assert_eq!(tokens.expires_in, 900);
+    assert_eq!(tokens.refresh_token.len(), 43);
+    assert_eq!(tokens.user.id, id.0);
+    assert_eq!(tokens.user.username, "ada");
+    assert_eq!(tokens.user.role, identity::UserRole::User);
+    assert!(tokens.user.has_password);
+    let sessions: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity.sessions WHERE user_id = $1")
+            .bind(id.0)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(sessions, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn wrong_password_is_unauthorized(db: PgPool) {
+    let (svc, _) = verified(&db).await;
+    let result = svc
+        .login(login_input(
+            "ada@solaris.test",
+            "wrong horse battery staple",
+        ))
+        .await;
+    assert!(
+        matches!(result, Err(AppError::Unauthorized)),
+        "{:?}",
+        result.err()
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unknown_email_is_unauthorized_with_the_same_message(db: PgPool) {
+    let (svc, _) = verified(&db).await;
+    let unknown = svc
+        .login(login_input("nobody@solaris.test", PASSWORD))
+        .await
+        .unwrap_err();
+    let wrong = svc
+        .login(login_input(
+            "ada@solaris.test",
+            "wrong horse battery staple",
+        ))
+        .await
+        .unwrap_err();
+    assert!(matches!(unknown, AppError::Unauthorized));
+    assert_eq!(unknown.to_string(), wrong.to_string());
+    let malformed = svc
+        .login(login_input("not-an-email", PASSWORD))
+        .await
+        .unwrap_err();
+    assert!(matches!(malformed, AppError::Unauthorized));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn google_only_account_cannot_log_in_with_a_password(db: PgPool) {
+    let (svc, id) = verified(&db).await;
+    sqlx::query("UPDATE identity.users SET password_hash = NULL WHERE id = $1")
+        .bind(id.0)
+        .execute(&db)
+        .await
+        .unwrap();
+    let result = svc.login(login_input("ada@solaris.test", PASSWORD)).await;
+    assert!(matches!(result, Err(AppError::Unauthorized)));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unverified_user_gets_email_not_verified(db: PgPool) {
+    let (svc, _) = test_service(db.clone());
+    register(&svc, "ada@solaris.test", "ada").await;
+    let result = svc.login(login_input("ada@solaris.test", PASSWORD)).await;
+    assert!(matches!(result, Err(AppError::EmailNotVerified)));
+    // A wrong password never learns that the account is unverified.
+    let result = svc
+        .login(login_input(
+            "ada@solaris.test",
+            "wrong horse battery staple",
+        ))
+        .await;
+    assert!(matches!(result, Err(AppError::Unauthorized)));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn suspended_user_gets_account_suspended(db: PgPool) {
+    let (svc, id) = verified(&db).await;
+    suspend(&db, id.0).await;
+    let result = svc.login(login_input("ada@solaris.test", PASSWORD)).await;
+    assert!(matches!(result, Err(AppError::AccountSuspended)));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn login_rehashes_outdated_hashes(db: PgPool) {
+    let (svc, id) = verified(&db).await;
+    let weak = Argon2::new(
+        Algorithm::Argon2id,
+        Version::V0x13,
+        Params::new(4096, 3, 1, None).unwrap(),
+    )
+    .hash_password(PASSWORD.as_bytes())
+    .unwrap()
+    .to_string();
+    sqlx::query("UPDATE identity.users SET password_hash = $2 WHERE id = $1")
+        .bind(id.0)
+        .bind(&weak)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    svc.login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+
+    let stored: String =
+        sqlx::query_scalar("SELECT password_hash FROM identity.users WHERE id = $1")
+            .bind(id.0)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert!(
+        stored.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"),
+        "{stored}"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn eleventh_login_in_a_minute_is_rate_limited(db: PgPool) {
+    let (svc, _) = verified(&db).await;
+    for _ in 0..10 {
+        svc.login(login_input("ada@solaris.test", PASSWORD))
+            .await
+            .unwrap();
+    }
+    let result = svc.login(login_input("ada@solaris.test", PASSWORD)).await;
+    assert!(matches!(result, Err(AppError::RateLimited { .. })));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn five_failures_throttle_that_email_only(db: PgPool) {
+    let (svc, mailer) = test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    register_and_verify(&svc, &mailer, "baran@solaris.test", "baran", PASSWORD).await;
+    for n in 0..5u8 {
+        let mut input = login_input("ada@solaris.test", "wrong horse battery staple");
+        input.ip = ip(100 + n);
+        assert!(matches!(
+            svc.login(input).await,
+            Err(AppError::Unauthorized)
+        ));
+    }
+    let mut right = login_input("ada@solaris.test", PASSWORD);
+    right.ip = ip(200);
+    assert!(matches!(
+        svc.login(right).await,
+        Err(AppError::RateLimited { .. })
+    ));
+    let mut other = login_input("baran@solaris.test", PASSWORD);
+    other.ip = ip(100);
+    svc.login(other).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn successful_logins_do_not_consume_the_failure_budget(db: PgPool) {
+    let (svc, _) = verified(&db).await;
+    for n in 0..8u8 {
+        let mut input = login_input("ada@solaris.test", PASSWORD);
+        input.ip = ip(n);
+        svc.login(input).await.unwrap();
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn staff_role_is_in_the_profile(db: PgPool) {
+    let (svc, id) = verified(&db).await;
+    sqlx::query("UPDATE identity.users SET role = 'moderator' WHERE id = $1")
+        .bind(id.0)
+        .execute(&db)
+        .await
+        .unwrap();
+    let tokens = svc
+        .login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+    assert_eq!(tokens.user.role, identity::UserRole::Moderator);
+    assert_eq!(Role::from(tokens.user.role), Role::Moderator);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn malformed_emails_do_not_create_limiter_keys(db: PgPool) {
+    // A huge unparsable "e-mail" must not become a per-e-mail key (memory exhaustion).
+    let (svc, _) = verified(&db).await;
+    let junk = "x".repeat(100_000);
+    let result = svc.login(login_input(&junk, PASSWORD)).await;
+    assert!(matches!(result, Err(AppError::Unauthorized)));
+    assert_eq!(
+        svc.limits()
+            .tracked_keys(identity::Rule::LoginFailuresPerEmail),
+        0
+    );
+}

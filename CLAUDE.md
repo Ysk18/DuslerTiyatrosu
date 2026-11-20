@@ -13,7 +13,7 @@ work in: every app and crate has one.
 
 ```
 apps/web/            React + Vite + TypeScript + Tailwind + Motion
-apps/mobile/         Flutter app (not scaffolded yet, WBS-16.4)
+apps/mobile/         Flutter app (go_router, dio + generated client, tokens theme; see its CLAUDE.md)
 services/api/        the backend program: wires the crates, /api routes, migrations, jobs
 crates/kernel/       shared types: ids, AppError, Actor/Role, DomainEvent, EventBus
 crates/realtime/     WebSocket hub: one connection per client (WBS-16.6)
@@ -50,6 +50,12 @@ Full description: `docs/architecture.md`. Decision: `docs/decisions/0003-modular
   implement it in the higher one and wire it in `services/api/src/state.rs` (example:
   `identity::RelationshipLookup`, implemented by `recommender`).
 
+  When two crates in the **same layer** need each other (ADR 0017), the crate that needs the
+  answer declares the trait (a port), and an adapter in `services/api/src/adapters.rs`
+  implements it with the other crate's service (example: `profile::TextScreen`, implemented by
+  `ModerationTextScreen` over `ModerationService`). Adapters only map types and forward the
+  call.
+
 - **Every area crate has the same layout**: `domain.rs` (pure rules, no IO) · `store.rs` (SQL,
   own schema only) · `service.rs` (use cases, the only public door) · `http.rs` (axum routes +
   `ApiDoc`). Only the service, DTOs, `router` and `ApiDoc` are public.
@@ -69,11 +75,12 @@ Full description: `docs/architecture.md`. Decision: `docs/decisions/0003-modular
   `#[utoipa::path]`; a test calls every such route without a token and expects `401`.
 - **Errors**: handlers return `Result<_, kernel::AppError>`; clients always get
   `{"error": {"code": "...", "message": "..."}}`. Internal details are logged, never returned.
+  Take JSON request bodies with `kernel::JsonBody`, not `axum::Json` (ADR 0022).
 - **Realtime**: one WebSocket per client (`/ws`), frames are `{"type": "...", "data": {...}}`.
   Messages are stored before they are delivered.
 - **API contract**: handlers carry `#[utoipa::path]`, DTOs derive `ToSchema`, each crate lists
-  them in its `ApiDoc`. `yarn api:generate` writes `contracts/openapi.json` and the TypeScript
-  types; CI fails if they are outdated. Never hand-write client DTO types.
+  them in its `ApiDoc`. `yarn api:generate` writes `contracts/openapi.json`, the TypeScript
+  types and the Dart client (`apps/mobile/lib/api/generated`); CI fails if they are outdated. Never hand-write client DTO types.
 
 ## Working in this repo
 
@@ -83,7 +90,9 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | ---------------------------------------------- | ----------------------------------------------------------------------------- |
 | `yarn dev`                                     | API (watchexec hot reload) + web (Vite) behind Caddy on http://localhost:8080 |
 | `yarn db:reset`                                | recreate the local database: migrations + `db/seed/*.sql`                     |
-| `yarn api:generate`                            | regenerate `contracts/openapi.json` and `packages/api-types`                  |
+| `yarn api:generate`                            | regenerate `contracts/openapi.json`, `packages/api-types` and the Dart client |
+| `yarn admin:grant <email>`                     | first Admin on a server database (FR-04.9); no route grants Admin             |
+| `flutter test` / `flutter analyze`             | mobile tests and lints, run in `apps/mobile` (`apps/mobile/CLAUDE.md`)        |
 | `yarn lint` / `yarn typecheck` / `yarn format` | JS/TS checks, Prettier                                                        |
 | `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
 | `cargo test`                                   | Rust tests; `#[sqlx::test]` gives each test a fresh database                  |
@@ -111,8 +120,8 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
   `.github/CODEOWNERS` requests the area owner's review. History: `git log --first-parent develop`
   (one merge per task), `git log --first-parent <task-branch>` (one merge per part).
 - Before saying work is done: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
-  `cargo test`, `yarn lint`, `yarn typecheck`, and `yarn api:generate` if any DTO or route
-  changed. Report failures as they are; do not claim success without running them.
+  `cargo test`, `yarn lint`, `yarn typecheck`, `flutter analyze` and `flutter test` (in
+  `apps/mobile`) if the app changed, and `yarn api:generate` if any DTO or route changed. Report failures as they are; do not claim success without running them.
 - Tests are part of every feature (plan: a feature is done only with its tests): pure rules in
   `domain.rs` unit tests, use cases in `crates/<area>/tests/` with `#[sqlx::test]`, HTTP in
   `services/api/tests/`. Every rule that hides data (block, privacy) needs a test proving it.
@@ -162,6 +171,8 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
 
 ## Known pitfalls
 
+- Never run `dart format` on `apps/mobile/lib/api/generated`: CI compares it with the
+  generator's own output (use the format command in `apps/mobile/CLAUDE.md`).
 - Dev container: files are baked into images where a bind mount would break with _Clone
   Repository in Container Volume_ (see `infra/caddy/Dockerfile.dev`). Do not add host bind
   mounts to `.devcontainer/compose.yaml` services other than `workspace`. The `workspace`
@@ -172,4 +183,7 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
 - `cargo run -p api` runs the server (`default-run`); the contract printer is
   `--bin openapi`.
 - Raw strings containing `"#` need `r##"..."##`.
+- Crates that embed `db/migrations` (`identity`, `services/api`) have a `build.rs` with
+  `rerun-if-changed`; without it a new migration is not picked up until something else changes.
+- Bind `citext` comparisons as `$1::citext`; a plain `text` bind compares case-sensitively.
 - Postgres major version must match Supabase (17). Changing it needs a new volume name.
