@@ -43,6 +43,7 @@ async fn an_application_is_stored_as_pending_and_listed_for_admins(db: PgPool) {
     assert_eq!(app.user, user.id);
     assert_eq!(app.decided_at, None);
     assert_eq!(app.decided_by, None);
+    assert_eq!(app.rejection_reason, None);
 
     assert_eq!(
         status(&service.my_status(&user).await.unwrap()),
@@ -133,13 +134,19 @@ async fn rejection_leaves_the_user_unverified_and_they_may_apply_again(db: PgPoo
     let (user, admin) = (actor(Role::User), actor(Role::Admin));
     let app = service.apply(&user, form()).await.unwrap();
 
-    let rejected = service.reject(&admin, app.id).await.unwrap();
+    let reason = "The link does not mention the club.";
+    let rejected = service
+        .reject(&admin, app.id, Some(&format!("  {reason} ")))
+        .await
+        .unwrap();
     assert_eq!(rejected.status, VerificationStatus::Rejected);
+    assert_eq!(rejected.rejection_reason.as_deref(), Some(reason));
     assert!(!verified(&service, user.id).await);
-    assert_eq!(
-        status(&service.my_status(&user).await.unwrap()),
-        Some(VerificationStatus::Rejected)
-    );
+
+    // The applicant sees the reason.
+    let mine = service.my_status(&user).await.unwrap().unwrap();
+    assert_eq!(mine.status, VerificationStatus::Rejected);
+    assert_eq!(mine.rejection_reason.as_deref(), Some(reason));
 
     let again = service.apply(&user, form()).await.unwrap();
     assert_eq!(
@@ -147,6 +154,31 @@ async fn rejection_leaves_the_user_unverified_and_they_may_apply_again(db: PgPoo
         Some(VerificationStatus::Pending)
     );
     assert_ne!(again.id, app.id);
+    assert_eq!(
+        again.rejection_reason, None,
+        "a new application starts without a reason"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_rejection_needs_no_reason_and_a_too_long_one_changes_nothing(db: PgPool) {
+    let service = VerificationService::new(db);
+    let (user, admin) = (actor(Role::User), actor(Role::Admin));
+    let app = service.apply(&user, form()).await.unwrap();
+
+    let too_long = "a".repeat(501);
+    assert!(matches!(
+        service.reject(&admin, app.id, Some(&too_long)).await,
+        Err(AppError::Validation(_))
+    ));
+    assert_eq!(
+        status(&service.my_status(&user).await.unwrap()),
+        Some(VerificationStatus::Pending)
+    );
+
+    let rejected = service.reject(&admin, app.id, Some("   ")).await.unwrap();
+    assert_eq!(rejected.status, VerificationStatus::Rejected);
+    assert_eq!(rejected.rejection_reason, None);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -185,7 +217,7 @@ async fn only_admins_decide_list_and_revoke(db: PgPool) {
             Err(AppError::Forbidden)
         ));
         assert!(matches!(
-            service.reject(&other, app.id).await,
+            service.reject(&other, app.id, None).await,
             Err(AppError::Forbidden)
         ));
         assert!(matches!(
@@ -225,7 +257,7 @@ async fn an_admin_cannot_decide_on_their_own_application(db: PgPool) {
         Err(AppError::Forbidden)
     ));
     assert!(matches!(
-        service.reject(&admin, app.id).await,
+        service.reject(&admin, app.id, None).await,
         Err(AppError::Forbidden)
     ));
     assert!(!verified(&service, admin.id).await);
@@ -242,7 +274,7 @@ async fn a_second_decision_changes_nothing(db: PgPool) {
     let app = service.apply(&user, form()).await.unwrap();
     service.approve(&first, app.id).await.unwrap();
 
-    match service.reject(&second, app.id).await {
+    match service.reject(&second, app.id, None).await {
         // Names the first admin, as the admin screen shows (W-ADMIN-08).
         Err(AppError::Conflict(message)) => {
             assert!(message.contains("approved"), "{message}");

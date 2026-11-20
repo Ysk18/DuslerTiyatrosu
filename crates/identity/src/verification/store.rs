@@ -9,7 +9,7 @@ use super::domain::ValidForm;
 
 /// Columns of one row, in the order [`Row`] reads them.
 const COLUMNS: &str = "id, user_id, account_type, description, link, status, created_at, \
-                       decided_at, decided_by, revoked_at IS NOT NULL AS revoked";
+                       decided_at, decided_by, rejection_reason, revoked_at IS NOT NULL AS revoked";
 
 /// One stored application.
 #[derive(Debug, Clone)]
@@ -23,6 +23,7 @@ pub(crate) struct Row {
     pub(crate) created_at: OffsetDateTime,
     pub(crate) decided_at: Option<OffsetDateTime>,
     pub(crate) decided_by: Option<UserId>,
+    pub(crate) rejection_reason: Option<String>,
     pub(crate) revoked: bool,
 }
 
@@ -39,6 +40,7 @@ impl FromRow<'_, PgRow> for Row {
             created_at: row.try_get("created_at")?,
             decided_at: row.try_get("decided_at")?,
             decided_by: row.try_get("decided_by")?,
+            rejection_reason: row.try_get("rejection_reason")?,
             revoked: row.try_get("revoked")?,
         })
     }
@@ -92,22 +94,25 @@ pub(crate) async fn pending(db: &PgPool, offset: i64, limit: i64) -> sqlx::Resul
     .await
 }
 
-/// Records `admin`'s decision (`approved` or `rejected`) if the application is still pending
-/// (V9). `None` when it was not pending any more: another admin decided first.
+/// Records `admin`'s decision (`approved` or `rejected`, with the optional reason of a
+/// rejection) if the application is still pending (V9). `None` when it was not pending any
+/// more: another admin decided first.
 pub(crate) async fn decide(
     db: &PgPool,
     id: Uuid,
     status: &'static str,
+    reason: Option<&str>,
     admin: UserId,
 ) -> sqlx::Result<Option<Row>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE identity.verification_requests
-         SET status = $2, decided_at = now(), decided_by = $3
+         SET status = $2, decided_at = now(), decided_by = $3, rejection_reason = $4
          WHERE id = $1 AND status = 'pending' RETURNING {COLUMNS}"
     )))
     .bind(id)
     .bind(status)
     .bind(admin)
+    .bind(reason)
     .fetch_optional(db)
     .await
 }

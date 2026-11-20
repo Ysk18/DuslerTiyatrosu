@@ -11,6 +11,9 @@ pub(crate) const DESCRIPTION_CHARS: std::ops::RangeInclusive<usize> = 20..=1000;
 /// Longest supporting link, in characters (V8). Provisional.
 pub(crate) const LINK_MAX_CHARS: usize = 500;
 
+/// Longest rejection reason, in characters after trimming. Provisional.
+pub(crate) const REASON_MAX_CHARS: usize = 500;
+
 /// What kind of account applies for the blue tick (FR-03.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -128,6 +131,25 @@ pub(crate) fn validate(form: &ApplicationForm) -> Result<ValidForm, AppError> {
     })
 }
 
+/// Checks the admin's optional rejection reason: trimmed, empty means none, at most
+/// [`REASON_MAX_CHARS`] characters, line breaks allowed but no other control characters.
+pub(crate) fn validate_reason(reason: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(reason) = reason.map(str::trim).filter(|r| !r.is_empty()) else {
+        return Ok(None);
+    };
+    if reason.chars().count() > REASON_MAX_CHARS {
+        return Err(AppError::Validation(format!(
+            "reason must be at most {REASON_MAX_CHARS} characters"
+        )));
+    }
+    if reason.chars().any(|c| c.is_control() && c != '\n') {
+        return Err(AppError::Validation(
+            "reason must not contain control characters".into(),
+        ));
+    }
+    Ok(Some(reason.to_owned()))
+}
+
 /// An absolute `http`/`https` link with a host name and nothing a browser could misread: no
 /// spaces or control characters, and no user part (`https://real.org@evil.example` shows one
 /// site and opens another). The server never fetches it; it is shown to admins only as a link.
@@ -172,6 +194,20 @@ mod tests {
     }
 
     const ENOUGH: &str = "Kadraj Film Club, weekly screenings since 2019.";
+
+    #[test]
+    fn a_rejection_reason_is_optional_trimmed_and_limited() {
+        assert_eq!(validate_reason(None).unwrap(), None);
+        assert_eq!(validate_reason(Some("   ")).unwrap(), None);
+        assert_eq!(
+            validate_reason(Some(" The link does not mention the club.\n")).unwrap(),
+            Some("The link does not mention the club.".into())
+        );
+        assert!(validate_reason(Some(&"ç".repeat(REASON_MAX_CHARS))).is_ok());
+        assert!(validate_reason(Some(&"ç".repeat(REASON_MAX_CHARS + 1))).is_err());
+        assert!(validate_reason(Some("Line one.\nLine two.")).is_ok());
+        assert!(validate_reason(Some("Bell\u{7}")).is_err());
+    }
 
     #[test]
     fn a_valid_form_is_trimmed() {
