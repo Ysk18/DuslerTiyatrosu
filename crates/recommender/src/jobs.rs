@@ -124,7 +124,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use async_trait::async_trait;
-    use kernel::{Actor, EventBus, FilmId, Role};
+    use kernel::{Actor, EventBus, FilmId, Role, SessionId};
     use sqlx::PgPool;
     use tokio::sync::Notify;
     use uuid::Uuid;
@@ -144,6 +144,7 @@ mod tests {
         Actor {
             id: user(n),
             role: Role::User,
+            session: SessionId(Uuid::now_v7()),
         }
     }
 

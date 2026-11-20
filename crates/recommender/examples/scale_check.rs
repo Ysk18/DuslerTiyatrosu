@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use kernel::{Actor, AppError, DomainEvent, EventBus, Role};
+use kernel::{Actor, AppError, DomainEvent, EventBus, Role, SessionId};
 use kernel::{FilmId, UserId};
 use nalgebra::DMatrix;
 use recommender::Ratings;
@@ -570,6 +570,7 @@ async fn section_d_in(db: &sqlx::PgPool) -> Result<(), Box<dyn std::error::Error
         let actor = Actor {
             id: user((q * 7919) % users),
             role: Role::User,
+            session: SessionId(Uuid::now_v7()),
         };
         let started = Instant::now();
         std::hint::black_box(service.twins(&actor).await?);
@@ -604,6 +605,7 @@ async fn section_d_in(db: &sqlx::PgPool) -> Result<(), Box<dyn std::error::Error
     let actor = Actor {
         id: user(1),
         role: Role::User,
+        session: SessionId(Uuid::now_v7()),
     };
     let started = Instant::now();
     restarted.twins(&actor).await?;
