@@ -17,13 +17,16 @@ CREATE TABLE identity.verification_requests (
     -- The admin's decision (approve or reject).
     decided_at   timestamptz,
     decided_by   uuid,
+    -- Optional note of the admin on a rejection, shown to the applicant (FR-03.2).
+    rejection_reason text CHECK (char_length(rejection_reason) BETWEEN 1 AND 500),
     -- An admin removed the blue tick of an approved application (FR-03.5).
     revoked_at   timestamptz,
     revoked_by   uuid,
     CHECK ((status = 'pending') = (decided_at IS NULL)),
     CHECK ((decided_at IS NULL) = (decided_by IS NULL)),
     CHECK ((revoked_at IS NULL) = (revoked_by IS NULL)),
-    CHECK (revoked_at IS NULL OR status = 'approved')
+    CHECK (revoked_at IS NULL OR status = 'approved'),
+    CHECK (rejection_reason IS NULL OR status = 'rejected')
 );
 
 -- At most one pending application per user (V2) and one approved application that is not

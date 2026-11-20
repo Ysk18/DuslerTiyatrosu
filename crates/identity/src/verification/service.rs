@@ -42,6 +42,8 @@ pub struct Application {
     /// so an applicant does not learn which admin decided.
     #[schema(value_type = Option<uuid::Uuid>)]
     pub decided_by: Option<UserId>,
+    /// The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7).
+    pub rejection_reason: Option<String>,
 }
 
 impl TryFrom<Row> for Application {
@@ -59,6 +61,7 @@ impl TryFrom<Row> for Application {
             created_at: row.created_at,
             decided_at: row.decided_at,
             decided_by: row.decided_by,
+            rejection_reason: row.rejection_reason,
         })
     }
 }
@@ -131,13 +134,20 @@ impl VerificationService {
 
     /// Approves a pending application: the applicant becomes verified (FR-03.3).
     pub async fn approve(&self, actor: &Actor, id: ApplicationId) -> Result<Application, AppError> {
-        self.decide(actor, id, "approved").await
+        self.decide(actor, id, "approved", None).await
     }
 
     /// Rejects a pending application: the applicant stays unverified and may apply again
-    /// (FR-03.3, V3).
-    pub async fn reject(&self, actor: &Actor, id: ApplicationId) -> Result<Application, AppError> {
-        self.decide(actor, id, "rejected").await
+    /// (FR-03.3, V3). `reason` is an optional note the applicant sees (V7); `422` when it is
+    /// longer than 500 characters.
+    pub async fn reject(
+        &self,
+        actor: &Actor,
+        id: ApplicationId,
+        reason: Option<&str>,
+    ) -> Result<Application, AppError> {
+        let reason = domain::validate_reason(reason)?;
+        self.decide(actor, id, "rejected", reason.as_deref()).await
     }
 
     /// Removes `user`'s blue tick (FR-03.5, UC-03.2). Admins only; `404` when `user` is not
@@ -169,6 +179,7 @@ impl VerificationService {
         actor: &Actor,
         id: ApplicationId,
         status: &'static str,
+        reason: Option<&str>,
     ) -> Result<Application, AppError> {
         actor.require(Role::Admin)?;
         let current = store::get(&self.db, id.0)
@@ -178,7 +189,7 @@ impl VerificationService {
             // Nobody gives themselves the blue tick (V5).
             return Err(AppError::Forbidden);
         }
-        match store::decide(&self.db, id.0, status, actor.id).await {
+        match store::decide(&self.db, id.0, status, reason, actor.id).await {
             Ok(Some(row)) => row.try_into(),
             // Not pending any more: another admin decided first (UC-04.3 E1). The message names
             // the deciding admin and the time, as the admin screen shows them (W-ADMIN-08).

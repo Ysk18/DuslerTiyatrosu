@@ -26,18 +26,18 @@ Identity's auth-core (WBS-1.1) is not on `develop` yet. Everything below that ne
 
 ## 2. Decisions at a glance
 
-| #   | Decision                                                                                                                                                                                                               | Status      |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| V1  | "Verified" is not a column of `identity.users`: a user is verified when they have an approved application that is not revoked. T-03 owns its table only, and auth-core's `users` table stays untouched.                | Decided     |
-| V2  | One application at a time: a user with a pending application cannot apply again (UC-03.1 A2, `409`).                                                                                                                   | Decided     |
-| V3  | After a rejection the user may apply again at once (UC-03.1).                                                                                                                                                          | Decided     |
-| V4  | After a revocation the user may apply again, as after a rejection.                                                                                                                                                     | Decided     |
-| V5  | An admin cannot decide on their own application (`403`). Separation of duties: one admin cannot give themselves the blue tick.                                                                                         | Decided     |
-| V6  | The applicant sees `pending`, `approved`, `rejected` (FR-03.2) and also `revoked` after a revocation, so the account settings can say why the tick is gone.                                                            | Decided     |
-| V7  | No rejection reason in T-03: the FRs do not have one (question 23 of PR #56 is open).                                                                                                                                  | Decided     |
-| V8  | Field rules: account type one of `film_club`, `independent_cinema`, `festival`, `critic`; description 20–1000 characters after trimming; link `http` or `https` with a host, at most 500 characters (UC-03.1 E1).      | Provisional |
-| V9  | A decision on an application that is no longer pending changes nothing and answers `409` with the current status (UC-04.3 E1). Two admins deciding at once: the update is conditional on `status = 'pending'`.         | Decided     |
-| V10 | No event: other areas ask `is_verified` on each request (security rules are synchronous, `/CLAUDE.md`), and FR-12.1 lists no verification notification. Rooms already public stay public after a revocation (FR-03.5). | Decided     |
+| #   | Decision                                                                                                                                                                                                                                                                                                                                                                                                                  | Status      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| V1  | "Verified" is not a column of `identity.users`: a user is verified when they have an approved application that is not revoked. T-03 owns its table only, and auth-core's `users` table stays untouched.                                                                                                                                                                                                                   | Decided     |
+| V2  | One application at a time: a user with a pending application cannot apply again (UC-03.1 A2, `409`).                                                                                                                                                                                                                                                                                                                      | Decided     |
+| V3  | After a rejection the user may apply again at once (UC-03.1).                                                                                                                                                                                                                                                                                                                                                             | Decided     |
+| V4  | After a revocation the user may apply again, as after a rejection.                                                                                                                                                                                                                                                                                                                                                        | Decided     |
+| V5  | An admin cannot decide on their own application (`403`). Separation of duties: one admin cannot give themselves the blue tick.                                                                                                                                                                                                                                                                                            | Decided     |
+| V6  | The applicant sees `pending`, `approved`, `rejected` (FR-03.2) and also `revoked` after a revocation, so the account settings can say why the tick is gone.                                                                                                                                                                                                                                                               | Decided     |
+| V7  | A rejection may carry an optional reason from the admin (at most 500 characters, line breaks allowed), shown to the applicant (PR #56, question 23). Approvals and revocations carry none.                                                                                                                                                                                                                                | Provisional |
+| V8  | Field rules: account type one of `film_club`, `independent_cinema`, `festival`, `critic`; description 20–1000 characters after trimming; link `http` or `https` with a host, at most 500 characters (UC-03.1 E1).                                                                                                                                                                                                         | Provisional |
+| V9  | A decision on an application that is no longer pending changes nothing and answers `409` with the current status (UC-04.3 E1). Two admins deciding at once: the update is conditional on `status = 'pending'`.                                                                                                                                                                                                            | Decided     |
+| V10 | The applicant is notified of an approval, a rejection and a revocation (PR #56): identity publishes an event after the commit and `notification` creates the notification. Pending FR-12.1 (@tahacali) and the kernel event; built in a later part. Access still never depends on the event: other areas ask `is_verified` on each request (`/CLAUDE.md`). Rooms already public stay public after a revocation (FR-03.5). | Pending     |
 
 ## 3. Data model (schema `identity`)
 
@@ -56,6 +56,7 @@ CREATE TABLE identity.verification_requests (
     created_at   timestamptz NOT NULL DEFAULT now(),
     decided_at   timestamptz,
     decided_by   uuid,                            -- the admin
+    rejection_reason text,                        -- optional, rejected only, 1–500 characters (V7)
     revoked_at   timestamptz,
     revoked_by   uuid,
     CHECK ((status = 'pending') = (decided_at IS NULL)),
@@ -89,7 +90,7 @@ pub async fn my_status(&self, actor: &Actor) -> Result<Option<Application>, AppE
 pub async fn pending(&self, actor: &Actor, page: Page) -> Result<Vec<Application>, AppError>;
 pub async fn application(&self, actor: &Actor, id: ApplicationId) -> Result<Application, AppError>;
 pub async fn approve(&self, actor: &Actor, id: ApplicationId) -> Result<Application, AppError>;
-pub async fn reject(&self, actor: &Actor, id: ApplicationId) -> Result<Application, AppError>;
+pub async fn reject(&self, actor: &Actor, id: ApplicationId, reason: Option<&str>) -> Result<Application, AppError>;
 pub async fn revoke(&self, actor: &Actor, user: UserId) -> Result<(), AppError>;
 // Other areas (profile, chat, screenings): no actor, the answer is public (the tick is shown)
 pub async fn is_verified(&self, users: &[UserId]) -> Result<HashSet<UserId>, AppError>;
