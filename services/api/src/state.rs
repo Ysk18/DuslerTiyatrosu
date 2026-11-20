@@ -1,7 +1,10 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use catalog::CatalogService;
 use chat::ChatService;
-use identity::{IdentityService, VerificationService};
-use kernel::EventBus;
+use identity::{IdentityService, VerificationService, config::IdentityConfig, mail::Mailer};
+use kernel::{EventBus, UserId};
 use moderation::ModerationService;
 use notification::NotificationService;
 use profile::ProfileService;
@@ -31,18 +34,27 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(db: PgPool) -> Self {
+    /// `main` passes the SMTP mailer; tests pass `identity::mail::MemoryMailer` and
+    /// `identity::testing::test_config()`.
+    pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
+        let events = EventBus::default();
         Self {
-            events: EventBus::default(),
-            identity: IdentityService::new(db.clone()),
+            identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
             verification: VerificationService::new(db.clone()),
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
             moderation: ModerationService::new(db.clone()),
-            recommender: RecommenderService::new(db.clone()),
+            // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
+            // adapter over `profile` replaces this empty source.
+            recommender: RecommenderService::new(
+                db.clone(),
+                events.clone(),
+                Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
+            ),
             notification: NotificationService::new(db.clone()),
             chat: ChatService::new(db.clone()),
             screenings: ScreeningsService::new(db.clone()),
+            events,
             db,
         }
     }

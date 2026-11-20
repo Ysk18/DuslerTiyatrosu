@@ -7,16 +7,35 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Test helpers for this crate's and other crates' tests (identity auth spec §11.6).
+test-util = []
+
 [dependencies]
+argon2.workspace = true
+base64.workspace = true
+jsonwebtoken.workspace = true
+rand.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+uuid.workspace = true
 kernel.workspace = true
 axum.workspace = true
 serde.workspace = true
 sqlx.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
+zxcvbn.workspace = true
 async-trait.workspace = true
-time.workspace = true
-uuid.workspace = true
+ipnet.workspace = true
+lettre.workspace = true
+time = { workspace = true, features = ["macros", "formatting"] }
+tokio.workspace = true
 
 [dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true
+identity = { path = ".", features = ["test-util"] }
+tracing-test = { workspace = true, features = ["no-env-filter"] }
 tokio.workspace = true
+uuid.workspace = true
