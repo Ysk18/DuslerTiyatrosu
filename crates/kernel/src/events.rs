@@ -6,8 +6,9 @@
 //! synchronously through `identity`.
 
 use tokio::sync::broadcast;
+use uuid::Uuid;
 
-use crate::{FilmId, MessageId, MovieNightId, RoomId, UserId};
+use crate::{FilmId, MessageId, MovieNightId, RoomId, SessionId, UserId};
 
 /// Every event one area announces to the others. Add variants as features land.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,6 +19,13 @@ pub enum DomainEvent {
     },
     UserSuspended {
         user: UserId,
+    },
+    /// These sessions of `user` ended (logout, logout everywhere, refresh token reuse, password
+    /// reset or change). The realtime hub closes the sockets opened from them (identity auth
+    /// spec, section 10.4).
+    SessionsRevoked {
+        user: UserId,
+        sessions: Vec<SessionId>,
     },
     RatingLogged {
         user: UserId,
@@ -44,6 +52,14 @@ pub enum DomainEvent {
     },
     ReleaseUpcoming {
         film: FilmId,
+    },
+    /// Moderation removed a piece of content (FR-15.6); the owning area has already hidden it.
+    /// `kind` is the content kind's `snake_case` name (`"review"`, `"movie_night"`, ...).
+    ContentRemoved {
+        author: UserId,
+        kind: &'static str,
+        id: Uuid,
+        reason: String,
     },
 }
 
@@ -87,6 +103,20 @@ mod tests {
         let mut receiver = bus.subscribe();
         let event = DomainEvent::UserSuspended {
             user: UserId(Uuid::nil()),
+        };
+
+        bus.publish(event.clone());
+
+        assert_eq!(receiver.recv().await.unwrap(), event);
+    }
+
+    #[tokio::test]
+    async fn sessions_revoked_is_delivered() {
+        let bus = EventBus::default();
+        let mut receiver = bus.subscribe();
+        let event = DomainEvent::SessionsRevoked {
+            user: UserId(Uuid::nil()),
+            sessions: vec![SessionId(Uuid::now_v7()), SessionId(Uuid::now_v7())],
         };
 
         bus.publish(event.clone());

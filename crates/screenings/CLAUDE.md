@@ -5,7 +5,7 @@ Online Movie Nights (group film suggestions, swipe voting, start countdown, live
 - **Plan:** T-13 Movie Nights, T-14 Film Events
 - **Owner:** @itu-itis23-ciftcia22
 - **Layer:** 5 (see the layer graph in `/CLAUDE.md`)
-- **May depend on:** `kernel`, `identity`, `catalog`, `recommender`, `chat` (already in `Cargo.toml`; do not add crates from the same or a higher layer)
+- **May depend on:** `kernel`, `identity`, `catalog`, `moderation`, `recommender`, `chat` (already in `Cargo.toml`; do not add crates from the same or a higher layer)
 - **Used by:** nobody (top layer)
 
 ## Layout

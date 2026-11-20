@@ -1,18 +1,24 @@
 # `services/api`
 
 The backend program. It contains **wiring, not business logic**: everything an area does lives
-in its crate.
+in its crate. Adapters between crates of the same layer are allowed (ADR 0017): they only map
+types and forward the call, with no rules of their own.
 
 ## Files
 
 - `src/main.rs`: config, connection pool, migrations on startup, server, graceful shutdown.
-- `src/config.rs`: environment variables (`DATABASE_URL`, `API_PORT` = 3000; `TMDB_API_KEY`,
-  secret, read only by the catalog jobs). Planned
-  (auth-core): `JWT_SECRET`, `PUBLIC_BASE_URL`, `SMTP_URL`, `MAIL_FROM`, `TRUSTED_PROXIES`;
-  `GOOGLE_CLIENT_IDS` (auth-google). List and rules: identity auth spec, section 14.
-- `src/state.rs`: `AppState::new(db)` builds every service in dependency order. This is the
+- `src/config.rs`: environment variables, read with `Config::from_vars` (tests pass a map):
+  `DATABASE_URL`, `API_PORT` (= 3000), `JWT_SECRET` (≥ 32 bytes), `PUBLIC_BASE_URL`, `SMTP_URL`,
+  `MAIL_FROM` (bare address), `TRUSTED_PROXIES`, `GOOGLE_CLIENT_IDS` (auth-google);
+  `TMDB_API_KEY`, secret, read only by the catalog jobs. Dev values in
+  `.devcontainer/compose.yaml`. List and rules: identity auth spec, section 14.
+- `src/state.rs`: `AppState::new(db, identity_config, mailer)` builds every service in
+  dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`). This is the
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
+- `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
+  same layer (ADR 0017). Today: `ModerationTextScreen` (`profile::TextScreen` over
+  `ModerationService`). Each adapter has a test in `tests/adapters.rs`.
 - `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
   area crate's `router()` under `/api`; `MIGRATOR` embeds `db/migrations`.
 - `src/jobs.rs`: background tasks, started once from `main.rs` (`jobs::spawn`): forwards
@@ -25,15 +31,24 @@ in its crate.
 - `src/routes/`: system routes only (`/api/health`).
 - `tests/`: HTTP tests with `tower::ServiceExt::oneshot` and `#[sqlx::test(migrator = "api::MIGRATOR")]`.
 
-## Authentication wiring (planned, auth-core; ADR 0013)
+## Authentication wiring (auth-core; ADR 0013)
 
 - `app()` adds `Extension(kernel::ActorResolverHandle(Arc::new(state.identity.clone())))` to the
   `/api` router; handlers then take `actor: Actor` / `Option<Actor>`.
 - `main.rs` serves with `into_make_service_with_connect_info::<SocketAddr>()` so
-  `identity::ClientIp` can see the peer address (ADR 0015).
+  `identity::ClientIp` can see the peer address; `app()` adds `identity::TrustedProxies`
+  (from `TRUSTED_PROXIES`) as an extension (ADR 0015).
+- The request log (`TraceLayer`) records method and **path only**, never the query string
+  (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
+- `main.rs` runs `identity::jobs::cleanup` every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
-- `/ws` lives here: redeem the ticket through `state.identity`, then hand over to `realtime`.
+- `/ws` lives here (wired by the realtime follow-up after #58): redeem the ticket through
+  `state.identity`, hand over to `realtime` (`Hub::connect`), then call
+  `state.identity.ensure_session_active(&actor)` and drop the connection on error (identity
+  auth spec §8.4).
+- `src/bin/grant_admin.rs`: the operator's first-Admin command,
+  `yarn admin:grant <email>` (ADR 0021).
 - Event wiring: `SessionsRevoked` and `UserSuspended` → realtime hub disconnects.
 
 ## Adding things

@@ -62,24 +62,31 @@ installed. Run all `git`, `yarn` and `cargo` commands from this terminal.
 | App entry  | http://localhost:8080 (Caddy reverse proxy: `/` → web, `/api` and `/ws` → API)                           |
 | API docs   | http://localhost:8080/api/docs (Swagger UI), contract in `contracts/openapi.json`                        |
 | PostgreSQL | `postgres:5432` from inside the container (Postgres 17, as on Supabase), user / password / db: `solaris` |
+| Mailpit    | http://localhost:8025: every e-mail the API sends in development (verification links, notices)           |
 
 The database is your own local copy. Nothing you do there affects anyone else.
+
+**Demo accounts** (from `yarn db:reset`, development only): `admin@solaris.test`,
+`moderator@solaris.test`, `ada@solaris.test`, `baran@solaris.test`, `cem@solaris.test`,
+`deniz@solaris.test`, `ece@solaris.test`, `firat@solaris.test`; password `solaris-demo-2026`.
+Registering a new account sends a verification link to Mailpit (http://localhost:8025).
 Connect with `psql "$DATABASE_URL"` or the PostgreSQL extension in VS Code.
 
 ## Commands
 
 Run these in the VS Code terminal (inside the container).
 
-| Command             | What it does                                                           |
-| ------------------- | ---------------------------------------------------------------------- |
-| `yarn dev`          | Start API and web with hot reload, open http://localhost:8080          |
-| `yarn db:reset`     | Recreate your local database: all migrations, then `db/seed/*.sql`     |
-| `yarn db:migrate`   | Apply new migrations only                                              |
-| `yarn logs:db`      | Follow PostgreSQL logs (`logs:proxy` for Caddy)                        |
-| `yarn lint`         | Lint all JS/TS workspaces                                              |
-| `yarn typecheck`    | Type-check all JS/TS workspaces                                        |
-| `yarn api:generate` | Regenerate `contracts/openapi.json` and the TypeScript types from Rust |
-| `cargo test`        | Rust tests (each `#[sqlx::test]` gets its own throwaway database)      |
+| Command                    | What it does                                                              |
+| -------------------------- | ------------------------------------------------------------------------- |
+| `yarn dev`                 | Start API and web with hot reload, open http://localhost:8080             |
+| `yarn db:reset`            | Recreate your local database: all migrations, then `db/seed/*.sql`        |
+| `yarn db:migrate`          | Apply new migrations only                                                 |
+| `yarn logs:db`             | Follow PostgreSQL logs (`logs:proxy` for Caddy)                           |
+| `yarn lint`                | Lint all JS/TS workspaces                                                 |
+| `yarn typecheck`           | Type-check all JS/TS workspaces                                           |
+| `yarn api:generate`        | Regenerate `contracts/openapi.json` and the TypeScript types from Rust    |
+| `yarn admin:grant <email>` | Make a verified account Admin on a server database (first Admin, FR-04.9) |
+| `cargo test`               | Rust tests (each `#[sqlx::test]` gets its own throwaway database)         |
 
 ## Logs
 

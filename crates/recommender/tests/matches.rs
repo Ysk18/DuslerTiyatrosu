@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use identity::RelationshipLookup;
-use kernel::{Actor, AppError, DomainEvent, EventBus, Role, UserId};
+use kernel::{Actor, AppError, DomainEvent, EventBus, Role, SessionId, UserId};
 use recommender::{MatchRequestOutcome, Ratings, RecommenderService, Relation};
 use sqlx::PgPool;
 use tokio::sync::broadcast::Receiver;
@@ -18,6 +18,7 @@ fn actor(id: UserId) -> Actor {
     Actor {
         id,
         role: Role::User,
+        session: SessionId(Uuid::now_v7()),
     }
 }
 
