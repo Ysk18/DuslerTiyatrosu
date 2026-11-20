@@ -552,10 +552,11 @@ mod tests {
     }
 
     #[test]
-    fn a_start_beyond_ninety_days_is_refused() {
+    fn a_start_beyond_180_days_is_refused() {
+        assert_eq!(NIGHT_HORIZON, Duration::days(180));
         let start = NOW + NIGHT_HORIZON + Duration::minutes(1);
         let message = validation(check_night_times(NOW, NOW + Duration::days(1), start));
-        assert!(message.contains("90 days"), "{message}");
+        assert!(message.contains("180 days"), "{message}");
     }
 
     // N6
