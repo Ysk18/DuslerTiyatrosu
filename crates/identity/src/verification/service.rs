@@ -12,9 +12,14 @@ use uuid::Uuid;
 
 use super::domain::{self, AccountType, ApplicationForm, VerificationStatus};
 use super::store::{self, Row};
+use crate::rate_limit::{KeyedLimit, Quota};
 
 /// Pending applications per page of the admin list.
 pub const PENDING_PAGE_SIZE: u32 = 50;
+
+/// Applications one user may send per day, counting refused ones (`409`) but not invalid forms.
+/// Provisional (SEC-VER-03, FR-02.9).
+const APPLY_PER_DAY: u32 = 3;
 
 /// Id of one verification application.
 #[derive(
@@ -75,21 +80,36 @@ impl TryFrom<Row> for Application {
 #[derive(Clone)]
 pub struct VerificationService {
     db: PgPool,
+    apply_limit: KeyedLimit,
 }
 
 impl VerificationService {
     pub fn new(db: PgPool) -> Self {
-        Self { db }
+        Self {
+            db,
+            apply_limit: KeyedLimit::new(
+                "verification_apply_per_user",
+                Quota::per_day(APPLY_PER_DAY),
+            ),
+        }
+    }
+
+    /// Forgets idle rate-limit keys; called by the hourly job.
+    pub fn retain_recent(&self) {
+        self.apply_limit.retain_recent();
     }
 
     /// Sends a verification application (FR-03.1, UC-03.1). `409` when the actor is already
-    /// verified or has a pending application (V2); `422` for an invalid field (V8).
+    /// verified or has a pending application (V2); `422` for an invalid field (V8); `429` after
+    /// three applications in a day.
     pub async fn apply(
         &self,
         actor: &Actor,
         form: ApplicationForm,
     ) -> Result<Application, AppError> {
         let form = domain::validate(&form)?;
+        // After validation, so a typo does not use up the day's applications.
+        self.apply_limit.check(&actor.id.0.to_string())?;
         if self.is_verified(&[actor.id]).await?.contains(&actor.id) {
             return Err(AppError::Conflict("the account is already verified".into()));
         }
