@@ -155,6 +155,22 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 - Production secrets (Supabase `DATABASE_URL`, storage keys, TMDB key, Google OAuth, e-mail
   provider) live in GitHub Actions secrets and the server environment only.
 - Never log passwords, tokens or full request bodies of auth routes.
+- **Security is its own pass, when writing code and when reviewing a PR.** Besides "does it
+  work", check the change against the OWASP Top 10 and `docs/security.md`:
+  - **Client input is not trusted.** Every id, text, link, number or file from the client is
+    validated on the server. A referenced user, film, room or night must exist and be visible to
+    the actor (`AccessPolicy`); otherwise answer `NotFound`. Example: a match request to a
+    random user id must not be stored or announced.
+  - **Access** (login, role, block, privacy, suspension) is checked in the use case on every
+    call, also in event handlers and jobs that act for a user. A hidden thing is `NotFound`.
+  - **Abuse:** anything a user can create repeatedly (requests, messages, reports, uploads,
+    notifications to others) has a limit or rate limit; lists and queries are bounded or paged.
+  - **Data:** SQL only with bound parameters (`AssertSqlSafe` only on text built from
+    constants); no secrets, tokens or personal data in logs, error messages or events; store only
+    the personal data the feature needs.
+  - **Report what you find**, even when it does not block. A finding that is not fixed in the
+    same PR is recorded where it cannot be lost: an ignored test naming the rule, or a
+    `planned` row in `docs/security.md`.
 
 ## Owners
 
