@@ -9,7 +9,7 @@ use super::domain::ValidForm;
 
 /// Columns of one row, in the order [`Row`] reads them.
 const COLUMNS: &str = "id, user_id, account_type, description, link, status, created_at, \
-                       decided_at, decided_by, rejection_reason, revoked_at IS NOT NULL AS revoked";
+                       decided_at, decided_by, decided_by_name, rejection_reason, revoked_at IS NOT NULL AS revoked";
 
 /// One stored application.
 #[derive(Debug, Clone)]
@@ -23,6 +23,8 @@ pub(crate) struct Row {
     pub(crate) created_at: OffsetDateTime,
     pub(crate) decided_at: Option<OffsetDateTime>,
     pub(crate) decided_by: Option<UserId>,
+    /// Username of the deciding admin at decision time; kept after the account is deleted.
+    pub(crate) decided_by_name: Option<String>,
     pub(crate) rejection_reason: Option<String>,
     pub(crate) revoked: bool,
 }
@@ -40,6 +42,7 @@ impl FromRow<'_, PgRow> for Row {
             created_at: row.try_get("created_at")?,
             decided_at: row.try_get("decided_at")?,
             decided_by: row.try_get("decided_by")?,
+            decided_by_name: row.try_get("decided_by_name")?,
             rejection_reason: row.try_get("rejection_reason")?,
             revoked: row.try_get("revoked")?,
         })
@@ -106,7 +109,8 @@ pub(crate) async fn decide(
 ) -> sqlx::Result<Option<Row>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE identity.verification_requests
-         SET status = $2, decided_at = now(), decided_by = $3, rejection_reason = $4
+         SET status = $2, decided_at = now(), decided_by = $3, rejection_reason = $4,
+             decided_by_name = (SELECT username::text FROM identity.users WHERE id = $3)
          WHERE id = $1 AND status = 'pending' RETURNING {COLUMNS}"
     )))
     .bind(id)
@@ -120,7 +124,8 @@ pub(crate) async fn decide(
 /// Revokes the user's approved application; `false` when the user is not verified.
 pub(crate) async fn revoke(db: &PgPool, user: UserId, admin: UserId) -> sqlx::Result<bool> {
     let done = sqlx::query(
-        "UPDATE identity.verification_requests SET revoked_at = now(), revoked_by = $2
+        "UPDATE identity.verification_requests SET revoked_at = now(), revoked_by = $2,
+             revoked_by_name = (SELECT username::text FROM identity.users WHERE id = $2)
          WHERE user_id = $1 AND status = 'approved' AND revoked_at IS NULL",
     )
     .bind(user)

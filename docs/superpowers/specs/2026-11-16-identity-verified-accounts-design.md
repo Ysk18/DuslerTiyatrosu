@@ -48,17 +48,19 @@ field lengths of V8. In short:
 ```sql
 CREATE TABLE identity.verification_requests (
     id           uuid PRIMARY KEY,                -- Uuid::now_v7()
-    user_id      uuid NOT NULL,                   -- FK to identity.users after auth-core
+    user_id      uuid NOT NULL,                   -- identity.users, ON DELETE CASCADE
     account_type text NOT NULL,                   -- film_club, independent_cinema, festival, critic
     description  text NOT NULL,
     link         text NOT NULL,
     status       text NOT NULL DEFAULT 'pending', -- pending, approved, rejected
     created_at   timestamptz NOT NULL DEFAULT now(),
     decided_at   timestamptz,
-    decided_by   uuid,                            -- the admin
+    decided_by   uuid,                            -- the admin; identity.users, ON DELETE SET NULL
+    decided_by_name text,                         -- the admin's username at decision time
     rejection_reason text,                        -- optional, rejected only, 1–500 characters (V7)
     revoked_at   timestamptz,
-    revoked_by   uuid,
+    revoked_by   uuid,                            -- ON DELETE SET NULL
+    revoked_by_name text,
     CHECK ((status = 'pending') = (decided_at IS NULL)),
     CHECK (revoked_at IS NULL OR status = 'approved')
 );
@@ -72,10 +74,16 @@ CREATE INDEX ON identity.verification_requests (created_at) WHERE status = 'pend
 
 The partial unique indexes enforce V1 and V2 in the database, so two requests at the same time
 cannot create two pending applications. Rows are kept after a decision (history for the admin).
+
+Foreign keys follow ADR 0020 (review of #66): deleting an account deletes its applications
+(`CASCADE`); deleting an admin clears `decided_by` / `revoked_by` (`SET NULL`) but keeps the
+`*_by_name` snapshot, so the record still shows who gave or removed a tick ("<name> (deleted)").
+The `CHECK` pairs follow the name, not the key, and both key columns are indexed. The migration
+runs after auth-core's `identity_create_accounts`, because it references `identity.users`.
 The migration needs @eemreyazc's review (`identity` schema) and @akifdundar's (`db/`).
 
 Timestamps need sqlx's `time` feature, which the identity design adds at the root with auth-core
-(spec section 14). This work adds it first; auth-core then finds it there.
+(spec section 14). This work added it first; auth-core uses the same crate.
 
 ## 4. Service (`identity::VerificationService`)
 
