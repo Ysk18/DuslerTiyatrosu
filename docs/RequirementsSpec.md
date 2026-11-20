@@ -190,7 +190,7 @@
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-09.1 | T-09 | D-03 | The system shall periodically compute a similarity score between users from their film ratings. | Must | Unit tests on known rating sets give the expected scores; scores are refreshed after each run of the job |
+| FR-09.1 | T-09 | D-03 | The system shall periodically compute a similarity score between users from their film ratings. | Must | Unit tests on known rating sets give the expected scores; the scores change after new ratings are taken into account |
 | FR-09.2 | T-09 | D-01, D-02, D-03 | The system shall show a user a "Find your film twin" list of the users with the highest similarity scores, together with each score. | Must | The list is ordered by score and matches the computed scores |
 | FR-09.3 | T-09 | D-01, D-02, D-03 | The system shall show, for a suggested user, their shared favorite films and the films the suggested user rated highly that the viewing user has not watched. | Must | With seeded data, the films shown match the two users' ratings and diaries |
 | FR-09.4 | T-09 | D-01, D-02, D-03 | The system shall create a match between two users only after one user sends a match request and the other user approves it. | Must | A match exists after approval; no match exists while the request is pending or after it is declined |
@@ -850,7 +850,6 @@ flowchart LR
     Mail["UT-07 E-mail service"]
     TMDB["UT-08 TMDB API"]
 
-    V -->|is a| U
     Guest --> UC01
     Guest --> UC05
     Guest --> UC06
@@ -883,7 +882,7 @@ flowchart LR
 **Whole-system diagram notes:**
 - Every Project Plan feature task (T-01 to T-15) has its main use case in the diagram; the names are those of Section 3.4. T-07 also shows UC-07.2, because guests can visit public cinemas; T-11 shows UC-11.2, because creating a public room is reserved for verified users; T-15 shows UC-15.2, the moderators' and admins' side of moderation. The other use cases are in Section 3.4, and the feature diagrams in Sections 3.3.2–3.3.16 show their supporting use cases.
 - A guest becomes a registered user through UC-01.1 and can browse films, upcoming releases and public cinemas without an account (FR-02.4).
-- A verified user is a registered user with a blue tick ("is a"). The extra link from the verified user to UC-11.2 stands for creating public chat rooms (FR-03.6).
+- A verified user is a registered user with a blue tick and can do everything a registered user can (Section 3.1). The diagram links the verified user only to the use case it adds, UC-11.2, which stands for creating public chat rooms (FR-03.6); the shared use cases are not drawn twice.
 - Every text a registered user posts goes through UC-15.1; flagged content and reports reach the moderator queue (UC-15.2), which moderators and admins work on.
 - Google Sign-In, the e-mail service and TMDB are external systems. They take part in a use case but never start one.
 
@@ -982,22 +981,20 @@ flowchart LR
     subgraph System["Verified Accounts / system boundary"]
         UC1(["UC-03.1: Apply for a verified account"])
         Status(["View application status"])
-        Review(["Approve or reject an application"])
+        Review(["UC-04.3: Review verification requests (T-04)"])
         UC2(["UC-03.2: Revoke a blue tick"])
         Public(["Open a public chat room (T-11)"])
     end
 
     U --> UC1
     U --> Status
-    Status -.->|«extend»| UC1
     Adm --> Review
-    UC1 -.->|«include»| Review
     Adm --> UC2
     V --> Public
 ```
 
 **Functionality covered:** T-03 / FR-03.1–FR-03.6 / UC-03.1, UC-03.2
-**Diagram notes:** A registered user applies (UC-03.1) and can check the status of the application. Every application is completed by an admin's approval or rejection. After approval the user becomes a verified user, who can open public chat rooms; the room itself belongs to T-11. The admin can later revoke the blue tick (UC-03.2).
+**Diagram notes:** A registered user applies (UC-03.1) and can later check the status of the application (FR-03.2). An admin approves or rejects the application later, in the admin panel (UC-04.3, T-04). This is not an «include» of UC-03.1, because another actor does it at another time. After approval the user becomes a verified user, who can open public chat rooms; the room itself belongs to T-11. The admin can later revoke the blue tick (UC-03.2).
 
 #### 3.3.5 Functionality-Specific Use Case Diagram — T-04 Admin Panel
 
@@ -1417,7 +1414,7 @@ Every feature task of the Project Plan has at least one detailed use case with i
 |---|---|---|---|
 | T-01 | FR-01.1–FR-01.18 | UC-01.1, UC-01.2, UC-01.3, UC-01.4, UC-01.5 | SC-01.1, SC-01.2 |
 | T-02 | FR-02.1–FR-02.11 | UC-02.1, UC-02.2, UC-02.3, UC-02.4 | SC-02.1, SC-02.2 |
-| T-03 | FR-03.1–FR-03.6 | UC-03.1, UC-03.2 | SC-03.1 |
+| T-03 | FR-03.1–FR-03.6 | UC-03.1, UC-03.2, UC-04.3 (the admin's decision) | SC-03.1 |
 | T-04 | FR-04.1–FR-04.8 | UC-04.1, UC-04.2, UC-04.3, UC-04.4 | SC-04.1, SC-04.2 |
 | T-05 | FR-05.1–FR-05.14 | UC-05.1 | SC-05.1 |
 | T-06 | FR-06.1–FR-06.8 | UC-06.1 | SC-06.1 |
@@ -1843,12 +1840,12 @@ The report is in the moderator review queue; the reporter's identity is visible 
 | **Use case ID** | UC-03.1 |
 | **Use case name** | Apply for a verified account |
 | **Goal / Purpose** | A film club, independent cinema, festival or critic gets the blue tick, so that users can recognize the account and it can open public chat rooms |
-| **Actor(s)** | UT-02 — Registered user (primary); UT-05 — Admin (secondary) |
+| **Actor(s)** | UT-02 — Registered user |
 | **Related Project Plan task(s)** | T-03 |
-| **Related functional requirement(s)** | FR-03.1, FR-03.2, FR-03.3, FR-03.4, FR-03.6 |
+| **Related functional requirement(s)** | FR-03.1, FR-03.2 |
 
 **Pre-condition(s):**
-The user is logged in, is not verified and has no pending application.
+The user is logged in and is not verified.
 
 **Main success flow:**
 
@@ -1856,15 +1853,14 @@ The user is logged in, is not verified and has no pending application.
 2. **System:** Shows the form with the account types (film club, independent cinema, festival, critic), a description field and a supporting link field.
 3. **Actor:** Fills in the form and submits it.
 4. **System:** Validates the fields, saves the application as pending and shows the status "pending" in the account settings.
-5. **Admin:** Opens the verification requests in the admin panel and approves the application.
-6. **System:** Marks the user as verified, shows the blue tick on the user's profile and in chat rooms on web and mobile, and changes the status to "approved".
+
+An admin decides on the application later, in the admin panel (UC-04.3). The user sees the decision ("approved" or "rejected") in the account settings (FR-03.2). After an approval the user gets the blue tick (FR-03.4) and can create public chat rooms (FR-03.6); after a rejection the user can apply again.
 
 **Alternative flows:**
 
-- **A1 — The admin rejects the application (branches from step 5):**
-  1. The admin rejects the application.
-  2. The system sets the status to "rejected" and shows it to the user.
-  3. The flow ends without a blue tick. The user can submit a new application later.
+- **A1 — The user's last application was rejected (branches from step 1):**
+  1. The system shows the status "rejected" above the form.
+  2. The flow continues from step 2.
 - **A2 — The user already has a pending application (branches from step 1):**
   1. The system shows the status of the pending application instead of the form.
   2. The flow ends.
@@ -1874,7 +1870,7 @@ The user is logged in, is not verified and has no pending application.
 - **E1 — Invalid input (occurs at step 4):** A required field is empty or the link is not a valid URL. The system marks the field, saves nothing and returns to step 3.
 
 **Post-condition(s):**
-The user has the blue tick on web and mobile and can create public chat rooms.
+The application is stored as pending and appears in the admin panel's verification requests (UC-04.3). The user sees its status in the account settings.
 
 #### UC-03.2 — Revoke a blue tick (T-03 Verified Accounts)
 
