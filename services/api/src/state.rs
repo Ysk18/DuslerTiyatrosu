@@ -1,9 +1,10 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use catalog::CatalogService;
 use chat::ChatService;
 use identity::{IdentityService, config::IdentityConfig, mail::Mailer};
-use kernel::EventBus;
+use kernel::{EventBus, UserId};
 use moderation::ModerationService;
 use notification::NotificationService;
 use profile::ProfileService;
@@ -37,14 +38,20 @@ impl AppState {
         let events = EventBus::default();
         Self {
             identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
-            events,
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
             moderation: ModerationService::new(db.clone()),
-            recommender: RecommenderService::new(db.clone()),
+            // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
+            // adapter over `profile` replaces this empty source.
+            recommender: RecommenderService::new(
+                db.clone(),
+                events.clone(),
+                Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
+            ),
             notification: NotificationService::new(db.clone()),
             chat: ChatService::new(db.clone()),
             screenings: ScreeningsService::new(db.clone()),
+            events,
             db,
         }
     }
