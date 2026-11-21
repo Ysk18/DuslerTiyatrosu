@@ -32,7 +32,7 @@ An unknown film or person id answers `404 not_found` (UC-05.1 E2). Invalid param
 | Parameter              | Meaning                                                                                                                                                                |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `q`                    | Optional text, trimmed, at most 100 characters. Matches the title or the original title, by substring or by trigram similarity (typos), case-insensitively.            |
-| `genre`                | Optional, repeatable TMDB genre id. A film matches when it has **every** selected genre.                                                                               |
+| `genre`                | Optional TMDB genre id; repeat it or comma-separate (`28,878`), at most 10. A film matches when it has **every** selected genre.                                       |
 | `year_from`, `year_to` | Optional release years (primary release date); one of them gives an open range, both equal give a single year.                                                         |
 | `director`, `actor`    | Optional person id. Matches films where the person has a `Director` crew credit / a cast credit. Covers only films whose details are stored (requirements, T-05 note). |
 | `page`                 | 1 to 50, default 1. 20 films per page.                                                                                                                                 |
@@ -62,7 +62,7 @@ FilmPage {
 FilmDetails {
   overview, backdrop_path,
   cast: [CastMember { id, name, character, profile_path }],   // main cast, billing order, at most 15
-  platforms: [Platform { key, name, logo_path, search_url }], // §3; empty → hide "Where to watch"
+  platforms: [Platform { key, name, search_url }],           // §3; empty → hide "Where to watch"
 }
 ```
 
@@ -89,9 +89,14 @@ keeps films people still open.
 ### 2.4 `GET /api/people/{id}`
 
 `Person`: `id`, `name`, `biography`, `profile_path`, `birthday`, `deathday`, `directed` and
-`acted` (film cards, newest release first; `acted` also has `character`). A person is in the
-catalogue only through stored credits, so the filmography lists the films whose details are
-stored (requirements, T-05 note).
+`acted` (film cards, newest release first, at most 300 each; `acted` also has `character`). A
+person is in the catalogue only through stored credits, so the filmography lists the films whose
+details are stored (requirements, T-05 note).
+
+The film credits carry no biography or dates, so the person page fetches them from TMDB
+(`/person/{id}`) the first time it is opened, with the same timeout and per-minute budget as the
+film details, and stores them once (`catalog.people.details_fetched_at`, new migration). Until
+then, or when TMDB fails, they are empty. Only people already in the catalogue are fetched.
 
 ### 2.5 `GET /api/genres`
 
@@ -110,13 +115,14 @@ the platform (FR-05.8, FR-05.9), and the grouping adds screen space without help
 The requirement text follows in the requirements fixes.
 
 - TMDB splits some platforms into several providers (Apple TV+ and Apple TV, Amazon Prime
-  Video and Amazon Video, Netflix with and without ads). `domain.rs` maps TMDB provider ids to
-  the five `key`s (`netflix`, `prime_video`, `disney_plus`, `apple_tv`, `hbo_max`), so each
-  platform appears once. The ids are checked against TMDB's provider list for Turkey when the
-  map is written.
+  Video and Amazon Video, Netflix with and without ads). `domain::Platform::from_provider_name` maps
+  TMDB's provider **names** to the five `key`s (`netflix`, `prime_video`, `disney_plus`,
+  `apple_tv`, `hbo_max`), so each platform appears once. Names are used instead of ids because
+  one platform has several ids and the names are stable. Amazon and Apple "channels" (other
+  services sold through those stores) are left out. The clients show their own icon per `key`.
 - `search_url` is built from a fixed template per platform with the film's title
-  (URL-encoded), for example `https://www.netflix.com/search?q=Inception`. The templates are
-  checked by hand on each platform's website. The mobile app opens the platform's app on the
+  (URL-encoded), for example `https://www.netflix.com/search?q=Inception`. The Disney+ and HBO Max
+  templates are still to be checked by hand on the platforms' websites. The mobile app opens the platform's app on the
   same link where the platform supports it (FR-05.9).
 - `catalog.film_providers` keeps storing every provider (the importer is unchanged), so the
   list can grow without a re-import.
