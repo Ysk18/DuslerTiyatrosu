@@ -36,6 +36,7 @@ async fn main() -> anyhow::Result<()> {
     let mailer = SmtpMailer::new(&config.smtp_url, &config.mail_from)
         .map_err(|error| anyhow::anyhow!("mail settings: {error}"))?;
     let state = AppState::new(db, config.identity, Arc::new(mailer));
+    api::jobs::spawn(&state);
     spawn_hourly_jobs(&state);
 
     // Connect info lets `identity::ClientIp` see the TCP peer (ADR 0015).
