@@ -87,6 +87,14 @@ impl RecommenderService {
         Ok(true)
     }
 
+    /// Runs `compute` on the film side of the model in memory; `None` when there is no model.
+    /// Takes the read lock, so `compute` must not wait on anything.
+    pub(crate) fn with_space<R>(&self, compute: impl FnOnce(&FilmSpace) -> R) -> Option<R> {
+        self.read_engine()
+            .as_ref()
+            .map(|engine| compute(&engine.space))
+    }
+
     /// The twin list of `user` from the index, leaving out users for whom `skip` is true.
     /// Empty when there is no model yet or the user is not listed.
     pub(crate) fn twins_from_index(

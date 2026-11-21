@@ -36,9 +36,9 @@ impl AppState {
     /// `identity::testing::test_config()`.
     pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
         let events = EventBus::default();
+        let catalog = CatalogService::new(db.clone());
         Self {
             identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
-            catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
             moderation: ModerationService::new(db.clone()),
             // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
@@ -47,10 +47,13 @@ impl AppState {
                 db.clone(),
                 events.clone(),
                 Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
-            ),
+            )
+            // Popular films for the fallback of every recommendation list (FR-10.4).
+            .with_popular(Arc::new(catalog.clone())),
             notification: NotificationService::new(db.clone()),
             chat: ChatService::new(db.clone()),
             screenings: ScreeningsService::new(db.clone()),
+            catalog,
             events,
             db,
         }

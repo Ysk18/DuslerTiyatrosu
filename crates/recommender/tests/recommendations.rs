@@ -1,0 +1,229 @@
+//! "For you" and its fallback (FR-10.1, FR-10.4) through the public service.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use kernel::{Actor, AppError, EventBus, FilmId, Role, SessionId, UserId};
+use recommender::recommend;
+use recommender::taste::{FilmSpace, TasteModel};
+use recommender::{
+    FallbackReason, PopularFilms, Ratings, RatingsSource, RecommendationSource, RecommenderService,
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+fn user(n: u128) -> UserId {
+    UserId(Uuid::from_u128(n))
+}
+
+fn actor(id: UserId) -> Actor {
+    Actor {
+        id,
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    }
+}
+
+/// Two taste groups of 8 users over films 1–16: group A (users 0–7) likes films 1–8, group B
+/// films 9–16. Each user leaves out two films, one per group, so each has films left to be
+/// recommended. Film 99 is rated by users 0 and 1 only. User 50 has 9 ratings.
+fn ratings() -> HashMap<UserId, Ratings> {
+    let mut all = HashMap::new();
+    for u in 0..16u128 {
+        let group_a = u < 8;
+        let skip = (u % 8) as i64;
+        let mut mine = Ratings::new();
+        for f in 1..=16i64 {
+            if f == skip + 1 || f == skip + 9 {
+                continue;
+            }
+            let liked = (f <= 8) == group_a;
+            mine.insert(FilmId(f), if liked { 4.5 } else { 1.5 });
+        }
+        if u < 2 {
+            mine.insert(FilmId(99), 5.0);
+        }
+        all.insert(user(u), mine);
+    }
+    all.insert(user(50), (1..=9).map(|f| (FilmId(f), 4.0)).collect());
+    all
+}
+
+/// Popular films: 1–16 and 99, most popular first by id.
+fn popular() -> Vec<FilmId> {
+    (1..=16).chain([99]).map(FilmId).collect()
+}
+
+fn service(db: PgPool, ratings: impl RatingsSource + 'static) -> RecommenderService {
+    RecommenderService::new(db, EventBus::default(), Arc::new(ratings))
+        .with_popular(Arc::new(popular()))
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn for_you_lists_unwatched_films_in_predicted_order(db: PgPool) {
+    let all = ratings();
+    let service = service(db, all.clone());
+    service.recompute_twins().await.unwrap();
+
+    for u in 0..16u128 {
+        let me = user(u);
+        let list = service.for_you(&actor(me)).await.unwrap();
+
+        assert_eq!(list.source, RecommendationSource::Personal);
+        assert_eq!(list.reason, None);
+        let watched: HashSet<FilmId> = all[&me].keys().copied().collect();
+        assert!(list.films.iter().all(|f| !watched.contains(f)), "user {u}");
+        // The same list as the engine computes from the fitted model, in predicted order.
+        let space = FilmSpace::from_saved(&TasteModel::fit(&all).to_saved());
+        assert_eq!(
+            list.films,
+            recommend::for_you(&space, &all[&me], &watched, 20),
+            "user {u}"
+        );
+        // The unwatched film of the user's own group comes first.
+        let own = if u < 8 {
+            (u % 8) as i64 + 1
+        } else {
+            (u % 8) as i64 + 9
+        };
+        assert_eq!(list.films.first(), Some(&FilmId(own)), "user {u}");
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_rated_by_two_users_is_never_recommended(db: PgPool) {
+    let service = service(db, ratings());
+    service.recompute_twins().await.unwrap();
+
+    for u in 2..16u128 {
+        let list = service.for_you(&actor(user(u))).await.unwrap();
+        assert!(!list.films.contains(&FilmId(99)), "user {u}");
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn too_few_ratings_get_popular_films_they_have_not_watched(db: PgPool) {
+    let service = service(db, ratings());
+    service.recompute_twins().await.unwrap();
+
+    let list = service.for_you(&actor(user(50))).await.unwrap();
+
+    assert_eq!(list.source, RecommendationSource::Popular);
+    assert_eq!(list.reason, Some(FallbackReason::TooFewRatings));
+    let expected: Vec<FilmId> = (10..=16).chain([99]).map(FilmId).collect();
+    assert_eq!(list.films, expected);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_new_user_gets_popular_films(db: PgPool) {
+    let service = service(db, ratings());
+    service.recompute_twins().await.unwrap();
+
+    let list = service.for_you(&actor(user(77))).await.unwrap();
+
+    assert_eq!(list.source, RecommendationSource::Popular);
+    assert_eq!(list.reason, Some(FallbackReason::TooFewRatings));
+    assert_eq!(list.films, popular());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn without_a_model_popular_films_are_returned(db: PgPool) {
+    let all = ratings();
+    let watched: HashSet<FilmId> = all[&user(0)].keys().copied().collect();
+    // No job has run: nothing is fitted or stored.
+    let service = service(db, all);
+
+    let list = service.for_you(&actor(user(0))).await.unwrap();
+
+    assert_eq!(list.source, RecommendationSource::Popular);
+    assert_eq!(list.reason, Some(FallbackReason::Unavailable));
+    assert!(!list.films.is_empty());
+    assert!(list.films.iter().all(|f| !watched.contains(f)));
+}
+
+/// A ratings source whose reads fail.
+struct Unavailable;
+
+#[async_trait]
+impl RatingsSource for Unavailable {
+    async fn all_ratings(&self) -> Result<HashMap<UserId, Ratings>, AppError> {
+        Err(AppError::internal("ratings unavailable"))
+    }
+
+    async fn ratings_of(&self, _: &[UserId]) -> Result<HashMap<UserId, Ratings>, AppError> {
+        Err(AppError::internal("ratings unavailable"))
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failed_ratings_read_falls_back_without_an_error(db: PgPool) {
+    let service = service(db, Unavailable);
+
+    let list = service.for_you(&actor(user(0))).await.unwrap();
+
+    assert_eq!(list.source, RecommendationSource::Popular);
+    assert_eq!(list.reason, Some(FallbackReason::Unavailable));
+    assert_eq!(list.films, popular());
+}
+
+/// Popular films that cannot be read.
+struct NoCatalog;
+
+#[async_trait]
+impl PopularFilms for NoCatalog {
+    async fn popular(&self, _: u32) -> Result<Vec<FilmId>, AppError> {
+        Err(AppError::internal("catalog unavailable"))
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failed_popular_list_is_an_error(db: PgPool) {
+    let service = RecommenderService::new(db, EventBus::default(), Arc::new(ratings()))
+        .with_popular(Arc::new(NoCatalog));
+
+    assert!(service.for_you(&actor(user(77))).await.is_err());
+}
+
+/// Ratings plus films logged in the diary without a rating (D10, once profile offers them).
+struct WithDiary {
+    ratings: HashMap<UserId, Ratings>,
+    diary: HashMap<UserId, HashSet<FilmId>>,
+}
+
+#[async_trait]
+impl RatingsSource for WithDiary {
+    async fn all_ratings(&self) -> Result<HashMap<UserId, Ratings>, AppError> {
+        self.ratings.all_ratings().await
+    }
+
+    async fn ratings_of(&self, users: &[UserId]) -> Result<HashMap<UserId, Ratings>, AppError> {
+        self.ratings.ratings_of(users).await
+    }
+
+    async fn watched_films(
+        &self,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, HashSet<FilmId>>, AppError> {
+        Ok(users
+            .iter()
+            .filter_map(|u| Some((*u, self.diary.get(u)?.clone())))
+            .collect())
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn films_in_the_diary_are_not_recommended(db: PgPool) {
+    // User 0 has not rated films 1 and 9 but logged film 1 in the diary.
+    let source = WithDiary {
+        ratings: ratings(),
+        diary: HashMap::from([(user(0), HashSet::from([FilmId(1)]))]),
+    };
+    let service = service(db, source);
+    service.recompute_twins().await.unwrap();
+
+    let list = service.for_you(&actor(user(0))).await.unwrap();
+
+    assert_eq!(list.source, RecommendationSource::Personal);
+    assert_eq!(list.films, vec![FilmId(9)]);
+}
