@@ -13,14 +13,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && mkdir -p /out \
     && cp target/release/api target/release/catalog_import target/release/grant_admin /out/
 
-FROM debian:bookworm-slim
-# CA certificates for TLS to Supabase, TMDB and the SMTP server.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --no-create-home solaris
+# Distroless: only glibc, the CA certificates and a non-root user (uid 65532). No shell, package
+# manager or system tools, so the image carries no OS packages to patch (scanned with Trivy).
+FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /out/ /usr/local/bin/
-USER solaris
 ENV API_PORT=3000 RUST_LOG=info
 EXPOSE 3000
-CMD ["api"]
+CMD ["/usr/local/bin/api"]

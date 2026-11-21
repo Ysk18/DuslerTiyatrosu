@@ -25,7 +25,8 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
 ```
 
 - **`api` image:** the server plus `catalog_import` and `grant_admin`; migrations run at
-  startup. Runs as a non-root user, port 3000, not published on the host.
+  startup. Built on distroless (no shell, package manager or system tools), runs as uid 65532,
+  port 3000, not published on the host.
 - **`web` image:** Caddy with the built web app and `infra/caddy/Caddyfile`. Caddy gets the
   Let's Encrypt certificate for `SITE_ADDRESS`, redirects HTTP to HTTPS, sets security headers,
   overwrites `X-Real-IP` (ADR 0015) and drops `ticket` from logged URLs (SEC-80).
@@ -46,7 +47,8 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
 4. **Deploy key:** make a new SSH key pair only for GitHub Actions
    (`ssh-keygen -t ed25519 -f solaris-deploy -N ''`) and add the public key to
    `~deploy/.ssh/authorized_keys`.
-5. **GitHub** (repository settings; the `staging` environment):
+5. **GitHub** (repository settings; the `staging` environment, with "Deployment branches"
+   limited to `develop`, so no other branch can deploy):
    - variables `STAGING_HOST` (the DNS name) and `STAGING_USER` (`deploy`);
    - secrets `STAGING_SSH_KEY` (the private key) and `STAGING_KNOWN_HOSTS` (the output of
      `ssh-keyscan -t ed25519 <host>`, so the workflow refuses a different server).
@@ -55,7 +57,11 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
 7. **First catalogue:** on the server,
    `docker compose run --rm api catalog_import` (needs `TMDB_ACCESS_TOKEN` in `.env`), and
    `docker compose run --rm api grant_admin <email>` for the first Admin (ADR 0021).
-8. **Before the address is shared:** a per-IP rate limit on the public catalogue routes
+8. **Check the client address:** after logging in once, the API log must show your own IP,
+   not `172.30.0.1`. If it shows the Docker gateway, Docker's userland proxy is in the way (for
+   example on IPv6): set `"userland-proxy": false` in `/etc/docker/daemon.json`, restart Docker,
+   and check again. Otherwise every visitor shares one rate limit (ADR 0015).
+9. **Before the address is shared:** a per-IP rate limit on the public catalogue routes
    (SEC-CAT-03, added with the film API in #76).
 
 ## Choosing the host
@@ -95,6 +101,16 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
 8. **First catalogue:** run `yarn catalog:import` against the staging database once.
 9. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
    the date they were checked.
+
+## Image scan
+
+The image job scans both images with Trivy before it pushes them (SEC-OPS-05): a HIGH or
+CRITICAL vulnerability that has a fix stops the deploy. Ignored findings, each with its reason
+and the date it was checked, are in `.trivyignore`. Findings without a fix are reported in the
+job log only; on 2026-11-22 that was a denial of service in the JWK parsing of Caddy's ACME
+client (go-jose), which only the certificate authority could trigger. The base images
+(`caddy:2-alpine`, `distroless/cc-debian12`) are pulled fresh on every build, so their fixes
+arrive with the next push to `develop`.
 
 ## Dependency audit
 
