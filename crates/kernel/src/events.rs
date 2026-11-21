@@ -31,6 +31,12 @@ pub enum DomainEvent {
         user: UserId,
         film: FilmId,
     },
+    /// `requester` sent `target` a match request that now waits for an answer (FR-09.4); for the
+    /// notification that tells `target`.
+    MatchRequested {
+        requester: UserId,
+        target: UserId,
+    },
     MatchApproved {
         a: UserId,
         b: UserId,

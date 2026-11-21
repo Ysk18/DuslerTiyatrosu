@@ -1,5 +1,6 @@
 pub mod adapters;
 pub mod config;
+pub mod jobs;
 pub mod openapi;
 pub mod routes;
 mod state;
