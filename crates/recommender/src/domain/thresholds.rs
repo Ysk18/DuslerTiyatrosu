@@ -1,4 +1,4 @@
-//! Tuning values of the taste-matching engine (WBS-9.1).
+//! Tuning values of the taste-matching engine (WBS-9.1) and the recommendations (WBS-10.1).
 //!
 //! **Provisional — to be reconsidered later.** These values were accepted for the first version
 //! and will be revisited once real diary data is available. Mention any change to them in the
@@ -75,7 +75,14 @@ pub const NEIGHBOR_SHRINK: f64 = 2.0;
 /// Provisional — to be reconsidered later.
 pub const CONFIDENCE_SHRINK: f64 = 0.0;
 
-// To be evaluated with real data (T-10, not implemented): a film nobody similar has rated gets
-// the user's own mean as its prediction, so unknown niche films can still enter a short "For
-// you" list with a neutral score. Consider a minimum number of raters per film or blending with
-// popularity, together with the cold-start fallback (FR-10.4, risk R-05).
+/// Fewest users who must have rated a film (at the last fit) before it is recommended (T-10,
+/// D2). A film nobody similar has rated gets a prediction close to the user's own mean, so
+/// without this, films almost nobody knows would fill the "For you" list.
+///
+/// Provisional — to be reconsidered later.
+pub const MIN_FILM_RATERS: u32 = 3;
+
+/// Longest "For you" list (FR-10.1).
+///
+/// Provisional — to be reconsidered later.
+pub const FOR_YOU_LEN: usize = 20;

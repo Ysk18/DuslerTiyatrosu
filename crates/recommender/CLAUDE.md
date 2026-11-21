@@ -24,7 +24,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 ## Public API
 
 - The engine (`baseline`, `matrix`, `sparse`, `rsvd`, `similarity`, `taste`, `twin_index`,
-  `favorites`, `evaluation`, `thresholds`): pure, and `#[doc(hidden)]`: public only for this
+  `favorites`, `evaluation`, `recommend`, `thresholds`): pure, and `#[doc(hidden)]`: public only for this
   crate's `examples/` and `tests/`; other crates use the service. `taste::Tuning` carries the tuning values of one
   model; `TasteModel::fold_in` gives a changed or new user's taste vector without a refit;
   `TasteModel::to_saved` gives the stored form (`SavedModel`), and `FilmSpace::from_saved` folds
@@ -35,7 +35,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `examples/scale_check.rs` (time and memory); `examples/surprise_compare.py` runs the Surprise
   library's algorithms on the folds `quality_check` writes (rating prediction on the same folds). Run both before and after an engine change and
   put the numbers in the commit and in `docs/recommender-design-choices.md`.
-- `RecommenderService::new(db, events, ratings: Arc<dyn RatingsSource>)`.
+- `RecommenderService::new(db, events, ratings: Arc<dyn RatingsSource>)`, then
+  `.with_popular(Arc<dyn PopularFilms>)` (`CatalogService` implements it; without it the
+  fallback list is empty).
+- Recommendations (`src/service/recommendations.rs`): `for_you(actor)` → `Recommendations`
+  (`source`: `personal` | `popular`, `reason`: `too_few_ratings` | `unavailable`, `films`).
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
   `decline(actor, requester)`, `withdraw_request(actor, target)`, `relations(actor, users)`
@@ -43,8 +47,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `are_matched(a, b)`.
 - Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `note_events_missed()` (the event
   channel dropped events), `RECOMPUTE_EVERY`.
-- `RatingsSource` has `all_ratings()` (for a refit) and `ratings_of(users)` (for a fold-in; it
-  must not read everyone's ratings).
+- `RatingsSource` has `all_ratings()` (for a refit), `ratings_of(users)` (for a fold-in; it
+  must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10).
 - Implements `identity::RelationshipLookup`; wiring it into identity in `services/api/src/state.rs`
   waits for identity's access policy.
 - Planned: `group_suggestions(&[UserId])` for Movie Night candidates (T-10).
