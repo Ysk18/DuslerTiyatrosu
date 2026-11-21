@@ -1,0 +1,15 @@
+# Build context of infra/docker/*.Dockerfile (the repository root). Keep it small, and never
+# send secrets or local state to the image builder.
+.git
+.env
+.env.*
+!.env.example
+**/node_modules
+**/target
+**/dist
+**/.dart_tool
+apps/mobile/build
+apps/mobile/ios
+apps/mobile/android
+design
+docs
