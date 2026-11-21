@@ -20,13 +20,17 @@
         "esbenp.prettier-vscode",
         "bradlc.vscode-tailwindcss",
         "editorconfig.editorconfig",
-        "ms-ossdata.vscode-pgsql"
+        "ms-ossdata.vscode-pgsql",
+        "Dart-Code.flutter"
       ],
       "settings": {
         "editor.formatOnSave": true,
         "editor.defaultFormatter": "esbenp.prettier-vscode",
         "[rust]": {
           "editor.defaultFormatter": "rust-lang.rust-analyzer"
+        },
+        "[dart]": {
+          "editor.defaultFormatter": "Dart-Code.dart-code"
         },
         "files.eol": "\n"
       }

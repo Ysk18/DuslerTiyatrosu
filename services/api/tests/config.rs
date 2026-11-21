@@ -1,0 +1,82 @@
+//! Configuration from the environment (identity auth spec §14, SEC-40): no defaults for secrets.
+
+use std::collections::HashMap;
+
+use api::config::Config;
+
+fn vars(overrides: &[(&str, Option<&str>)]) -> impl Fn(&str) -> Option<String> {
+    let mut map: HashMap<String, String> = [
+        ("DATABASE_URL", "postgres://localhost/solaris"),
+        ("JWT_SECRET", "0123456789abcdef0123456789abcdef"),
+        ("PUBLIC_BASE_URL", "http://localhost:8080"),
+        ("SMTP_URL", "smtp://mailpit:1025"),
+        ("MAIL_FROM", "no-reply@solaris.test"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .collect();
+    for (key, value) in overrides {
+        match value {
+            Some(value) => map.insert((*key).to_owned(), (*value).to_owned()),
+            None => map.remove(*key),
+        };
+    }
+    move |key| map.get(key).cloned()
+}
+
+fn error(overrides: &[(&str, Option<&str>)]) -> String {
+    match Config::from_vars(vars(overrides)) {
+        Ok(_) => panic!("expected an error for {overrides:?}"),
+        Err(error) => format!("{error:#}"),
+    }
+}
+
+#[test]
+fn complete_environment_is_accepted() {
+    let config = Config::from_vars(vars(&[])).unwrap();
+    assert_eq!(config.port, 3000);
+    assert_eq!(config.mail_from, "no-reply@solaris.test");
+    assert!(config.identity.trusted_proxies.is_empty());
+}
+
+#[test]
+fn missing_jwt_secret_is_an_error() {
+    assert!(error(&[("JWT_SECRET", None)]).contains("JWT_SECRET"));
+}
+
+#[test]
+fn short_jwt_secret_is_an_error() {
+    assert!(
+        error(&[("JWT_SECRET", Some("0123456789abcdef0123456789abcde"))]).contains("JWT_SECRET")
+    );
+}
+
+#[test]
+fn mail_settings_are_required() {
+    assert!(error(&[("SMTP_URL", None)]).contains("SMTP_URL"));
+    assert!(error(&[("MAIL_FROM", None)]).contains("MAIL_FROM"));
+    assert!(error(&[("PUBLIC_BASE_URL", None)]).contains("PUBLIC_BASE_URL"));
+    assert!(error(&[("PUBLIC_BASE_URL", Some("localhost"))]).contains("PUBLIC_BASE_URL"));
+}
+
+#[test]
+fn trusted_proxies_parse_cidrs() {
+    let config = Config::from_vars(vars(&[(
+        "TRUSTED_PROXIES",
+        Some("10.0.0.0/8,172.16.0.0/12"),
+    )]))
+    .unwrap();
+    assert_eq!(config.identity.trusted_proxies.len(), 2);
+    assert!(error(&[("TRUSTED_PROXIES", Some("10.0.0.0/99"))]).contains("TRUSTED_PROXIES"));
+}
+
+#[test]
+fn debug_output_hides_the_secret() {
+    let config = Config::from_vars(vars(&[])).unwrap();
+    let debug = format!("{config:?}");
+    assert!(!debug.contains("0123456789abcdef"), "{debug}");
+    assert!(
+        !debug.contains("mailpit:1025"),
+        "SMTP_URL may hold a password: {debug}"
+    );
+}
