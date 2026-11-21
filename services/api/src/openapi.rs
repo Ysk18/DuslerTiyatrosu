@@ -1,5 +1,8 @@
 use axum::{Json, Router, response::Html, routing::get};
-use utoipa::OpenApi;
+use utoipa::{
+    Modify, OpenApi,
+    openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
+};
 
 use crate::routes::{HealthResponse, HealthStatus};
 
@@ -11,9 +14,30 @@ use crate::routes::{HealthResponse, HealthStatus};
         license(name = "Private course project")
     ),
     paths(crate::routes::health::health),
-    components(schemas(HealthResponse, HealthStatus))
+    components(schemas(HealthResponse, HealthStatus)),
+    modifiers(&BearerScheme)
 )]
 struct SystemDoc;
+
+/// The `bearer` scheme that protected operations reference with `security(("bearer" = []))`:
+/// Swagger UI shows a lock and an "Authorize" button for them.
+struct BearerScheme;
+
+impl Modify for BearerScheme {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "bearer",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .bearer_format("JWT")
+                    .description(Some("Access token from login or refresh (15 minutes)."))
+                    .build(),
+            ),
+        );
+    }
+}
 
 /// The full OpenAPI document: system routes plus every area crate's `ApiDoc`.
 ///

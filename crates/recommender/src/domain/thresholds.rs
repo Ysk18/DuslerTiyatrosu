@@ -1,0 +1,81 @@
+//! Tuning values of the taste-matching engine (WBS-9.1).
+//!
+//! **Provisional — to be reconsidered later.** These values were accepted for the first version
+//! and will be revisited once real diary data is available. Mention any change to them in the
+//! commit message and the pull request.
+
+/// Fewest ratings a user needs to get, and to appear in, a "Find your film twin" list.
+///
+/// Changeable design decision (raised from 5): on synthetic data with 4 taste groups, the twin
+/// lists of users with 5–9 ratings were right for only 65–73% of their entries, and keeping
+/// those users out raised the precision of everyone else's list from 86–90% to 89–92%.
+///
+/// Provisional — to be reconsidered later.
+pub const MIN_RATINGS: usize = 10;
+
+/// Longest "Find your film twin" list returned to a user (FR-09.2).
+///
+/// Provisional — to be reconsidered later.
+pub const TWIN_LIST_LEN: usize = 20;
+
+/// Lowest rating (0.5–5 stars) that counts as "rated highly" (FR-09.3).
+///
+/// Provisional — to be reconsidered later.
+pub const HIGH_RATING: f32 = 4.0;
+
+/// Number of SVD dimensions kept; the engine uses `min(SVD_K, users, films)`.
+///
+/// Provisional — to be reconsidered later.
+pub const SVD_K: usize = 20;
+
+/// Most similar films used to predict a rating (item-based step). 20 gave the lowest MAE in
+/// the Python prototype (Film_Recommender).
+///
+/// Provisional — to be reconsidered later.
+pub const NEIGHBORS_L: usize = 20;
+
+/// Days after which a user may send a new match request to someone who declined their last
+/// one. Until then they keep seeing "request sent" (the decline is not shown to them).
+///
+/// Design decision (replaces "never again"): approved by the product owner on 2026-11-14.
+///
+/// Provisional — to be reconsidered later.
+pub const DECLINED_REQUEST_RETRY_DAYS: i32 = 30;
+
+/// Shortest time between two refits of the taste model (D6). The job refits only when ratings
+/// changed since the last fit; in between, changed users are folded in at once.
+///
+/// Decided by the product owner on 2026-11-14: a film takes longer than an hour to watch, so
+/// hardly any film the model has not seen gets ratings within an hour.
+///
+/// Provisional — to be reconsidered later.
+pub const REFIT_EVERY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Shrinkage of a film's bias: the sum of its ratings' distances from the mean is divided by
+/// `FILM_BIAS_SHRINK + raters`, so a film with few ratings stays close to the mean.
+///
+/// Provisional — to be reconsidered later.
+pub const FILM_BIAS_SHRINK: f64 = 50.0;
+
+/// Shrinkage of a user's bias, as for films: divided by `USER_BIAS_SHRINK + ratings`.
+///
+/// Provisional — to be reconsidered later.
+pub const USER_BIAS_SHRINK: f64 = 10.0;
+
+/// Shrinkage of the item-based correction of a prediction: added to the sum of the neighbor
+/// films' similarities, so a correction that rests on little similarity stays small.
+///
+/// Provisional — to be reconsidered later.
+pub const NEIGHBOR_SHRINK: f64 = 2.0;
+
+/// Confidence weight of a twin score (D4): the cosine is multiplied by `n / (n + CONFIDENCE_SHRINK)`,
+/// `n` being the smaller rating count of the two users, so users with few ratings rank lower.
+/// `0.0` turns it off.
+///
+/// Provisional — to be reconsidered later.
+pub const CONFIDENCE_SHRINK: f64 = 0.0;
+
+// To be evaluated with real data (T-10, not implemented): a film nobody similar has rated gets
+// the user's own mean as its prediction, so unknown niche films can still enter a short "For
+// you" list with a neutral score. Consider a minimum number of raters per film or blending with
+// popularity, together with the cold-start fallback (FR-10.4, risk R-05).

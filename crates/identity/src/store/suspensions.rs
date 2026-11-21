@@ -1,0 +1,41 @@
+//! `identity.suspensions`.
+
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+pub(crate) async fn is_active(
+    conn: &mut PgConnection,
+    user: Uuid,
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM identity.suspensions
+                         WHERE user_id = $1 AND lifted_at IS NULL AND starts_at <= $2
+                           AND (ends_at IS NULL OR ends_at > $2))",
+    )
+    .bind(user)
+    .bind(now)
+    .fetch_one(conn)
+    .await
+}
+
+/// For each of `owners` that exists: whether they are suspended now. Missing users are left out.
+pub(crate) async fn owners_state(
+    conn: &mut PgConnection,
+    owners: &[Uuid],
+    now: OffsetDateTime,
+) -> Result<Vec<(Uuid, bool)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT u.id,
+                EXISTS (SELECT 1 FROM identity.suspensions s
+                         WHERE s.user_id = u.id AND s.lifted_at IS NULL AND s.starts_at <= $2
+                           AND (s.ends_at IS NULL OR s.ends_at > $2)) AS suspended
+           FROM identity.users u
+          WHERE u.id = ANY($1)",
+    )
+    .bind(owners)
+    .bind(now)
+    .fetch_all(conn)
+    .await
+}
