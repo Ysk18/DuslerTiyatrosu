@@ -1,0 +1,46 @@
+# Staging and production entry point (docs/deployment.md). Baked into infra/docker/web.Dockerfile.
+# SITE_ADDRESS is the server's host name, for example staging.example.org: Caddy then gets a
+# Let's Encrypt certificate and redirects HTTP to HTTPS (NFR-06). Set it to ":80" only to try
+# the image locally without TLS.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# X-Real-IP is overwritten with the TCP peer, so a client cannot choose its own address; the
+	# API trusts it only from TRUSTED_PROXIES (ADR 0015). X-Forwarded-For is never read.
+	handle /api/* {
+		reverse_proxy api:3000 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle /ws {
+		reverse_proxy api:3000 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# The React app: unknown paths go to index.html, so client routes survive a reload.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		# The path only: query strings can carry tickets (/ws?ticket=...), SEC-80.
+		format filter {
+			request>uri query {
+				delete ticket
+			}
+		}
+	}
+}
