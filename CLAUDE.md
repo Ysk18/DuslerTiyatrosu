@@ -24,6 +24,7 @@ packages/api-types/  TypeScript types generated from the contract
 db/migrations/       sqlx migrations, the only place the schema changes
 db/seed/             sample data loaded by `yarn db:reset`
 infra/caddy/         reverse proxy (single entry point http://localhost:8080)
+infra/docker/        images for staging/production (api, web); infra/deploy/: the server stack
 .devcontainer/       the development environment every member uses
 docs/                architecture, decisions, specs/plans, dev log, security register
 ```
