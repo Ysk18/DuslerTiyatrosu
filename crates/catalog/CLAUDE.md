@@ -37,14 +37,26 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   names for every known film; runtime and directors only while the film's details are stored
   (`None` / empty otherwise). Unknown ids are left out. It is not a page view: it does not
   touch `last_viewed_at`.
-- Planned: `film(id)`, `person(id)`, `search(query, filters)`.
+- Film API (WBS-5.2, design `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md`):
+  `search_films(query pairs)`, `search_people(text)`, `genres()`, `film_page(id, country)`,
+  `person_page(id)`, behind the public routes `GET /api/films`, `/api/films/{id}`,
+  `/api/people`, `/api/people/{id}`, `/api/genres`. "Where to watch" shows only Netflix, Prime
+  Video, Disney+, Apple TV and HBO Max, one icon each with a search link, no stream / rent /
+  buy groups (`domain::Platform`). The country comes from the client (`?country=`, default
+  `TR`); identity stores each user's country (#75).
+- `CatalogService::with_tmdb(client, OnDemandFetch)` turns on the on-demand fetches;
+  `services/api/src/main.rs` does it when `TMDB_ACCESS_TOKEN` is set.
 
 ## Rules for this area
 
 - `FilmId` and `PersonId` are TMDB ids. `catalog.films(id)` is one of the two allowed foreign-key targets for other areas.
 - The TMDB access token (`TMDB_ACCESS_TOKEN`, TMDB's API Read Access Token) is server-side
   only and sent as a bearer header, never in a URL. Throttle the importer to TMDB's rate limits and record each run.
-- Pages must work from the cache when TMDB is down (reliability NFR): never call TMDB inside a user request.
+- Pages must work from the cache when TMDB is down (NFR-21). The only TMDB calls inside a
+  user request are the on-demand fetches of FR-05.14 (a film's details, a person's biography),
+  for ids already in the catalogue, cut off after `OnDemandFetch::timeout` and limited to
+  `OnDemandFetch::per_minute` for all users together (SEC-CAT-01). When they fail the page
+  shows what is stored, never an error.
 - Posters and images are served from TMDB's CDN, not stored by us (R-01).
 - "Where to watch" defaults to Turkey; hide the section when there is no provider data (R-02).
 
