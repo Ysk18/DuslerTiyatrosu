@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 
 async fn get(db: PgPool, uri: &str) -> (StatusCode, Vec<u8>) {
-    let response = api::app(AppState::new(db))
+    let response = api::app(test_state(db))
         .oneshot(Request::get(uri).body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -47,4 +47,12 @@ fn committed_contract_matches_the_code() {
         committed, current,
         "contracts/openapi.json is outdated: run `yarn api:generate`"
     );
+}
+
+fn test_state(db: sqlx::PgPool) -> AppState {
+    AppState::new(
+        db,
+        identity::testing::test_config(),
+        std::sync::Arc::new(identity::mail::MemoryMailer::default()),
+    )
 }
