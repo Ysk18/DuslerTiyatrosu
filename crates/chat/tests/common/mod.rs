@@ -51,20 +51,30 @@ impl Harness {
     }
 }
 
-pub fn user() -> Actor {
+/// A user with a row in `identity.users`, which chat's user columns reference (ADR 0020).
+pub async fn user(db: &PgPool) -> Actor {
     Actor {
-        id: UserId(Uuid::now_v7()),
+        id: identity::testing::user(db).await,
         role: Role::User,
         session: SessionId(Uuid::now_v7()),
     }
 }
 
-pub fn staff() -> Actor {
+/// A platform moderator. Chat reads the role from the `Actor`, so the row keeps the default role.
+pub async fn staff(db: &PgPool) -> Actor {
     Actor {
-        id: UserId(Uuid::now_v7()),
         role: Role::Moderator,
-        session: SessionId(Uuid::now_v7()),
+        ..user(db).await
     }
+}
+
+/// `n` users, for the member limit.
+pub async fn users(db: &PgPool, n: usize) -> Vec<Actor> {
+    let mut users = Vec::with_capacity(n);
+    for _ in 0..n {
+        users.push(user(db).await);
+    }
+    users
 }
 
 /// A private room of `owner` with `members`, created as the tests of other crates do.

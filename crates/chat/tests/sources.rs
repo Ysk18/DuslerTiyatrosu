@@ -15,7 +15,7 @@ use sqlx::PgPool;
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn members_and_staff_see_a_message_and_strangers_do_not(db: PgPool) {
     let h = harness(&db);
-    let (ada, deniz) = (user(), user());
+    let (ada, deniz) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &ada, &[&deniz]).await;
     let sent = h
         .chat
@@ -24,25 +24,25 @@ async fn members_and_staff_see_a_message_and_strangers_do_not(db: PgPool) {
         .unwrap();
     let source = MessageSource::new(&h.chat);
 
-    for viewer in [&deniz, &staff()] {
+    for viewer in [&deniz, &staff(&db).await] {
         let snapshot = source.snapshot(viewer, sent.id.0).await.unwrap();
         assert_eq!(snapshot.author, ada.id);
         assert_eq!(snapshot.text, "see you Friday");
     }
-    assert_not_found(source.snapshot(&user(), sent.id.0).await);
+    assert_not_found(source.snapshot(&user(&db).await, sent.id.0).await);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_deleted_message_cannot_be_reported(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
     let room = private_room(&h.chat, &ada, &[]).await;
     let sent = h.chat.send(&ada, room, text("gone")).await.unwrap();
     h.chat.delete_message(&ada, room, sent.id).await.unwrap();
 
     assert_not_found(
         MessageSource::new(&h.chat)
-            .snapshot(&staff(), sent.id.0)
+            .snapshot(&staff(&db).await, sent.id.0)
             .await,
     );
 }
@@ -50,7 +50,7 @@ async fn a_deleted_message_cannot_be_reported(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_removed_message_is_gone_for_members_and_kept_for_staff(db: PgPool) {
     let h = harness(&db);
-    let (ada, deniz, moderator) = (user(), user(), staff());
+    let (ada, deniz, moderator) = (user(&db).await, user(&db).await, staff(&db).await);
     let room = private_room(&h.chat, &ada, &[&deniz]).await;
     let sent = h.chat.send(&ada, room, text("spam spam")).await.unwrap();
     let mut phone = h.connect(&deniz);
@@ -69,7 +69,7 @@ async fn a_removed_message_is_gone_for_members_and_kept_for_staff(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn staff_who_are_members_see_removed_messages_marked_in_the_history(db: PgPool) {
     let h = harness(&db);
-    let (ada, moderator) = (user(), staff());
+    let (ada, moderator) = (user(&db).await, staff(&db).await);
     let room = private_room(&h.chat, &ada, &[&moderator]).await;
     let sent = h.chat.send(&ada, room, text("spam spam")).await.unwrap();
 
@@ -84,7 +84,7 @@ async fn staff_who_are_members_see_removed_messages_marked_in_the_history(db: Pg
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_report_reads_the_message_as_the_reporter(db: PgPool) {
     let h = harness(&db);
-    let (ada, deniz) = (user(), user());
+    let (ada, deniz) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &ada, &[&deniz]).await;
     let sent = h.chat.send(&ada, room, text("rude words")).await.unwrap();
     h.moderation
@@ -99,7 +99,7 @@ async fn a_report_reads_the_message_as_the_reporter(db: PgPool) {
     };
 
     h.moderation.report(&deniz, report()).await.unwrap();
-    assert_not_found(h.moderation.report(&user(), report()).await);
+    assert_not_found(h.moderation.report(&user(&db).await, report()).await);
 }
 
 // Rooms
@@ -107,7 +107,7 @@ async fn a_report_reads_the_message_as_the_reporter(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn anyone_sees_a_public_room_and_only_members_a_private_one(db: PgPool) {
     let h = harness(&db);
-    let (owner, member) = (user(), user());
+    let (owner, member) = (user(&db).await, user(&db).await);
     let public = public_room(&h.chat, &owner, &[]).await;
     let private = private_room(&h.chat, &owner, &[&member]).await;
     h.chat
@@ -116,20 +116,20 @@ async fn anyone_sees_a_public_room_and_only_members_a_private_one(db: PgPool) {
         .unwrap();
     let source = RoomSource::new(&h.chat);
 
-    let seen = source.snapshot(&user(), public.0).await.unwrap();
+    let seen = source.snapshot(&user(&db).await, public.0).await.unwrap();
     assert_eq!(seen.author, owner.id);
     assert_eq!(seen.text, "Test room");
 
     let seen = source.snapshot(&member, private.0).await.unwrap();
     assert_eq!(seen.text, "Secret Club\nMembers only");
-    source.snapshot(&staff(), private.0).await.unwrap();
-    assert_not_found(source.snapshot(&user(), private.0).await);
+    source.snapshot(&staff(&db).await, private.0).await.unwrap();
+    assert_not_found(source.snapshot(&user(&db).await, private.0).await);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_conversation_is_not_a_reportable_room(db: PgPool) {
     let h = harness(&db);
-    let (ada, deniz) = (user(), user());
+    let (ada, deniz) = (user(&db).await, user(&db).await);
     let room = testing::conversation(&h.chat, ada.id, deniz.id).await;
 
     assert_not_found(RoomSource::new(&h.chat).snapshot(&ada, room.0).await);
@@ -138,7 +138,7 @@ async fn a_conversation_is_not_a_reportable_room(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_removed_room_is_closed_for_everyone(db: PgPool) {
     let h = harness(&db);
-    let (owner, member) = (user(), user());
+    let (owner, member) = (user(&db).await, user(&db).await);
     let room = public_room(&h.chat, &owner, &[&member]).await;
     let source = RoomSource::new(&h.chat);
 
@@ -147,13 +147,13 @@ async fn a_removed_room_is_closed_for_everyone(db: PgPool) {
 
     assert_not_found(h.chat.room(&member, room).await);
     assert_eq!(h.chat.public_rooms(None, 0).await.unwrap(), vec![]);
-    assert_not_found(source.snapshot(&staff(), room.0).await);
+    assert_not_found(source.snapshot(&staff(&db).await, room.0).await);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_members_and_screenings_learn_once_that_a_room_was_removed(db: PgPool) {
     let mut h = harness(&db);
-    let (owner, member) = (user(), user());
+    let (owner, member) = (user(&db).await, user(&db).await);
     let room = public_room(&h.chat, &owner, &[&member]).await;
     let mut phone = h.connect(&member);
     h.hub.join_room(member.id, room);
