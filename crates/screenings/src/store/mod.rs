@@ -2,6 +2,7 @@
 //! (`scripts/check-schema-boundaries.sh` enforces this in CI).
 
 pub mod events;
+pub mod nights;
 
 /// True when `error` is a violation of the foreign key `constraint`, such as a film that is not
 /// in the catalogue.

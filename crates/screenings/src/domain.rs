@@ -39,7 +39,8 @@ fn invalid(message: impl Into<String>) -> AppError {
 }
 
 /// The stored state of a Movie Night (section 4 of the design).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum NightState {
     Voting,
     AwaitingPick,
@@ -165,8 +166,10 @@ pub fn clean_title(title: Option<&str>) -> Result<Option<String>, AppError> {
     clean_optional(title, TITLE_MAX, "title")
 }
 
-/// Where a candidate came from (C1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Where a candidate came from (C1): the group suggestions or a participant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = CandidateSource)]
 pub enum Source {
     Suggested,
     Added,

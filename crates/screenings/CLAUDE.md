@@ -31,12 +31,18 @@ jobs, routes).
 
 ## Public API
 
-- `ScreeningsService::new(db, identity, chat, moderation)`, `.with_clock(clock)` (tests:
-  `identity::testing::FixedClock`).
+- `ScreeningsService::new(db, identity, chat, moderation, films)`, `.with_clock(clock)`
+  (tests: `identity::testing::FixedClock`). `films: Arc<dyn GroupFilms>` gives the group
+  suggestions: `PopularFilms` (catalog) until recommender has `group_suggestions`; tests use
+  `FakeFilms` from `tests/common`.
+- Movie Nights (`service/nights.rs`): `create_night`, `movie_night`, `room_nights`,
+  `join_night`, `leave_night`, `add_candidate`, `vote`, `change_night_time`, `cancel_night`;
+  DTOs `NewMovieNight`, `NightTimeChange`, `MovieNight`, `Candidate`, `CandidateSource`,
+  `NightState`, `NightCancelReason`, `MyNightPart`.
 - Film Events (`service/events.rs`): `create_event`, `film_event`, `room_events`,
   `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets`; DTOs
   `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
-- Planned: Movie Night use cases, `run_due`, and `MovieNightSource` / `FilmEventSource`
+- Planned: closing the vote and the pick (V3–V6), `run_due`, and `MovieNightSource` / `FilmEventSource`
   (moderation's `ContentSource` for the two kinds).
 
 ## Rules for this area

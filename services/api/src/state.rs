@@ -39,15 +39,18 @@ impl AppState {
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let moderation = ModerationService::new(db.clone());
         let chat = ChatService::new(db.clone());
+        let catalog = CatalogService::new(db.clone());
         Self {
             screenings: ScreeningsService::new(
                 db.clone(),
                 identity.clone(),
                 chat.clone(),
                 moderation.clone(),
+                // Until recommender has group suggestions (NFR-22 fallback, screenings C3).
+                Arc::new(screenings::PopularFilms::new(catalog.clone())),
             ),
             identity,
-            catalog: CatalogService::new(db.clone()),
+            catalog,
             profile: ProfileService::new(db.clone()),
             moderation,
             // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
