@@ -2,22 +2,56 @@
 //! `services/api` registers them with `ModerationService::set_source`.
 
 use async_trait::async_trait;
-use kernel::{Actor, AppError, DomainEvent, Role, RoomId, UserId};
+use kernel::{Actor, AppError, DomainEvent, EventBus, Role, RoomId, UserId};
 use moderation::{ContentSnapshot, ContentSource};
+use realtime::Hub;
 use serde_json::json;
+use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{ChatService, parse_kind};
+use super::{ChatService, ensure_member, parse_kind, push};
 use crate::domain::RoomKind;
 use crate::store;
 
+/// What a source needs from chat. Not a `ChatService`: that holds the `ModerationService`,
+/// which holds the sources, and the cycle would keep the whole state (and its connection pool)
+/// alive after it is dropped.
+#[derive(Clone)]
+struct Parts {
+    db: PgPool,
+    events: EventBus,
+    hub: Hub,
+}
+
+impl Parts {
+    fn of(chat: &ChatService) -> Self {
+        Self {
+            db: chat.db.clone(),
+            events: chat.events.clone(),
+            hub: chat.hub.clone(),
+        }
+    }
+}
+
 /// Room and private messages (`ContentKind::Message`).
 #[derive(Clone)]
-pub struct MessageSource(pub ChatService);
+pub struct MessageSource(Parts);
+
+impl MessageSource {
+    pub fn new(chat: &ChatService) -> Self {
+        Self(Parts::of(chat))
+    }
+}
 
 /// Room names and descriptions (`ContentKind::Room`).
 #[derive(Clone)]
-pub struct RoomSource(pub ChatService);
+pub struct RoomSource(Parts);
+
+impl RoomSource {
+    pub fn new(chat: &ChatService) -> Self {
+        Self(Parts::of(chat))
+    }
+}
 
 #[async_trait]
 impl ContentSource for MessageSource {
@@ -27,7 +61,7 @@ impl ContentSource for MessageSource {
             .await?
             .ok_or(AppError::NotFound)?;
         if viewer.role < Role::Moderator {
-            self.0.ensure_member(viewer.id, RoomId(room)).await?;
+            ensure_member(&self.0.db, viewer.id, RoomId(room)).await?;
         }
         Ok(ContentSnapshot {
             author: UserId(author),
@@ -39,7 +73,8 @@ impl ContentSource for MessageSource {
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         if let Some(room) = store::remove_message(&self.0.db, id).await? {
             let room = RoomId(room);
-            self.0.push(
+            push(
+                &self.0.hub,
                 room,
                 "chat.message_removed",
                 &json!({ "room": room, "id": id }),
@@ -60,7 +95,7 @@ impl ContentSource for RoomSource {
         let open = store::room_is_open(&self.0.db, id).await?;
         let public = parse_kind(&kind)? == RoomKind::Public && open;
         if viewer.role < Role::Moderator && !public {
-            self.0.ensure_member(viewer.id, RoomId(id)).await?;
+            ensure_member(&self.0.db, viewer.id, RoomId(id)).await?;
         }
         let (Some(name), Some(owner)) = (name, owner) else {
             // A direct room has no name and no owner: nothing to report about the room itself.
@@ -81,8 +116,12 @@ impl ContentSource for RoomSource {
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         if store::remove_room(&self.0.db, id).await? {
             let room = RoomId(id);
-            self.0
-                .push(room, "chat.room_closed", &json!({ "room": room }));
+            push(
+                &self.0.hub,
+                room,
+                "chat.room_closed",
+                &json!({ "room": room }),
+            );
             self.0.events.publish(DomainEvent::RoomClosed { room });
         }
         Ok(())

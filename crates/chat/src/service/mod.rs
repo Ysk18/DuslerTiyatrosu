@@ -44,14 +44,7 @@ impl ChatService {
     /// or `user` is not a member: for a non-member a room does not exist (FR-02.5, FR-13.11,
     /// FR-14.7). Checked against the database on every call, never cached (FR-11.5).
     pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
-        let (kind, role) = store::membership(&self.db, user.0, room.0)
-            .await?
-            .ok_or(AppError::NotFound)?;
-        Ok(Membership {
-            room,
-            kind: parse_kind(&kind)?,
-            role: parse_role(&role)?,
-        })
+        ensure_member(&self.db, user, room).await
     }
 
     /// The current members of `room`, longest-standing first. `NotFound` for an unknown or
@@ -104,18 +97,7 @@ impl ChatService {
     /// Sends a frame to every connection subscribed to `room` (design D6). Delivery is best
     /// effort: the data is already stored.
     fn push(&self, room: RoomId, kind: &str, data: &impl Serialize) {
-        match serde_json::to_value(data) {
-            Ok(data) => {
-                self.hub.publish(
-                    Topic::Room(room),
-                    Envelope {
-                        kind: kind.to_owned(),
-                        data,
-                    },
-                );
-            }
-            Err(error) => tracing::error!(%error, kind, "could not serialize a chat frame"),
-        }
+        push(&self.hub, room, kind, data);
     }
 
     /// The stored timeline item `id`.
@@ -163,4 +145,33 @@ pub(crate) fn timeline_item(row: store::ItemRow) -> Result<TimelineItem, AppErro
 /// A stored value outside the CHECK constraints: the schema and the code disagree.
 fn unknown(what: &str, value: &str) -> AppError {
     AppError::internal(format!("unknown {what} {value:?} in the chat schema"))
+}
+
+/// `ChatService::ensure_member`, shared with the moderation sources (which hold no
+/// `ChatService`, see `sources.rs`).
+async fn ensure_member(db: &PgPool, user: UserId, room: RoomId) -> Result<Membership, AppError> {
+    let (kind, role) = store::membership(db, user.0, room.0)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(Membership {
+        room,
+        kind: parse_kind(&kind)?,
+        role: parse_role(&role)?,
+    })
+}
+
+/// `ChatService::push`, shared with the moderation sources.
+fn push(hub: &Hub, room: RoomId, kind: &str, data: &impl Serialize) {
+    match serde_json::to_value(data) {
+        Ok(data) => {
+            hub.publish(
+                Topic::Room(room),
+                Envelope {
+                    kind: kind.to_owned(),
+                    data,
+                },
+            );
+        }
+        Err(error) => tracing::error!(%error, kind, "could not serialize a chat frame"),
+    }
 }

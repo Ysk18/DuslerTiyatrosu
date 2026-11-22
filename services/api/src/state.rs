@@ -48,8 +48,8 @@ impl AppState {
             realtime.clone(),
         );
         // Moderation reads and removes chat content through these (moderation contract K5).
-        moderation.set_source(ContentKind::Message, Arc::new(MessageSource(chat.clone())));
-        moderation.set_source(ContentKind::Room, Arc::new(RoomSource(chat.clone())));
+        moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
+        moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
         Self {
             identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
             catalog: CatalogService::new(db.clone()),
