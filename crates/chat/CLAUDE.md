@@ -22,10 +22,12 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `db/migrations/*_chat_*.sql`.
 - Routes: `/api/rooms/*`, `/api/messages/*` (after auth-core)
 - Jobs: none
-- Events: publishes `MessageSent`, `RoomModeratorAppointed`, `RoomMemberRemoved`. Listens to
-  nothing yet: blocks and suspensions are checked through identity on every request.
+- Events: publishes `MessageSent`, `RoomModeratorAppointed`, `RoomMemberRemoved`,
+  `RoomMemberLeft` and `RoomClosed` (the last two for `screenings`). Listens to nothing yet:
+  blocks and suspensions are checked through identity on every request.
 - Frames to `Topic::Room`: `chat.message` (a `TimelineItem`), `chat.message_deleted`,
-  `chat.message_removed`, `chat.member_left`.
+  `chat.message_removed`, `chat.member_left`, `chat.room_closed`. Other areas send their own
+  frames with `broadcast(room, kind, data)`; `chat.*` kinds are refused there.
 
 ## Public API
 
@@ -46,13 +48,14 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   `leave_room` (ownership transfer, closing), `my_rooms` (unread counters), `mark_read`.
 - Members: `member_list`, `remove_member`, `removed_users`, `lift_removal`, `set_room_role`,
   `create_invite`, `invites`, `revoke_invite`, `join_with_code`.
-- Messages: `send`, `history(before)`, `delete_message`.
+- Messages: `send`, `history(before)`, `delete_message`; `broadcast` for other areas' live
+  updates (`screenings.night_updated`).
 - `MessageSource` and `RoomSource`: moderation's `ContentSource` for `Message` and `Room`,
   registered in `services/api/src/state.rs`.
 - `chat::testing::service(db)` builds a service for other crates' tests.
 
 Planned: HTTP routes (after auth-core), `open_conversation(actor, other)` (after #44),
-`broadcast(room, kind, data)` for Movie Night updates, the spoiler mark (#59).
+the spoiler mark (#59).
 
 ## Rules for this area
 
