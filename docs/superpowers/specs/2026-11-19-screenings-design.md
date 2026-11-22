@@ -318,6 +318,12 @@ All routes take `actor: Actor` (login required). Bodies use `kernel::JsonBody` (
 | `PUT`/`DELETE /api/film-events/{id}/ticket`         | ticket mark (E3)                | 404, 403 not going              |
 | `GET /api/film-events/tickets`                      | my ticket cards (E3)            |                                 |
 
+Bodies: `NewMovieNight`, `NightTimeChange` (`voting_deadline` optional), `CandidateInput`
+(`{ film }`), `VoteInput` (`{ yes }`), `NewFilmEvent`, `FilmEventChange` (the whole edit form).
+Creating answers `201` with the night or event; join, leave, candidate, vote and ticket answer
+`204`. An id in the path that does not parse is `404` like an unknown one. `POST …/pick` comes
+with the `--jobs` part, together with closing the vote.
+
 `403` is used only where the caller can already see the night or event (a member who is not
 the creator or a room moderator, or not a participant); everything hidden is `404`. Write
 routes get the shared per-user rate limit (ADR 0015) as `SEC-SCR-01`.

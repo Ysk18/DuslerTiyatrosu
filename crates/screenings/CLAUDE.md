@@ -42,6 +42,8 @@ jobs, routes).
 - Film Events (`service/events.rs`): `create_event`, `film_event`, `room_events`,
   `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets`; DTOs
   `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
+- HTTP (`http.rs`): every route of design section 12 except `POST /api/movie-nights/{id}/pick`;
+  tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
 - Planned: closing the vote and the pick (V3–V6), `run_due`, and `MovieNightSource` / `FilmEventSource`
   (moderation's `ContentSource` for the two kinds).
 
