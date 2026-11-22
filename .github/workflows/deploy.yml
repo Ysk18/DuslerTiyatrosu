@@ -59,7 +59,7 @@ jobs:
       # A HIGH or CRITICAL vulnerability that has a fix stops the image before it is pushed
       # (SEC-OPS-05). Ignored ones, each with its reason, are in .trivyignore.
       - name: Scan for known vulnerabilities
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ghcr.io/ysk18/duslertiyatrosu/${{ matrix.image }}:sha-${{ github.sha }}
           scanners: vuln
