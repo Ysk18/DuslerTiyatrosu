@@ -17,8 +17,10 @@ impl ChatService {
     /// description pass the content filter (FR-15.1).
     ///
     /// Public rooms are only for verified users (FR-03.6). Until identity can tell who is
-    /// verified, every public room is refused (`Forbidden`, design D1).
+    /// verified, every public room is refused (`Forbidden`, design D1). At most 10 rooms a day
+    /// per user (design D12).
     pub async fn create_room(&self, actor: &Actor, new: NewRoom) -> Result<RoomId, AppError> {
+        self.limits.create_room.check(&actor.id.to_string())?;
         match new.kind {
             RoomKind::Private => {}
             RoomKind::Public => return Err(AppError::Forbidden),

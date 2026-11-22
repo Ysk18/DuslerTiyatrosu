@@ -53,6 +53,7 @@ async fn main() -> anyhow::Result<()> {
 /// Background jobs of the areas (services/api/CLAUDE.md "New background job").
 fn spawn_hourly_jobs(state: &AppState) {
     let identity = state.identity.clone();
+    let chat = state.chat.clone();
     tokio::spawn(async move {
         let mut every_hour = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
         loop {
@@ -61,6 +62,7 @@ fn spawn_hourly_jobs(state: &AppState) {
                 Ok(report) => tracing::info!(?report, "identity clean-up"),
                 Err(error) => tracing::warn!(%error, "identity clean-up failed"),
             }
+            chat.retain_recent_limits();
         }
     });
 }
