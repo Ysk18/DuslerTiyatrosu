@@ -40,7 +40,7 @@ types and forward the call, with no rules of their own.
   (from `TRUSTED_PROXIES`) as an extension (ADR 0015).
 - The request log (`TraceLayer`) records method and **path only**, never the query string
   (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
-- `main.rs` runs `identity::jobs::cleanup` every hour.
+- `main.rs` runs `identity::jobs::cleanup` and `screenings::jobs::hourly` every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
 - `/ws` lives here (wired by the realtime follow-up after #58): redeem the ticket through

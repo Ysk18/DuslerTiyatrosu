@@ -25,7 +25,8 @@ jobs, routes).
   is added.
 - Routes: `/api/movie-nights/*`, `/api/film-events/*`, `/api/rooms/{room}/movie-nights`,
   `/api/rooms/{room}/film-events`
-- Jobs: `run_due(now)` every minute (voting reminder, closing, live, end, event reminder)
+- Jobs: `jobs::hourly` (forget idle write-limit keys, SEC-SCR-01; run by `services/api`);
+  planned: `run_due(now)` every minute (voting reminder, closing, live, end, event reminder)
 - Events: publishes `ScreeningNotice` with its recipients (spec J2); listens to
   `RoomMemberLeft`, `RoomMemberRemoved`, `RoomClosed`
 
