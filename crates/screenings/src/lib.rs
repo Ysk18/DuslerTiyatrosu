@@ -13,3 +13,6 @@ mod store;
 
 pub use http::{ApiDoc, router};
 pub use service::ScreeningsService;
+pub use service::events::{
+    EventCancelReason, FilmEvent, FilmEventChange, MyAttendance, NewFilmEvent,
+};

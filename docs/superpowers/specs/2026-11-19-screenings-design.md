@@ -199,9 +199,11 @@ night or event, a winner and `ends_at` together (V6), text lengths and `https://
 
 - **E1. Create.** A room member creates an event in a room of kind public or private (not in a
   private conversation, #56 question 3) with a catalogue film, `starts_at` (future, ≤ 365 days),
-  venue name and address, and optional festival link, ticket link and note. The note and the
-  venue are screened with `ContentRef { FilmEvent, id }`; each link goes through `check_link`
-  (HTTPS only, no blocked domain, FR-15.3). The card is posted with `post_card`.
+  venue name and address, and optional festival link, ticket link and note. The venue and the
+  note are screened together as one text with `ContentRef { FilmEvent, id }`; each link goes
+  through `check_link` (HTTPS only, no blocked domain, FR-15.3). A film outside the catalogue is
+  `Validation`. The creator is the first one going. The card is posted with `post_card` after
+  the commit; a failed card is logged and does not undo the event.
 - **E2. Going.** Room members join ("Going") and leave until `starts_at`. Leaving also removes
   the ticket mark. After `starts_at` the event shows "already started" and refuses joins
   (UC-14.2 E1).
@@ -209,8 +211,11 @@ night or event, a winner and `ends_at` together (V6), text lengths and `https://
 /api/film-events/tickets` returns the caller's ticket cards for events that are not cancelled
   and started at most 36 hours ago, ordered by `starts_at`; the client hides a card after the
   end of the event's day in the user's own time zone (FR-14.4).
-- **E4. Change and cancel (FR-14.6).** The creator or a room moderator changes the time, venue,
-  links or note, or cancels, before `starts_at`. Changed texts and links are checked as in E1.
+- **E4. Change and cancel (FR-14.6).** The creator or a room moderator (the owner included)
+  changes the time, venue, links or note, or cancels, before `starts_at`. The edit form sends
+  every editable field (`FilmEventChange`), so a link is removed by sending none. A started or
+  cancelled event is `Conflict` before the fields are checked; otherwise texts and links are
+  checked as in E1. The cancel reason is `creator` or `room_moderator`, by who acted.
   `changed_at` is set; the participants are notified; ticket cards follow automatically, since
   they are read from the event.
 - **E5. Reminder (FR-14.5).** The job notifies every participant 24 hours before `starts_at`,
