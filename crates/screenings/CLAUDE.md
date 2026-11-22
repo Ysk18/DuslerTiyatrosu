@@ -20,7 +20,9 @@ Design: `docs/superpowers/specs/2026-11-19-screenings-design.md` (tables, rules 
 jobs, routes).
 
 - Schema `screenings`: `movie_nights`, `night_participants`, `night_candidates`, `night_votes`,
-  `film_events`, `event_participants`. Migrations: `db/migrations/*_screenings_*.sql`.
+  `film_events`, `event_participants`. Migrations: `db/migrations/*_screenings_*.sql`; what the
+  schema guarantees is tested in `tests/schema.rs`. `build.rs` reruns the build when a migration
+  is added.
 - Routes: `/api/movie-nights/*`, `/api/film-events/*`, `/api/rooms/{room}/movie-nights`,
   `/api/rooms/{room}/film-events`
 - Jobs: `run_due(now)` every minute (voting reminder, closing, live, end, event reminder)
