@@ -91,3 +91,20 @@ returned as RFC 3339 UTC text written by PostgreSQL, as `profile` does for dates
 **D10. Wiring.** `ChatService::new(db, events, moderation, hub)`. `chat::testing::service(db)`
 builds one with a fresh bus, an empty filter and a new hub for other crates' tests.
 `services/api/src/state.rs` passes the shared ones and registers the two moderation sources.
+The sources hold the pool, the bus and the hub, not a `ChatService`: that holds moderation, and
+the cycle kept the whole state alive (dev log 2026-11-22).
+
+**D11. User keys (ADR 0020).** Added after #60 in `*_chat_add_user_keys.sql`, for this design's
+columns and the room contract's:
+
+| Column                                                                                              | On account deletion | Why                                                                                                                                    |
+| --------------------------------------------------------------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `members.user_id`, `read_marks.user_id`, `removals.user_id`, `conversations.user_low` / `user_high` | `CASCADE`           | the user's own data                                                                                                                    |
+| `messages.author_id` (text messages only)                                                           | `CASCADE`           | the user's own data (`db/CLAUDE.md`)                                                                                                   |
+| `messages.card_author_id` (cards only)                                                              | `SET NULL`          | the night or event stays for the other participants (screenings design), so its card stays; `TimelineItem.author` is `None`            |
+| `removals.removed_by`, `invites.created_by`, `messages.deleted_by`                                  | `SET NULL`          | the removal, the invite and the deletion stay; chat shows none of these names, so no `<column>_name` snapshot until a screen shows one |
+
+Every key column has an index. Tests create users with `identity::testing::user(db)`. Open until
+identity's account deletion step calls chat before the cascade (proposed on #67): a room whose
+owner deletes their account keeps no owner (FR-11.7), and a private conversation keeps its other
+side. Both are ignored tests in `tests/account_deletion.rs`.
