@@ -325,8 +325,7 @@ Creating answers `201` with the night or event; join, leave, candidate, vote and
 with the `--jobs` part, together with closing the vote.
 
 `403` is used only where the caller can already see the night or event (a member who is not
-the creator or a room moderator, or not a participant); everything hidden is `404`. Write
-routes get the shared per-user rate limit (ADR 0015) as `SEC-SCR-01`.
+the creator or a room moderator, or not a participant); everything hidden is `404`. Every write use case counts against one limit, 60 writes a minute per user (`identity::KeyedLimit`, ADR 0015/0021), as `SEC-SCR-01`; `jobs::hourly` forgets idle keys.
 
 ## 13. Tests
 

@@ -125,6 +125,7 @@ impl ScreeningsService {
         actor: &Actor,
         input: NewFilmEvent,
     ) -> Result<FilmEvent, AppError> {
+        self.count_write(actor)?;
         let membership = self.member(actor, input.room).await?;
         if membership.kind == RoomKind::Direct {
             return Err(AppError::Validation(
@@ -193,6 +194,7 @@ impl ScreeningsService {
         id: FilmEventId,
         change: FilmEventChange,
     ) -> Result<FilmEvent, AppError> {
+        self.count_write(actor)?;
         let (row, membership) = self.visible_event(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
@@ -215,6 +217,7 @@ impl ScreeningsService {
         actor: &Actor,
         id: FilmEventId,
     ) -> Result<FilmEvent, AppError> {
+        self.count_write(actor)?;
         let (row, membership) = self.visible_event(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
@@ -234,6 +237,7 @@ impl ScreeningsService {
 
     /// E2: a room member says "Going" until the start. Joining twice changes nothing.
     pub async fn join_event(&self, actor: &Actor, id: FilmEventId) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_event(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
@@ -244,6 +248,7 @@ impl ScreeningsService {
 
     /// E2: leaving until the start also drops the ticket mark. Leaving twice changes nothing.
     pub async fn leave_event(&self, actor: &Actor, id: FilmEventId) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_event(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
@@ -259,6 +264,7 @@ impl ScreeningsService {
         id: FilmEventId,
         has_ticket: bool,
     ) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_event(actor, id).await?;
         if store::events::set_ticket(&self.db, id.0, actor.id.0, has_ticket).await? {
             Ok(())
