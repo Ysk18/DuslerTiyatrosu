@@ -22,5 +22,6 @@ chat.workspace = true
 moderation.workspace = true
 
 [dev-dependencies]
+identity = { workspace = true, features = ["test-util"] }
 time = { workspace = true, features = ["macros"] }
 uuid.workspace = true

@@ -19,8 +19,10 @@ The crate is built in parts, each one test-first:
 | ----------- | -------------------------------------------------------------- | ------------------------------ |
 | `--design`  | this document                                                  | nothing                        |
 | `--domain`  | the pure rules of sections 4–8 in `domain.rs`, with unit tests | nothing                        |
-| `--store`   | migration and `store.rs`                                       | #57 (room ids), #69 (user FKs) |
-| `--service` | use cases, `ContentSource`, room event handlers                | #57, #61, recommender groups   |
+| `--store`   | migration, with tests of what the schema guarantees            | #57 (room ids), #69 (user FKs) |
+| `--nights`  | Movie Night use cases with their `store.rs` queries            | #57, recommender groups        |
+| `--events`  | Film Event use cases with their `store.rs` queries             | #57                            |
+| `--service` | `ContentSource`, room event handlers, notices, live updates    | #60 (events, `broadcast`), #61 |
 | `--jobs`    | the minute job (section 10)                                    | `--service`                    |
 | `--http`    | routes and `ApiDoc`                                            | #69 (`Actor` extractors)       |
 
@@ -67,6 +69,7 @@ movie_nights
   cancel_reason    text NULL CHECK (cancel_reason IN
                      ('creator','room_moderator','no_participants','no_film','room_closed','moderation'))
   vote_reminder_at timestamptz NULL        -- job step done (NFR-33)
+  removed_at       timestamptz NULL        -- hidden by moderation (M2, FR-15.6)
   created_at       timestamptz NOT NULL
 
 night_participants (night_id, user_id) PK
@@ -78,20 +81,27 @@ night_candidates (night_id, film_id) PK
   added_at timestamptz   -- "added first" order of FR-13.7
 
 night_votes (night_id, film_id, user_id) PK
-  user_id → identity.users ON DELETE CASCADE, yes boolean, voted_at
+  yes boolean, voted_at
+  (night_id, film_id) → night_candidates ON DELETE CASCADE
+  (night_id, user_id) → night_participants ON DELETE CASCADE  -- leaving or deleting the
+                                                               -- account takes the votes
 
 film_events
   id, room_id, created_by (SET NULL), created_by_name, film_id → catalog.films,
   starts_at, venue_name (1–100), venue_address (1–200), festival_url NULL, ticket_url NULL,
   note NULL (≤ 500), changed_at NULL, cancelled_at NULL, cancel_reason NULL,
-  reminder_at NULL, created_at
+  reminder_at NULL, removed_at NULL, created_at
 
 event_participants (event_id, user_id) PK
   user_id → identity.users ON DELETE CASCADE, has_ticket boolean, joined_at
 ```
 
-The `catalog.films` and `identity.users` keys are added in the `--store` part only if those
-tables are on `develop` by then; otherwise in a follow-up migration, as #57 did.
+Migration: `*_screenings_create_tables.sql`. Both tables were on `develop`, so the
+`catalog.films` (`ON DELETE RESTRICT`, db rules on #63) and `identity.users` keys are in it, with
+an index on every user column. CHECKs back up the rules the service applies first: N1's
+`voting_deadline < starts_at`, the states of section 4, `cancel_reason` only on a cancelled
+night or event, a winner and `ends_at` together (V6), text lengths and `https://` links.
+`crates/screenings/tests/schema.rs` tests them.
 
 ## 4. Movie Night states (FR-13.6–FR-13.10)
 
