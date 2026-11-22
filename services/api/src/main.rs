@@ -1,7 +1,8 @@
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc};
 
 use anyhow::Context;
 use api::{AppState, config::Config};
+use identity::mail::SmtpMailer;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -32,11 +33,36 @@ async fn main() -> anyhow::Result<()> {
     let listener = TcpListener::bind(addr).await?;
     tracing::info!("listening on {addr}");
 
-    axum::serve(listener, api::app(AppState::new(db)))
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    let mailer = SmtpMailer::new(&config.smtp_url, &config.mail_from)
+        .map_err(|error| anyhow::anyhow!("mail settings: {error}"))?;
+    let state = AppState::new(db, config.identity, Arc::new(mailer));
+    api::jobs::spawn(&state);
+    spawn_hourly_jobs(&state);
+
+    // Connect info lets `identity::ClientIp` see the TCP peer (ADR 0015).
+    axum::serve(
+        listener,
+        api::app(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
 
     Ok(())
+}
+
+/// Background jobs of the areas (services/api/CLAUDE.md "New background job").
+fn spawn_hourly_jobs(state: &AppState) {
+    let identity = state.identity.clone();
+    tokio::spawn(async move {
+        let mut every_hour = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
+        loop {
+            every_hour.tick().await;
+            match identity::jobs::cleanup(&identity).await {
+                Ok(report) => tracing::info!(?report, "identity clean-up"),
+                Err(error) => tracing::warn!(%error, "identity clean-up failed"),
+            }
+        }
+    });
 }
 
 async fn shutdown_signal() {

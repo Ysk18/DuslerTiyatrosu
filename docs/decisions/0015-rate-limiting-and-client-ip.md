@@ -1,6 +1,6 @@
 # 0015. Rate limiting and the client IP behind Caddy
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0021](0021-auth-additions.md)
 - **Date:** 2026-11-07
 - **Deciders:** @eemreyazc
 

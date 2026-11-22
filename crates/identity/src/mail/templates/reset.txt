@@ -1,0 +1,17 @@
+Choose a new password
+
+Hi {{username}},
+
+We got a request to choose a new password for your Solaris account. If you sign in with Google only, this sets your first password.
+
+Choose a new password:
+{{action_url}}
+
+The link works for {{expires_in}} and can be used once. It opens in your browser.
+
+If you didn't ask for this, ignore this e-mail; your password stays the same.
+
+--
+You get this e-mail because of an action on your Solaris account. Solaris will never ask for your password by e-mail.
+
+Solaris · every profile is a small cinema

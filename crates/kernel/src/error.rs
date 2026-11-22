@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    http::StatusCode,
+    http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde_json::json;
@@ -20,8 +20,15 @@ pub enum AppError {
     Validation(String),
     #[error("{0}")]
     Conflict(String),
+    /// Correct password, but the e-mail address is not verified yet. 403 "email_not_verified".
+    #[error("e-mail address not verified")]
+    EmailNotVerified,
+    /// The account is suspended. 403 "account_suspended".
+    #[error("account suspended")]
+    AccountSuspended,
+    /// 429 "rate_limited" with a `Retry-After: <secs>` header (whole seconds).
     #[error("too many requests")]
-    RateLimited,
+    RateLimited { retry_after_secs: u64 },
     /// Details are logged, never sent to the client.
     #[error(transparent)]
     Internal(Box<dyn std::error::Error + Send + Sync>),
@@ -39,7 +46,9 @@ impl AppError {
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
-            Self::RateLimited => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
+            Self::EmailNotVerified => (StatusCode::FORBIDDEN, "email_not_verified"),
+            Self::AccountSuspended => (StatusCode::FORBIDDEN, "account_suspended"),
+            Self::RateLimited { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }
@@ -65,11 +74,17 @@ impl IntoResponse for AppError {
             other => other.to_string(),
         };
 
-        (
+        let mut response = (
             status,
             Json(json!({ "error": { "code": code, "message": message } })),
         )
-            .into_response()
+            .into_response();
+        if let Self::RateLimited { retry_after_secs } = self {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(retry_after_secs));
+        }
+        response
     }
 }
 
@@ -99,6 +114,35 @@ mod tests {
         let (status, json) = body(AppError::internal("connection refused")).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(json["error"]["message"], "internal server error");
+    }
+
+    #[tokio::test]
+    async fn email_not_verified_is_403_with_its_own_code() {
+        let (status, json) = body(AppError::EmailNotVerified).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(json["error"]["code"], "email_not_verified");
+    }
+
+    #[tokio::test]
+    async fn account_suspended_is_403_with_its_own_code() {
+        let (status, json) = body(AppError::AccountSuspended).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(json["error"]["code"], "account_suspended");
+    }
+
+    #[tokio::test]
+    async fn rate_limited_sets_retry_after() {
+        let response = AppError::RateLimited {
+            retry_after_secs: 42,
+        }
+        .into_response();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()["retry-after"], "42");
+        let (_, json) = body(AppError::RateLimited {
+            retry_after_secs: 42,
+        })
+        .await;
+        assert_eq!(json["error"]["code"], "rate_limited");
     }
 
     #[test]

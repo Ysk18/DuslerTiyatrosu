@@ -31,6 +31,12 @@ pub enum DomainEvent {
         user: UserId,
         film: FilmId,
     },
+    /// `requester` sent `target` a match request that now waits for an answer (FR-09.4); for the
+    /// notification that tells `target`.
+    MatchRequested {
+        requester: UserId,
+        target: UserId,
+    },
     MatchApproved {
         a: UserId,
         b: UserId,
@@ -97,6 +103,20 @@ mod tests {
         let mut receiver = bus.subscribe();
         let event = DomainEvent::UserSuspended {
             user: UserId(Uuid::nil()),
+        };
+
+        bus.publish(event.clone());
+
+        assert_eq!(receiver.recv().await.unwrap(), event);
+    }
+
+    #[tokio::test]
+    async fn sessions_revoked_is_delivered() {
+        let bus = EventBus::default();
+        let mut receiver = bus.subscribe();
+        let event = DomainEvent::SessionsRevoked {
+            user: UserId(Uuid::nil()),
+            sessions: vec![SessionId(Uuid::now_v7()), SessionId(Uuid::now_v7())],
         };
 
         bus.publish(event.clone());
