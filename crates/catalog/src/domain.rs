@@ -25,6 +25,18 @@ pub const KEY_CREW_JOBS: &[&str] = &[
     "Editor",
 ];
 
+/// Popular films shown instead of recommendations (FR-10.4, NFR-22, R-05) need at least this
+/// many TMDB votes and this average, so a briefly hyped or poorly rated film is not suggested.
+pub const POPULAR_MIN_VOTES: i32 = 100;
+pub const POPULAR_MIN_AVERAGE: f32 = 6.0;
+/// Most popular films one call can ask for.
+pub const POPULAR_MAX_LIMIT: u32 = 100;
+
+/// The number of popular films to return: at least 1, at most [`POPULAR_MAX_LIMIT`].
+pub fn popular_limit(requested: u32) -> i64 {
+    i64::from(requested.clamp(1, POPULAR_MAX_LIMIT))
+}
+
 /// A slice of release dates for one discover query. TMDB returns at most
 /// [`MAX_DISCOVER_PAGES`] pages, so a year with more films is split into months.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +175,14 @@ pub fn keeps_crew_credit(job: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn popular_limit_stays_between_one_and_the_maximum() {
+        assert_eq!(popular_limit(0), 1);
+        assert_eq!(popular_limit(20), 20);
+        assert_eq!(popular_limit(100), 100);
+        assert_eq!(popular_limit(10_000), 100);
+    }
 
     #[test]
     fn year_slice_covers_the_whole_year() {

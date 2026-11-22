@@ -55,6 +55,7 @@ pub fn user() -> Actor {
     Actor {
         id: UserId(Uuid::now_v7()),
         role: Role::User,
+        session: SessionId(Uuid::now_v7()),
     }
 }
 
@@ -62,6 +63,7 @@ pub fn staff() -> Actor {
     Actor {
         id: UserId(Uuid::now_v7()),
         role: Role::Moderator,
+        session: SessionId(Uuid::now_v7()),
     }
 }
 

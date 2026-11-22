@@ -1,9 +1,10 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use catalog::CatalogService;
 use chat::{ChatService, MessageSource, RoomSource};
-use identity::IdentityService;
-use kernel::EventBus;
+use identity::{IdentityService, config::IdentityConfig, mail::Mailer};
+use kernel::{EventBus, UserId};
 use moderation::{ContentKind, ModerationService};
 use notification::NotificationService;
 use profile::ProfileService;
@@ -34,7 +35,9 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(db: PgPool) -> Self {
+    /// `main` passes the SMTP mailer; tests pass `identity::mail::MemoryMailer` and
+    /// `identity::testing::test_config()`.
+    pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
         let events = EventBus::default();
         let realtime = Hub::new();
         let moderation = ModerationService::new(db.clone());
@@ -48,10 +51,16 @@ impl AppState {
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource(chat.clone())));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource(chat.clone())));
         Self {
-            identity: IdentityService::new(db.clone()),
+            identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
-            recommender: RecommenderService::new(db.clone()),
+            // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
+            // adapter over `profile` replaces this empty source.
+            recommender: RecommenderService::new(
+                db.clone(),
+                events.clone(),
+                Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
+            ),
             notification: NotificationService::new(db.clone()),
             screenings: ScreeningsService::new(db.clone()),
             moderation,
