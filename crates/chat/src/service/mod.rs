@@ -1,6 +1,7 @@
 //! Use cases of the chat area. Design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`
 //! (and the room contract design for `ensure_member`, `members` and `post_card`).
 
+mod limits;
 mod members;
 mod messages;
 mod rooms;
@@ -17,6 +18,7 @@ use uuid::Uuid;
 
 use crate::domain::{ItemContent, Membership, RoomCard, RoomKind, RoomRole, Spoiler, TimelineItem};
 use crate::store;
+use limits::Limits;
 
 /// Use cases of the chat area. Other crates reach chat data only through this type.
 #[derive(Clone)]
@@ -25,6 +27,7 @@ pub struct ChatService {
     pub(crate) events: EventBus,
     moderation: ModerationService,
     hub: Hub,
+    limits: Limits,
 }
 
 impl ChatService {
@@ -35,7 +38,13 @@ impl ChatService {
             events,
             moderation,
             hub,
+            limits: Limits::new(),
         }
+    }
+
+    /// Forgets rate-limit keys with no recent attempt. The API's hourly job calls it.
+    pub fn retain_recent_limits(&self) {
+        self.limits.retain_recent();
     }
 
     // The room contract for `screenings` (docs/superpowers/specs/2026-11-16-chat-room-contract-design.md).

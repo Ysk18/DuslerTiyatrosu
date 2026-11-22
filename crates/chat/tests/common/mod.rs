@@ -5,6 +5,8 @@
     reason = "each test file uses a different part of the helpers"
 )]
 
+use std::net::{IpAddr, Ipv4Addr};
+
 use chat::{ChatService, NewMessage, NewRoom, RoomKind, testing};
 use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, Role, RoomId, SessionId, UserId};
 use moderation::ModerationService;
@@ -12,6 +14,9 @@ use realtime::{Connection, Envelope, Hub, Outgoing};
 use sqlx::PgPool;
 use tokio::sync::broadcast;
 use uuid::Uuid;
+
+/// The caller's address in tests (`identity::ClientIp` without `ConnectInfo`).
+pub const IP: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
 /// A chat service with a hub and an event bus the test can watch.
 pub struct Harness {

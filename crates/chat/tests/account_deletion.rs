@@ -124,11 +124,14 @@ async fn what_a_room_moderator_did_stays_after_their_account_goes(db: PgPool) {
         "the removal stays"
     );
     assert_invalid(
-        h.chat.join_with_code(&troll, &invite.code).await,
+        h.chat.join_with_code(&troll, IP, &invite.code).await,
         "Invalid invite code",
     );
     let dana = user(&db).await;
-    h.chat.join_with_code(&dana, &invite.code).await.unwrap();
+    h.chat
+        .join_with_code(&dana, IP, &invite.code)
+        .await
+        .unwrap();
     let history = h.chat.history(&owner, room, None).await.unwrap();
     assert!(matches!(history[0].content, ItemContent::Deleted));
 }

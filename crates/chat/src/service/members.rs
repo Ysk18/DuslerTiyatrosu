@@ -1,5 +1,7 @@
 //! Members, room roles, removals and invite codes (FR-11.3–FR-11.6).
 
+use std::net::IpAddr;
+
 use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
 use serde_json::json;
 
@@ -137,8 +139,9 @@ impl ChatService {
     }
 
     /// The owner or a room moderator of a private room creates an invite code, valid for 7
-    /// days (FR-11.3).
+    /// days (FR-11.3). At most 20 codes a day per user (design D12).
     pub async fn create_invite(&self, actor: &Actor, room: RoomId) -> Result<Invite, AppError> {
+        self.limits.create_invite.check(&actor.id.to_string())?;
         let membership = self.require_moderator(actor, room).await?;
         if membership.kind != RoomKind::Private {
             return Err(AppError::Validation(
@@ -193,42 +196,68 @@ impl ChatService {
     /// `actor` joins a private room with an invite code (FR-11.3). A wrong, expired or revoked
     /// code, and a code used by a user removed from the room, all answer "invalid invite code"
     /// (design D3). A member who uses a code again gets the membership. `Conflict` when the
-    /// room is full (FR-11.4).
-    pub async fn join_with_code(&self, actor: &Actor, code: &str) -> Result<Membership, AppError> {
-        let code = domain::normalize_invite_code(code).ok_or_else(invalid_code)?;
-        let room = store::invite_room(&self.db, &code)
-            .await?
-            .map(RoomId)
-            .ok_or_else(invalid_code)?;
+    /// room is full (FR-11.4). `RateLimited` after 10 wrong codes of `actor` or 30 attempts from
+    /// `ip` in an hour (design D12).
+    pub async fn join_with_code(
+        &self,
+        actor: &Actor,
+        ip: IpAddr,
+        code: &str,
+    ) -> Result<Membership, AppError> {
+        // Design D12: only wrong codes count per user; every attempt counts per address.
+        let user = actor.id.to_string();
+        self.limits.code_failures.peek(&user)?;
+        self.limits.code_per_ip.check(&ip.to_string())?;
+        match self.join_with_valid_code(actor, code).await? {
+            Some(membership) => Ok(membership),
+            None => {
+                // Over the limit only from the next attempt on: this one still answers
+                // "invalid invite code".
+                let _ = self.limits.code_failures.check(&user);
+                Err(invalid_code())
+            }
+        }
+    }
+
+    /// `None` for a code that does not let `actor` in, whatever the reason (design D3).
+    async fn join_with_valid_code(
+        &self,
+        actor: &Actor,
+        code: &str,
+    ) -> Result<Option<Membership>, AppError> {
+        let Some(code) = domain::normalize_invite_code(code) else {
+            return Ok(None);
+        };
+        let Some(room) = store::invite_room(&self.db, &code).await?.map(RoomId) else {
+            return Ok(None);
+        };
 
         let mut tx = self.db.begin().await?;
         match store::lock_room(&mut *tx, room.0).await? {
             Some((_, true)) => {}
-            _ => return Err(invalid_code()),
+            _ => return Ok(None),
         }
         if let Some(role) = store::role_of(&mut *tx, room.0, actor.id.0).await? {
-            return Ok(Membership {
+            return Ok(Some(Membership {
                 room,
                 kind: RoomKind::Private,
                 role: parse_role(&role)?,
-            });
+            }));
         }
         if store::is_removed(&mut *tx, room.0, actor.id.0).await? {
-            return Err(invalid_code());
+            return Ok(None);
         }
         self.add_member(&mut tx, room, actor.id).await?;
         tx.commit().await?;
 
         self.hub.join_room(actor.id, room);
-        Ok(Membership {
+        Ok(Some(Membership {
             room,
             kind: RoomKind::Private,
             role: RoomRole::Member,
-        })
+        }))
     }
 
-    /// The membership of `actor`, if they are the owner or a room moderator. `NotFound` for a
-    /// non-member, `Forbidden` for a plain member.
     async fn require_moderator(&self, actor: &Actor, room: RoomId) -> Result<Membership, AppError> {
         let membership = self.ensure_member(actor.id, room).await?;
         if membership.role.can_moderate() {
