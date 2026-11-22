@@ -307,3 +307,39 @@ async fn a_message_of_another_room_or_a_card_cannot_be_deleted_here(db: PgPool) 
     );
     assert_invalid(h.chat.delete_message(&ada, here, card).await, "card");
 }
+
+// Live updates for screenings (room contract design §8 question 2, screenings design J3)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_broadcast_reaches_the_members_of_the_room(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(), user());
+    let room = private_room(&h.chat, &ada, &[&deniz]).await;
+    let mut phone = h.connect(&deniz);
+    h.hub.join_room(deniz.id, room);
+    let night = MovieNightId(Uuid::now_v7());
+
+    h.chat.broadcast(
+        room,
+        "screenings.night_updated",
+        &serde_json::json!({ "id": night }),
+    );
+
+    let received = frames(&mut phone);
+    assert_eq!(kinds(&received), vec!["screenings.night_updated"]);
+    assert_eq!(received[0].data["id"], serde_json::json!(night));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_broadcast_cannot_pretend_to_be_a_chat_frame(db: PgPool) {
+    let h = harness(&db);
+    let ada = user();
+    let room = private_room(&h.chat, &ada, &[]).await;
+    let mut laptop = h.connect(&ada);
+    h.hub.join_room(ada.id, room);
+
+    h.chat
+        .broadcast(room, "chat.message", &serde_json::json!({ "body": "fake" }));
+
+    assert_eq!(frames(&mut laptop), vec![]);
+}

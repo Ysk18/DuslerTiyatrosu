@@ -2,7 +2,7 @@
 //! `services/api` registers them with `ModerationService::set_source`.
 
 use async_trait::async_trait;
-use kernel::{Actor, AppError, Role, RoomId, UserId};
+use kernel::{Actor, AppError, DomainEvent, Role, RoomId, UserId};
 use moderation::{ContentSnapshot, ContentSource};
 use serde_json::json;
 use uuid::Uuid;
@@ -76,9 +76,15 @@ impl ContentSource for RoomSource {
         })
     }
 
-    /// Removes and closes the room: it is shown nowhere and its members lose it (FR-15.6).
+    /// Removes and closes the room: it is shown nowhere and its members lose it (FR-15.6). The
+    /// members with the room open get `chat.room_closed`, and `RoomClosed` tells `screenings`.
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
-        store::remove_room(&self.0.db, id).await?;
+        if store::remove_room(&self.0.db, id).await? {
+            let room = RoomId(id);
+            self.0
+                .push(room, "chat.room_closed", &json!({ "room": room }));
+            self.0.events.publish(DomainEvent::RoomClosed { room });
+        }
         Ok(())
     }
 }

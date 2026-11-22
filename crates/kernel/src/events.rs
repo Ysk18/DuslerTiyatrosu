@@ -58,6 +58,17 @@ pub enum DomainEvent {
         room: RoomId,
         user: UserId,
     },
+    /// `user` left `room` on their own (FR-11.5); `screenings` takes them out of the room's open
+    /// nights and events (screenings design A3).
+    RoomMemberLeft {
+        room: RoomId,
+        user: UserId,
+    },
+    /// `room` closed: its last member left (FR-11.7) or moderation removed it (FR-15.6);
+    /// `screenings` cancels its open nights and events.
+    RoomClosed {
+        room: RoomId,
+    },
     MovieNightCreated {
         night: MovieNightId,
         room: RoomId,

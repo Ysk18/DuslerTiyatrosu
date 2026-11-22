@@ -22,7 +22,7 @@ use crate::store;
 #[derive(Clone)]
 pub struct ChatService {
     pub(crate) db: PgPool,
-    events: EventBus,
+    pub(crate) events: EventBus,
     moderation: ModerationService,
     hub: Hub,
 }
@@ -87,6 +87,18 @@ impl ChatService {
             self.push(room, "chat.message", &item);
         }
         Ok(MessageId(item))
+    }
+
+    /// Sends a live update of another area to the members of `room` who are online, for example
+    /// `screenings.night_updated` (screenings design J3). `kind` names the area that sends it;
+    /// `chat.*` frames are chat's own and are refused. Nothing is checked or stored: send only
+    /// data every member may see, such as an id the clients reload.
+    pub fn broadcast(&self, room: RoomId, kind: &str, data: &impl Serialize) {
+        if kind.starts_with("chat.") {
+            tracing::error!(kind, "another area tried to send a chat frame");
+            return;
+        }
+        self.push(room, kind, data);
     }
 
     /// Sends a frame to every connection subscribed to `room` (design D6). Delivery is best

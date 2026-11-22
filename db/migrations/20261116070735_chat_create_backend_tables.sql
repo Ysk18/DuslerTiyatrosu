@@ -8,6 +8,13 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 -- Set when moderation removes the room (FR-15.6); a removed room is also closed.
 ALTER TABLE chat.rooms ADD COLUMN removed_at timestamptz;
 
+-- The lengths of FR-11.1 and FR-11.8 hold whichever code path writes the row.
+ALTER TABLE chat.rooms
+    ADD CONSTRAINT rooms_name_length_check CHECK (char_length(name) BETWEEN 3 AND 50),
+    ADD CONSTRAINT rooms_description_length_check CHECK (char_length(description) <= 300);
+ALTER TABLE chat.messages
+    ADD CONSTRAINT messages_body_length_check CHECK (char_length(body) BETWEEN 1 AND 2000);
+
 -- Users removed from a room; they cannot join again until the removal is lifted (FR-11.5).
 CREATE TABLE chat.removals (
     room_id    uuid        NOT NULL REFERENCES chat.rooms (id) ON DELETE CASCADE,
@@ -53,6 +60,9 @@ CREATE INDEX rooms_public_name_idx ON chat.rooms USING gin (name gin_trgm_ops)
     WHERE kind = 'public' AND closed_at IS NULL;
 
 -- Times leave the database as RFC 3339 UTC text (design D9: the workspace has no date crate).
+-- STABLE, not IMMUTABLE: `AT TIME ZONE` reads the time zone database. An empty search_path and
+-- schema-qualified names keep objects created later from taking the place of `to_char`.
 CREATE FUNCTION chat.rfc3339(at timestamptz) RETURNS text
-    LANGUAGE sql IMMUTABLE STRICT
-    RETURN to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
+    LANGUAGE sql STABLE STRICT
+    SET search_path = ''
+    RETURN pg_catalog.to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');

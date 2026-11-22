@@ -68,6 +68,7 @@ leaving subscribe and unsubscribe the user's open connections (`hub.join_room` /
 | `chat.message_deleted` | a message is deleted          | `{ room, id }`    |
 | `chat.member_left`     | a member leaves or is removed | `{ room, user }`  |
 | `chat.message_removed` | moderation removes a message  | `{ room, id }`    |
+| `chat.room_closed`     | moderation removes the room   | `{ room }`        |
 
 **D7. Unread counters.** `chat.read_marks` keeps, per member and room, when they last opened
 it. Unread messages are the other members' visible messages after that time, or after joining
@@ -77,6 +78,12 @@ if the room was never opened (FR-11.14).
 moderator or removed from a room. `notification` cannot ask `chat` (it is below it), so chat
 publishes `RoomModeratorAppointed { room, user }` and `RoomMemberRemoved { room, user }`, two
 new kernel variants (free under ADR 0016).
+
+**D8b. Events for screenings** (asked on #57 and #60). `RoomMemberLeft { room, user }` when a
+member leaves on their own and `RoomClosed { room }` when the last member leaves or moderation
+removes the room, so `screenings` takes the user out of the room's open nights and events or
+cancels them. Two more free kernel variants. `ChatService::broadcast(room, kind, data)` sends
+`screenings` frames to the room; `chat.*` kinds are refused, so no area can fake a chat frame.
 
 **D9. Times as text.** The workspace has no date crate yet (auth-core adds `time`), so times are
 returned as RFC 3339 UTC text written by PostgreSQL, as `profile` does for dates.

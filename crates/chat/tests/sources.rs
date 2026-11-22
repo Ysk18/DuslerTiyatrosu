@@ -154,3 +154,22 @@ async fn a_removed_room_is_closed_for_everyone(db: PgPool) {
     assert_eq!(h.chat.public_rooms(None, 0).await.unwrap(), vec![]);
     assert_not_found(source.snapshot(&staff(), room.0).await);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_members_and_screenings_learn_once_that_a_room_was_removed(db: PgPool) {
+    let mut h = harness(&db);
+    let (owner, member) = (user(), user());
+    let room = public_room(&h.chat, &owner, &[&member]).await;
+    let mut phone = h.connect(&member);
+    h.hub.join_room(member.id, room);
+    let source = RoomSource(h.chat.clone());
+
+    source.remove(room.0).await.unwrap();
+    source.remove(room.0).await.unwrap();
+
+    assert_eq!(kinds(&frames(&mut phone)), vec!["chat.room_closed"]);
+    assert_eq!(
+        h.published(),
+        vec![kernel::DomainEvent::RoomClosed { room }]
+    );
+}

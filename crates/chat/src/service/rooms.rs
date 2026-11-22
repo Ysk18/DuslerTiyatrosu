@@ -1,6 +1,6 @@
 //! Rooms: create, edit, list, join and leave (FR-11.1, FR-11.2, FR-11.6, FR-11.7, FR-11.14).
 
-use kernel::{Actor, AppError, RoomId, UserId};
+use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
 use serde_json::json;
 use uuid::Uuid;
@@ -176,6 +176,7 @@ impl ChatService {
             ));
         }
         store::delete_member(&mut *tx, room.0, actor.id.0).await?;
+        let mut closed = false;
         if role == RoomRole::Owner {
             let remaining = store::members_with_roles(&mut *tx, room.0)
                 .await?
@@ -188,6 +189,7 @@ impl ChatService {
                 }
                 None => {
                     store::close_room(&mut *tx, room.0).await?;
+                    closed = true;
                 }
             }
         }
@@ -199,6 +201,13 @@ impl ChatService {
             "chat.member_left",
             &json!({ "room": room, "user": actor.id }),
         );
+        self.events.publish(DomainEvent::RoomMemberLeft {
+            room,
+            user: actor.id,
+        });
+        if closed {
+            self.events.publish(DomainEvent::RoomClosed { room });
+        }
         Ok(())
     }
 
