@@ -6,6 +6,9 @@ mod domain;
 mod http;
 mod service;
 mod store;
+#[cfg(feature = "test-util")]
+pub mod testing;
 
+pub use domain::{Membership, RoomCard, RoomKind, RoomRole};
 pub use http::{ApiDoc, router};
 pub use service::ChatService;
