@@ -22,7 +22,7 @@ async fn members_and_staff_see_a_message_and_strangers_do_not(db: PgPool) {
         .send(&ada, room, text("see you Friday"))
         .await
         .unwrap();
-    let source = MessageSource(h.chat.clone());
+    let source = MessageSource::new(&h.chat);
 
     for viewer in [&deniz, &staff()] {
         let snapshot = source.snapshot(viewer, sent.id.0).await.unwrap();
@@ -41,7 +41,7 @@ async fn a_deleted_message_cannot_be_reported(db: PgPool) {
     h.chat.delete_message(&ada, room, sent.id).await.unwrap();
 
     assert_not_found(
-        MessageSource(h.chat.clone())
+        MessageSource::new(&h.chat)
             .snapshot(&staff(), sent.id.0)
             .await,
     );
@@ -55,7 +55,7 @@ async fn a_removed_message_is_gone_for_members_and_kept_for_staff(db: PgPool) {
     let sent = h.chat.send(&ada, room, text("spam spam")).await.unwrap();
     let mut phone = h.connect(&deniz);
     h.hub.join_room(deniz.id, room);
-    let source = MessageSource(h.chat.clone());
+    let source = MessageSource::new(&h.chat);
 
     source.remove(sent.id.0).await.unwrap();
     source.remove(sent.id.0).await.unwrap();
@@ -73,10 +73,7 @@ async fn staff_who_are_members_see_removed_messages_marked_in_the_history(db: Pg
     let room = private_room(&h.chat, &ada, &[&moderator]).await;
     let sent = h.chat.send(&ada, room, text("spam spam")).await.unwrap();
 
-    MessageSource(h.chat.clone())
-        .remove(sent.id.0)
-        .await
-        .unwrap();
+    MessageSource::new(&h.chat).remove(sent.id.0).await.unwrap();
 
     let history = h.chat.history(&moderator, room, None).await.unwrap();
     assert_eq!(history.len(), 1);
@@ -90,10 +87,8 @@ async fn a_report_reads_the_message_as_the_reporter(db: PgPool) {
     let (ada, deniz) = (user(), user());
     let room = private_room(&h.chat, &ada, &[&deniz]).await;
     let sent = h.chat.send(&ada, room, text("rude words")).await.unwrap();
-    h.moderation.set_source(
-        ContentKind::Message,
-        Arc::new(MessageSource(h.chat.clone())),
-    );
+    h.moderation
+        .set_source(ContentKind::Message, Arc::new(MessageSource::new(&h.chat)));
     let report = || NewReport {
         target: ContentRef {
             kind: ContentKind::Message,
@@ -119,7 +114,7 @@ async fn anyone_sees_a_public_room_and_only_members_a_private_one(db: PgPool) {
         .edit_room(&owner, private, "Secret Club", Some("Members only"))
         .await
         .unwrap();
-    let source = RoomSource(h.chat.clone());
+    let source = RoomSource::new(&h.chat);
 
     let seen = source.snapshot(&user(), public.0).await.unwrap();
     assert_eq!(seen.author, owner.id);
@@ -137,7 +132,7 @@ async fn a_conversation_is_not_a_reportable_room(db: PgPool) {
     let (ada, deniz) = (user(), user());
     let room = testing::conversation(&h.chat, ada.id, deniz.id).await;
 
-    assert_not_found(RoomSource(h.chat.clone()).snapshot(&ada, room.0).await);
+    assert_not_found(RoomSource::new(&h.chat).snapshot(&ada, room.0).await);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -145,7 +140,7 @@ async fn a_removed_room_is_closed_for_everyone(db: PgPool) {
     let h = harness(&db);
     let (owner, member) = (user(), user());
     let room = public_room(&h.chat, &owner, &[&member]).await;
-    let source = RoomSource(h.chat.clone());
+    let source = RoomSource::new(&h.chat);
 
     source.remove(room.0).await.unwrap();
     source.remove(room.0).await.unwrap();
@@ -162,7 +157,7 @@ async fn the_members_and_screenings_learn_once_that_a_room_was_removed(db: PgPoo
     let room = public_room(&h.chat, &owner, &[&member]).await;
     let mut phone = h.connect(&member);
     h.hub.join_room(member.id, room);
-    let source = RoomSource(h.chat.clone());
+    let source = RoomSource::new(&h.chat);
 
     source.remove(room.0).await.unwrap();
     source.remove(room.0).await.unwrap();
