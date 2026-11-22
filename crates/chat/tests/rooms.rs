@@ -448,3 +448,76 @@ async fn marking_read_needs_membership(db: PgPool) {
 
     assert_not_found(h.chat.mark_read(&user(), room).await);
 }
+
+// Events for screenings (screenings design A3)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn leaving_is_announced_and_the_last_leave_closes_the_room(db: PgPool) {
+    let mut h = harness(&db);
+    let (owner, member) = (user(), user());
+    let room = private_room(&h.chat, &owner, &[&member]).await;
+
+    h.chat.leave_room(&member, room).await.unwrap();
+    assert_eq!(
+        h.published(),
+        vec![kernel::DomainEvent::RoomMemberLeft {
+            room,
+            user: member.id
+        }]
+    );
+
+    h.chat.leave_room(&owner, room).await.unwrap();
+    assert_eq!(
+        h.published(),
+        vec![
+            kernel::DomainEvent::RoomMemberLeft {
+                room,
+                user: owner.id
+            },
+            kernel::DomainEvent::RoomClosed { room },
+        ]
+    );
+}
+
+// The database refuses what the rules refuse (FR-11.1, FR-11.8)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_database_refuses_names_and_messages_of_the_wrong_length(db: PgPool) {
+    let h = harness(&db);
+    let owner = user();
+    let room = private_room(&h.chat, &owner, &[]).await;
+
+    let name = sqlx::query("UPDATE chat.rooms SET name = $2 WHERE id = $1")
+        .bind(room.0)
+        .bind("x".repeat(51))
+        .execute(&db)
+        .await;
+    assert!(name.is_err(), "a 51-character name is refused");
+
+    let description = sqlx::query("UPDATE chat.rooms SET description = $2 WHERE id = $1")
+        .bind(room.0)
+        .bind("x".repeat(301))
+        .execute(&db)
+        .await;
+    assert!(
+        description.is_err(),
+        "a 301-character description is refused"
+    );
+
+    for body in [String::new(), "x".repeat(2_001)] {
+        let message = sqlx::query(
+            "INSERT INTO chat.messages (id, room_id, author_id, body) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(room.0)
+        .bind(owner.id.0)
+        .bind(&body)
+        .execute(&db)
+        .await;
+        assert!(
+            message.is_err(),
+            "a body of {} characters is refused",
+            body.len()
+        );
+    }
+}
