@@ -20,10 +20,10 @@ The crate is built in parts, each one test-first:
 | `--design`  | this document                                                  | nothing                        |
 | `--domain`  | the pure rules of sections 4–8 in `domain.rs`, with unit tests | nothing                        |
 | `--store`   | migration, with tests of what the schema guarantees            | #57 (room ids), #69 (user FKs) |
-| `--nights`  | Movie Night use cases with their `store.rs` queries            | #57, recommender groups        |
+| `--nights`  | Movie Night use cases up to the result, with their queries     | #57                            |
 | `--events`  | Film Event use cases with their `store.rs` queries             | #57                            |
 | `--service` | `ContentSource`, room event handlers, notices, live updates    | #60 (events, `broadcast`), #61 |
-| `--jobs`    | the minute job (section 10)                                    | `--service`                    |
+| `--jobs`    | the minute job (section 11), closing the vote, the pick (V5)   | #61 (runtime), `--service`     |
 | `--http`    | routes and `ApiDoc`                                            | #69 (`Actor` extractors)       |
 
 The first PR (`feat/screenings-core`) holds the design and the domain rules, so the team can
@@ -139,6 +139,8 @@ night or event, a winner and `ends_at` together (V6), text lengths and `https://
 - **N3. Join and leave.** Room members join and leave while the state is `voting` and
   `now < voting_deadline`. Joining twice or leaving twice changes nothing. Leaving removes the
   participant's votes. After a join or a leave, the suggestions are refreshed (section 6).
+  Adding a film and voting need a participant (`Forbidden` for a member who is not one); a
+  closed vote or a cancelled night is `Conflict`.
 - **N4. Last participant.** When the last participant leaves, the night is cancelled
   (`no_participants`); the design shows this as `M-NIGHT-03.leaving-as-the-last-participant`.
 - **N5. Creator.** The creator may leave like anyone else and keeps the creator's rights while
@@ -167,6 +169,12 @@ night or event, a winner and `ends_at` together (V6), text lengths and `https://
   for membership (the recommender does no access check). With no model or no counted
   participant, the recommender answers popular films (NFR-22), so the list is never empty
   because of the engine.
+
+  `screenings` asks through its own small trait, `GroupFilms::suggestions(group, exclude,
+limit)`, passed to `ScreeningsService::new`. Until `recommender` has `group_suggestions`,
+  `services/api` passes `PopularFilms` (catalog's popular films, the same NFR-22 answer); then
+  an implementation over the recommender replaces it, and the tests use a fake. The refresh
+  holds the night's row lock, so two joins cannot add the same suggestions twice.
 
 - **C4.** If the recommender call fails, the night is still created or the join still happens;
   the refresh is skipped and logged. A later join or leave tries again.

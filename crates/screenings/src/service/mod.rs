@@ -12,6 +12,10 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 pub mod events;
+pub mod films;
+pub mod nights;
+
+use films::GroupFilms;
 
 /// Use cases of the screenings area. Other crates reach screenings data only through this type.
 #[derive(Clone)]
@@ -20,6 +24,7 @@ pub struct ScreeningsService {
     pub(crate) identity: IdentityService,
     pub(crate) chat: ChatService,
     pub(crate) moderation: ModerationService,
+    pub(crate) films: Arc<dyn GroupFilms>,
     clock: Arc<dyn Clock>,
 }
 
@@ -29,12 +34,14 @@ impl ScreeningsService {
         identity: IdentityService,
         chat: ChatService,
         moderation: ModerationService,
+        films: Arc<dyn GroupFilms>,
     ) -> Self {
         Self {
             db,
             identity,
             chat,
             moderation,
+            films,
             clock: Arc::new(SystemClock),
         }
     }
