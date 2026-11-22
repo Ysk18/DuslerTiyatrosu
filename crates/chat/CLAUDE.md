@@ -51,7 +51,9 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
 - Messages: `send`, `history(before)`, `delete_message`; `broadcast` for other areas' live
   updates (`screenings.night_updated`).
 - `MessageSource` and `RoomSource`: moderation's `ContentSource` for `Message` and `Room`,
-  registered in `services/api/src/state.rs`.
+  built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. They
+  hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
+  log 2026-11-22).
 - `chat::testing::service(db)` builds a service for other crates' tests.
 
 Planned: HTTP routes (after auth-core), `open_conversation(actor, other)` (after #44),
