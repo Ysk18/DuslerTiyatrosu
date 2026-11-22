@@ -65,7 +65,8 @@ Available since auth-core; signatures are fixed by the spec (sections 10–11).
   `services/api` binary `grant_admin`; never reachable from a route).
 - `identity::testing` (feature `test-util`): `test_service`, `service_with_mailer`,
   `test_config`, `register_and_verify`, `log_in` (an `Actor` with a real session), `link_token`,
-  `subscribe` (domain events), `FixedClock`, `suspend(db, user)`, `set_role(db, user, role)`. Add
+  `subscribe` (domain events), `FixedClock`, `suspend(db, user)`, `set_role(db, user, role)`,
+  `user(db)` (a verified account without a password, for other areas' foreign keys; no tokens). Add
   `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
 - `RelationshipLookup` trait (already defined): implemented by `recommender`, late-bound into
   identity in `services/api/src/state.rs` (authz-policy).
