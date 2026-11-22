@@ -14,6 +14,7 @@ serde.workspace = true
 sqlx.workspace = true
 time.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 utoipa.workspace = true
 identity.workspace = true
 catalog.workspace = true
@@ -23,5 +24,6 @@ moderation.workspace = true
 
 [dev-dependencies]
 identity = { workspace = true, features = ["test-util"] }
+chat = { workspace = true, features = ["test-util"] }
 time = { workspace = true, features = ["macros"] }
 uuid.workspace = true

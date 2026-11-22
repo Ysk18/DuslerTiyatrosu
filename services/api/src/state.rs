@@ -36,11 +36,20 @@ impl AppState {
     /// `identity::testing::test_config()`.
     pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
         let events = EventBus::default();
+        let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
+        let moderation = ModerationService::new(db.clone());
+        let chat = ChatService::new(db.clone());
         Self {
-            identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
+            screenings: ScreeningsService::new(
+                db.clone(),
+                identity.clone(),
+                chat.clone(),
+                moderation.clone(),
+            ),
+            identity,
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
-            moderation: ModerationService::new(db.clone()),
+            moderation,
             // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
             // adapter over `profile` replaces this empty source.
             recommender: RecommenderService::new(
@@ -49,8 +58,7 @@ impl AppState {
                 Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
             ),
             notification: NotificationService::new(db.clone()),
-            chat: ChatService::new(db.clone()),
-            screenings: ScreeningsService::new(db.clone()),
+            chat,
             events,
             db,
         }

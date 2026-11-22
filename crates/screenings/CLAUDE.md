@@ -29,10 +29,15 @@ jobs, routes).
 - Events: publishes `ScreeningNotice` with its recipients (spec J2); listens to
   `RoomMemberLeft`, `RoomMemberRemoved`, `RoomClosed`
 
-## Public API (planned)
+## Public API
 
-- `ScreeningsService`: Movie Night and Film Event use cases, `run_due`
-- `MovieNightSource`, `FilmEventSource`: moderation's `ContentSource` for the two kinds
+- `ScreeningsService::new(db, identity, chat, moderation)`, `.with_clock(clock)` (tests:
+  `identity::testing::FixedClock`).
+- Film Events (`service/events.rs`): `create_event`, `film_event`, `room_events`,
+  `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets`; DTOs
+  `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
+- Planned: Movie Night use cases, `run_due`, and `MovieNightSource` / `FilmEventSource`
+  (moderation's `ContentSource` for the two kinds).
 
 ## Rules for this area
 
@@ -49,7 +54,8 @@ available once identity's auth-core is on `develop`.
 - Handlers take `actor: kernel::Actor` (login required; add `security(("bearer" = []))` to the
   `#[utoipa::path]`) or `actor: Option<Actor>` (anonymous allowed). Never parse tokens.
 - Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
-- Tests: create users with `identity::testing::register_and_verify` (dev-dependency
-  `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
+- Tests: `tests/common/mod.rs` builds a `World` (real users through
+  `identity::testing::register_and_verify`, catalogue films, `chat::testing` rooms, a fixed
+  clock). Blocks are tested with `#[ignore]` until identity's authz-policy can block.
 - Creating or joining: `policy.ensure_not_blocked` against the host and members where it
   applies; room membership comes from `chat`'s room contract.
