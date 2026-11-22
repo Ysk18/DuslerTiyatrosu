@@ -3,14 +3,16 @@
 
 #![allow(dead_code, reason = "each test file uses a different part")]
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
 
 use chat::{ChatService, RoomKind, testing as rooms};
 use identity::IdentityService;
 use identity::testing::{FixedClock, register_and_verify, test_service};
 use kernel::{Actor, AppError, FilmId, Role, RoomId, SessionId, UserId};
 use moderation::ModerationService;
-use screenings::ScreeningsService;
+use screenings::{GroupFilms, ScreeningsService};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -21,6 +23,58 @@ pub const NOW: OffsetDateTime = datetime!(2026-11-23 18:00 UTC);
 pub const MATRIX: FilmId = FilmId(603);
 pub const INCEPTION: FilmId = FilmId(27205);
 pub const ALIEN: FilmId = FilmId(348);
+/// Twelve more catalogue films, `FilmId(1)` to `FilmId(12)`, for full candidate lists.
+pub const MORE_FILMS: std::ops::RangeInclusive<i64> = 1..=12;
+
+/// The group suggestions the tests control (screenings design C3). Answers what it was told,
+/// or fails when `down` is set (C4).
+#[derive(Default)]
+pub struct FakeFilms {
+    pub answers: Mutex<Vec<FilmId>>,
+    pub down: Mutex<bool>,
+    /// The groups it was asked about, in order.
+    pub asked: Mutex<Vec<Vec<UserId>>>,
+}
+
+impl FakeFilms {
+    pub fn answer(&self, films: &[FilmId]) {
+        *self.answers.lock().unwrap() = films.to_vec();
+    }
+
+    pub fn set_down(&self, down: bool) {
+        *self.down.lock().unwrap() = down;
+    }
+
+    pub fn last_group(&self) -> Vec<UserId> {
+        self.asked
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+#[async_trait]
+impl GroupFilms for FakeFilms {
+    async fn suggestions(
+        &self,
+        group: &[UserId],
+        exclude: &[FilmId],
+        limit: usize,
+    ) -> Result<Vec<FilmId>, AppError> {
+        self.asked.lock().unwrap().push(group.to_vec());
+        if *self.down.lock().unwrap() {
+            return Err(AppError::internal("recommender down"));
+        }
+        let answers = self.answers.lock().unwrap().clone();
+        Ok(answers
+            .into_iter()
+            .filter(|film| !exclude.contains(film))
+            .take(limit)
+            .collect())
+    }
+}
 
 pub struct World {
     pub db: PgPool,
@@ -28,6 +82,7 @@ pub struct World {
     pub chat: ChatService,
     pub screenings: ScreeningsService,
     pub clock: FixedClock,
+    pub films: Arc<FakeFilms>,
 }
 
 impl World {
@@ -36,9 +91,15 @@ impl World {
         let chat = ChatService::new(db.clone());
         let moderation = ModerationService::new(db.clone());
         let clock = FixedClock::new(NOW);
-        let screenings =
-            ScreeningsService::new(db.clone(), identity.clone(), chat.clone(), moderation)
-                .with_clock(Arc::new(clock.clone()));
+        let films = Arc::new(FakeFilms::default());
+        let screenings = ScreeningsService::new(
+            db.clone(),
+            identity.clone(),
+            chat.clone(),
+            moderation,
+            films.clone(),
+        )
+        .with_clock(Arc::new(clock.clone()));
         for (film, title) in [
             (MATRIX, "The Matrix"),
             (INCEPTION, "Inception"),
@@ -53,12 +114,22 @@ impl World {
             .await
             .expect("insert a film");
         }
+        sqlx::query(
+            "INSERT INTO catalog.films (id, title, original_title)
+             SELECT n, 'Film ' || n, 'Film ' || n FROM generate_series($1::bigint, $2::bigint) n",
+        )
+        .bind(MORE_FILMS.start())
+        .bind(MORE_FILMS.end())
+        .execute(&db)
+        .await
+        .expect("insert more films");
         Self {
             db,
             identity,
             chat,
             screenings,
             clock,
+            films,
         }
     }
 

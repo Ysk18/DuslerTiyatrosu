@@ -1,0 +1,676 @@
+//! Movie Night use cases before the result (screenings design sections 5–7 and A1–A2;
+//! FR-13.1–FR-13.5, FR-13.10, FR-13.11). Closing the vote, the pick and the live steps come
+//! with the minute job. Each test gets a fresh database with every migration applied.
+
+mod common;
+
+use chat::{RoomRole, testing as rooms};
+use common::*;
+use kernel::{Actor, FilmId, MovieNightId, RoomId};
+use screenings::{
+    CandidateSource, MovieNight, NewMovieNight, NightCancelReason, NightState, NightTimeChange,
+};
+use sqlx::PgPool;
+use time::Duration;
+
+fn new_night(room: RoomId) -> NewMovieNight {
+    NewMovieNight {
+        room,
+        title: Some("  Friday sci-fi  ".into()),
+        starts_at: NOW + Duration::days(2),
+        voting_deadline: NOW + Duration::days(1),
+    }
+}
+
+fn films(night: &MovieNight) -> Vec<FilmId> {
+    night.candidates.iter().map(|c| c.film).collect()
+}
+
+/// Ada's private room with Bob and Cem.
+struct Room {
+    world: World,
+    ada: Actor,
+    bob: Actor,
+    cem: Actor,
+    room: RoomId,
+}
+
+impl Room {
+    async fn new(db: PgPool) -> Self {
+        let world = World::new(db).await;
+        let ada = world.user("ada").await;
+        let bob = world.user("bob").await;
+        let cem = world.user("cem").await;
+        let room = world.room(&ada, &[&bob, &cem]).await;
+        Self {
+            world,
+            ada,
+            bob,
+            cem,
+            room,
+        }
+    }
+
+    /// A night Bob created, which Bob is the only participant of.
+    async fn night(&self) -> MovieNight {
+        self.world
+            .screenings
+            .create_night(&self.bob, new_night(self.room))
+            .await
+            .unwrap()
+    }
+
+    async fn seen_by(&self, who: &Actor, night: MovieNightId) -> MovieNight {
+        self.world.screenings.movie_night(who, night).await.unwrap()
+    }
+}
+
+// N1, N2: create (FR-13.1, FR-13.2)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_member_creates_a_night_and_is_its_first_participant(db: PgPool) {
+    let r = Room::new(db).await;
+
+    let night = r.night().await;
+
+    assert_eq!(night.room, r.room);
+    assert_eq!(night.title.as_deref(), Some("Friday sci-fi"), "trimmed");
+    assert_eq!(night.created_by, Some(r.bob.id));
+    assert_eq!(night.created_by_name, "bob");
+    assert_eq!(night.state, NightState::Voting);
+    assert_eq!(night.starts_at, NOW + Duration::days(2));
+    assert_eq!(night.voting_deadline, NOW + Duration::days(1));
+    assert_eq!(night.participants, vec![r.bob.id]);
+    assert_eq!(night.participant_count, 1);
+    assert!(night.me.participant);
+    assert_eq!(
+        (night.winner, night.ends_at, night.cancelled),
+        (None, None, None)
+    );
+    assert!(!night.time_changed);
+
+    let cards: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM chat.messages WHERE card_kind = 'movie_night' AND card_id = $1",
+    )
+    .bind(night.id.0)
+    .fetch_one(&r.world.db)
+    .await
+    .unwrap();
+    assert_eq!(cards, 1, "the card is in the room timeline (FR-11.15)");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn in_a_private_conversation_both_users_take_part(db: PgPool) {
+    let r = Room::new(db).await;
+    let conversation = rooms::conversation(&r.world.chat, r.ada.id, r.bob.id).await;
+
+    let night = r
+        .world
+        .screenings
+        .create_night(&r.ada, new_night(conversation))
+        .await
+        .unwrap();
+
+    let mut both = vec![r.ada.id, r.bob.id];
+    let mut participants = night.participants.clone();
+    both.sort();
+    participants.sort();
+    assert_eq!(participants, both);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn times_outside_the_rules_and_bad_titles_are_refused(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+
+    let inputs = [
+        NewMovieNight {
+            starts_at: NOW - Duration::minutes(1),
+            ..new_night(r.room)
+        },
+        NewMovieNight {
+            voting_deadline: NOW - Duration::minutes(1),
+            ..new_night(r.room)
+        },
+        NewMovieNight {
+            voting_deadline: NOW + Duration::days(2),
+            ..new_night(r.room)
+        },
+        NewMovieNight {
+            starts_at: NOW + Duration::days(180) + Duration::minutes(1),
+            ..new_night(r.room)
+        },
+        NewMovieNight {
+            title: Some("ş".repeat(81)),
+            ..new_night(r.room)
+        },
+        NewMovieNight {
+            title: Some("join at http://spam.example.com".into()),
+            ..new_night(r.room)
+        },
+    ];
+    for input in inputs {
+        validation(screenings.create_night(&r.ada, input).await);
+    }
+
+    let untitled = screenings
+        .create_night(
+            &r.ada,
+            NewMovieNight {
+                title: Some("   ".into()),
+                starts_at: NOW + Duration::days(180),
+                ..new_night(r.room)
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(untitled.title, None);
+}
+
+// C3: suggestions at creation and after joins and leaves (FR-13.4, UC-10.2)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_new_night_gets_the_group_suggestions(db: PgPool) {
+    let r = Room::new(db).await;
+    r.world.films.answer(&[INCEPTION, ALIEN]);
+
+    let night = r.night().await;
+
+    assert_eq!(films(&night), vec![INCEPTION, ALIEN]);
+    assert!(
+        night
+            .candidates
+            .iter()
+            .all(|c| c.source == CandidateSource::Suggested
+                && c.added_by.is_none()
+                && c.added_by_name.is_none())
+    );
+    assert_eq!(r.world.films.last_group(), vec![r.bob.id]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_join_replaces_the_unvoted_suggestions_and_keeps_the_voted_ones(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    r.world.films.answer(&[INCEPTION, ALIEN]);
+    let night = r.night().await;
+    screenings
+        .vote(&r.bob, night.id, INCEPTION, false)
+        .await
+        .unwrap();
+
+    r.world.films.answer(&[FilmId(1), FilmId(2)]);
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+
+    let seen = r.seen_by(&r.cem, night.id).await;
+    assert_eq!(films(&seen), vec![INCEPTION, FilmId(1), FilmId(2)]);
+    assert_eq!(r.world.films.last_group(), vec![r.bob.id, r.cem.id]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn suggestions_never_pass_five_or_fill_the_list_beyond_ten(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let many: Vec<FilmId> = MORE_FILMS.map(FilmId).collect();
+    r.world.films.answer(&many);
+
+    let night = r.night().await;
+    assert_eq!(night.candidates.len(), 5, "at most 5 suggestions (C1)");
+
+    for film in [MATRIX, INCEPTION, ALIEN] {
+        screenings
+            .add_candidate(&r.bob, night.id, film)
+            .await
+            .unwrap();
+    }
+    for candidate in &night.candidates {
+        screenings
+            .vote(&r.bob, night.id, candidate.film, true)
+            .await
+            .unwrap();
+    }
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+
+    let seen = r.seen_by(&r.cem, night.id).await;
+    assert_eq!(
+        seen.candidates.len(),
+        8,
+        "5 voted suggestions stay, no room for more"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failing_recommender_does_not_stop_a_night_or_a_join(db: PgPool) {
+    let r = Room::new(db).await;
+    r.world.films.set_down(true);
+
+    let night = r.night().await;
+    assert!(night.candidates.is_empty());
+    r.world
+        .screenings
+        .join_night(&r.cem, night.id)
+        .await
+        .unwrap();
+
+    r.world.films.set_down(false);
+    r.world.films.answer(&[ALIEN]);
+    r.world
+        .screenings
+        .leave_night(&r.cem, night.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        films(&r.seen_by(&r.bob, night.id).await),
+        vec![ALIEN],
+        "retried (C4)"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn suspended_participants_are_left_out_of_the_group(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    r.world
+        .screenings
+        .join_night(&r.cem, night.id)
+        .await
+        .unwrap();
+    identity::testing::suspend(&r.world.db, r.cem.id).await;
+
+    r.world
+        .screenings
+        .join_night(&r.ada, night.id)
+        .await
+        .unwrap();
+
+    assert_eq!(r.world.films.last_group(), vec![r.bob.id, r.ada.id]);
+}
+
+// A1: visibility (FR-13.11, FR-02.5)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn for_a_non_member_the_room_and_its_nights_do_not_exist(db: PgPool) {
+    let r = Room::new(db).await;
+    let eve = r.world.user("eve").await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+
+    assert_not_found(screenings.create_night(&eve, new_night(r.room)).await);
+    assert_not_found(screenings.movie_night(&eve, night.id).await);
+    assert_not_found(screenings.room_nights(&eve, r.room).await);
+    assert_not_found(screenings.join_night(&eve, night.id).await);
+    assert_not_found(screenings.vote(&eve, night.id, MATRIX, true).await);
+    assert_not_found(screenings.cancel_night(&eve, night.id).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_member_who_left_and_a_closed_room_lose_the_nights(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+
+    rooms::remove(&r.world.chat, r.room, r.cem.id).await;
+    assert_not_found(screenings.movie_night(&r.cem, night.id).await);
+
+    rooms::close(&r.world.chat, r.room).await;
+    assert_not_found(screenings.movie_night(&r.bob, night.id).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_room_lists_its_nights_newest_first(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let first = r.night().await;
+    let second = screenings
+        .create_night(&r.ada, new_night(r.room))
+        .await
+        .unwrap();
+    let elsewhere = r.world.room(&r.cem, &[]).await;
+    screenings
+        .create_night(&r.cem, new_night(elsewhere))
+        .await
+        .unwrap();
+
+    let ids: Vec<_> = screenings
+        .room_nights(&r.cem, r.room)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|night| night.id)
+        .collect();
+    assert_eq!(ids, vec![second.id, first.id]);
+}
+
+// N3, N4: join and leave (FR-13.3)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn members_join_and_leave_while_voting_is_open_and_repeating_changes_nothing(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+    let seen = r.seen_by(&r.cem, night.id).await;
+    assert_eq!(seen.participants, vec![r.bob.id, r.cem.id]);
+    assert!(seen.me.participant);
+
+    screenings.leave_night(&r.cem, night.id).await.unwrap();
+    screenings.leave_night(&r.cem, night.id).await.unwrap();
+    let seen = r.seen_by(&r.cem, night.id).await;
+    assert_eq!(seen.participants, vec![r.bob.id]);
+    assert!(!seen.me.participant);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn joining_or_leaving_after_the_deadline_is_refused(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+
+    r.world.advance(Duration::days(1));
+
+    assert_conflict(screenings.join_night(&r.ada, night.id).await);
+    assert_conflict(screenings.leave_night(&r.cem, night.id).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn leaving_takes_the_votes_and_the_last_one_leaving_cancels_the_night(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+    screenings
+        .vote(&r.cem, night.id, MATRIX, true)
+        .await
+        .unwrap();
+    screenings
+        .vote(&r.bob, night.id, MATRIX, true)
+        .await
+        .unwrap();
+    assert_eq!(r.seen_by(&r.bob, night.id).await.finished_voters, 2);
+
+    screenings.leave_night(&r.cem, night.id).await.unwrap();
+    assert_eq!(r.seen_by(&r.bob, night.id).await.finished_voters, 1);
+
+    screenings.leave_night(&r.bob, night.id).await.unwrap();
+    let seen = r.seen_by(&r.bob, night.id).await;
+    assert_eq!(seen.state, NightState::Cancelled);
+    assert_eq!(seen.cancelled, Some(NightCancelReason::NoParticipants));
+}
+
+// C2: adding films (FR-13.4)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_participant_adds_films_and_others_may_not(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+
+    assert_forbidden(screenings.add_candidate(&r.cem, night.id, MATRIX).await);
+
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+    let seen = r.seen_by(&r.cem, night.id).await;
+    let added = &seen.candidates[0];
+    assert_eq!(added.film, MATRIX);
+    assert_eq!(added.source, CandidateSource::Added);
+    assert_eq!(added.added_by, Some(r.bob.id));
+    assert_eq!(added.added_by_name.as_deref(), Some("bob"));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_duplicate_a_full_list_and_an_unknown_film_are_refused(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+    validation(screenings.add_candidate(&r.bob, night.id, MATRIX).await);
+    validation(
+        screenings
+            .add_candidate(&r.bob, night.id, FilmId(999_999_999))
+            .await,
+    );
+
+    for film in MORE_FILMS.take(9) {
+        screenings
+            .add_candidate(&r.bob, night.id, FilmId(film))
+            .await
+            .unwrap();
+    }
+    let message = validation(screenings.add_candidate(&r.bob, night.id, ALIEN).await);
+    assert!(message.contains("10"), "{message}");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn films_cannot_be_added_after_the_deadline(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+
+    r.world.advance(Duration::days(1));
+
+    assert_conflict(
+        r.world
+            .screenings
+            .add_candidate(&r.bob, night.id, MATRIX)
+            .await,
+    );
+}
+
+// V1, V2: voting (FR-13.5)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_vote_repeats_and_changes_and_only_the_voter_sees_it(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+    screenings
+        .add_candidate(&r.bob, night.id, ALIEN)
+        .await
+        .unwrap();
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+
+    screenings
+        .vote(&r.bob, night.id, MATRIX, true)
+        .await
+        .unwrap();
+    screenings
+        .vote(&r.bob, night.id, MATRIX, true)
+        .await
+        .unwrap();
+    screenings
+        .vote(&r.bob, night.id, MATRIX, false)
+        .await
+        .unwrap();
+
+    let mine = r.seen_by(&r.bob, night.id).await;
+    assert_eq!(mine.candidates[0].my_vote, Some(false));
+    assert_eq!(mine.candidates[1].my_vote, None);
+    let theirs = r.seen_by(&r.cem, night.id).await;
+    assert!(
+        theirs.candidates.iter().all(|c| c.my_vote.is_none()),
+        "votes stay private"
+    );
+    assert_eq!(
+        theirs.finished_voters, 0,
+        "Bob has not voted on every candidate"
+    );
+
+    screenings
+        .vote(&r.bob, night.id, ALIEN, true)
+        .await
+        .unwrap();
+    assert_eq!(r.seen_by(&r.cem, night.id).await.finished_voters, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn only_participants_vote_only_on_candidates_and_only_before_the_deadline(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+
+    assert_forbidden(screenings.vote(&r.cem, night.id, MATRIX, true).await);
+    validation(screenings.vote(&r.bob, night.id, ALIEN, true).await);
+
+    r.world.advance(Duration::days(1));
+    assert_conflict(screenings.vote(&r.bob, night.id, MATRIX, true).await);
+}
+
+// N6, N7: change the time and cancel (FR-13.10)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_creator_and_room_moderators_change_the_time_and_others_may_not(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    let later = NightTimeChange {
+        starts_at: NOW + Duration::days(3),
+        voting_deadline: Some(NOW + Duration::days(2)),
+    };
+
+    assert_forbidden(
+        screenings
+            .change_night_time(&r.cem, night.id, later.clone())
+            .await,
+    );
+    assert_forbidden(screenings.cancel_night(&r.cem, night.id).await);
+
+    rooms::set_role(&r.world.chat, r.room, r.cem.id, RoomRole::Moderator).await;
+    for who in [&r.bob, &r.ada, &r.cem] {
+        let changed = screenings
+            .change_night_time(who, night.id, later.clone())
+            .await
+            .unwrap();
+        assert!(changed.time_changed);
+        assert_eq!(changed.starts_at, NOW + Duration::days(3));
+        assert_eq!(changed.voting_deadline, NOW + Duration::days(2));
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_new_time_follows_the_same_rules(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+
+    for change in [
+        NightTimeChange {
+            starts_at: NOW + Duration::hours(12),
+            voting_deadline: None,
+        },
+        NightTimeChange {
+            starts_at: NOW + Duration::days(181),
+            voting_deadline: None,
+        },
+    ] {
+        validation(screenings.change_night_time(&r.bob, night.id, change).await);
+    }
+    let kept_deadline = screenings
+        .change_night_time(
+            &r.bob,
+            night.id,
+            NightTimeChange {
+                starts_at: NOW + Duration::days(5),
+                voting_deadline: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(kept_deadline.voting_deadline, NOW + Duration::days(1));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cancelling_records_who_did_it_and_a_cancelled_night_is_closed(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let by_creator = r.night().await;
+    let by_owner = r.night().await;
+
+    let cancelled = screenings
+        .cancel_night(&r.bob, by_creator.id)
+        .await
+        .unwrap();
+    assert_eq!(cancelled.state, NightState::Cancelled);
+    assert_eq!(cancelled.cancelled, Some(NightCancelReason::Creator));
+    let cancelled = screenings.cancel_night(&r.ada, by_owner.id).await.unwrap();
+    assert_eq!(cancelled.cancelled, Some(NightCancelReason::RoomModerator));
+
+    assert_conflict(screenings.cancel_night(&r.bob, by_creator.id).await);
+    assert_conflict(screenings.join_night(&r.cem, by_creator.id).await);
+    assert_conflict(
+        screenings
+            .add_candidate(&r.bob, by_creator.id, MATRIX)
+            .await,
+    );
+    assert_conflict(
+        screenings
+            .change_night_time(
+                &r.bob,
+                by_creator.id,
+                NightTimeChange {
+                    starts_at: NOW + Duration::days(3),
+                    voting_deadline: None,
+                },
+            )
+            .await,
+    );
+}
+
+// A2: blocks and suspension (FR-13.11, FR-02.6, FR-02.10)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_participant_is_left_out_of_the_list_but_counted(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+
+    identity::testing::suspend(&r.world.db, r.cem.id).await;
+
+    let seen = r.seen_by(&r.ada, night.id).await;
+    assert_eq!(seen.participants, vec![r.bob.id]);
+    assert_eq!(seen.participant_count, 2);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+#[ignore = "identity gelince: AccessPolicy::blocked_with returns nobody until authz-policy"]
+async fn a_blocked_user_is_hidden_from_participants_and_added_by(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+
+    // Ada blocks Bob (FR-02.6), once identity has a way to block.
+    let seen = r.seen_by(&r.ada, night.id).await;
+    assert!(seen.participants.is_empty());
+    assert_eq!(seen.participant_count, 1);
+    assert_eq!(
+        (
+            seen.candidates[0].added_by,
+            seen.candidates[0].added_by_name.as_deref()
+        ),
+        (None, None)
+    );
+}
