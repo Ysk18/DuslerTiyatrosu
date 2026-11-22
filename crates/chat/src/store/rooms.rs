@@ -166,15 +166,16 @@ pub async fn room_snapshot(db: &PgPool, room: Uuid) -> sqlx::Result<Option<RoomS
     .await
 }
 
-/// Removes and closes the room (FR-15.6). Repeating it changes nothing.
-pub async fn remove_room(db: &PgPool, room: Uuid) -> sqlx::Result<()> {
-    sqlx::query(
+/// Removes and closes the room (FR-15.6). True if this call removed it; repeating it changes
+/// nothing and returns false.
+pub async fn remove_room(db: &PgPool, room: Uuid) -> sqlx::Result<bool> {
+    let done = sqlx::query(
         "UPDATE chat.rooms
-            SET removed_at = COALESCE(removed_at, now()), closed_at = COALESCE(closed_at, now())
-          WHERE id = $1",
+            SET removed_at = now(), closed_at = COALESCE(closed_at, now())
+          WHERE id = $1 AND removed_at IS NULL",
     )
     .bind(room)
     .execute(db)
     .await?;
-    Ok(())
+    Ok(done.rows_affected() == 1)
 }
