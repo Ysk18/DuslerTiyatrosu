@@ -33,6 +33,10 @@ Schema and sample data. Production database: PostgreSQL 17 on Supabase (see
     erase evidence by deleting their account. Pair checks follow the name column, not the key:
     `CHECK ((decided_at IS NULL) = (decided_by IS NULL))` would block the delete. Examples:
     `identity.verification_requests`, `moderation.reports`.
+    The snapshot is needed only when the name is shown on a screen or kept as evidence (admin
+    and moderation decisions). A column that the app only writes and never shows takes
+    `SET NULL` without it, and the migration that adds a screen showing the name adds the
+    snapshot. Example: chat's `removed_by`, `created_by` and `deleted_by` (#78).
   - `ON DELETE SET NULL` also for a row shared with others that must outlive its creator (a
     chat room, FR-11.7): `CASCADE` would delete it for everyone.
 - **Index every user column that gets a foreign key**, in the same migration, unless it is the
