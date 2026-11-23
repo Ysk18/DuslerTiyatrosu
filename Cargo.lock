@@ -47,6 +47,7 @@ dependencies = [
  "moderation",
  "notification",
  "profile",
+ "realtime",
  "recommender",
  "screenings",
  "serde",
@@ -332,15 +333,19 @@ dependencies = [
 name = "chat"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "chat",
+ "getrandom 0.4.3",
  "identity",
  "kernel",
  "moderation",
  "realtime",
  "recommender",
  "serde",
+ "serde_json",
  "sqlx",
+ "tokio",
  "tracing",
  "utoipa",
  "uuid",

@@ -2,12 +2,26 @@
 //! routes exist. They write the rows directly: no moderation, verification, match or block
 //! check. Never compiled into the API binary. Each helper panics on failure, as a test should.
 
-use kernel::{RoomId, UserId};
+use kernel::{EventBus, RoomId, UserId};
+use moderation::ModerationService;
+use realtime::Hub;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::ChatService;
 use crate::domain::{RoomKind, RoomRole, conversation_pair};
 use crate::store;
+
+/// A chat service on `db` with its own event bus, an empty content filter and a new hub.
+/// Build the service with [`ChatService::new`] instead to watch its events or frames.
+pub fn service(db: PgPool) -> ChatService {
+    ChatService::new(
+        db.clone(),
+        EventBus::default(),
+        ModerationService::new(db),
+        Hub::new(),
+    )
+}
 
 /// A public or private room owned by `owner`, with `members` joined after the owner in this
 /// order. Use [`conversation`] for a direct room.
@@ -15,7 +29,7 @@ pub async fn room(chat: &ChatService, kind: RoomKind, owner: UserId, members: &[
     assert_ne!(kind, RoomKind::Direct, "use chat::testing::conversation");
     let id = Uuid::now_v7();
     let mut tx = chat.db.begin().await.expect("begin");
-    store::insert_room(&mut *tx, id, kind.as_str(), Some("Test room"))
+    store::insert_room(&mut *tx, id, kind.as_str(), Some("Test room"), None)
         .await
         .expect("insert room");
     store::insert_member(&mut *tx, id, owner.0, RoomRole::Owner.as_str())
@@ -43,7 +57,7 @@ pub async fn conversation(chat: &ChatService, a: UserId, b: UserId) -> RoomId {
         return RoomId(room);
     }
     let id = Uuid::now_v7();
-    store::insert_room(&mut *tx, id, RoomKind::Direct.as_str(), None)
+    store::insert_room(&mut *tx, id, RoomKind::Direct.as_str(), None, None)
         .await
         .expect("insert room");
     for user in [low, high] {
