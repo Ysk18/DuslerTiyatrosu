@@ -171,6 +171,22 @@ impl FilmSpace {
         }
     }
 
+    /// One predictor per user of `users`, in that order and without duplicates; a user missing
+    /// from `ratings` gets a predictor with no known ratings.
+    pub fn predictors(
+        &self,
+        ratings: &HashMap<UserId, Ratings>,
+        users: &[UserId],
+    ) -> Vec<UserPredictor<'_>> {
+        let none = Ratings::new();
+        let mut seen = std::collections::HashSet::new();
+        users
+            .iter()
+            .filter(|user| seen.insert(**user))
+            .map(|user| self.predictor(ratings.get(user).unwrap_or(&none)))
+            .collect()
+    }
+
     /// Predicted rating of `film` from `ratings` (see [`Self::predictor`]); `None` when the
     /// model does not know the film.
     pub fn predict(&self, ratings: &Ratings, film: FilmId) -> Option<f32> {

@@ -52,7 +52,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10).
 - Implements `identity::RelationshipLookup`; wiring it into identity in `services/api/src/state.rs`
   waits for identity's access policy.
-- Planned: `group_suggestions(&[UserId])` for Movie Night candidates (T-10).
+- Movie Nights (for `screenings`, which checks the participants): `group_suggestions(participants,
+exclude, limit)` → `Recommendations`; `group_scores(participants, films)` →
+  `Option<Vec<(FilmId, GroupScore)>>`, best first in the suggestion order (FR-13.7 tie-break).
 
 ## Design decisions
 

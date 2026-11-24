@@ -12,6 +12,7 @@ mod engine;
 mod matches;
 mod recommendations;
 
+pub use crate::domain::recommend::GroupScore;
 pub(crate) use engine::Engine;
 pub use matches::MatchRequestOutcome;
 pub use recommendations::{FallbackReason, RecommendationSource, Recommendations};
