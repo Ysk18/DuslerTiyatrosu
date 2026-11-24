@@ -1,13 +1,17 @@
 //! Recommendation lists computed from the model (T-10): pure and deterministic, ties by film id.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use kernel::FilmId;
+use kernel::{FilmId, UserId};
 
 use crate::Ratings;
 use crate::taste::FilmSpace;
-use crate::thresholds::MIN_FILM_RATERS;
+use crate::thresholds::{HIGH_RATING, MIN_FILM_RATERS};
+
+/// "Also liked" lists of every film: film → `(other film, users who liked both)`, most liked
+/// first. Kept with the model (`SavedModel::also_liked`).
+pub type AlsoLiked = BTreeMap<FilmId, Vec<(FilmId, u32)>>;
 
 /// The "For you" list (FR-10.1, D1, D2): every film of the model rated by at least
 /// `MIN_FILM_RATERS` users at the fit, minus `watched`, by the user's predicted rating (best
@@ -30,6 +34,44 @@ pub fn for_you(
     scored.sort_unstable_by(|a, b| by_score_then_id(*a, *b));
     scored.truncate(len);
     scored.into_iter().map(|(film, _)| film).collect()
+}
+
+/// "People who liked this also liked" (FR-10.2, D5): for each film X, the films Y ≠ X most often
+/// rated at least `HIGH_RATING` by the users who rated X at least `HIGH_RATING`. Y needs at least
+/// `MIN_FILM_RATERS` such users, so no list shows what a single user rated. At most `len` films
+/// per list, ties by film id; a film nobody liked with others has no list.
+///
+/// Every rating counts, private users' too (agreed on #49): a list shows counts, never users.
+/// Cost: Σ (films each user liked)², computed at each refit, off the request path.
+pub fn also_liked(ratings: &HashMap<UserId, Ratings>, len: usize) -> AlsoLiked {
+    let mut together: HashMap<FilmId, HashMap<FilmId, u32>> = HashMap::new();
+    for mine in ratings.values() {
+        let liked: Vec<FilmId> = mine
+            .iter()
+            .filter(|&(_, &rating)| rating >= HIGH_RATING)
+            .map(|(&film, _)| film)
+            .collect();
+        for &x in &liked {
+            let counts = together.entry(x).or_default();
+            for &y in &liked {
+                if x != y {
+                    *counts.entry(y).or_default() += 1;
+                }
+            }
+        }
+    }
+    together
+        .into_iter()
+        .filter_map(|(film, counts)| {
+            let mut list: Vec<(FilmId, u32)> = counts
+                .into_iter()
+                .filter(|&(_, likers)| likers >= MIN_FILM_RATERS)
+                .collect();
+            list.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            list.truncate(len);
+            (!list.is_empty()).then_some((film, list))
+        })
+        .collect()
 }
 
 /// Higher score first, then lower film id.
@@ -130,6 +172,76 @@ mod tests {
 
         assert_eq!(for_you(&space, &all[&user(0)], &none, 3).len(), 3);
         assert!(for_you(&space, &all[&user(0)], &none, 0).is_empty());
+    }
+
+    /// `n` users who rated each of `films` with `stars`.
+    fn raters(all: &mut HashMap<UserId, Ratings>, first: u128, n: u128, films: &[i64], stars: f32) {
+        for u in first..first + n {
+            let mine = all.entry(user(u)).or_default();
+            for &f in films {
+                mine.insert(FilmId(f), stars);
+            }
+        }
+    }
+
+    #[test]
+    fn also_liked_counts_users_who_liked_both() {
+        let mut all = HashMap::new();
+        // 5 users liked films 1, 2 and 3; 3 more liked films 1 and 4.
+        raters(&mut all, 0, 5, &[1, 2, 3], 4.5);
+        raters(&mut all, 5, 3, &[1, 4], 4.0);
+
+        let lists = also_liked(&all, 20);
+
+        assert_eq!(
+            lists[&FilmId(1)],
+            vec![(FilmId(2), 5), (FilmId(3), 5), (FilmId(4), 3)]
+        );
+        assert_eq!(lists[&FilmId(4)], vec![(FilmId(1), 3)]);
+    }
+
+    #[test]
+    fn also_liked_ignores_low_ratings() {
+        let mut all = HashMap::new();
+        raters(&mut all, 0, 5, &[1, 2], 4.5);
+        // They rated film 3 below HIGH_RATING: it is not "liked".
+        raters(&mut all, 0, 5, &[3], 3.5);
+
+        let lists = also_liked(&all, 20);
+
+        assert_eq!(lists[&FilmId(1)], vec![(FilmId(2), 5)]);
+        assert!(!lists.contains_key(&FilmId(3)));
+    }
+
+    #[test]
+    fn also_liked_needs_min_film_raters_users() {
+        let mut all = HashMap::new();
+        // Only 2 users liked films 1 and 2 together.
+        raters(&mut all, 0, 2, &[1, 2], 5.0);
+        raters(&mut all, 2, 4, &[1, 3], 5.0);
+
+        let lists = also_liked(&all, 20);
+
+        assert_eq!(lists[&FilmId(1)], vec![(FilmId(3), 4)]);
+        assert!(
+            !lists.contains_key(&FilmId(2)),
+            "film 2 has no film liked by 3 users with it"
+        );
+    }
+
+    #[test]
+    fn also_liked_stops_at_the_length_and_breaks_ties_by_id() {
+        let mut all = HashMap::new();
+        raters(&mut all, 0, 3, &[1, 9, 8, 7], 4.0);
+
+        let lists = also_liked(&all, 2);
+
+        assert_eq!(lists[&FilmId(1)], vec![(FilmId(7), 3), (FilmId(8), 3)]);
+    }
+
+    #[test]
+    fn also_liked_is_empty_without_ratings() {
+        assert!(also_liked(&HashMap::new(), 20).is_empty());
     }
 
     #[test]

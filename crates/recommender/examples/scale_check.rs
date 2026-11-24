@@ -17,6 +17,7 @@
 //!   folded in at once, twin lists, a fold-in run, a refit run and a restart. Needs `DATABASE_URL`.
 //! - E: predicted ratings from the stored model (`FilmSpace::predictor`, T-10): every film of
 //!   the model predicted for one user, as the "For you" list needs it.
+//! - F: "also liked" lists (`recommend::also_liked`, T-10), counted at each refit: time and size.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,8 +28,9 @@ use kernel::{Actor, AppError, DomainEvent, EventBus, Role, SessionId};
 use kernel::{FilmId, UserId};
 use nalgebra::DMatrix;
 use recommender::Ratings;
+use recommender::recommend;
 use recommender::taste::{FilmSpace, TasteModel, TasteVector, Twin};
-use recommender::thresholds::{MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
+use recommender::thresholds::{ALSO_LIKED_LEN, MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
 use recommender::twin_index::TwinIndex;
 use recommender::{RatingsSource, RecommenderService};
 use sqlx::Connection;
@@ -503,6 +505,25 @@ fn section_e() {
     println!();
 }
 
+fn section_f() {
+    println!("F. \"Also liked\" lists of every film, counted as at a refit");
+    println!("      users |  films | count time | lists | entries | memory");
+    for (users, films) in [(10_000_u64, 1000_u64), (100_000, 1000), (100_000, 10_000)] {
+        let all = synthetic_catalog(users, films, 23);
+        let started = Instant::now();
+        let lists = recommend::also_liked(&all, ALSO_LIKED_LEN);
+        let took = started.elapsed();
+        let entries: usize = lists.values().map(Vec::len).sum();
+        println!(
+            "   {users:>8} | {films:>6} | {:>8.2} s | {:>5} | {entries:>7} | {:>4.2} MB",
+            secs(took),
+            lists.len(),
+            (entries * std::mem::size_of::<(FilmId, u32)>()) as f64 / 1e6,
+        );
+    }
+    println!();
+}
+
 /// Ratings the measurement changes while the service runs.
 struct LiveRatings(std::sync::Mutex<HashMap<UserId, Ratings>>);
 
@@ -664,6 +685,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if run("E") {
         section_e();
+    }
+    if run("F") {
+        section_f();
     }
     if run("D") {
         section_d().await?;

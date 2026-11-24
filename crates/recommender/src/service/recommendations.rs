@@ -1,5 +1,5 @@
 //! Film recommendations (T-10): the "For you" list and its fallback to popular films
-//! (FR-10.1, FR-10.4).
+//! (FR-10.1, FR-10.4), and "People who liked this also liked" (FR-10.2).
 
 use std::collections::HashSet;
 
@@ -106,6 +106,22 @@ impl RecommenderService {
             }
         });
         Ok(computed.unwrap_or(Personal::Fallback(FallbackReason::Unavailable)))
+    }
+
+    /// "People who liked this also liked" for `film` (FR-10.2, UC-10.1 step 5): films most often
+    /// rated highly by the users who rated `film` highly, at most `ALSO_LIKED_LEN`. The same list
+    /// for every viewer, so no actor is needed; it never shows who liked what. Memory only;
+    /// empty before the first model and for a film without a list.
+    ///
+    /// Temporary: an unknown film id also gets an empty list until `catalog` offers a lookup
+    /// (then the route answers `404`, plan part 6).
+    pub async fn also_liked(&self, film: FilmId) -> Result<Vec<FilmId>, AppError> {
+        self.ensure_engine().await?;
+        Ok(self
+            .also_liked_from_memory(film)
+            .into_iter()
+            .map(|(other, _)| other)
+            .collect())
     }
 
     /// Popular films minus `watched`, at most `FOR_YOU_LEN`.
