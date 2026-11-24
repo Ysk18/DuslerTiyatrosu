@@ -25,6 +25,7 @@ use nalgebra::DMatrix;
 use super::Ratings;
 use super::baseline::Baseline;
 use super::matrix::RatingMatrix;
+use super::recommend::AlsoLiked;
 use super::rsvd::truncated_svd;
 use super::thresholds::{
     FILM_BIAS_SHRINK, MIN_RATINGS, NEIGHBOR_SHRINK, NEIGHBORS_L, SVD_K, TWIN_LIST_LEN,
@@ -67,6 +68,9 @@ pub struct SavedModel {
     pub films: Vec<SavedFilm>,
     /// Taste vectors of the users with at least `MIN_RATINGS` ratings.
     pub users: Vec<TasteVector>,
+    /// "Also liked" lists, counted from the ratings of the fit (`recommend::also_liked`). Empty
+    /// from [`TasteModel::to_saved`]; the refit fills it.
+    pub also_liked: AlsoLiked,
 }
 
 impl SavedModel {
@@ -445,6 +449,7 @@ impl TasteModel {
                 .iter()
                 .filter_map(|&user| self.taste_vector(user))
                 .collect(),
+            also_liked: AlsoLiked::new(),
         }
     }
 

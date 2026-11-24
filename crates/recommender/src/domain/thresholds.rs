@@ -86,3 +86,8 @@ pub const MIN_FILM_RATERS: u32 = 3;
 ///
 /// Provisional — to be reconsidered later.
 pub const FOR_YOU_LEN: usize = 20;
+
+/// Longest "People who liked this also liked" list (FR-10.2).
+///
+/// Provisional — to be reconsidered later.
+pub const ALSO_LIKED_LEN: usize = 20;

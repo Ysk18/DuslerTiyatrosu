@@ -16,7 +16,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `match_requests`, `matches`, `dirty_users`; planned: `suggestions` (T-10). Migrations: `db/migrations/*_recommender_*.sql`. Foreign keys to `identity.users` follow in a later migration, once identity's tables are on `develop`.
+- Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `also_liked` (T-10, written with the model), `match_requests`, `matches`, `dirty_users`. Migrations: `db/migrations/*_recommender_*.sql`. Foreign keys to `identity.users` follow in a later migration, once identity's tables are on `develop`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): every 15 minutes; fits the first model, folds marked users in again (safety net) and refits on all ratings at most every `REFIT_EVERY` (1 h), only when ratings changed. The model and the twin index live in the service's memory (`src/service/engine.rs`); twin lists are computed per request
 - Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating), `UserBlocked` (hides the match)
@@ -40,6 +40,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   fallback list is empty).
 - Recommendations (`src/service/recommendations.rs`): `for_you(actor)` → `Recommendations`
   (`source`: `personal` | `popular`, `reason`: `too_few_ratings` | `unavailable`, `films`).
+  `also_liked(film)` → film ids (FR-10.2), the same list for every viewer, from memory.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
   `decline(actor, requester)`, `withdraw_request(actor, target)`, `relations(actor, users)`

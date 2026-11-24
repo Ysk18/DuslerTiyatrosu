@@ -1,4 +1,5 @@
-//! "For you" and its fallback (FR-10.1, FR-10.4) through the public service.
+//! "For you" and its fallback (FR-10.1, FR-10.4) and "also liked" (FR-10.2) through the public
+//! service.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -226,4 +227,47 @@ async fn films_in_the_diary_are_not_recommended(db: PgPool) {
 
     assert_eq!(list.source, RecommendationSource::Personal);
     assert_eq!(list.films, vec![FilmId(9)]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn also_liked_comes_from_the_users_who_liked_the_film(db: PgPool) {
+    let all = ratings();
+    let service = service(db, all.clone());
+    service.recompute_twins().await.unwrap();
+
+    let lists = recommend::also_liked(&all, 20);
+    for f in 1..=16i64 {
+        let list = service.also_liked(FilmId(f)).await.unwrap();
+        let expected: Vec<FilmId> = lists
+            .get(&FilmId(f))
+            .map(|l| l.iter().map(|&(other, _)| other).collect())
+            .unwrap_or_default();
+        assert_eq!(list, expected, "film {f}");
+    }
+    // Group A's films are liked together, never with group B's (rated 1.5 by group A).
+    let list = service.also_liked(FilmId(1)).await.unwrap();
+    assert_eq!(list.len(), 7);
+    assert!(list.iter().all(|f| (2..=8).contains(&f.0)), "{list:?}");
+    // Film 99 was liked by two users only: it is in no list and has none worth showing.
+    assert!(service.also_liked(FilmId(99)).await.unwrap().is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn also_liked_lists_survive_a_restart(db: PgPool) {
+    let all = ratings();
+    let first = service(db.clone(), all.clone());
+    first.recompute_twins().await.unwrap();
+    let before = first.also_liked(FilmId(9)).await.unwrap();
+    assert!(!before.is_empty());
+
+    // A new service (a restart) loads the stored model and its lists; no refit.
+    let restarted = service(db, HashMap::<UserId, Ratings>::new());
+    assert_eq!(restarted.also_liked(FilmId(9)).await.unwrap(), before);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn also_liked_is_empty_without_a_model(db: PgPool) {
+    let service = service(db, ratings());
+
+    assert!(service.also_liked(FilmId(1)).await.unwrap().is_empty());
 }
