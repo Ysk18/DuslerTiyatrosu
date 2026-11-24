@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use catalog::CatalogService;
 use chat::{ChatService, MessageSource, RoomSource};
-use identity::{IdentityService, config::IdentityConfig, mail::Mailer};
+use identity::{IdentityService, VerificationService, config::IdentityConfig, mail::Mailer};
 use kernel::{EventBus, UserId};
 use moderation::{ContentKind, ModerationService};
 use notification::NotificationService;
@@ -25,6 +25,8 @@ pub struct AppState {
     /// The WebSocket hub (WBS-16.6): `/ws` registers connections, the areas publish to it.
     pub realtime: Hub,
     pub identity: IdentityService,
+    /// Verified accounts (T-03): the blue tick and who may open public rooms.
+    pub verification: VerificationService,
     pub catalog: CatalogService,
     pub profile: ProfileService,
     pub moderation: ModerationService,
@@ -52,6 +54,7 @@ impl AppState {
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
         Self {
             identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
+            verification: VerificationService::new(db.clone()),
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
             // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
