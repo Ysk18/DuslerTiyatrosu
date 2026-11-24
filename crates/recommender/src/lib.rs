@@ -14,8 +14,8 @@ pub use domain::relation::Relation;
 pub use http::{ApiDoc, router};
 pub use jobs::RECOMPUTE_EVERY;
 pub use service::{
-    FallbackReason, MatchRequestOutcome, PopularFilms, RatingsSource, RecommendationSource,
-    Recommendations, RecommenderService,
+    FallbackReason, GroupScore, MatchRequestOutcome, PopularFilms, RatingsSource,
+    RecommendationSource, Recommendations, RecommenderService,
 };
 
 /// The pure engine. Public only because this crate's `examples/` (the accuracy and scale

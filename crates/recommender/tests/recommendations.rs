@@ -271,3 +271,170 @@ async fn also_liked_is_empty_without_a_model(db: PgPool) {
 
     assert!(service.also_liked(FilmId(1)).await.unwrap().is_empty());
 }
+
+/// [`ratings`] plus users who rated 10 films each, so they have unwatched films of both groups:
+/// users 60 and 61 like films 1–5 and dislike 9–13 (group A's taste), user 62 the opposite.
+fn with_group_users() -> HashMap<UserId, Ratings> {
+    let mut all = ratings();
+    for (u, liked, disliked) in [(60, 1, 9), (61, 1, 9), (62, 9, 1)] {
+        let mine: Ratings = (liked..liked + 5)
+            .map(|f| (FilmId(f), 4.5))
+            .chain((disliked..disliked + 5).map(|f| (FilmId(f), 1.5)))
+            .collect();
+        all.insert(user(u), mine);
+    }
+    all
+}
+
+/// What the engine computes for a group from the fitted model: counted members, every
+/// participant's rated films left out.
+fn expected_group(
+    all: &HashMap<UserId, Ratings>,
+    participants: &[UserId],
+    exclude: &[FilmId],
+) -> Vec<FilmId> {
+    let space = FilmSpace::from_saved(&TasteModel::fit(all).to_saved());
+    let members: Vec<_> = space
+        .predictors(all, participants)
+        .into_iter()
+        .filter(|p| p.known_count() >= 10)
+        .collect();
+    let mut skip: HashSet<FilmId> = exclude.iter().copied().collect();
+    for u in participants {
+        skip.extend(all.get(u).into_iter().flat_map(|r| r.keys().copied()));
+    }
+    recommend::group_ranking(&space, &members, &skip, 10)
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn group_suggestions_rank_by_the_group_and_leave_out_watched_films(db: PgPool) {
+    let all = with_group_users();
+    let service = service(db, all.clone());
+    service.recompute_twins().await.unwrap();
+    let group = [user(60), user(61)];
+
+    let list = service.group_suggestions(&group, &[], 10).await.unwrap();
+
+    assert_eq!(list.source, RecommendationSource::Personal);
+    assert_eq!(list.films, expected_group(&all, &group, &[]));
+    // Unwatched by both: 6–8 (their taste) first, then 14–16; film 99 has two raters only.
+    let mut first: Vec<i64> = list.films[..3].iter().map(|f| f.0).collect();
+    first.sort_unstable();
+    assert_eq!(first, vec![6, 7, 8]);
+    let mut rest: Vec<i64> = list.films[3..].iter().map(|f| f.0).collect();
+    rest.sort_unstable();
+    assert_eq!(rest, vec![14, 15, 16]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn group_suggestions_leave_out_the_films_already_on_the_night(db: PgPool) {
+    let all = with_group_users();
+    let service = service(db, all.clone());
+    service.recompute_twins().await.unwrap();
+    let group = [user(60), user(62)];
+    let exclude = [FilmId(6), FilmId(14)];
+
+    let list = service
+        .group_suggestions(&group, &exclude, 10)
+        .await
+        .unwrap();
+
+    assert_eq!(list.films, expected_group(&all, &group, &exclude));
+    assert!(!list.films.contains(&FilmId(6)) && !list.films.contains(&FilmId(14)));
+    assert_eq!(list.films.len(), 4);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn group_scores_agree_with_the_suggestion_order(db: PgPool) {
+    let service = service(db, with_group_users());
+    service.recompute_twins().await.unwrap();
+    let group = [user(60), user(62)];
+    let list = service.group_suggestions(&group, &[], 10).await.unwrap();
+
+    // Asked in reverse, with a film the model does not know.
+    let mut asked: Vec<FilmId> = list.films.iter().rev().copied().collect();
+    asked.push(FilmId(12345));
+    let scores = service.group_scores(&group, &asked).await.unwrap().unwrap();
+
+    let order: Vec<FilmId> = scores.iter().map(|&(f, _)| f).collect();
+    assert_eq!(
+        order, list.films,
+        "same order; the unknown film is left out"
+    );
+    assert!(scores.windows(2).all(|w| w[0].1 >= w[1].1));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_that_bores_one_participant_comes_after_the_others(db: PgPool) {
+    let service = service(db, with_group_users());
+    service.recompute_twins().await.unwrap();
+    // Group A's films suit users 60 and 61; group B's films are below the floor for both.
+    let scores = service
+        .group_scores(&[user(60), user(61)], &[FilmId(14), FilmId(6)])
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(scores[0].0, FilmId(6));
+    assert!(scores[0].1.passes_floor);
+    assert!(!scores[1].1.passes_floor);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn participants_with_few_ratings_do_not_count_but_their_films_are_left_out(db: PgPool) {
+    let all = with_group_users();
+    let service = service(db, all.clone());
+    service.recompute_twins().await.unwrap();
+    // User 50 has 9 ratings (films 1–9): not counted, but films 6–8 are watched by them.
+    let group = [user(60), user(50)];
+
+    let list = service.group_suggestions(&group, &[], 10).await.unwrap();
+
+    assert_eq!(list.source, RecommendationSource::Personal);
+    assert_eq!(list.films, expected_group(&all, &group, &[]));
+    assert!(list.films.iter().all(|f| ![6, 7, 8].contains(&f.0)));
+    // Their score is user 60's alone.
+    let alone = service
+        .group_scores(&[user(60)], &list.films)
+        .await
+        .unwrap();
+    let together = service.group_scores(&group, &list.films).await.unwrap();
+    assert_eq!(alone, together);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_group_nobody_can_be_scored_for_gets_popular_films(db: PgPool) {
+    let service = service(db, with_group_users());
+    service.recompute_twins().await.unwrap();
+    // User 50 rated films 1–9; user 77 nothing.
+    let group = [user(50), user(77)];
+
+    let list = service
+        .group_suggestions(&group, &[FilmId(10)], 5)
+        .await
+        .unwrap();
+
+    assert_eq!(list.source, RecommendationSource::Popular);
+    assert_eq!(list.reason, Some(FallbackReason::TooFewRatings));
+    assert_eq!(list.films, [11, 12, 13, 14, 15].map(FilmId).to_vec());
+    assert_eq!(
+        service.group_scores(&group, &[FilmId(11)]).await.unwrap(),
+        None
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn without_a_model_a_group_gets_popular_films_and_no_scores(db: PgPool) {
+    let service = service(db, with_group_users());
+    let group = [user(60), user(61)];
+
+    let list = service.group_suggestions(&group, &[], 3).await.unwrap();
+
+    assert_eq!(list.source, RecommendationSource::Popular);
+    assert_eq!(list.reason, Some(FallbackReason::Unavailable));
+    assert_eq!(list.films, [6, 7, 8].map(FilmId).to_vec());
+    assert_eq!(
+        service.group_scores(&group, &[FilmId(6)]).await.unwrap(),
+        None
+    );
+}

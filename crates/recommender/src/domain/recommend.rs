@@ -7,7 +7,8 @@ use kernel::{FilmId, UserId};
 
 use crate::Ratings;
 use crate::taste::FilmSpace;
-use crate::thresholds::{HIGH_RATING, MIN_FILM_RATERS};
+use crate::taste::UserPredictor;
+use crate::thresholds::{HIGH_RATING, MIN_FILM_RATERS, MISERY_FLOOR};
 
 /// "Also liked" lists of every film: film → `(other film, users who liked both)`, most liked
 /// first. Kept with the model (`SavedModel::also_liked`).
@@ -72,6 +73,97 @@ pub fn also_liked(ratings: &HashMap<UserId, Ratings>, len: usize) -> AlsoLiked {
             (!list.is_empty()).then_some((film, list))
         })
         .collect()
+}
+
+/// How well a film suits a Movie Night group (FR-10.3, D3). Better is greater: a film that
+/// passes the floor for everyone beats every film that does not, then the higher mean wins.
+#[derive(Debug, Clone, Copy)]
+pub struct GroupScore {
+    /// No counted participant's predicted rating is below `MISERY_FLOOR`.
+    pub passes_floor: bool,
+    /// Mean of the counted participants' predicted ratings (0.5–5 stars).
+    pub mean: f32,
+}
+
+impl Ord for GroupScore {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.passes_floor
+            .cmp(&other.passes_floor)
+            .then(self.mean.total_cmp(&other.mean))
+    }
+}
+
+impl PartialOrd for GroupScore {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for GroupScore {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for GroupScore {}
+
+/// The group score of one film from the counted participants' predicted ratings; `None` without
+/// predictions.
+pub fn group_score(predictions: &[f32]) -> Option<GroupScore> {
+    if predictions.is_empty() {
+        return None;
+    }
+    let sum: f32 = predictions.iter().sum();
+    Some(GroupScore {
+        passes_floor: predictions.iter().all(|&p| p >= MISERY_FLOOR),
+        mean: sum / predictions.len() as f32,
+    })
+}
+
+/// The group score of `film` for `members` (the counted participants' predictors); `None` when
+/// the model does not know the film or there is no member.
+fn score_of(members: &[UserPredictor<'_>], film: FilmId) -> Option<GroupScore> {
+    let predictions: Option<Vec<f32>> = members.iter().map(|m| m.predict(film)).collect();
+    group_score(&predictions?)
+}
+
+/// Movie Night candidates (FR-10.3, D3, D4): films of the model with at least `MIN_FILM_RATERS`
+/// raters, not in `skip` (films any participant watched, and films already on the night), by
+/// [`GroupScore`] best first, ties by film id, at most `len`.
+///
+/// `members` are the counted participants (at least `MIN_RATINGS` ratings the model knows).
+pub fn group_ranking(
+    space: &FilmSpace,
+    members: &[UserPredictor<'_>],
+    skip: &HashSet<FilmId>,
+    len: usize,
+) -> Vec<FilmId> {
+    let mut scored: Vec<(FilmId, GroupScore)> = space
+        .films()
+        .iter()
+        .filter(|&&(film, raters)| raters >= MIN_FILM_RATERS && !skip.contains(&film))
+        .filter_map(|&(film, _)| Some((film, score_of(members, film)?)))
+        .collect();
+    sort_best_first(&mut scored);
+    scored.truncate(len);
+    scored.into_iter().map(|(film, _)| film).collect()
+}
+
+/// The group score of each of `films` the model knows, best first in the order of
+/// [`group_ranking`] (FR-13.7 tie-break). Films the model does not know are left out.
+pub fn group_scores(members: &[UserPredictor<'_>], films: &[FilmId]) -> Vec<(FilmId, GroupScore)> {
+    let unique: HashSet<FilmId> = films.iter().copied().collect();
+    let mut scored: Vec<(FilmId, GroupScore)> = unique
+        .into_iter()
+        .filter_map(|film| Some((film, score_of(members, film)?)))
+        .collect();
+    sort_best_first(&mut scored);
+    scored
+}
+
+/// Best group score first, then lower film id.
+fn sort_best_first(scored: &mut [(FilmId, GroupScore)]) {
+    scored.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
 }
 
 /// Higher score first, then lower film id.
@@ -242,6 +334,83 @@ mod tests {
     #[test]
     fn also_liked_is_empty_without_ratings() {
         assert!(also_liked(&HashMap::new(), 20).is_empty());
+    }
+
+    #[test]
+    fn group_score_puts_the_floor_before_the_mean() {
+        let suits_all = group_score(&[3.0, 3.0]).unwrap();
+        let bores_one = group_score(&[5.0, 2.0]).unwrap();
+        assert!(suits_all.passes_floor);
+        assert!(!bores_one.passes_floor);
+        assert!(bores_one.mean > suits_all.mean);
+        assert!(suits_all > bores_one, "the floor comes first");
+        assert!(
+            group_score(&[4.0, 4.0]).unwrap() > suits_all,
+            "then the mean"
+        );
+        assert!(
+            group_score(&[2.5]).unwrap().passes_floor,
+            "the floor itself passes"
+        );
+        assert_eq!(group_score(&[]), None);
+    }
+
+    #[test]
+    fn a_group_of_one_taste_gets_its_films_first() {
+        let all = data();
+        let space = space(&all);
+        // Users 0 and 1 both like films 1–6 (group A).
+        let members = [
+            space.predictor(&all[&user(0)]),
+            space.predictor(&all[&user(1)]),
+        ];
+
+        let ranking = group_ranking(&space, &members, &HashSet::new(), 20);
+
+        assert_eq!(ranking.len(), 12, "film 13 has only two raters");
+        let mut first: Vec<i64> = ranking[..6].iter().map(|f| f.0).collect();
+        first.sort_unstable();
+        assert_eq!(first, vec![1, 2, 3, 4, 5, 6]);
+        let scores = group_scores(&members, &ranking);
+        assert!(scores[..6].iter().all(|(_, s)| s.passes_floor));
+        assert!(scores[6..].iter().all(|(_, s)| !s.passes_floor));
+    }
+
+    #[test]
+    fn group_ranking_leaves_out_skipped_films_and_stops_at_the_length() {
+        let all = data();
+        let space = space(&all);
+        let members = [space.predictor(&all[&user(0)])];
+        let skip: HashSet<FilmId> = [1, 2, 3].map(FilmId).into();
+
+        let ranking = group_ranking(&space, &members, &skip, 4);
+
+        assert_eq!(ranking.len(), 4);
+        assert!(ranking.iter().all(|f| !skip.contains(f)));
+    }
+
+    #[test]
+    fn group_scores_follow_the_ranking_and_skip_unknown_films() {
+        let all = data();
+        let space = space(&all);
+        let members = [
+            space.predictor(&all[&user(0)]),
+            space.predictor(&all[&user(7)]),
+        ];
+        let ranking = group_ranking(&space, &members, &HashSet::new(), 20);
+
+        // Given in another order, with a film the model does not know and a duplicate.
+        let mut given: Vec<FilmId> = ranking.iter().rev().copied().collect();
+        given.push(FilmId(999));
+        given.push(ranking[0]);
+        let scores = group_scores(&members, &given);
+
+        let order: Vec<FilmId> = scores.iter().map(|&(f, _)| f).collect();
+        assert_eq!(order, ranking);
+        assert!(
+            group_scores(&[], &ranking).is_empty(),
+            "no member, no score"
+        );
     }
 
     #[test]

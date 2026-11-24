@@ -1,18 +1,24 @@
 //! Film recommendations (T-10): the "For you" list and its fallback to popular films
-//! (FR-10.1, FR-10.4), and "People who liked this also liked" (FR-10.2).
+//! (FR-10.1, FR-10.4), "People who liked this also liked" (FR-10.2), and the suggestions and
+//! scores of a Movie Night group (FR-10.3, FR-13.4, FR-13.7).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use kernel::{Actor, AppError, FilmId};
+use kernel::{Actor, AppError, FilmId, UserId};
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use super::RecommenderService;
-use crate::domain::recommend;
+use crate::Ratings;
+use crate::domain::recommend::{self, GroupScore};
+use crate::taste::UserPredictor;
 use crate::thresholds::{FOR_YOU_LEN, MIN_RATINGS};
 
 /// Most popular films one call asks for: `catalog`'s own maximum (`POPULAR_MAX_LIMIT`, 100).
 const POPULAR_MAX: usize = 100;
+
+/// Longest group suggestion list one call returns; `screenings` asks for 10 candidates.
+const GROUP_MAX: usize = 100;
 
 /// Which list a [`Recommendations`] answer is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -63,11 +69,11 @@ impl RecommenderService {
                 reason: None,
                 films,
             }),
-            Ok(Personal::Fallback(reason)) => self.popular_for(reason, &watched).await,
+            Ok(Personal::Fallback(reason)) => self.popular_for(reason, &watched, FOR_YOU_LEN).await,
             Err(error) => {
                 // No user id or rating in the log (security pass).
                 tracing::warn!(%error, "personal recommendations unavailable; popular films instead");
-                self.popular_for(FallbackReason::Unavailable, &watched)
+                self.popular_for(FallbackReason::Unavailable, &watched, FOR_YOU_LEN)
                     .await
             }
         }
@@ -81,20 +87,10 @@ impl RecommenderService {
     ) -> Result<Personal, AppError> {
         // Reads first; the engine lock is taken only for the computation.
         let mine = self
-            .ratings
-            .ratings_of(&[actor.id])
+            .read_watched(&[actor.id], watched)
             .await?
             .remove(&actor.id)
             .unwrap_or_default();
-        watched.extend(mine.keys().copied());
-        if let Some(films) = self
-            .ratings
-            .watched_films(&[actor.id])
-            .await?
-            .remove(&actor.id)
-        {
-            watched.extend(films);
-        }
         if !self.ensure_engine().await? {
             return Ok(Personal::Fallback(FallbackReason::Unavailable));
         }
@@ -124,21 +120,126 @@ impl RecommenderService {
             .collect())
     }
 
-    /// Popular films minus `watched`, at most `FOR_YOU_LEN`.
+    /// Up to `limit` (at most 100) films for a Movie Night of `participants`, best first
+    /// (FR-10.3, UC-10.2, FR-13.4): no film any participant watched and none of `exclude` (films
+    /// already on the night), ranked by [`GroupScore`] over the participants with at least
+    /// `MIN_RATINGS` ratings (D3, D4). Without such a participant, or when the engine cannot
+    /// answer, popular films nobody watched (D8).
+    ///
+    /// `screenings` passes participants it has checked (membership, blocks); no access check
+    /// here, and the answer holds films only.
+    pub async fn group_suggestions(
+        &self,
+        participants: &[UserId],
+        exclude: &[FilmId],
+        limit: usize,
+    ) -> Result<Recommendations, AppError> {
+        let limit = limit.min(GROUP_MAX);
+        let mut skip: HashSet<FilmId> = exclude.iter().copied().collect();
+        match self.personal_group(participants, &mut skip, limit).await {
+            Ok(Personal::List(films)) => Ok(Recommendations {
+                source: RecommendationSource::Personal,
+                reason: None,
+                films,
+            }),
+            Ok(Personal::Fallback(reason)) => self.popular_for(reason, &skip, limit).await,
+            Err(error) => {
+                tracing::warn!(%error, "group suggestions unavailable; popular films instead");
+                self.popular_for(FallbackReason::Unavailable, &skip, limit)
+                    .await
+            }
+        }
+    }
+
+    /// The group score of each of `films` for `participants`, best first in the order of
+    /// [`Self::group_suggestions`] (FR-13.7 tie-break, promised on #41). Films the model does not
+    /// know are left out; `screenings` treats them as unscored. `None` when the engine cannot
+    /// answer or no participant has `MIN_RATINGS` ratings. The score is never shown to users.
+    pub async fn group_scores(
+        &self,
+        participants: &[UserId],
+        films: &[FilmId],
+    ) -> Result<Option<Vec<(FilmId, GroupScore)>>, AppError> {
+        match self.compute_group_scores(participants, films).await {
+            Ok(scores) => Ok(scores),
+            Err(error) => {
+                tracing::warn!(%error, "group scores unavailable");
+                Ok(None)
+            }
+        }
+    }
+
+    async fn compute_group_scores(
+        &self,
+        participants: &[UserId],
+        films: &[FilmId],
+    ) -> Result<Option<Vec<(FilmId, GroupScore)>>, AppError> {
+        let ratings = self.ratings.ratings_of(participants).await?;
+        if !self.ensure_engine().await? {
+            return Ok(None);
+        }
+        Ok(self
+            .with_space(|space| {
+                let members = counted(space.predictors(&ratings, participants));
+                (!members.is_empty()).then(|| recommend::group_scores(&members, films))
+            })
+            .flatten())
+    }
+
+    /// The group list, or why there is none. Adds every participant's watched films to `skip`.
+    async fn personal_group(
+        &self,
+        participants: &[UserId],
+        skip: &mut HashSet<FilmId>,
+        limit: usize,
+    ) -> Result<Personal, AppError> {
+        let ratings = self.read_watched(participants, skip).await?;
+        if !self.ensure_engine().await? {
+            return Ok(Personal::Fallback(FallbackReason::Unavailable));
+        }
+        let computed = self.with_space(|space| {
+            let members = counted(space.predictors(&ratings, participants));
+            if members.is_empty() {
+                Personal::Fallback(FallbackReason::TooFewRatings)
+            } else {
+                Personal::List(recommend::group_ranking(space, &members, skip, limit))
+            }
+        });
+        Ok(computed.unwrap_or(Personal::Fallback(FallbackReason::Unavailable)))
+    }
+
+    /// Current ratings of `users`; adds every film they rated or logged (D10) to `watched`.
+    async fn read_watched(
+        &self,
+        users: &[UserId],
+        watched: &mut HashSet<FilmId>,
+    ) -> Result<HashMap<UserId, Ratings>, AppError> {
+        let ratings = self.ratings.ratings_of(users).await?;
+        for mine in ratings.values() {
+            watched.extend(mine.keys().copied());
+        }
+        for films in self.ratings.watched_films(users).await?.into_values() {
+            watched.extend(films);
+        }
+        Ok(ratings)
+    }
+
+    /// Popular films minus `watched`, at most `len`.
     async fn popular_for(
         &self,
         reason: FallbackReason,
         watched: &HashSet<FilmId>,
+        len: usize,
     ) -> Result<Recommendations, AppError> {
         // Ask for enough films to fill the list after the watched ones are dropped.
-        let wanted = (FOR_YOU_LEN + watched.len()).min(POPULAR_MAX) as u32;
+        let wanted = (len + watched.len()).min(POPULAR_MAX) as u32;
         let films = self
             .popular
             .popular(wanted)
             .await?
             .into_iter()
             .filter(|film| !watched.contains(film))
-            .take(FOR_YOU_LEN)
+            .take(len)
             .collect();
         Ok(Recommendations {
             source: RecommendationSource::Popular,
@@ -146,4 +247,13 @@ impl RecommenderService {
             films,
         })
     }
+}
+
+/// The predictors of the participants who count for a group score: at least `MIN_RATINGS`
+/// ratings the model knows (D4).
+fn counted(predictors: Vec<UserPredictor<'_>>) -> Vec<UserPredictor<'_>> {
+    predictors
+        .into_iter()
+        .filter(|p| p.known_count() >= MIN_RATINGS)
+        .collect()
 }

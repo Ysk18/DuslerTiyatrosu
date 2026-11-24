@@ -91,3 +91,9 @@ pub const FOR_YOU_LEN: usize = 20;
 ///
 /// Provisional — to be reconsidered later.
 pub const ALSO_LIKED_LEN: usize = 20;
+
+/// Lowest predicted rating (stars) a film may have for every counted participant of a Movie
+/// Night before it ranks after the films that suit everyone (D3, a soft "least misery").
+///
+/// Provisional — to be reconsidered later.
+pub const MISERY_FLOOR: f32 = 2.5;
