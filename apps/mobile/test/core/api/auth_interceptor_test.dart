@@ -1,0 +1,214 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:solaris/core/api/api_client.dart';
+import 'package:solaris/core/api/token_refresher.dart';
+import 'package:solaris/core/session/session_controller.dart';
+import 'package:solaris/core/session/token_store.dart';
+
+import 'fake_http.dart';
+
+const _old = Tokens(accessToken: 'old-access', refreshToken: 'old-refresh');
+const _new = Tokens(accessToken: 'new-access', refreshToken: 'new-refresh');
+
+class FakeRefresher implements TokenRefresher {
+  FakeRefresher(this.answer);
+
+  Future<Tokens> Function(String refreshToken) answer;
+  final calls = <String>[];
+
+  @override
+  Future<Tokens> refresh(String refreshToken) {
+    calls.add(refreshToken);
+    return answer(refreshToken);
+  }
+}
+
+class Setup {
+  Setup._(this.session, this.dio, this.adapter, this.refresher);
+
+  static Future<Setup> create({
+    Tokens? stored = _old,
+    FakeRefresher? refresher,
+    Handler? handler,
+  }) async {
+    final session = SessionController(MemoryTokenStore(stored));
+    await session.restore();
+    final refresh = refresher ?? FakeRefresher((_) async => _new);
+    final adapter = FakeAdapter(handler ?? (_) => json(200, {'ok': true}));
+    final dio = createDio(
+      baseUrl: 'http://api.test',
+      session: session,
+      refresher: refresh,
+    )..httpClientAdapter = adapter;
+    return Setup._(session, dio, adapter, refresh);
+  }
+
+  final SessionController session;
+  final Dio dio;
+  final FakeAdapter adapter;
+  final FakeRefresher refresher;
+}
+
+/// 401 for any request sent with the old access token; 200 otherwise.
+ResponseBody rejectOldToken(RequestOptions request) =>
+    bearerOf(request) == _old.accessToken
+    ? apiError(401, 'unauthorized')
+    : json(200, {'ok': true});
+
+void main() {
+  test(
+    'every request says it comes from the app and carries the access token',
+    () async {
+      final s = await Setup.create();
+      await s.dio.get<Object?>('/api/health');
+      final request = s.adapter.requests.single;
+      expect(request.headers['X-Client'], 'mobile');
+      expect(bearerOf(request), _old.accessToken);
+    },
+  );
+
+  test('without a session no token is sent', () async {
+    final s = await Setup.create(stored: null);
+    await s.dio.get<Object?>('/api/health');
+    expect(
+      s.adapter.requests.single.headers.containsKey('Authorization'),
+      isFalse,
+    );
+  });
+
+  test('a 401 refreshes once, stores the new tokens and retries', () async {
+    final s = await Setup.create(handler: rejectOldToken);
+
+    final response = await s.dio.get<Object?>('/api/auth/me');
+
+    expect(response.statusCode, 200);
+    expect(s.refresher.calls, [_old.refreshToken]);
+    expect(await s.session.tokens.read(), _new);
+    expect(bearerOf(s.adapter.requests.last), _new.accessToken);
+    expect(s.session.status, SessionStatus.signedIn);
+  });
+
+  test('parallel 401s share one refresh', () async {
+    final gate = Completer<Tokens>();
+    final s = await Setup.create(
+      handler: rejectOldToken,
+      refresher: FakeRefresher((_) => gate.future),
+    );
+
+    final requests = [
+      for (var i = 0; i < 3; i++) s.dio.get<Object?>('/api/x/$i'),
+    ];
+    await Future<void>.delayed(Duration.zero);
+    gate.complete(_new);
+    final responses = await Future.wait(requests);
+
+    expect(responses.map((r) => r.statusCode), everyElement(200));
+    expect(s.refresher.calls, hasLength(1));
+  });
+
+  test(
+    'a 401 for a token that was already refreshed retries without refreshing',
+    () async {
+      late Setup s;
+      s = await Setup.create(
+        handler: (request) async {
+          if (bearerOf(request) == _old.accessToken) {
+            // Another request refreshed while this one was on the way.
+            await s.session.tokens.write(_new);
+            return apiError(401, 'unauthorized');
+          }
+          return json(200, {'ok': true});
+        },
+      );
+
+      final response = await s.dio.get<Object?>('/api/x');
+
+      expect(response.statusCode, 200);
+      expect(s.refresher.calls, isEmpty);
+    },
+  );
+
+  test('a rejected refresh ends the session and keeps the 401', () async {
+    final s = await Setup.create(
+      handler: rejectOldToken,
+      refresher: FakeRefresher((_) async => throw const RefreshRejected()),
+    );
+
+    await expectLater(
+      s.dio.get<Object?>('/api/x'),
+      throwsA(
+        isA<DioException>().having(
+          (e) => e.response?.statusCode,
+          'status',
+          401,
+        ),
+      ),
+    );
+    expect(s.session.status, SessionStatus.signedOut);
+    expect(await s.session.tokens.read(), isNull);
+  });
+
+  test(
+    'a refresh answered with a suspension shows the suspended screen',
+    () async {
+      final s = await Setup.create(
+        handler: rejectOldToken,
+        refresher: FakeRefresher((_) async => throw const AccountSuspended()),
+      );
+
+      await expectLater(
+        s.dio.get<Object?>('/api/x'),
+        throwsA(isA<DioException>()),
+      );
+      expect(s.session.status, SessionStatus.suspended);
+    },
+  );
+
+  test('any 403 account_suspended suspends the session', () async {
+    final s = await Setup.create(
+      handler: (_) => apiError(403, 'account_suspended'),
+    );
+    await expectLater(
+      s.dio.get<Object?>('/api/x'),
+      throwsA(isA<DioException>()),
+    );
+    expect(s.session.status, SessionStatus.suspended);
+    expect(s.refresher.calls, isEmpty);
+  });
+
+  test(
+    'a retried request that gets 401 again is not refreshed twice',
+    () async {
+      final s = await Setup.create(
+        handler: (_) => apiError(401, 'unauthorized'),
+      );
+      await expectLater(
+        s.dio.get<Object?>('/api/x'),
+        throwsA(isA<DioException>()),
+      );
+      expect(s.refresher.calls, hasLength(1));
+      expect(s.adapter.requests, hasLength(2));
+    },
+  );
+
+  test('a network error during refresh keeps the session', () async {
+    final s = await Setup.create(
+      handler: rejectOldToken,
+      refresher: FakeRefresher(
+        (_) async => throw DioException.connectionError(
+          requestOptions: RequestOptions(path: '/api/auth/refresh'),
+          reason: 'offline',
+        ),
+      ),
+    );
+
+    await expectLater(
+      s.dio.get<Object?>('/api/x'),
+      throwsA(isA<DioException>()),
+    );
+    expect(s.session.status, SessionStatus.signedIn);
+    expect(await s.session.tokens.read(), _old);
+  });
+}

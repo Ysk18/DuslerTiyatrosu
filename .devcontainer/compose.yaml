@@ -16,9 +16,18 @@ services:
       - ../..:/workspaces:cached
     environment:
       DATABASE_URL: postgres://solaris:solaris@postgres:5432/solaris
+      # Identity (auth spec §14). DEV-ONLY values: production secrets live in GitHub Actions
+      # secrets and the server environment, never in this file.
+      JWT_SECRET: dev-only-jwt-secret-not-for-production-0001
+      PUBLIC_BASE_URL: http://localhost:8080
+      SMTP_URL: smtp://mailpit:1025
+      MAIL_FROM: no-reply@solaris.test
+      TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
     depends_on:
       postgres:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
   postgres:
     # Same major version as Supabase (production database). Upgrade both together.
@@ -34,6 +43,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  mailpit:
+    # Catches every mail the API sends in development; inbox at http://localhost:8025
+    # (ADR 0014). No volume: mails are gone when the container restarts.
+    image: axllent/mailpit:v1.33.0
+    ports:
+      - '8025:8025'
 
   caddy:
     build:

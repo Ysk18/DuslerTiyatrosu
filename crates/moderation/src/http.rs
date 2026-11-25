@@ -1,16 +1,127 @@
-use axum::Router;
+//! HTTP routes of the moderation area. `services/api` mounts them under `/api`. Handlers only
+//! translate HTTP to use cases; every rule lives in the service.
 
-use crate::{ContentKind, ContentRef, ModerationService, NewReport, ReportReason};
+use axum::{
+    Json, Router,
+    extract::{
+        Path, Query, State,
+        rejection::{PathRejection, QueryRejection},
+    },
+    http::StatusCode,
+    routing::{get, post},
+};
+use kernel::{Actor, AppError, JsonBody};
+use uuid::Uuid;
+
+use crate::{
+    ContentKind, ContentRef, ModerationService, NewReport, QueueFlag, QueueItem, QueueItemDetail,
+    QueuePage, QueueQuery, QueueReport, Reason, ReportReason,
+};
 
 /// OpenAPI description of the moderation routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
 #[derive(utoipa::OpenApi)]
-// `POST /api/reports` takes `NewReport`; the route lands with the moderation backend, once the
-// `Actor` extractor is on `develop`. The types are listed now so clients can be generated.
-#[openapi(components(schemas(NewReport, ContentRef, ContentKind, ReportReason)))]
+#[openapi(
+    paths(report, queue, queue_item),
+    components(schemas(
+        NewReport,
+        ContentRef,
+        ContentKind,
+        ReportReason,
+        Reason,
+        QueuePage,
+        QueueItem,
+        QueueItemDetail,
+        QueueReport,
+        QueueFlag,
+    ))
+)]
 pub struct ApiDoc;
 
-/// Routes of the moderation area. `services/api` mounts them under `/api`.
+/// Routes of the moderation area. Staff routes are in their own router; the service checks the
+/// role first (SEC-04).
 pub fn router(service: ModerationService) -> Router {
-    Router::<ModerationService>::new().with_state(service)
+    let users = Router::new().route("/reports", post(report));
+    let staff = Router::new()
+        .route("/moderation/queue", get(queue))
+        .route("/moderation/queue/{id}", get(queue_item));
+    users.merge(staff).with_state(service)
+}
+
+/// Reports a user or a content item (FR-02.8). Reporting the same target twice counts once.
+#[utoipa::path(
+    post,
+    path = "/api/reports",
+    tag = "moderation",
+    security(("bearer" = [])),
+    request_body = NewReport,
+    responses(
+        (status = 204, description = "Reported"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: the target does not exist or is hidden from the reporter"),
+        (status = 422, description = "`validation`: own content, comment over 500 characters or with an unsafe link"),
+        (status = 429, description = "`rate_limited`: more than 20 reports in an hour, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn report(
+    State(service): State<ModerationService>,
+    actor: Actor,
+    JsonBody(body): JsonBody<NewReport>,
+) -> Result<StatusCode, AppError> {
+    service.report(&actor, body).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Open queue items, oldest first, 50 per page (FR-15.5). Moderators and Admins only; web only
+/// (FR-15.10).
+#[utoipa::path(
+    get,
+    path = "/api/moderation/queue",
+    tag = "moderation",
+    security(("bearer" = [])),
+    params(QueueQuery),
+    responses(
+        (status = 200, description = "One page of open items", body = QueuePage),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: not a Moderator or Admin"),
+        (status = 422, description = "`validation`: unknown `kind` or an `after` that is not an id"),
+    )
+)]
+pub(crate) async fn queue(
+    State(service): State<ModerationService>,
+    actor: Actor,
+    query: Result<Query<QueueQuery>, QueryRejection>,
+) -> Result<Json<QueuePage>, AppError> {
+    // Checked before the query, so a non-staff caller learns nothing from a 422.
+    actor.require(kernel::Role::Moderator)?;
+    let Query(query) = query.map_err(|_| {
+        AppError::Validation(
+            "Use a content kind such as `message` for `kind`, and an item id for `after`.".into(),
+        )
+    })?;
+    Ok(Json(service.queue(&actor, query).await?))
+}
+
+/// One queue item with its reports, reporters and flags. Moderators and Admins only.
+#[utoipa::path(
+    get,
+    path = "/api/moderation/queue/{id}",
+    tag = "moderation",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Queue item id")),
+    responses(
+        (status = 200, description = "The item", body = QueueItemDetail),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: not a Moderator or Admin"),
+        (status = 404, description = "`not_found`"),
+    )
+)]
+pub(crate) async fn queue_item(
+    State(service): State<ModerationService>,
+    actor: Actor,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<QueueItemDetail>, AppError> {
+    actor.require(kernel::Role::Moderator)?;
+    let Path(id) = id.map_err(|_| AppError::NotFound)?;
+    Ok(Json(service.queue_item(&actor, id).await?))
 }
