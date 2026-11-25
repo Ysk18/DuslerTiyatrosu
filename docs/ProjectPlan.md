@@ -11,7 +11,7 @@
 | **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
 | **Submission date** | 2026-10-26 |
-| **Document version** | 1.1 (2026-11-18): T-01 and T-15 re-estimated, optional scope added, e-mail service added as a dependency and a risk, after the review of the Requirements Specification; the "Coming Soon" wall removed from the Cinema Profile (the watchlist is shown on the profile instead, and its unreleased films are marked "Coming soon" with their release date). Here the Plan differs from the Charter (submitted on 2026-10-11), which lists the wall as a difference from Letterboxd: the general "Coming Soon" page (T-06) already lists every upcoming release, so the profile shows the films the user plans to see instead. The profile keeps its cinema identity through the lobby's poster wall and the shelves. |
+| **Document version** | 1.1 (2026-11-18): T-01 and T-15 re-estimated, optional scope added, e-mail service added as a dependency and a risk, after the review of the Requirements Specification; the "Coming Soon" wall removed from the Cinema Profile (the watchlist is shown on the profile instead, and its unreleased films are marked "Coming soon" with their release date). Here the Plan differs from the Charter (submitted on 2026-10-11), which lists the wall as a difference from Letterboxd: the general "Coming Soon" page (T-06) already lists every upcoming release, so the profile shows the films the user plans to see instead. The profile keeps its cinema identity through the lobby's poster wall and the shelves. Updated on 2026-11-25: the spoiler rules agreed on #59 are added (WBS-11.4 and WBS-15.3, 1.35 man-weeks), three Could requirements join the optional scope, and the real date of the early version of WBS-1.1 is recorded. |
 
 ---
 
@@ -48,6 +48,9 @@ Film lovers log films on platforms like Letterboxd, but these platforms do not h
 These features are specified in the Requirements Specification with the priority **Could**. They are not part of the estimates in Section 3. Their owner builds them only after all of their Must and Should work is merged and if they can finish them before the feature freeze (2026-12-10); otherwise they are dropped and the schedule does not change.
 - Passkey login on the web (FR-01.16, T-01)
 - Deleting notifications older than 90 days (FR-12.8, T-12)
+- "Participants only" live chat during a Movie Night (FR-13.14, T-13 with T-11)
+- A personal film clock for each participant of a live Movie Night (FR-13.15, T-13)
+- Spoilers revealed by film position in a live Movie Night's chat (FR-11.18, T-11 with T-13)
 
 **Out of scope:**
 - Streaming, hosting or synchronized playback of films
@@ -61,7 +64,7 @@ These features are specified in the Requirements Specification with the priority
   - Development and testing run from 2026-10-26 to 2026-12-11 (7 weeks). Feature work is frozen on 2026-12-10; the final regression test runs on 2026-12-10 and 2026-12-11.
   - The last two weeks before the codebase deadline (2026-12-14 to 2026-12-25) are a **buffer**. Only the Software Test Report, demo and presentation preparation, and bug fixes are done in them.
   - Four course reports are due in this period.
-- **Team:** six students. During development, the planned load is on average 0.88–1.08 FTE per member (Section 4.2).
+- **Team:** six students. During development, the planned load is on average 0.88–1.09 FTE per member (Section 4.2).
 - **Ownership:** each member owns their features end to end. They design the feature's UI/UX and build its backend, web and mobile parts. The shared design system is built by the whole team. The order is API → web → mobile, and the mobile part follows the web part within two weeks.
 - **Test-first:**
   - For every activity, the owner writes the tests before the code, based on the acceptance criteria: unit and API tests, and E2E scenarios for user flows.
@@ -163,6 +166,7 @@ These features are specified in the Requirements Specification with the priority
 | WBS-11.1 | T-11 | Chat backend | Rooms, invite codes, member limit, room moderators, private messages, message storage | L |
 | WBS-11.2 | T-11 | Chat web | Room list, room screen, private messages, spoiler blur | M |
 | WBS-11.3 | T-11 | Chat mobile | Same screens in Flutter | M |
+| WBS-11.4 | T-11 | Spoiler marks | Owner and room moderators mark a message as a spoiler, with its notification (FR-11.17); each user's marks are counted with the rule of FR-15.12 (one room moderator per day, three within 30 days) and a user who reaches the limit is handed to moderation; the action on the web and mobile chat screens | M |
 | WBS-12.1 | T-12 | Notifications backend | Notification storage and real-time push | S |
 | WBS-12.2 | T-12 | Notifications web | Notification center | S |
 | WBS-12.3 | T-12 | Notifications mobile | Notification center in Flutter | S |
@@ -174,6 +178,7 @@ These features are specified in the Requirements Specification with the priority
 | WBS-14.3 | T-14 | Film Event mobile | Same in Flutter | S |
 | WBS-15.1 | T-15 | Moderation backend | Rust spam and profanity filter with flag-only mode, link checking, moderator queue that groups reports and flags, removal, moderator suspensions and decision history API | L |
 | WBS-15.2 | T-15 | Moderation web | Moderator queue with remove and suspend actions, decision history, and screens for the word lists and the blocked-domain list | M |
+| WBS-15.3 | T-15 | Spoiler queue items | A user handed over by WBS-11.4 opens a queue item, or joins the open one, with the marked messages and who marked them; shown on the moderator queue screen (FR-15.12) | S |
 | WBS-16.1 | T-16 | Core DB schema | Shared tables (films, people, credits, ratings, rooms) and sqlx migrations on Supabase | M |
 | WBS-16.2 | T-16 | CI/CD & staging | GitHub Actions running lint and tests for Rust, React and Flutter from the end of week 1; staging deployment by week 3 | M |
 | WBS-16.3 | T-16 | Web app shell | React routing, API client, layout, test setup | S |
@@ -248,6 +253,7 @@ Backend activities written in Rust include a 25% learning overhead (marked **+R*
 | WBS-11.1 | L | 1.8 | Largest real-time feature (+R) |
 | WBS-11.2 | M | 0.72 | Real-time UI |
 | WBS-11.3 | M | 0.72 | Real-time UI |
+| WBS-11.4 | M | 0.9 | Added in v1.1 (#59): FR-11.17 with its notification (S, 0.45) and the chat part of FR-15.12 (about 0.45), screens and tests included (+R) |
 | WBS-12.1 | S | 0.45 | Uses the WebSocket base (+R) |
 | WBS-12.2 | S | 0.36 | One dropdown and list |
 | WBS-12.3 | S | 0.36 | One screen |
@@ -259,6 +265,7 @@ Backend activities written in Rust include a 25% learning overhead (marked **+R*
 | WBS-14.3 | S | 0.36 | Cards |
 | WBS-15.1 | L | 1.8 | Re-estimated (v1.1): flag-only mode, a queue that groups reports and flags, re-checking content for newly blocked domains, moderator suspensions, decision history and editable word lists on top of the Turkish and English word lists (+R) |
 | WBS-15.2 | M | 0.72 | Re-estimated (v1.1): queue, decision history and list-management screens |
+| WBS-15.3 | S | 0.45 | Added in v1.1 (#59): the moderation part of FR-15.12; the dismiss and suspend actions already exist (FR-15.7) (+R) |
 | WBS-16.1 | M | 0.72 | Shared by every feature |
 | WBS-16.2 | M | 0.72 | Three toolchains; partly ready on develop |
 | WBS-16.3 | S | 0.36 | Scaffold exists on develop |
@@ -277,7 +284,7 @@ Backend activities written in Rust include a 25% learning overhead (marked **+R*
 | WBS-18.4 | S | 0.36 | Compiled from test results, whole team |
 | WBS-18.5 | S | 0.36 | Swagger docs are partly generated |
 | WBS-18.6 | M | 0.72 | Whole team, 0.12 man-weeks each |
-| **Total** | — | **41.85** | — |
+| **Total** | — | **43.20** | — |
 
 **Estimation method:**  
 Each feature estimate includes the owner's UI/UX design and tests. Sizes were converted to man-weeks with a fixed scale. The base values (T = 0.25, S = 0.5, M = 1, L = 2, XL = 3) were reduced by 28%:
@@ -288,10 +295,10 @@ Each feature estimate includes the owner's UI/UX design and tests. Sizes were co
 |---|---|---|---|---|---|
 | Man-weeks | 0.18 | 0.36 | 0.72 | 1.44 | 2.16 |
 
-No team member has used Rust before. Every backend activity written in Rust therefore gets a **25% learning overhead** on top of the scale (S 0.36 → 0.45, M 0.72 → 0.9, L 1.44 → 1.8). This adds 3.51 man-weeks in total.
+No team member has used Rust before. Every backend activity written in Rust therefore gets a **25% learning overhead** on top of the scale (S 0.36 → 0.45, M 0.72 → 0.9, L 1.44 → 1.8). This adds 3.78 man-weeks in total.
 
 **Capacity:**
-- **Development and testing (W1–W7, 2026-10-26 to 2026-12-11):** 40.61 man-weeks are planned. This is an average of about 0.97 FTE per member over 7 weeks.
+- **Development and testing (W1–W7, 2026-10-26 to 2026-12-11):** 41.96 man-weeks are planned. This is an average of about 1.00 FTE per member over 7 weeks.
 - **Buffer (W8–W9, 2026-12-14 to 2026-12-25):** 1.24 man-weeks are planned (Test Report, demo and presentation preparation, project management). At 0.85 FTE, about 9 man-weeks remain for bug fixes and for any work that slips.
 
 **Re-estimate in version 1.1:**  
@@ -303,6 +310,13 @@ The Requirements Specification made T-01 and T-15 larger than the tasks this pla
 - WBS-15.2 S → M: decision history and list-management screens next to the queue (FR-15.11).
 
 Requirements with the priority Could are optional scope (Section 1.1) and are not estimated. The re-estimate adds 2.88 man-weeks (38.97 → 41.85). The work already planned in weeks 1–3 does not change; the extra work is planned from 2026-11-16 (Section 5.3).
+
+**Spoiler rules in version 1.1 (#59, 2026-11-25):**
+The Requirements Specification added two Should requirements for spoilers in chat. They are new activities, sized on #59:
+- WBS-11.4 (M, 0.9): marking a message as a spoiler with its notification (FR-11.17, S, 0.45) and the chat part of FR-15.12 (about 0.45): storing who marked each message, counting the marks with the one-moderator-per-day rule and the 30-day window, and handing a user who reaches three marks to moderation.
+- WBS-15.3 (S, 0.45): the moderation part of FR-15.12: the queue item with the marked messages and who marked them.
+
+FR-15.12 is split between the chat and moderation owners, because the marks are created in chat. FR-11.18, FR-13.14 and FR-13.15 are Could and join the optional scope. The Should items add 1.35 man-weeks (41.85 → 43.20); both activities are planned from 2026-11-23 (Section 5.3).
 
 **Effort versus duration:** If an activity requires **2 man-weeks** and **2 fully allocated team members** can work in parallel, its estimated duration is **1 week** (assuming no other constraints). In this plan, duration = effort ÷ allocation (Section 4.2).
 
@@ -367,6 +381,7 @@ Each member designs the UI/UX of their own features, builds their backend, web a
 | WBS-11.1 | Taha Çali | Chat API | 0.69 |
 | WBS-11.2 | Taha Çali | Chat web | 0.9 |
 | WBS-11.3 | Taha Çali | Chat mobile | 0.9 |
+| WBS-11.4 | Taha Çali | Spoiler marks and their count | 0.35 |
 | WBS-12.1 | Taha Çali | Notification service | 0.75 |
 | WBS-12.2 | Taha Çali | Notification center web | 0.6 |
 | WBS-12.3 | Taha Çali | Notification center mobile | 0.9 |
@@ -380,6 +395,7 @@ Each member designs the UI/UX of their own features, builds their backend, web a
 | WBS-14.3 | Ali Eren Çiftçi | Film Event mobile | 0.45 |
 | WBS-15.1 | Ali Eren Çiftçi | Rust filter and moderation API | 0.32 until 11-13, then 0.25 |
 | WBS-15.2 | Ali Eren Çiftçi | Moderator queue web | 0.28 |
+| WBS-15.3 | Ali Eren Çiftçi | Spoiler queue items | 0.17 |
 | WBS-16.4 | Ali Eren Çiftçi | Flutter app shell | 0.13 |
 | WBS-16.8 | Ali Eren Çiftçi | Mobile release builds | 0.45 |
 | WBS-16.5 | All members | Design system for web and mobile | 0.04 each |
@@ -394,22 +410,22 @@ Each member designs the UI/UX of their own features, builds their backend, web a
 
 | Member | Own activities (man-weeks) | Share of team activities (man-weeks) | Total (man-weeks) | Share of total |
 |---|---|---|---|---|
-| Emre Yazıcı | 6.93 | 0.84 | 7.77 | 18.6% |
-| Ali Eren Çiftçi | 6.57 | 0.84 | 7.41 | 17.7% |
-| Ahmet Enes Çiğdem | 6.12 | 0.84 | 6.96 | 16.6% |
-| Mehmet Akif Dündar | 6.03 | 0.84 | 6.87 | 16.4% |
-| Taha Çali | 5.67 | 0.84 | 6.51 | 15.6% |
-| Yavuz Selim Kara | 5.49 | 0.84 | 6.33 | 15.1% |
-| **Total** | **36.81** | **5.04** | **41.85** | **100%** |
+| Ali Eren Çiftçi | 7.02 | 0.84 | 7.86 | 18.2% |
+| Emre Yazıcı | 6.93 | 0.84 | 7.77 | 18.0% |
+| Taha Çali | 6.57 | 0.84 | 7.41 | 17.2% |
+| Ahmet Enes Çiğdem | 6.12 | 0.84 | 6.96 | 16.1% |
+| Mehmet Akif Dündar | 6.03 | 0.84 | 6.87 | 15.9% |
+| Yavuz Selim Kara | 5.49 | 0.84 | 6.33 | 14.6% |
+| **Total** | **38.16** | **5.04** | **43.20** | **100%** |
 
 **Availability or allocation constraints:**  
 - All members are part-time students.
-- In W1–W7, the average planned load per member is 0.88–1.08 FTE.
-- After the re-estimate of version 1.1, Emre and Ali Eren carry the extra T-01 and T-15 work themselves. From 2026-11-16 to the feature freeze, Emre's load is about 1.4 FTE (highest week 1.49 FTE, week 4) and Ali Eren's about 1.3 FTE (highest week 1.40 FTE, week 6). To spread Emre's load, WBS-4.2 starts on 2026-11-23, after WBS-3.1 is finished. The team accepts this load as a known risk (R-06); the other members stay at or below 1.10 FTE in every week.
-- Yavuz and Taha are the first backup for Emre's and Ali Eren's work (R-06). Their own planned load (Section 4.2 table) leaves room for this; backup work they take on is added to their load when the risk contingency is used.
+- In W1–W7, the average planned load per member is 0.88–1.09 FTE.
+- After the re-estimate and the spoiler rules of version 1.1, Emre, Ali Eren and Taha carry the extra work themselves. From 2026-11-16 to the feature freeze, Emre's load is about 1.4 FTE (highest week 1.49 FTE, week 4) and Ali Eren's about 1.4 FTE (highest week 1.57 FTE, week 6). Taha's load is about 1.4 FTE in weeks 5 and 6 (highest week 1.42 FTE, week 5). To spread Emre's load, WBS-4.2 starts on 2026-11-23, after WBS-3.1 is finished. The team accepts this load as a known risk (R-06); the other members stay at or below 1.10 FTE in every week.
+- Yavuz is the first backup for Emre's, Ali Eren's and Taha's work (R-06): his load stays at or below 1.06 FTE and drops to 0.21 FTE in week 7. Backup work he takes on is added to his load when the risk contingency is used.
 - In the buffer weeks, the planned load is about 0.1–0.2 FTE. The rest is kept free for bug fixes and slips.
 - Report deadline weeks add documentation work (WBS-18.x).
-- Ahmet Enes carries project management and integration testing on top of two features. Emre has the highest total load after the re-estimate.
+- Ahmet Enes carries project management and integration testing on top of two features. Ali Eren (7.86 man-weeks) and Emre (7.77) have the highest total loads after version 1.1.
 
 ---
 
@@ -461,6 +477,8 @@ flowchart LR
     MW --> MM["WBS-13.3<br/>Movie Night mobile<br/>1w"]
     WS --> FE["WBS-14.1–14.3<br/>Film Events<br/>W2–W5"]
     S --> MO["WBS-15.1–15.2<br/>Moderation<br/>W1–W7"]
+    CB --> SM["WBS-11.4<br/>Spoiler marks<br/>W5–W7"]
+    MO --> SQ["WBS-15.3<br/>Spoiler queue items<br/>W5–W7"]
 
     FM --> FRZ{{"Feature freeze<br/>2026-12-10"}}
     AZ --> FRZ
@@ -475,6 +493,8 @@ flowchart LR
     MM --> FRZ
     FE --> FRZ
     MO --> FRZ
+    SM --> FRZ
+    SQ --> FRZ
     TS --> FRZ
     CI --> FRZ
     TD --> FRZ
@@ -494,17 +514,18 @@ flowchart LR
 **PERT notes (activity durations and dependencies):**  
 - Duration = effort ÷ allocation. For example, WBS-11.1 is 1.8 man-weeks at 0.69 FTE, which takes about 2.6 weeks.
 - Every web activity depends on the web app shell (WBS-16.3). Every mobile activity depends on the Flutter shell (WBS-16.4). All UI activities use the design system (WBS-16.5). Every feature's tests follow the test-first strategy (WBS-17.1) and run in CI (WBS-16.2). These edges are left out of the chart to keep it readable.
-- The users table is created at the start of WBS-1.1, and all features use it. WBS-2.1, WBS-3.1 and WBS-4.1 depend only on the early version of WBS-1.1 (users table and login endpoint), so the extra T-01 work of version 1.1 runs next to them and does not delay them. Status on 2026-11-14: this early version is not on `develop` yet (planned for 2026-11-03), so WBS-2.1, WBS-3.1 and WBS-4.1 are waiting on it. Its new date is given by the owner of WBS-1.1 (Emre); if it moves past 2026-11-16, WBS-3.1 and WBS-4.2 move by the same time and the contingency of R-06 applies.
+- The users table is created at the start of WBS-1.1, and all features use it. WBS-2.1, WBS-3.1 and WBS-4.1 depend only on the early version of WBS-1.1 (users table and login endpoint), so the extra T-01 work of version 1.1 runs next to them and does not delay them. Status on 2026-11-25: this early version reached `develop` on 2026-11-19 (#69), planned for 2026-11-03 and three days after the limit of 2026-11-16. So WBS-3.1 and WBS-4.2 move by three days and the contingency of R-06 applies; WBS-3.1 (the verification backend) reached `develop` on 2026-11-24 (#66). The Gantt chart keeps the planned dates.
 - WBS-1.1 and WBS-15.1 have a second Gantt bar from 2026-11-16 for the work added by the re-estimate; WBS-1.2 has a second bar when the e-mail verification and reset endpoints are ready.
 - The setup activities deliver a first usable version before they are finished. Their successors depend on that version:
 
 | Setup activity | Early version | Date | Activities that start on it |
 |---|---|---|---|
 | WBS-16.3 Web app shell | Routing and API client running | 2026-11-02 | WBS-1.2 |
-| WBS-1.1 Auth backend | Users table and login endpoint | 2026-11-03 | WBS-1.2, WBS-2.1, WBS-3.1 |
+| WBS-1.1 Auth backend | Users table and login endpoint | 2026-11-03 (reached `develop` on 2026-11-19) | WBS-1.2, WBS-2.1, WBS-3.1 |
 | WBS-16.6 WebSocket base | Token handshake and room API contract | 2026-11-03 | WBS-11.1, WBS-13.1, WBS-14.1 |
 | WBS-16.1 Core DB schema | First migration (films, people, credits) | 2026-11-04 | WBS-5.1, WBS-8.1 |
 - Movie Night and Film Event backends are built against the room API contract from WBS-16.6. They do not wait for the full chat backend.
+- WBS-11.4 and WBS-15.3 are built at the same time against the hand-over from chat to moderation specified on #79.
 - The matching engine starts with the seeded ratings from WBS-17.4 and switches to real diary data when WBS-8.1 is ready.
 - Integration testing (WBS-17.3) runs from week 2 to the end of week 7. Its tests are written from the API contracts before the features are merged.
 
@@ -605,6 +626,7 @@ gantt
     WBS-11.2 Chat web         :crit, 2026-11-20, 2026-11-26
     WBS-12.1 Notif backend    :2026-11-24, 2026-11-27
     WBS-11.3 Chat mobile      :2026-11-30, 2026-12-04
+    WBS-11.4 Spoiler marks    :2026-11-23, 2026-12-10
     WBS-12.2 Notif web        :2026-12-03, 2026-12-08
     WBS-12.3 Notif mobile     :2026-12-08, 2026-12-10
     WBS-18.5 API docs & README :2026-12-07, 2026-12-14
@@ -618,6 +640,7 @@ gantt
     WBS-14.2 Film Event web   :2026-11-16, 2026-11-19
     WBS-14.3 Film Event mobile :2026-11-19, 2026-11-25
     WBS-15.2 Moderation web   :2026-11-23, 2026-12-10
+    WBS-15.3 Spoiler queue items :2026-11-23, 2026-12-10
     WBS-13.2 Movie Night web  :crit, 2026-11-26, 2026-12-02
     WBS-13.3 Movie Night mobile :crit, 2026-12-02, 2026-12-09
     WBS-16.8 Mobile builds    :2026-12-10, 2026-12-14
@@ -641,8 +664,8 @@ gantt
 - **Dependencies hold:** every activity starts after its predecessors in Section 5.1, or after their early versions listed in the PERT notes.
 - **Mobile timing holds:** every mobile activity starts within two weeks of the end of its web activity.
 - **Feature freeze holds:** every feature activity ends by 2026-12-09. After the freeze, only the final regression, release and documentation activities run.
-- **Load is known:** the average load per member in W1–W7 is 0.88–1.08 FTE. Emre (up to 1.49 FTE) and Ali Eren (up to 1.40 FTE) are above 1.10 FTE in weeks 4–6 because of the re-estimate; this is accepted as risk R-06. Every other member stays at or below 1.10 FTE.
-- **Totals agree:** Section 3 and Section 4.2 both total 41.85 man-weeks.
+- **Load is known:** the average load per member in W1–W7 is 0.88–1.09 FTE. Emre (up to 1.49 FTE), Ali Eren (up to 1.57 FTE) and Taha (up to 1.42 FTE) are above 1.10 FTE in weeks 4–6 because of the re-estimate and the spoiler rules; this is accepted as risk R-06. Every other member stays at or below 1.10 FTE.
+- **Totals agree:** Section 3 and Section 4.2 both total 43.20 man-weeks.
 - **Reports on time:** each report activity ends before its milestone.
 - **Buffer is kept:** development and testing end on 2026-12-11, two weeks before the codebase deadline.
 
@@ -659,7 +682,7 @@ gantt
 | R-03 | A security or privacy flaw (blocking, privacy levels, private-room access) | 2 | 5 | 10 | WBS-1.1, WBS-2.1, WBS-11.1 |
 | R-04 | The moderation filter misjudges Turkish text, or harmful links are shared | 3 | 2 | 6 | WBS-15.1, WBS-14.1 |
 | R-05 | Too few ratings, so matching and recommendations perform poorly in the demo (cold start) | 3 | 3 | 9 | WBS-9.1, WBS-10.1, WBS-17.4 |
-| R-06 | Uneven workload (Emre and Ali Eren run at about 1.3–1.5 FTE in weeks 4–6 after the re-estimate; Ahmet Enes carries PM and integration testing; Mehmet Akif has high weekly loads) | 4 | 3 | 12 | WBS-1.x, WBS-15.1, WBS-5.x, WBS-7.x, WBS-8.x, WBS-17.3, WBS-18.1 |
+| R-06 | Uneven workload (Emre, Ali Eren and Taha run at about 1.4–1.6 FTE in weeks 4–6 after the re-estimate and the spoiler rules; Ahmet Enes carries PM and integration testing; Mehmet Akif has high weekly loads) | 4 | 3 | 12 | WBS-1.x, WBS-15.1, WBS-15.3, WBS-11.4, WBS-5.x, WBS-7.x, WBS-8.x, WBS-17.3, WBS-18.1 |
 | R-07 | A chat delay blocks Movie Nights and Film Events (critical path) | 3 | 4 | 12 | WBS-16.6, WBS-11.1, WBS-11.2, WBS-13.x, WBS-14.x |
 | R-08 | Flutter is new to some members, which slows down the mobile parts | 4 | 3 | 12 | WBS-16.4, all mobile activities |
 | R-09 | No member has used Rust before; borrow checker, async code and compile errors slow down all backend work | 4 | 4 | 16 | All backend activities (WBS-x.1, WBS-5.2, WBS-15.1, WBS-16.6) |
@@ -685,7 +708,7 @@ gantt
 | R-03 | WBS-1.1, WBS-2.1, WBS-11.1 | <ul><li>Central permission checks.</li><li>Tests for every rule, written before the code.</li><li>Security review of each feature.</li></ul> | Emre Yazıcı | Hotfix, revoke tokens, temporarily disable the feature |
 | R-04 | WBS-15.1, WBS-14.1 | <ul><li>Labelled test set.</li><li>Moderator queue as a second check.</li><li>HTTPS-only links.</li></ul> | Ali Eren Çiftçi | Switch the filter to flag-only mode |
 | R-05 | WBS-9.1, WBS-10.1, WBS-17.4 | <ul><li>Seed demo users with ratings (WBS-17.4).</li><li>Popular-films fallback.</li></ul> | Yavuz Selim Kara | Show popular and top-rated films instead |
-| R-06 | WBS-1.x, WBS-15.1, WBS-5.x, WBS-7.x, WBS-8.x, WBS-17.3, WBS-18.1 | <ul><li>Weekly progress check, with Emre's and Ali Eren's activities checked first.</li><li>Optional scope (Section 1.1) is not started while an owner is behind.</li><li>Members with lower loads (Yavuz, Taha) are the first backup.</li></ul> | Ahmet Enes Çiğdem | Move late web or mobile activities to a backup member |
+| R-06 | WBS-1.x, WBS-15.1, WBS-15.3, WBS-11.4, WBS-5.x, WBS-7.x, WBS-8.x, WBS-17.3, WBS-18.1 | <ul><li>Weekly progress check, with Emre's, Ali Eren's and Taha's activities checked first.</li><li>Optional scope (Section 1.1) is not started while an owner is behind.</li><li>Yavuz, whose load is the lowest, is the first backup.</li></ul> | Ahmet Enes Çiğdem | Move late web or mobile activities to a backup member |
 | R-07 | WBS-16.6, WBS-11.1, WBS-11.2, WBS-13.x, WBS-14.x | <ul><li>The room API contract is delivered on 2026-11-03 as part of WBS-16.6.</li><li>Ali Eren develops against the contract until the chat backend is ready.</li><li>Weekly critical-path check.</li></ul> | Taha Çali | Ali Eren helps with the chat backend; Movie Night chat falls back to the basic room screen; the buffer weeks absorb the delay |
 | R-08 | WBS-16.4, mobile activities | <ul><li>The Flutter shell and shared components are ready in week 1.</li><li>Mobile parts start after the web part, when the screens and the API are already settled.</li></ul> | Ali Eren Çiftçi | Members with free capacity (Section 4.2) take over late mobile activities |
 | R-09 | All backend activities | <ul><li>A 25% learning overhead is included in every Rust estimate (Section 3).</li><li>The Axum base (WBS-16.6) gives a common project structure and example endpoints that every owner follows.</li><li>Clippy and tests run in CI.</li><li>AI assistants help with Rust syntax and compiler errors.</li></ul> | Taha Çali | Use the buffer weeks; keep backend code simple, with fewer custom abstractions; the Product Owner decides which parts are reduced |
