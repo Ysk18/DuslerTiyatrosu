@@ -4,6 +4,285 @@
  */
 
 export interface paths {
+  '/api/auth/account': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Deletes the caller's account and all their data at once; cannot be undone (FR-01.19). */
+    delete: operations['delete_account'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/login': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Logs in with e-mail and password. The web gets the refresh token as an `HttpOnly` cookie;
+     *     send `X-Client: mobile` to get it in the body instead.
+     */
+    post: operations['login'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/logout': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Ends the current session and clears the cookie. `204` even without a valid token. */
+    post: operations['logout'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/logout-all': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Ends every session of the caller ("log out of all devices"). */
+    post: operations['logout_all'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/me': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The logged-in user's account (same shape as `TokenResponse.user`). */
+    get: operations['me'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/password/change': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Changes the password; every other session ends, this one stays. */
+    post: operations['change_password'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/password/forgot': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set
+     *     its first password). Always `202`, also over the limit (nothing is sent then).
+     */
+    post: operations['forgot_password'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/password/reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sets a new password with the token from the reset link and ends every session; the user then
+     *     logs in.
+     */
+    post: operations['reset_password'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/refresh': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Rotates the refresh token: the web sends the cookie and no body (with `Origin`), the app
+     *     sends `{refresh_token}`. A reused token ends the session.
+     */
+    post: operations['refresh'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/register': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Creates an unverified account and e-mails a verification link. Answers `202` whether or not
+     *     the e-mail already has an account.
+     */
+    post: operations['register'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/verify-email': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Verifies the e-mail address with the token from the link. */
+    post: operations['verify_email'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/verify-email/resend': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Sends a new verification link if the account exists and is not verified. Always `202`. */
+    post: operations['resend_verification'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/web-handoff': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * A single-use, 60-second code with which the browser opens a web-only page logged in
+     *     (`/stats#code=…`, FR-01.20).
+     */
+    post: operations['web_handoff'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/web-handoff/redeem': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The web page exchanges a hand-off code for its own session (refresh cookie). Requires
+     *     `Origin` to be this site.
+     */
+    post: operations['redeem_web_handoff'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/ws-ticket': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * A single-use, 30-second ticket for `GET /ws?ticket=…` (the access token never goes into a
+     *     URL).
+     */
+    post: operations['ws_ticket'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/health': {
     parameters: {
       query?: never;
@@ -21,10 +300,88 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/moderation/queue': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Open queue items, oldest first, 50 per page (FR-15.5). Moderators and Admins only; web only
+     *     (FR-15.10).
+     */
+    get: operations['queue'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/queue/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One queue item with its reports, reporters and flags. Moderators and Admins only. */
+    get: operations['queue_item'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/reports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reports a user or a content item (FR-02.8). Reporting the same target twice counts once. */
+    post: operations['report'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/users/me/username': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Changes the public username; the old one is free at once. */
+    patch: operations['change_username'];
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    ChangePasswordRequest: {
+      current_password: string;
+      new_password: string;
+    };
+    ChangeUsernameRequest: {
+      username: string;
+    };
     /**
      * @description A kind of content that moderation can screen, queue and remove.
      * @enum {string}
@@ -36,12 +393,44 @@ export interface components {
       id: string;
       kind: components['schemas']['ContentKind'];
     };
+    DeleteAccountRequest: {
+      /** @description The current password (accounts with a password). */
+      password?: string | null;
+      /** @description The username, for accounts without a password (Google-only). */
+      username?: string | null;
+    };
+    ForgotPasswordRequest: {
+      email: string;
+    };
     HealthResponse: {
       database: components['schemas']['HealthStatus'];
       status: components['schemas']['HealthStatus'];
     };
     /** @enum {string} */
     HealthStatus: 'ok' | 'unavailable';
+    LoginRequest: {
+      email: string;
+      password: string;
+    };
+    /** @description The logged-in user's own account (spec §9.1). */
+    Me: {
+      /** Format: date-time */
+      created_at: string;
+      email: string;
+      /** @description Always `false` until auth-google. */
+      google_linked: boolean;
+      /** @description `false` for Google-only accounts. */
+      has_password: boolean;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: int64
+       * @description Always `0` until auth-passkey.
+       */
+      passkey_count: number;
+      role: components['schemas']['UserRole'];
+      username: string;
+    };
     /** @description A report of a user or a content item. */
     NewReport: {
       /** @description Optional, at most 500 characters. */
@@ -49,11 +438,142 @@ export interface components {
       reason: components['schemas']['ReportReason'];
       target: components['schemas']['ContentRef'];
     };
+    QueueFlag: {
+      /** Format: date-time */
+      created_at: string;
+      reasons: components['schemas']['Reason'][];
+      /** @description The text that was flagged. */
+      text: string;
+    };
+    /** @description An open queue item: every report and flag on one target (FR-15.5). */
+    QueueItem: {
+      /**
+       * Format: uuid
+       * @description `null` after the author deleted the account; `author_name` stays.
+       */
+      author_id?: string | null;
+      author_name: string;
+      /** @description Distinct, in the order they first arrived. */
+      filter_reasons: components['schemas']['Reason'][];
+      /** Format: int64 */
+      flag_count: number;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      opened_at: string;
+      /** Format: int64 */
+      report_count: number;
+      /** @description Distinct, in the order they first arrived. */
+      report_reasons: components['schemas']['ReportReason'][];
+      target: components['schemas']['ContentRef'];
+      /** @description The newest copy of the content. */
+      text: string;
+      /**
+       * Format: date-time
+       * @description The newest report or flag.
+       */
+      updated_at: string;
+    };
+    /**
+     * @description A queue item with its reports and flags, oldest first. Reporters are shown only here, on a
+     *     staff route (FR-02.8).
+     */
+    QueueItemDetail: {
+      flags: components['schemas']['QueueFlag'][];
+      item: components['schemas']['QueueItem'];
+      reports: components['schemas']['QueueReport'][];
+    };
+    /** @description One page of open items, oldest first. */
+    QueuePage: {
+      items: components['schemas']['QueueItem'][];
+      /**
+       * Format: uuid
+       * @description Pass as `after` for the next page; `null` on the last page.
+       */
+      next?: string | null;
+    };
+    QueueReport: {
+      /** @description Plain text: show it without making links clickable. */
+      comment?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      reason: components['schemas']['ReportReason'];
+      /**
+       * Format: uuid
+       * @description `null` after the reporter deleted the account; `reporter_name` stays.
+       */
+      reporter_id?: string | null;
+      reporter_name: string;
+      /** @description The content as the reporter saw it. */
+      text: string;
+    };
+    /**
+     * @description Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,
+     *     `flagged_word`, `insecure_link`, `blocked_domain`.
+     * @enum {string}
+     */
+    Reason: 'blocked_word' | 'flagged_word' | 'insecure_link' | 'blocked_domain';
+    RedeemHandoffRequest: {
+      /** @description The code from the page's fragment (`#code=…`). */
+      code: string;
+    };
+    /** @description Body of `refresh` and `logout` for the mobile app. */
+    RefreshRequest: {
+      refresh_token: string;
+    };
+    RegisterRequest: {
+      email: string;
+      password: string;
+      username: string;
+    };
     /**
      * @description Why a user reports something.
      * @enum {string}
      */
     ReportReason: 'spam' | 'harassment' | 'hate_speech' | 'sexual_content' | 'spoiler' | 'other';
+    ResendRequest: {
+      email: string;
+    };
+    ResetPasswordRequest: {
+      new_password: string;
+      /** @description The token from the link's fragment (`#token=…`). */
+      token: string;
+    };
+    /** @description A login or refresh answer (spec §9.1). */
+    TokenResponse: {
+      access_token: string;
+      /**
+       * Format: int64
+       * @description Seconds until the access token expires (900).
+       */
+      expires_in: number;
+      /** @description Only for `X-Client: mobile`; the web gets an `HttpOnly` cookie instead. */
+      refresh_token?: string | null;
+      /** @description Always `Bearer`. */
+      token_type: string;
+      user: components['schemas']['Me'];
+    };
+    /**
+     * @description The role as clients see it (`Me.role`).
+     * @enum {string}
+     */
+    UserRole: 'user' | 'moderator' | 'admin';
+    VerifyEmailRequest: {
+      /** @description The token from the link's fragment (`#token=…`). */
+      token: string;
+    };
+    /** @description `POST /api/auth/web-handoff`: open `/stats#code=…` within 60 seconds. */
+    WebHandoff: {
+      code: string;
+      /** Format: int64 */
+      expires_in: number;
+    };
+    /** @description `POST /api/auth/ws-ticket`: connect with `/ws?ticket=…` within 30 seconds. */
+    WsTicket: {
+      /** Format: int64 */
+      expires_in: number;
+      ticket: string;
+    };
   };
   responses: never;
   parameters: never;
@@ -63,6 +583,582 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  delete_account: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DeleteAccountRequest'];
+      };
+    };
+    responses: {
+      /** @description Deleted; the refresh cookie is cleared */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: an Admin must be demoted by another Admin first */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: wrong password or username */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  login: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description `mobile` for the app */
+        'x-client'?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LoginRequest'];
+      };
+    };
+    responses: {
+      /** @description Logged in */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TokenResponse'];
+        };
+      };
+      /** @description `unauthorized`: e-mail or password is incorrect */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `email_not_verified` or `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  logout: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Mobile only; the web sends no body */
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['RefreshRequest'] | null;
+      };
+    };
+    responses: {
+      /** @description Logged out */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized`: the cookie came with a foreign `Origin` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  logout_all: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description All sessions ended */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  me: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The current user */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Me'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangePasswordRequest'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized`: wrong current password or no token */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: weak new password */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  forgot_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ForgotPasswordRequest'];
+      };
+    };
+    responses: {
+      /** @description Accepted; check the inbox */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: malformed e-mail */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  reset_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResetPasswordRequest'];
+      };
+    };
+    responses: {
+      /** @description Password set; every session ended */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: invalid, used or expired link, or weak password */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  refresh: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Mobile only; the web sends no body */
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['RefreshRequest'] | null;
+      };
+    };
+    responses: {
+      /** @description New tokens */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TokenResponse'];
+        };
+      };
+      /** @description `unauthorized`: missing, invalid, expired or reused token */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  register: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RegisterRequest'];
+      };
+    };
+    responses: {
+      /** @description Accepted; check the inbox */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the username is taken */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: malformed e-mail or username, weak password */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  verify_email: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VerifyEmailRequest'];
+      };
+    };
+    responses: {
+      /** @description Verified; the user can log in */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: invalid, used or expired link */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  resend_verification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResendRequest'];
+      };
+    };
+    responses: {
+      /** @description Accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: malformed e-mail */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  web_handoff: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Code */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WebHandoff'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  redeem_web_handoff: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RedeemHandoffRequest'];
+      };
+    };
+    responses: {
+      /** @description Logged in on the web */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TokenResponse'];
+        };
+      };
+      /** @description `unauthorized`: unknown, used or expired code, or foreign `Origin` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  ws_ticket: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ticket */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WsTicket'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   health: {
     parameters: {
       query?: never;
@@ -89,6 +1185,198 @@ export interface operations {
         content: {
           'application/json': components['schemas']['HealthResponse'];
         };
+      };
+    };
+  };
+  queue: {
+    parameters: {
+      query?: {
+        /** @description Only items of this kind. */
+        kind?: components['schemas']['ContentKind'];
+        /** @description The id of the last item of the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of open items */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QueuePage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: unknown `kind` or an `after` that is not an id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  queue_item: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Queue item id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The item */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QueueItemDetail'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  report: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewReport'];
+      };
+    };
+    responses: {
+      /** @description Reported */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: the target does not exist or is hidden from the reporter */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: own content, comment over 500 characters or with an unsafe link */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`: more than 20 reports in an hour, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_username: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangeUsernameRequest'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Me'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the username is taken */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
