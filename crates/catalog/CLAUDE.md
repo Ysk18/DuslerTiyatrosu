@@ -19,7 +19,7 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 
 ## Owns
 
-- Schema `catalog` (tables: films, film_details, people, credits, genres, providers, film_providers, releases_tr, import_runs). Migrations: `db/migrations/*_catalog_*.sql`.
+- Schema `catalog` (tables: films, film_details, people, credits, genres, providers, film_providers, releases_tr, import_runs, upcoming_films, release_reminders). Migrations: `db/migrations/*_catalog_*.sql`.
 - Routes: `/api/films/*`, `/api/people/*`, `/api/releases/*`
 - Jobs: initial TMDB import (`initial_import`, run once with `yarn catalog:import`), TMDB sync
   (nightly), release reminders (daily → `ReleaseUpcoming`)
@@ -63,7 +63,11 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 ## Film list and details
 
 - `films` is the film list (~100k films: title, year, poster, genres, votes). It is never
-  deleted; search, genre and year filters and film cards read only this table.
+  deleted, with one exception: a film the upcoming sync added (`upcoming_films.added_by_sync`)
+  that left "Coming Soon" and that nobody uses (design
+  `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md` §5). Every other
+  area's key to `films` is `ON DELETE RESTRICT`, so a used film cannot be deleted. Search,
+  genre and year filters and film cards read only this table.
 - `film_details` holds full details; `credits` and `film_providers` hang off it and go with it
   (`ON DELETE CASCADE`). A film has details exactly when it has a `film_details` row.
 - `permanent = true` for the top films, Turkish films and every film the nightly sync adds
