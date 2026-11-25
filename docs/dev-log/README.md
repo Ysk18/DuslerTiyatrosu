@@ -8,6 +8,7 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 
 | Date       | Entry                                                                                                 |
 | ---------- | ----------------------------------------------------------------------------------------------------- |
+| 2026-11-25 | [CI ran out of disk space in the Rust job](2026-11-25-ci-disk-space.md)                               |
 | 2026-11-22 | [Chat backend: a reference cycle through moderation sources](2026-11-22-chat-backend-source-cycle.md) |
 | 2026-11-19 | [Moderation queue](2026-11-19-moderation-queue.md)                                                    |
 | 2026-11-19 | [Identity auth core](2026-11-19-identity-auth-core.md)                                                |
