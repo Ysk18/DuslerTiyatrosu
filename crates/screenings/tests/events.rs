@@ -74,7 +74,7 @@ async fn a_member_creates_an_event_with_its_card_and_is_the_first_one_going(db: 
         .unwrap();
 
     assert_eq!(event.room, r.room);
-    assert_eq!(event.film, MATRIX);
+    assert_eq!(event.film.id, MATRIX);
     assert_eq!(event.created_by, Some(r.bob.id));
     assert_eq!(event.created_by_name, "bob");
     assert_eq!(event.venue_name, "Atlas 1948", "trimmed");
@@ -93,6 +93,33 @@ async fn a_member_creates_an_event_with_its_card_and_is_the_first_one_going(db: 
     .await
     .unwrap();
     assert_eq!(cards, 1, "the card is in the room timeline (FR-11.15)");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_card_shows_the_films_title_year_and_poster(db: PgPool) {
+    let r = Room::new(db).await;
+    describe_film(&r.world.db, MATRIX, "1999-03-31", "/matrix.jpg").await;
+
+    let event = r
+        .world
+        .screenings
+        .create_event(&r.bob, new_event(r.room))
+        .await
+        .unwrap();
+    let listed = r
+        .world
+        .screenings
+        .room_events(&r.cem, r.room)
+        .await
+        .unwrap();
+
+    for film in [&event.film, &listed[0].film] {
+        assert_eq!(film.id, MATRIX);
+        assert_eq!(film.title, "The Matrix");
+        assert_eq!(film.release_year, Some(1999));
+        assert_eq!(film.poster_path.as_deref(), Some("/matrix.jpg"));
+        assert_eq!(film.runtime_minutes, None, "no stored details");
+    }
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

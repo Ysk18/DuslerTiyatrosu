@@ -95,6 +95,7 @@ impl World {
         let screenings = ScreeningsService::new(
             db.clone(),
             identity.clone(),
+            catalog::CatalogService::new(db.clone()),
             chat.clone(),
             moderation,
             films.clone(),
@@ -193,4 +194,15 @@ pub fn validation<T: std::fmt::Debug>(result: Result<T, AppError>) -> String {
         Err(AppError::Validation(message)) => message,
         other => panic!("expected Validation, got {other:?}"),
     }
+}
+
+/// Gives `film` a release date and a poster, as the catalogue import would.
+pub async fn describe_film(db: &PgPool, film: FilmId, released: &str, poster: &str) {
+    sqlx::query("UPDATE catalog.films SET release_date = $2::date, poster_path = $3 WHERE id = $1")
+        .bind(film.0)
+        .bind(released)
+        .bind(poster)
+        .execute(db)
+        .await
+        .unwrap();
 }
