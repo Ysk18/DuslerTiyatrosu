@@ -1,4 +1,5 @@
-//! The layer rule of `CLAUDE.md`: SQL lives in `store/` (and the test helpers), nowhere else.
+//! The layer rule of `CLAUDE.md`: SQL lives in a store (`store/`, or a sub-area's `store.rs`
+//! such as `verification/store.rs`) and the test helpers, nowhere else.
 
 use std::{fs, path::Path};
 
@@ -20,7 +21,12 @@ fn sql_lives_only_in_store() {
     rust_files(&src, &mut files);
     let offenders: Vec<_> = files
         .iter()
-        .filter(|path| !path.starts_with(src.join("store")) && *path != &src.join("testing.rs"))
+        .filter(|path| {
+            let relative = path.strip_prefix(&src).unwrap();
+            let in_store = relative.starts_with("store")
+                || relative.file_stem().is_some_and(|stem| stem == "store");
+            !in_store && relative != Path::new("testing.rs")
+        })
         .filter(|path| {
             let source = fs::read_to_string(path).unwrap();
             [
