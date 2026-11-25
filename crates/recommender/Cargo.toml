@@ -10,10 +10,17 @@ workspace = true
 [dependencies]
 kernel.workspace = true
 axum.workspace = true
+async-trait.workspace = true
+nalgebra.workspace = true
 serde.workspace = true
 sqlx.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
 identity.workspace = true
 catalog.workspace = true
 profile.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+uuid.workspace = true

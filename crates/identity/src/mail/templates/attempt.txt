@@ -1,0 +1,22 @@
+Someone tried to sign up with your e-mail
+
+Hi {{username}},
+
+Someone, maybe you, tried to create a new Solaris account with this e-mail address. You already have an account with it, so no new account was created.
+
+If it was you
+
+Log in:
+{{login_url}}
+
+Reset your password, if you don't remember it:
+{{reset_url}}
+
+If it wasn't you
+
+There's nothing to do. Your account is safe, and nobody can create a second account with this address.
+
+--
+You get this e-mail because of an action on your Solaris account. Solaris will never ask for your password by e-mail.
+
+Solaris · every profile is a small cinema

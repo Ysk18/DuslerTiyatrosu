@@ -1,30 +1,100 @@
 # `apps/mobile`
 
 Flutter app for iOS and Android with every user-facing feature (admin and moderation are web
-only). **Not scaffolded yet.**
+only, FR-04.8, FR-15.10). The screens are designed in `design/` (`M-*` IDs, see
+`design/CLAUDE.md`).
 
-- **Shell (project, navigation, API client, theme):** WBS-16.4, @itu-itis23-ciftcia22
+- **Shell (project, navigation, API client, theme, test setup):** WBS-16.4,
+  @itu-itis23-ciftcia22
 - **Feature screens:** each feature's owner, within two weeks after its web part (plan rule)
 - **Design:** `/design` (rules in `design/CLAUDE.md`): mobile screens in `design/mobile/`
   (`M-…` IDs, prototype `app.dc.html`), tokens in `design/tokens/solaris.tokens.json`, texts in
   `design/copy.md`. Icons: Material Symbols Rounded (`material_symbols_icons`).
 
-## When scaffolding
+## Commands (run in `apps/mobile`)
 
-- Create the Flutter project here (`flutter create`), keep generated platform folders as Flutter
-  creates them.
-- Make the toolchain available to everyone: add the Flutter SDK to the dev container
-  (`.devcontainer/Dockerfile`) or document the host install in the README, and add a CI job
-  (`flutter analyze`, `flutter test`).
-- Generate the Dart API client from `contracts/openapi.json` (e.g. `openapi-generator` with the
-  `dart-dio` generator) into a generated folder that nobody edits by hand, and add the command
-  to `yarn api:generate` so CI keeps it in sync.
-- Auth (ADR 0013): send `X-Client: mobile` on `/api/auth/*` calls, so the API returns the refresh
-  token in the JSON body instead of a cookie. Store both tokens in `flutter_secure_storage`
-  (WBS-1.3), never in plain preferences. Refresh is single-flight (one shared in-flight future):
-  refresh tokens rotate strictly and a second parallel refresh logs the user out.
-  `403 account_suspended` → suspended screen, stop refreshing. Google sign-in: `google_sign_in`
-  ID token → `POST /api/auth/google`. Passkeys and deep links wait for the project domain.
-- Organise by feature like the web app (`lib/features/<area>/`) and use the shared design tokens
-  from `design/tokens/solaris.tokens.json` (WBS-16.5); never hard-code design values.
-- Update this file and the root `CLAUDE.md` with the real commands once the app exists.
+| Command                                 | Does                                                       |
+| --------------------------------------- | ---------------------------------------------------------- |
+| `flutter test`                          | widget and unit tests (CI runs them)                       |
+| `flutter analyze`                       | lints; CI requires "No issues found"                       |
+| `dart format …` (below)                 | formatting of everything except `lib/api/generated`        |
+| `dart run tool/generate_tokens.dart`    | regenerate `lib/theme/tokens.g.dart` from `design/tokens/` |
+| `yarn api:generate` (repository root)   | also regenerates the Dart client in `lib/api/generated`    |
+| `flutter run` (host, not the container) | run on a simulator or phone; see `README.md`               |
+
+Format with `dart format $(git ls-files -co --exclude-standard '*.dart' | grep -v '^lib/api/generated/')`: the generated client
+stays exactly as generated, because CI compares it with the generator's output.
+
+The dev container has the Flutter SDK (same version as CI) for tests, analysis and code
+generation. Simulators and phones need Flutter on the host.
+
+## Layout
+
+```
+lib/
+  main.dart            session, API client, AppScope, SolarisApp
+  app/                 app.dart (MaterialApp.router), router.dart, routes.dart, app_shell.dart
+                       (bottom nav, bell), screen_ids.dart, app_scope.dart
+  api/generated/       Dart client from contracts/openapi.json: never edit by hand
+  core/
+    api/               createDio, AuthInterceptor, ApiTokenRefresher, ApiError, ApiConfig
+    session/           SessionController, TokenStore (secure storage)
+    widgets/           shared widgets (PlaceholderScreen)
+    test_id.dart       TestId
+  features/<area>/     one folder per feature, like the web app
+  theme/               tokens.g.dart (generated), solaris_theme.dart, font_licenses.dart
+tool/                  token generator (tokens.dart, generate_tokens.dart)
+test/                  mirrors lib/
+assets/fonts/          bundled fonts with their OFL licenses
+```
+
+## Rules
+
+- **Test ids (the tester's request).** Every screen root and every control a test touches
+  carries a stable id through `TestId`: the screen's design ID (`M-HOME-01`), and
+  `<screen ID>.<element>` in kebab case for what is inside it (`M-AUTH-01.log-in`,
+  `M-NIGHT-04.card.yes`). Shared shell parts use the component ID (`C-BOTTOM-NAV.rooms`).
+  `TestId` sets the widget key (`find.byKey(ValueKey('M-AUTH-01.log-in'))`) and the semantics
+  identifier (Android `resource-id`, iOS `accessibilityIdentifier`) for device-level tools. A
+  debug build asserts the format. Add new screens to `app/screen_ids.dart`.
+- **Screens follow the design.** Build from the frames and texts of `design/` (`copy.md`), with
+  the screen ID in a short comment on the widget. Never import prototype code.
+- **Theme only from tokens.** Use `Theme.of(context)` (colors, text styles, component sizes) and
+  `context.palette` for the rest (blue tick, spoiler veil, poster scrim). Never hard-code a
+  color, size or font. `tokens.g.dart` is generated; change the design, export, then run the
+  generator.
+- **API calls only through the generated client** (`AppScope.of(context).api`). Never hand-write
+  DTOs; when the contract changes, run `yarn api:generate`. Show failures with
+  `ApiError.from(error).message`: the API's messages are written for users.
+- **Routes:** add the path to `app/routes.dart` and the `GoRoute` to `app/router.dart`. A tab's
+  inner screens go into its `StatefulShellBranch`; full-screen flows above the tabs use
+  `parentNavigatorKey: root`. The session redirect decides who may open what; screens never
+  check the login themselves.
+- **Placeholders:** `PlaceholderScreen` names the work item that replaces it. Replace it, keep
+  the ID.
+- **State:** `ChangeNotifier`/`ValueNotifier` with `AppScope`; propose a state library in a PR
+  before adding one.
+
+## Auth (ADR 0013)
+
+- The client sends `X-Client: mobile` on every call, so the API returns the refresh token in the
+  JSON body instead of a cookie. Both tokens live in `flutter_secure_storage` (`SecureTokenStore`,
+  SEC-MOB-01), never in preferences; `Tokens` never prints them (SEC-MOB-03).
+- `AuthInterceptor`: one shared refresh for parallel 401s (refresh tokens rotate strictly and a
+  second use logs the user out), no refresh for a token another request already replaced, one
+  retry per request. A rejected refresh signs out; `403 account_suspended` shows M-AUTH-08; a
+  network error keeps the session.
+- `ApiTokenRefresher` calls the generated `AuthClient.refresh` with `{refresh_token}` over
+  `createBaseDio` (same settings, no session), so the refresh call carries no access token and
+  never starts another refresh. `401` → `RefreshRejected`, `403 account_suspended` →
+  `AccountSuspended`, an answer without a new refresh token → `RefreshRejected` (the old one is
+  spent); anything else (network, `429`, `5xx`) is rethrown and keeps the session.
+- Google sign-in: `google_sign_in` ID token → `POST /api/auth/google`. Passkeys and deep links
+  wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
+  see Welcome, log in and create account only.
+
+## API address
+
+`--dart-define=API_BASE_URL=https://…` at build time. Debug builds without it use the dev proxy
+(`http://10.0.2.2:8080` on the Android emulator, `http://localhost:8080` on the iOS simulator);
+plain HTTP is allowed only there (SEC-MOB-02). A release build without it does not start.

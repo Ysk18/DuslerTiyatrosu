@@ -1,0 +1,106 @@
+//! Messages: send, history and delete (FR-11.8–FR-11.11).
+
+use kernel::{Actor, AppError, DomainEvent, MessageId, Role, RoomId};
+use moderation::{ContentKind, ContentRef};
+use serde_json::json;
+use uuid::Uuid;
+
+use super::{ChatService, timeline_item};
+use crate::domain::{self, HISTORY_PAGE, ItemContent, NewMessage, TimelineItem};
+use crate::store;
+
+impl ChatService {
+    /// A member sends a text message to `room` (FR-11.8), optionally tagged as a spoiler with
+    /// the film it is about (FR-11.11). The text passes the content filter first (FR-15.1,
+    /// FR-15.3); a blocked text is refused and nothing is stored. The message is stored, then
+    /// `MessageSent` is published and the frame goes to the room (design D6).
+    pub async fn send(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        message: NewMessage,
+    ) -> Result<TimelineItem, AppError> {
+        self.ensure_member(actor.id, room).await?;
+        let text = domain::message_text(&message.text)?;
+        let id = Uuid::now_v7();
+        let target = ContentRef {
+            kind: ContentKind::Message,
+            id,
+        };
+        self.moderation.screen(actor.id, target, text).await?;
+
+        let spoiler = message
+            .spoiler
+            .map(|spoiler| (true, spoiler.film.map(|film| film.0)));
+        store::insert_message(&self.db, id, room.0, actor.id.0, text, spoiler)
+            .await
+            .map_err(|error| match &error {
+                sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
+                    AppError::Validation("Unknown film.".into())
+                }
+                _ => AppError::from(error),
+            })?;
+
+        let item = self.item(id).await?;
+        self.events.publish(DomainEvent::MessageSent {
+            room,
+            message: MessageId(id),
+            author: actor.id,
+        });
+        self.push(room, "chat.message", &item);
+        Ok(item)
+    }
+
+    /// One page of the room's timeline for a member: the 50 newest items before `before`
+    /// (the id of the oldest item already shown), newest first (FR-11.9). Removed messages are
+    /// missing, except for Moderators and Admins (FR-15.6).
+    pub async fn history(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        before: Option<MessageId>,
+    ) -> Result<Vec<TimelineItem>, AppError> {
+        self.ensure_member(actor.id, room).await?;
+        let staff = actor.role >= Role::Moderator;
+        store::history(&self.db, room.0, before.map(|id| id.0), staff, HISTORY_PAGE)
+            .await?
+            .into_iter()
+            .map(timeline_item)
+            .collect()
+    }
+
+    /// The author deletes their own message, or the owner or a room moderator deletes any
+    /// message in their room (FR-11.10). The others then see "message deleted". Deleting a
+    /// deleted message is `Ok`; cards go with their Movie Night or Film Event.
+    pub async fn delete_message(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        message: MessageId,
+    ) -> Result<(), AppError> {
+        let membership = self.ensure_member(actor.id, room).await?;
+        let item = match store::item(&self.db, message.0).await? {
+            Some(row) if row.room_id == room.0 && !row.removed => timeline_item(row)?,
+            _ => return Err(AppError::NotFound),
+        };
+        match item.content {
+            ItemContent::Deleted => return Ok(()),
+            ItemContent::Card { .. } => {
+                return Err(AppError::Validation(
+                    "A card goes when its Movie Night or Film Event is cancelled.".into(),
+                ));
+            }
+            ItemContent::Text { .. } => {}
+        }
+        if item.author != actor.id && !membership.role.can_moderate() {
+            return Err(AppError::Forbidden);
+        }
+        store::delete_message(&self.db, message.0, actor.id.0).await?;
+        self.push(
+            room,
+            "chat.message_deleted",
+            &json!({ "room": room, "id": message }),
+        );
+        Ok(())
+    }
+}

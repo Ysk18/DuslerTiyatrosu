@@ -1,1 +1,478 @@
 //! Pure business rules of the chat area: plain Rust, no database, HTTP or async.
+
+use kernel::{AppError, FilmEventId, FilmId, MessageId, MovieNightId, RoomId, UserId};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// A room has at most this many members, the owner included (FR-11.4).
+pub const ROOM_MEMBER_LIMIT: i64 = 100;
+/// Room names have 3 to 50 characters (FR-11.1).
+pub const ROOM_NAME_MIN: usize = 3;
+pub const ROOM_NAME_MAX: usize = 50;
+/// Room descriptions have at most 300 characters (FR-11.1).
+pub const ROOM_DESCRIPTION_MAX: usize = 300;
+/// Messages have 1 to 2,000 characters (FR-11.8).
+pub const MESSAGE_MAX: usize = 2_000;
+/// One history page (FR-11.9).
+pub const HISTORY_PAGE: i64 = 50;
+/// One page of the public room list (FR-11.2).
+pub const PUBLIC_ROOMS_PAGE: i64 = 20;
+/// Invite codes are valid for 7 days (FR-11.3).
+pub const INVITE_VALID_DAYS: i32 = 7;
+/// Invite codes have 8 characters from this alphabet: letters and digits without the look-alikes
+/// `0`, `O`, `1` and `I`. 32 characters, so 5 random bits each (D4).
+pub const INVITE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+pub const INVITE_CODE_LEN: usize = 8;
+
+/// What kind of room: anyone can join a public room (FR-11.2); a private room needs an invite
+/// code (FR-11.3); a direct room is the private conversation of two matched users (FR-11.12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomKind {
+    Public,
+    Private,
+    Direct,
+}
+
+impl RoomKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Private => "private",
+            Self::Direct => "direct",
+        }
+    }
+
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        [Self::Public, Self::Private, Self::Direct]
+            .into_iter()
+            .find(|kind| kind.as_str() == value)
+    }
+}
+
+/// A member's role inside one room (FR-11.6). It is separate from the platform role
+/// (`kernel::Role`). Direct rooms have two `Member`s and no owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomRole {
+    Owner,
+    Moderator,
+    Member,
+}
+
+impl RoomRole {
+    /// Owner or room moderator: may change or cancel the room's Movie Nights and Film Events
+    /// (FR-13.10, FR-14.6), remove members and delete messages.
+    pub fn can_moderate(self) -> bool {
+        matches!(self, Self::Owner | Self::Moderator)
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Moderator => "moderator",
+            Self::Member => "member",
+        }
+    }
+
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        [Self::Owner, Self::Moderator, Self::Member]
+            .into_iter()
+            .find(|role| role.as_str() == value)
+    }
+}
+
+/// A user's membership of a room, as `ChatService::ensure_member` returns it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Membership {
+    pub room: RoomId,
+    pub kind: RoomKind,
+    pub role: RoomRole,
+}
+
+/// A card in the room timeline (FR-11.15). `screenings` owns what the card shows; chat keeps
+/// only its place in the timeline. In JSON: `{"type": "movie_night", "id": "…"}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "type", content = "id", rename_all = "snake_case")]
+pub enum RoomCard {
+    MovieNight(MovieNightId),
+    FilmEvent(FilmEventId),
+}
+
+impl RoomCard {
+    /// `(card_kind, card_id)` as stored in `chat.messages`.
+    pub(crate) fn key(self) -> (&'static str, Uuid) {
+        match self {
+            Self::MovieNight(id) => ("movie_night", id.0),
+            Self::FilmEvent(id) => ("film_event", id.0),
+        }
+    }
+
+    pub(crate) fn from_key(kind: &str, id: Uuid) -> Option<Self> {
+        match kind {
+            "movie_night" => Some(Self::MovieNight(MovieNightId(id))),
+            "film_event" => Some(Self::FilmEvent(FilmEventId(id))),
+            _ => None,
+        }
+    }
+}
+
+/// A room to create (FR-11.1). Direct rooms are opened between matches, not created.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct NewRoom {
+    pub kind: RoomKind,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+/// A room as its members see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RoomDetails {
+    pub id: RoomId,
+    pub kind: RoomKind,
+    /// `None` for a direct room.
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub members: i64,
+    /// The viewer's role.
+    pub role: RoomRole,
+}
+
+/// A row of the public room list (FR-11.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PublicRoom {
+    pub id: RoomId,
+    pub name: String,
+    pub description: Option<String>,
+    pub owner: UserId,
+    pub members: i64,
+}
+
+/// A row of the user's own room list, with the unread counter (FR-11.14, FR-11.16).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MyRoom {
+    pub id: RoomId,
+    pub kind: RoomKind,
+    /// `None` for a direct room: the client shows `other` instead.
+    pub name: Option<String>,
+    /// The other user of a direct room.
+    pub other: Option<UserId>,
+    pub role: RoomRole,
+    pub members: i64,
+    pub unread: i64,
+}
+
+/// A member and their role, for the member list (FR-11.16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Member {
+    pub user: UserId,
+    pub role: RoomRole,
+}
+
+/// An invite code of a private room (FR-11.3). Times are RFC 3339 UTC text (D9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Invite {
+    pub code: String,
+    pub room: RoomId,
+    pub expires_at: String,
+}
+
+/// The spoiler tag of a message, optionally with the film it is about (FR-11.11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spoiler {
+    pub film: Option<FilmId>,
+}
+
+/// A message to send (FR-11.8, FR-11.11).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct NewMessage {
+    pub text: String,
+    pub spoiler: Option<Spoiler>,
+}
+
+/// One item of the room timeline (FR-11.9, FR-11.15), as the history returns it and the
+/// `chat.message` frame carries it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TimelineItem {
+    pub id: MessageId,
+    pub room: RoomId,
+    pub author: UserId,
+    /// RFC 3339 UTC (D9).
+    pub created_at: String,
+    #[serde(flatten)]
+    pub content: ItemContent,
+    /// Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+}
+
+/// What a timeline item holds. In JSON the variant is the `kind` field.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ItemContent {
+    Text {
+        body: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        spoiler: Option<Spoiler>,
+    },
+    /// "Message deleted" (FR-11.10): the text is gone.
+    Deleted,
+    Card {
+        card: RoomCard,
+    },
+}
+
+/// The room name, trimmed, if it has 3 to 50 characters (FR-11.1).
+pub(crate) fn room_name(raw: &str) -> Result<String, AppError> {
+    let name = raw.trim();
+    let length = name.chars().count();
+    if (ROOM_NAME_MIN..=ROOM_NAME_MAX).contains(&length) {
+        Ok(name.to_owned())
+    } else {
+        Err(AppError::Validation(format!(
+            "A room name has {ROOM_NAME_MIN} to {ROOM_NAME_MAX} characters."
+        )))
+    }
+}
+
+/// The description, trimmed; empty means none (FR-11.1).
+pub(crate) fn room_description(raw: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(description) = raw.map(str::trim).filter(|d| !d.is_empty()) else {
+        return Ok(None);
+    };
+    if description.chars().count() > ROOM_DESCRIPTION_MAX {
+        return Err(AppError::Validation(format!(
+            "A room description has at most {ROOM_DESCRIPTION_MAX} characters."
+        )));
+    }
+    Ok(Some(description.to_owned()))
+}
+
+/// The message text as written, if it is 1 to 2,000 characters and not only white space
+/// (FR-11.8).
+pub(crate) fn message_text(raw: &str) -> Result<&str, AppError> {
+    if raw.trim().is_empty() {
+        return Err(AppError::Validation("A message cannot be empty.".into()));
+    }
+    if raw.chars().count() > MESSAGE_MAX {
+        return Err(AppError::Validation(format!(
+            "Messages can be up to {MESSAGE_MAX} characters."
+        )));
+    }
+    Ok(raw)
+}
+
+/// An invite code made from `random` bytes: 5 bits of each byte pick one character.
+pub(crate) fn invite_code(random: [u8; INVITE_CODE_LEN]) -> String {
+    random
+        .iter()
+        .map(|byte| char::from(INVITE_ALPHABET[usize::from(byte & 0b1_1111)]))
+        .collect()
+}
+
+/// The code as stored, if `input` can be one: white space around it is ignored and letters may
+/// be lower case. `None` for anything else, which callers answer as an invalid code.
+pub(crate) fn normalize_invite_code(input: &str) -> Option<String> {
+    let code = input.trim().to_ascii_uppercase();
+    let valid = code.len() == INVITE_CODE_LEN && code.bytes().all(|b| INVITE_ALPHABET.contains(&b));
+    valid.then_some(code)
+}
+
+/// Who becomes the owner when the owner leaves (FR-11.7): the room moderator who has been a
+/// member longest, otherwise the member who has been a member longest. `members` are the
+/// remaining members, longest-standing first.
+pub(crate) fn next_owner(members: &[(Uuid, RoomRole)]) -> Option<Uuid> {
+    members
+        .iter()
+        .find(|(_, role)| *role == RoomRole::Moderator)
+        .or_else(|| members.first())
+        .map(|(user, _)| *user)
+}
+
+/// The two users of a direct room in the stored order (`user_low < user_high`).
+#[cfg_attr(
+    not(feature = "test-util"),
+    allow(
+        dead_code,
+        reason = "used by open_conversation (FR-11.12) once #44 is merged"
+    )
+)]
+pub(crate) fn conversation_pair(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
+    if a < b { (a, b) } else { (b, a) }
+}
+
+/// `%`, `_` and `\` taken literally in a `LIKE` pattern.
+pub(crate) fn like_pattern(search: &str) -> String {
+    let mut pattern = String::with_capacity(search.len() + 2);
+    pattern.push('%');
+    for c in search.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    pattern.push('%');
+    pattern
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_owner_and_room_moderators_may_moderate() {
+        assert!(RoomRole::Owner.can_moderate());
+        assert!(RoomRole::Moderator.can_moderate());
+        assert!(!RoomRole::Member.can_moderate());
+    }
+
+    #[test]
+    fn kinds_and_roles_round_trip_through_their_stored_names() {
+        for kind in [RoomKind::Public, RoomKind::Private, RoomKind::Direct] {
+            assert_eq!(RoomKind::parse(kind.as_str()), Some(kind));
+        }
+        for role in [RoomRole::Owner, RoomRole::Moderator, RoomRole::Member] {
+            assert_eq!(RoomRole::parse(role.as_str()), Some(role));
+        }
+        assert_eq!(RoomKind::parse("group"), None);
+        assert_eq!(RoomRole::parse("admin"), None);
+    }
+
+    #[test]
+    fn a_card_is_keyed_by_its_kind_and_id() {
+        let id = Uuid::now_v7();
+        for card in [
+            RoomCard::MovieNight(MovieNightId(id)),
+            RoomCard::FilmEvent(FilmEventId(id)),
+        ] {
+            let (kind, key) = card.key();
+            assert_eq!(RoomCard::from_key(kind, key), Some(card));
+        }
+        assert_eq!(RoomCard::from_key("poll", id), None);
+    }
+
+    #[test]
+    fn a_pair_has_one_order_whoever_comes_first() {
+        let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
+        assert_eq!(conversation_pair(a, b), conversation_pair(b, a));
+        let (low, high) = conversation_pair(b, a);
+        assert!(low < high);
+    }
+
+    #[test]
+    fn room_names_have_3_to_50_characters_after_trimming() {
+        assert_eq!(room_name("  Film Club ").unwrap(), "Film Club");
+        assert_eq!(room_name("Işık").unwrap(), "Işık");
+        assert!(room_name("ab").is_err());
+        assert!(room_name("   ab   ").is_err());
+        assert!(room_name(&"ş".repeat(50)).is_ok());
+        assert!(room_name(&"ş".repeat(51)).is_err());
+    }
+
+    #[test]
+    fn an_empty_description_is_none_and_a_long_one_is_refused() {
+        assert_eq!(room_description(None).unwrap(), None);
+        assert_eq!(room_description(Some("   ")).unwrap(), None);
+        assert_eq!(
+            room_description(Some(" Fridays at nine ")).unwrap(),
+            Some("Fridays at nine".into())
+        );
+        assert!(room_description(Some(&"a".repeat(300))).is_ok());
+        assert!(room_description(Some(&"a".repeat(301))).is_err());
+    }
+
+    #[test]
+    fn messages_have_1_to_2000_characters_and_keep_their_spacing() {
+        assert_eq!(message_text("  hi\n").unwrap(), "  hi\n");
+        assert!(message_text("").is_err());
+        assert!(message_text(" \n\t").is_err());
+        assert!(message_text(&"ğ".repeat(2_000)).is_ok());
+        assert!(message_text(&"ğ".repeat(2_001)).is_err());
+    }
+
+    #[test]
+    fn invite_codes_use_only_the_alphabet_and_every_character_of_it() {
+        let code = invite_code([0, 31, 32, 255, 8, 14, 23, 24]);
+        assert_eq!(code, "A9A9JQZ2");
+        assert_eq!(code.len(), INVITE_CODE_LEN);
+        let all: String = (0u8..32)
+            .map(|n| invite_code([n; 8]).chars().next().unwrap())
+            .collect();
+        assert_eq!(all.as_bytes(), INVITE_ALPHABET);
+        for look_alike in ['0', 'O', '1', 'I'] {
+            assert!(!all.contains(look_alike));
+        }
+    }
+
+    #[test]
+    fn invite_codes_are_entered_case_insensitively_and_checked() {
+        assert_eq!(
+            normalize_invite_code(" abcd2345 ").as_deref(),
+            Some("ABCD2345")
+        );
+        assert_eq!(normalize_invite_code("ABCD234"), None);
+        assert_eq!(normalize_invite_code("ABCD23456"), None);
+        assert_eq!(
+            normalize_invite_code("ABCD2340"),
+            None,
+            "0 is not in the alphabet"
+        );
+        assert_eq!(normalize_invite_code("ABÇD2345"), None);
+    }
+
+    #[test]
+    fn the_longest_standing_room_moderator_becomes_the_owner() {
+        let (first, moderator, later) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let members = [
+            (first, RoomRole::Member),
+            (moderator, RoomRole::Moderator),
+            (later, RoomRole::Moderator),
+        ];
+        assert_eq!(next_owner(&members), Some(moderator));
+    }
+
+    #[test]
+    fn without_room_moderators_the_longest_standing_member_becomes_the_owner() {
+        let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        assert_eq!(
+            next_owner(&[(first, RoomRole::Member), (second, RoomRole::Member)]),
+            Some(first)
+        );
+        assert_eq!(next_owner(&[]), None);
+    }
+
+    #[test]
+    fn like_patterns_take_wildcards_literally() {
+        assert_eq!(like_pattern("film"), "%film%");
+        assert_eq!(like_pattern("50%_off\\"), "%50\\%\\_off\\\\%");
+    }
+
+    #[test]
+    fn timeline_items_serialize_with_a_kind() {
+        let item = TimelineItem {
+            id: MessageId(Uuid::nil()),
+            room: RoomId(Uuid::nil()),
+            author: UserId(Uuid::nil()),
+            created_at: "2026-11-16T09:00:00.000000Z".into(),
+            content: ItemContent::Text {
+                body: "hi".into(),
+                spoiler: Some(Spoiler {
+                    film: Some(FilmId(603)),
+                }),
+            },
+            removed: false,
+        };
+        let json = serde_json::to_value(&item).unwrap();
+        assert_eq!(json["kind"], "text");
+        assert_eq!(json["body"], "hi");
+        assert_eq!(json["spoiler"]["film"], 603);
+        assert!(json.get("removed").is_none());
+
+        let card = ItemContent::Card {
+            card: RoomCard::MovieNight(MovieNightId(Uuid::nil())),
+        };
+        let json = serde_json::to_value(&card).unwrap();
+        assert_eq!(json["kind"], "card");
+        assert_eq!(json["card"]["type"], "movie_night");
+    }
+}

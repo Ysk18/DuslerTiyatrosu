@@ -13,7 +13,7 @@ work in: every app and crate has one.
 
 ```
 apps/web/            React + Vite + TypeScript + Tailwind + Motion
-apps/mobile/         Flutter app (not scaffolded yet, WBS-16.4)
+apps/mobile/         Flutter app (go_router, dio + generated client, tokens theme; see its CLAUDE.md)
 services/api/        the backend program: wires the crates, /api routes, migrations, jobs
 crates/kernel/       shared types: ids, AppError, Actor/Role, DomainEvent, EventBus
 crates/realtime/     WebSocket hub: one connection per client (WBS-16.6)
@@ -76,11 +76,12 @@ Full description: `docs/architecture.md`. Decision: `docs/decisions/0003-modular
   `#[utoipa::path]`; a test calls every such route without a token and expects `401`.
 - **Errors**: handlers return `Result<_, kernel::AppError>`; clients always get
   `{"error": {"code": "...", "message": "..."}}`. Internal details are logged, never returned.
+  Take JSON request bodies with `kernel::JsonBody`, not `axum::Json` (ADR 0022).
 - **Realtime**: one WebSocket per client (`/ws`), frames are `{"type": "...", "data": {...}}`.
   Messages are stored before they are delivered.
 - **API contract**: handlers carry `#[utoipa::path]`, DTOs derive `ToSchema`, each crate lists
-  them in its `ApiDoc`. `yarn api:generate` writes `contracts/openapi.json` and the TypeScript
-  types; CI fails if they are outdated. Never hand-write client DTO types.
+  them in its `ApiDoc`. `yarn api:generate` writes `contracts/openapi.json`, the TypeScript
+  types and the Dart client (`apps/mobile/lib/api/generated`); CI fails if they are outdated. Never hand-write client DTO types.
 
 ## Working in this repo
 
@@ -90,7 +91,9 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | ---------------------------------------------- | ----------------------------------------------------------------------------- |
 | `yarn dev`                                     | API (watchexec hot reload) + web (Vite) behind Caddy on http://localhost:8080 |
 | `yarn db:reset`                                | recreate the local database: migrations + `db/seed/*.sql`                     |
-| `yarn api:generate`                            | regenerate `contracts/openapi.json` and `packages/api-types`                  |
+| `yarn api:generate`                            | regenerate `contracts/openapi.json`, `packages/api-types` and the Dart client |
+| `yarn admin:grant <email>`                     | first Admin on a server database (FR-04.9); no route grants Admin             |
+| `flutter test` / `flutter analyze`             | mobile tests and lints, run in `apps/mobile` (`apps/mobile/CLAUDE.md`)        |
 | `yarn lint` / `yarn typecheck` / `yarn format` | JS/TS checks, Prettier                                                        |
 | `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
 | `cargo test`                                   | Rust tests; `#[sqlx::test]` gives each test a fresh database                  |
@@ -118,8 +121,8 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
   `.github/CODEOWNERS` requests the area owner's review. History: `git log --first-parent develop`
   (one merge per task), `git log --first-parent <task-branch>` (one merge per part).
 - Before saying work is done: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
-  `cargo test`, `yarn lint`, `yarn typecheck`, and `yarn api:generate` if any DTO or route
-  changed. Report failures as they are; do not claim success without running them.
+  `cargo test`, `yarn lint`, `yarn typecheck`, `flutter analyze` and `flutter test` (in
+  `apps/mobile`) if the app changed, and `yarn api:generate` if any DTO or route changed. Report failures as they are; do not claim success without running them.
 - Tests are part of every feature (plan: a feature is done only with its tests): pure rules in
   `domain.rs` unit tests, use cases in `crates/<area>/tests/` with `#[sqlx::test]`, HTTP in
   `services/api/tests/`. Every rule that hides data (block, privacy) needs a test proving it.
@@ -157,6 +160,22 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 - Production secrets (Supabase `DATABASE_URL`, storage keys, TMDB key, Google OAuth, e-mail
   provider) live in GitHub Actions secrets and the server environment only.
 - Never log passwords, tokens or full request bodies of auth routes.
+- **Security is its own pass, when writing code and when reviewing a PR.** Besides "does it
+  work", check the change against the OWASP Top 10 and `docs/security.md`:
+  - **Client input is not trusted.** Every id, text, link, number or file from the client is
+    validated on the server. A referenced user, film, room or night must exist and be visible to
+    the actor (`AccessPolicy`); otherwise answer `NotFound`. Example: a match request to a
+    random user id must not be stored or announced.
+  - **Access** (login, role, block, privacy, suspension) is checked in the use case on every
+    call, also in event handlers and jobs that act for a user. A hidden thing is `NotFound`.
+  - **Abuse:** anything a user can create repeatedly (requests, messages, reports, uploads,
+    notifications to others) has a limit or rate limit; lists and queries are bounded or paged.
+  - **Data:** SQL only with bound parameters (`AssertSqlSafe` only on text built from
+    constants); no secrets, tokens or personal data in logs, error messages or events; store only
+    the personal data the feature needs.
+  - **Report what you find**, even when it does not block. A finding that is not fixed in the
+    same PR is recorded where it cannot be lost: an ignored test naming the rule, or a
+    `planned` row in `docs/security.md`.
 
 ## Owners
 
@@ -173,6 +192,8 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
 
 ## Known pitfalls
 
+- Never run `dart format` on `apps/mobile/lib/api/generated`: CI compares it with the
+  generator's own output (use the format command in `apps/mobile/CLAUDE.md`).
 - Dev container: files are baked into images where a bind mount would break with _Clone
   Repository in Container Volume_ (see `infra/caddy/Dockerfile.dev`). Do not add host bind
   mounts to `.devcontainer/compose.yaml` services other than `workspace`. The `workspace`
@@ -183,4 +204,7 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
 - `cargo run -p api` runs the server (`default-run`); the contract printer is
   `--bin openapi`.
 - Raw strings containing `"#` need `r##"..."##`.
+- Crates that embed `db/migrations` (`identity`, `services/api`) have a `build.rs` with
+  `rerun-if-changed`; without it a new migration is not picked up until something else changes.
+- Bind `citext` comparisons as `$1::citext`; a plain `text` bind compares case-sensitively.
 - Postgres major version must match Supabase (17). Changing it needs a new volume name.

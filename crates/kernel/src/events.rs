@@ -8,7 +8,7 @@
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::{FilmId, MessageId, MovieNightId, RoomId, UserId};
+use crate::{FilmId, MessageId, MovieNightId, RoomId, SessionId, UserId};
 
 /// Every event one area announces to the others. Add variants as features land.
 #[derive(Debug, Clone, PartialEq)]
@@ -20,9 +20,22 @@ pub enum DomainEvent {
     UserSuspended {
         user: UserId,
     },
+    /// These sessions of `user` ended (logout, logout everywhere, refresh token reuse, password
+    /// reset or change). The realtime hub closes the sockets opened from them (identity auth
+    /// spec, section 10.4).
+    SessionsRevoked {
+        user: UserId,
+        sessions: Vec<SessionId>,
+    },
     RatingLogged {
         user: UserId,
         film: FilmId,
+    },
+    /// `requester` sent `target` a match request that now waits for an answer (FR-09.4); for the
+    /// notification that tells `target`.
+    MatchRequested {
+        requester: UserId,
+        target: UserId,
     },
     MatchApproved {
         a: UserId,
@@ -32,6 +45,29 @@ pub enum DomainEvent {
         room: RoomId,
         message: MessageId,
         author: UserId,
+    },
+    /// The owner of `room` appointed `user` as a room moderator (FR-11.6); for the notification
+    /// that tells `user` (FR-12.1).
+    RoomModeratorAppointed {
+        room: RoomId,
+        user: UserId,
+    },
+    /// The owner or a room moderator removed `user` from `room` (FR-11.5); for the notification
+    /// that tells `user` (FR-12.1).
+    RoomMemberRemoved {
+        room: RoomId,
+        user: UserId,
+    },
+    /// `user` left `room` on their own (FR-11.5); `screenings` takes them out of the room's open
+    /// nights and events (screenings design A3).
+    RoomMemberLeft {
+        room: RoomId,
+        user: UserId,
+    },
+    /// `room` closed: its last member left (FR-11.7) or moderation removed it (FR-15.6);
+    /// `screenings` cancels its open nights and events.
+    RoomClosed {
+        room: RoomId,
     },
     MovieNightCreated {
         night: MovieNightId,
@@ -90,6 +126,20 @@ mod tests {
         let mut receiver = bus.subscribe();
         let event = DomainEvent::UserSuspended {
             user: UserId(Uuid::nil()),
+        };
+
+        bus.publish(event.clone());
+
+        assert_eq!(receiver.recv().await.unwrap(), event);
+    }
+
+    #[tokio::test]
+    async fn sessions_revoked_is_delivered() {
+        let bus = EventBus::default();
+        let mut receiver = bus.subscribe();
+        let event = DomainEvent::SessionsRevoked {
+            user: UserId(Uuid::nil()),
+            sessions: vec![SessionId(Uuid::now_v7()), SessionId(Uuid::now_v7())],
         };
 
         bus.publish(event.clone());
