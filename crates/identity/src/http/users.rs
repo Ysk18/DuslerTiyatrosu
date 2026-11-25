@@ -20,6 +20,7 @@ pub(crate) fn router() -> Router<IdentityService> {
         .route("/auth/me", get(me))
         .route("/auth/password/change", post(change_password))
         .route("/users/me/username", patch(change_username))
+        .route("/users/me/country", patch(change_country))
         .route("/auth/account", delete(delete_account))
 }
 
@@ -99,6 +100,35 @@ pub(crate) async fn change_username(
     JsonBody(body): JsonBody<ChangeUsernameRequest>,
 ) -> Result<Json<Me>, AppError> {
     Ok(Json(service.change_username(&actor, &body.username).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct ChangeCountryRequest {
+    /// An ISO 3166-1 alpha-2 code; case and surrounding spaces do not matter.
+    #[schema(example = "DE")]
+    country: String,
+}
+
+/// Changes the country of "Where to watch" (FR-05.10). Every account starts with `TR`.
+#[utoipa::path(
+    patch,
+    path = "/api/users/me/country",
+    tag = "users",
+    security(("bearer" = [])),
+    request_body = ChangeCountryRequest,
+    responses(
+        (status = 200, description = "Changed", body = Me),
+        (status = 401, description = "`unauthorized`"),
+        (status = 422, description = "`validation`: not an assigned ISO 3166-1 alpha-2 code"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn change_country(
+    State(service): State<IdentityService>,
+    actor: Actor,
+    JsonBody(body): JsonBody<ChangeCountryRequest>,
+) -> Result<Json<Me>, AppError> {
+    Ok(Json(service.change_country(&actor, &body.country).await?))
 }
 
 #[derive(Deserialize, ToSchema)]

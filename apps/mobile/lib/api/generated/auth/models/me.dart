@@ -5,6 +5,9 @@ import 'user_role.dart';
 /// The logged-in user's own account (spec §9.1).
 class Me {
   const Me({
+    /// The country of "Where to watch": an ISO 3166-1 alpha-2 code, `TR` for a new account
+    /// (FR-05.10). Clients pass it to `GET /api/films/{id}?country=`.
+    required this.country,
     required this.createdAt,
     required this.email,
 
@@ -25,6 +28,7 @@ class Me {
   });
 
   factory Me.fromJson(Map<String, Object?> json) => Me(
+    country: json["country"] as String,
     createdAt: DateTime.parse(json["created_at"] as String).toUtc(),
     email: json["email"] as String,
     googleLinked: json["google_linked"] as bool,
@@ -38,6 +42,10 @@ class Me {
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     },
   );
+
+  /// The country of "Where to watch": an ISO 3166-1 alpha-2 code, `TR` for a new account
+  /// (FR-05.10). Clients pass it to `GET /api/films/{id}?country=`.
+  final String country;
 
   final DateTime createdAt;
 
@@ -60,6 +68,7 @@ class Me {
   final String username;
 
   static const _knownKeys = <String>{
+    "country",
     "created_at",
     "email",
     "google_linked",
@@ -75,6 +84,7 @@ class Me {
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    "country": this.country,
     "created_at": this.createdAt.toUtc().toIso8601String(),
     "email": this.email,
     "google_linked": this.googleLinked,
