@@ -328,3 +328,135 @@ async fn a_room_whose_owner_deleted_their_account_can_still_be_reported(db: PgPo
         .await
         .unwrap();
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+#[tracing_test::traced_test]
+async fn a_failing_chat_step_says_why_without_personal_data(db: PgPool) {
+    // Identity logs only the step's name (ADR 0023); chat logs its own error, so a deadlock
+    // or a schema problem can be told apart (review of this PR).
+    let h = harness(&db);
+    let (owner, first) = (user(&db).await, user(&db).await);
+    private_room(&h.chat, &owner, &[&first]).await;
+    sqlx::query(
+        "CREATE FUNCTION chat.refuse_member_delete() RETURNS trigger
+         LANGUAGE plpgsql SET search_path = '' AS $$
+         BEGIN RAISE EXCEPTION 'member delete refused'; END $$",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER refuse_member_delete BEFORE DELETE ON chat.members
+         FOR EACH ROW EXECUTE FUNCTION chat.refuse_member_delete()",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let result = delete_with(&identity_with_chat(&db, &h), &owner).await;
+
+    assert!(matches!(result, Err(AppError::Internal(_))), "{result:?}");
+    assert!(logs_contain("chat account deletion step failed"));
+    assert!(logs_contain("member delete refused"), "the cause is logged");
+    assert!(!logs_contain(&owner.id.0.to_string()), "no user id");
+}
+
+/// Holds the row lock of `room` in a transaction of its own, until it is committed.
+async fn hold_room(
+    db: &PgPool,
+    room: kernel::RoomId,
+) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut tx = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM chat.rooms WHERE id = $1 FOR UPDATE")
+        .bind(room.0)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx
+}
+
+/// Waits until a backend of this database waits for a lock (the deletion is parked).
+async fn wait_for_lock_waiter(db: &PgPool) {
+    for _ in 0..1000 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("nothing waited for a lock");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_closed_while_the_deletion_waits_is_skipped(db: PgPool) {
+    // The step lists the user's rooms, then locks each one. A room that a moderator removes
+    // meanwhile must not be left, handed over or announced a second time.
+    let mut h = harness(&db);
+    let (owner, first) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&first]).await;
+    let identity = identity_with_chat(&db, &h);
+    let mut held = hold_room(&db, room).await;
+    let deletion = tokio::spawn(async move { delete_with(&identity, &owner).await });
+    wait_for_lock_waiter(&db).await;
+
+    sqlx::query("UPDATE chat.rooms SET closed_at = now(), removed_at = now() WHERE id = $1")
+        .bind(room.0)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    held.commit().await.unwrap();
+
+    deletion.await.unwrap().unwrap();
+    let role: Option<String> =
+        sqlx::query_scalar("SELECT role FROM chat.members WHERE room_id = $1 AND user_id = $2")
+            .bind(room.0)
+            .bind(first.id.0)
+            .fetch_optional(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        role.as_deref(),
+        Some("member"),
+        "no hand-over in a closed room"
+    );
+    assert!(h.published().is_empty(), "{:?}", h.published());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_left_while_the_deletion_waits_is_skipped(db: PgPool) {
+    // The owner's own leave commits first (the same rule ran there): the deletion finds no
+    // membership and announces nothing for that room.
+    let mut h = harness(&db);
+    let (owner, first) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&first]).await;
+    let identity = identity_with_chat(&db, &h);
+    let mut held = hold_room(&db, room).await;
+    let deletion = tokio::spawn(async move { delete_with(&identity, &owner).await });
+    wait_for_lock_waiter(&db).await;
+
+    // What leave_room writes, inside the transaction that holds the room lock.
+    sqlx::query("DELETE FROM chat.members WHERE room_id = $1 AND user_id = $2")
+        .bind(room.0)
+        .bind(owner.id.0)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE chat.members SET role = 'owner' WHERE room_id = $1 AND user_id = $2")
+        .bind(room.0)
+        .bind(first.id.0)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    held.commit().await.unwrap();
+
+    deletion.await.unwrap().unwrap();
+    let membership = h.chat.ensure_member(first.id, room).await.unwrap();
+    assert_eq!(membership.role, RoomRole::Owner);
+    assert!(h.published().is_empty(), "{:?}", h.published());
+}
