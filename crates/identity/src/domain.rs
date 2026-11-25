@@ -255,4 +255,55 @@ mod tests {
         )
         .unwrap();
     }
+
+    fn country(raw: &str) -> Country {
+        parse_country(raw).unwrap()
+    }
+
+    #[test]
+    fn country_is_trimmed_and_upper_cased() {
+        assert_eq!(country("DE").as_str(), "DE");
+        assert_eq!(country(" de ").as_str(), "DE");
+        assert_eq!(country("\tTr\n").as_str(), "TR");
+    }
+
+    #[test]
+    fn unassigned_country_codes_are_rejected() {
+        // Well-formed but not assigned: user-assigned (XX, XK, AA), reserved (UK, EU), withdrawn (YU).
+        for code in ["XX", "XK", "AA", "UK", "EU", "YU", "ZZ"] {
+            assert_eq!(
+                message(parse_country(code).map(drop)),
+                "unknown country code",
+                "{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_country_codes_are_rejected() {
+        for raw in ["", " ", "T", "TUR", "T1", "12", "ÇA", "D E", "tr-TR"] {
+            assert_eq!(
+                message(parse_country(raw).map(drop)),
+                "use a two-letter ISO 3166-1 country code",
+                "{raw:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_country_list_is_the_249_assigned_codes() {
+        assert_eq!(ISO_3166_ALPHA2.len(), 249);
+        assert!(
+            ISO_3166_ALPHA2.windows(2).all(|pair| pair[0] < pair[1]),
+            "sorted and unique"
+        );
+        assert!(
+            ISO_3166_ALPHA2
+                .iter()
+                .all(|code| code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase()))
+        );
+        for code in ["TR", "DE", "US", "GB", "SS", "BQ", "CW", "SX", "AX"] {
+            assert_eq!(country(code).as_str(), code);
+        }
+    }
 }
