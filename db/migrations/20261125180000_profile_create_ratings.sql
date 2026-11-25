@@ -2,8 +2,8 @@
 -- a new rating replaces the older one. They are the input of taste matching (T-09) and
 -- recommendations (T-10), which read them through ProfileService, never from this table.
 --
--- film_id is ON DELETE RESTRICT (issue #49): catalog never deletes films, so an accidental
--- delete fails instead of silently removing users' data.
+-- film_id is ON DELETE RESTRICT (issue #49): catalog deletes only films nobody uses (the Coming
+-- Soon clean-up, T-06), so deleting a film with user data fails instead of removing that data.
 -- user_id is ON DELETE CASCADE (ADR 0020): deleting an account removes this data (FR-01.19).
 CREATE TABLE profile.ratings (
     user_id    uuid        NOT NULL REFERENCES identity.users (id) ON DELETE CASCADE,
