@@ -109,6 +109,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/auth/password/forgot': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set
+     *     its first password). Always `202`, also over the limit (nothing is sent then).
+     */
+    post: operations['forgot_password'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/password/reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sets a new password with the token from the reset link and ends every session; the user then
+     *     logs in.
+     */
+    post: operations['reset_password'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/refresh': {
     parameters: {
       query?: never;
@@ -311,6 +351,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/moderation/queue': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Open queue items, oldest first, 50 per page (FR-15.5). Moderators and Admins only; web only
+     *     (FR-15.10).
+     */
+    get: operations['queue'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/queue/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One queue item with its reports, reporters and flags. Moderators and Admins only. */
+    get: operations['queue_item'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/people': {
     parameters: {
       query?: never;
@@ -345,6 +422,48 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/recommendations/films/{film_id}/also-liked': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same
+     *     list for every viewer; login is optional. Empty before the first model and for a film
+     *     without enough raters.
+     */
+    get: operations['also_liked'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/recommendations/for-you': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The caller's "For you" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too
+     *     few ratings, or while the engine cannot answer, popular films the caller has not watched
+     *     (FR-10.4); `reason` says why.
+     */
+    get: operations['for_you'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/releases/upcoming': {
     parameters: {
       query?: never;
@@ -359,6 +478,23 @@ export interface paths {
     get: operations['upcoming'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/reports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reports a user or a content item (FR-02.8). Reporting the same target twice counts once. */
+    post: operations['report'];
     delete?: never;
     options?: never;
     head?: never;
@@ -389,6 +525,10 @@ export interface components {
     ActedFilmDto: {
       character?: string | null;
       film: components['schemas']['FilmCardDto'];
+    };
+    /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
+    AlsoLikedFilms: {
+      films: number[];
     };
     CastMemberDto: {
       character?: string | null;
@@ -426,6 +566,11 @@ export interface components {
       id: number;
       name: string;
     };
+    /**
+     * @description Why popular films were returned instead of a personal list (D8).
+     * @enum {string}
+     */
+    FallbackReason: 'too_few_ratings' | 'unavailable';
     /** @description A film in a list. Image paths are TMDB paths (`/abc.jpg`); clients build the CDN URL. */
     FilmCardDto: {
       genres: string[];
@@ -475,6 +620,9 @@ export interface components {
     FilmPageDto: {
       details?: components['schemas']['FilmDetailsDto'] | null;
       film: components['schemas']['FilmInfoDto'];
+    };
+    ForgotPasswordRequest: {
+      email: string;
     };
     GenreDto: {
       /** Format: int32 */
@@ -551,6 +699,92 @@ export interface components {
        */
       search_url: string;
     };
+    QueueFlag: {
+      /** Format: date-time */
+      created_at: string;
+      reasons: components['schemas']['Reason'][];
+      /** @description The text that was flagged. */
+      text: string;
+    };
+    /** @description An open queue item: every report and flag on one target (FR-15.5). */
+    QueueItem: {
+      /**
+       * Format: uuid
+       * @description `null` after the author deleted the account; `author_name` stays.
+       */
+      author_id?: string | null;
+      author_name: string;
+      /** @description Distinct, in the order they first arrived. */
+      filter_reasons: components['schemas']['Reason'][];
+      /** Format: int64 */
+      flag_count: number;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      opened_at: string;
+      /** Format: int64 */
+      report_count: number;
+      /** @description Distinct, in the order they first arrived. */
+      report_reasons: components['schemas']['ReportReason'][];
+      target: components['schemas']['ContentRef'];
+      /** @description The newest copy of the content. */
+      text: string;
+      /**
+       * Format: date-time
+       * @description The newest report or flag.
+       */
+      updated_at: string;
+    };
+    /**
+     * @description A queue item with its reports and flags, oldest first. Reporters are shown only here, on a
+     *     staff route (FR-02.8).
+     */
+    QueueItemDetail: {
+      flags: components['schemas']['QueueFlag'][];
+      item: components['schemas']['QueueItem'];
+      reports: components['schemas']['QueueReport'][];
+    };
+    /** @description One page of open items, oldest first. */
+    QueuePage: {
+      items: components['schemas']['QueueItem'][];
+      /**
+       * Format: uuid
+       * @description Pass as `after` for the next page; `null` on the last page.
+       */
+      next?: string | null;
+    };
+    QueueReport: {
+      /** @description Plain text: show it without making links clickable. */
+      comment?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      reason: components['schemas']['ReportReason'];
+      /**
+       * Format: uuid
+       * @description `null` after the reporter deleted the account; `reporter_name` stays.
+       */
+      reporter_id?: string | null;
+      reporter_name: string;
+      /** @description The content as the reporter saw it. */
+      text: string;
+    };
+    /**
+     * @description Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,
+     *     `flagged_word`, `insecure_link`, `blocked_domain`.
+     * @enum {string}
+     */
+    Reason: 'blocked_word' | 'flagged_word' | 'insecure_link' | 'blocked_domain';
+    /**
+     * @description Which list a [`Recommendations`] answer is.
+     * @enum {string}
+     */
+    RecommendationSource: 'personal' | 'popular';
+    /** @description A list of recommended films, best first. Film details come from `catalog`. */
+    Recommendations: {
+      films: number[];
+      reason?: components['schemas']['FallbackReason'] | null;
+      source: components['schemas']['RecommendationSource'];
+    };
     RedeemHandoffRequest: {
       /** @description The code from the page's fragment (`#code=…`). */
       code: string;
@@ -571,6 +805,11 @@ export interface components {
     ReportReason: 'spam' | 'harassment' | 'hate_speech' | 'sexual_content' | 'spoiler' | 'other';
     ResendRequest: {
       email: string;
+    };
+    ResetPasswordRequest: {
+      new_password: string;
+      /** @description The token from the link's fragment (`#token=…`). */
+      token: string;
     };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
@@ -864,6 +1103,71 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: weak new password */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  forgot_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ForgotPasswordRequest'];
+      };
+    };
+    responses: {
+      /** @description Accepted; check the inbox */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: malformed e-mail */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  reset_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResetPasswordRequest'];
+      };
+    };
+    responses: {
+      /** @description Password set; every session ended */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: invalid, used or expired link, or weak password */
       422: {
         headers: {
           [name: string]: unknown;
@@ -1284,6 +1588,96 @@ export interface operations {
       };
     };
   };
+  queue: {
+    parameters: {
+      query?: {
+        /** @description Only items of this kind. */
+        kind?: components['schemas']['ContentKind'];
+        /** @description The id of the last item of the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of open items */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QueuePage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: unknown `kind` or an `after` that is not an id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  queue_item: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Queue item id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The item */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QueueItemDetail'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   search_people: {
     parameters: {
       query: {
@@ -1344,6 +1738,77 @@ export interface operations {
       };
     };
   };
+  also_liked: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description TMDB movie id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list; film details come from the catalog routes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AlsoLikedFilms'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not a film id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  for_you: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list; film details come from the catalog routes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Recommendations'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   upcoming: {
     parameters: {
       query?: {
@@ -1369,6 +1834,56 @@ export interface operations {
       };
       /** @description `validation` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  report: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewReport'];
+      };
+    };
+    responses: {
+      /** @description Reported */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: the target does not exist or is hidden from the reporter */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: own content, comment over 500 characters or with an unsafe link */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`: more than 20 reports in an hour, with `Retry-After` */
+      429: {
         headers: {
           [name: string]: unknown;
         };
