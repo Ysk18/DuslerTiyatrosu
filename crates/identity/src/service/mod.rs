@@ -74,8 +74,9 @@ impl IdentityService {
 
     /// Registers another area's part of account deletion (ADR 0023). Steps run in the order
     /// they are registered, inside the deletion's transaction. Called once at startup in
-    /// `services/api/src/state.rs`. A step must not hold this service (or a service holding
-    /// it): the reference cycle would keep the state alive (`services/api/tests/state_drop.rs`).
+    /// `services/api/src/state.rs`, before the service is cloned anywhere: a clone made earlier
+    /// keeps the steps it had. A step must not hold this service (or a service holding it):
+    /// the reference cycle would keep the state alive (`services/api/tests/state_drop.rs`).
     pub fn with_deletion_step(self, step: Arc<dyn AccountDeletionStep>) -> Self {
         self.map_inner(|inner| inner.deletion_steps.push(step))
     }

@@ -41,6 +41,10 @@ pub trait AccountDeletionStep: Send + Sync {
 /// Work that must wait until the deletion committed: frames, events. Futures are lazy, so
 /// nothing in it runs before identity awaits it after the commit; when the deletion rolls
 /// back, it is dropped without running.
+///
+/// It runs inside the request, after the commit and before the `204`: keep it short and
+/// infallible (publishing to the bus and the hub), and do not wait on the database or the
+/// network in it. A panic or a dropped request would hit a deletion that already happened.
 #[must_use = "return it from the step; identity runs it after the commit"]
 pub struct AfterCommit(Option<Pin<Box<dyn Future<Output = ()> + Send + 'static>>>);
 
