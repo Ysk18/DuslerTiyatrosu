@@ -18,3 +18,16 @@ identity.workspace = true
 moderation.workspace = true
 recommender.workspace = true
 realtime.workspace = true
+uuid.workspace = true
+async-trait.workspace = true
+getrandom.workspace = true
+serde_json.workspace = true
+
+[features]
+# `chat::testing`: rooms and conversations for other crates' tests, written straight to the
+# database. Never enabled in the API binary.
+test-util = ["identity/test-util"]
+
+[dev-dependencies]
+chat = { workspace = true, features = ["test-util"] }
+tokio.workspace = true

@@ -31,6 +31,12 @@ pub enum DomainEvent {
         user: UserId,
         film: FilmId,
     },
+    /// `requester` sent `target` a match request that now waits for an answer (FR-09.4); for the
+    /// notification that tells `target`.
+    MatchRequested {
+        requester: UserId,
+        target: UserId,
+    },
     MatchApproved {
         a: UserId,
         b: UserId,
@@ -39,6 +45,29 @@ pub enum DomainEvent {
         room: RoomId,
         message: MessageId,
         author: UserId,
+    },
+    /// The owner of `room` appointed `user` as a room moderator (FR-11.6); for the notification
+    /// that tells `user` (FR-12.1).
+    RoomModeratorAppointed {
+        room: RoomId,
+        user: UserId,
+    },
+    /// The owner or a room moderator removed `user` from `room` (FR-11.5); for the notification
+    /// that tells `user` (FR-12.1).
+    RoomMemberRemoved {
+        room: RoomId,
+        user: UserId,
+    },
+    /// `user` left `room` on their own (FR-11.5); `screenings` takes them out of the room's open
+    /// nights and events (screenings design A3).
+    RoomMemberLeft {
+        room: RoomId,
+        user: UserId,
+    },
+    /// `room` closed: its last member left (FR-11.7) or moderation removed it (FR-15.6);
+    /// `screenings` cancels its open nights and events.
+    RoomClosed {
+        room: RoomId,
     },
     MovieNightCreated {
         night: MovieNightId,

@@ -1,12 +1,14 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use catalog::CatalogService;
-use chat::ChatService;
-use identity::{IdentityService, config::IdentityConfig, mail::Mailer};
-use kernel::EventBus;
-use moderation::ModerationService;
+use chat::{ChatService, MessageSource, RoomSource};
+use identity::{IdentityService, VerificationService, config::IdentityConfig, mail::Mailer};
+use kernel::{EventBus, UserId};
+use moderation::{ContentKind, ModerationService};
 use notification::NotificationService;
 use profile::ProfileService;
+use realtime::Hub;
 use recommender::RecommenderService;
 use screenings::ScreeningsService;
 use sqlx::PgPool;
@@ -20,7 +22,11 @@ use sqlx::PgPool;
 pub struct AppState {
     pub db: PgPool,
     pub events: EventBus,
+    /// The WebSocket hub (WBS-16.6): `/ws` registers connections, the areas publish to it.
+    pub realtime: Hub,
     pub identity: IdentityService,
+    /// Verified accounts (T-03): the blue tick and who may open public rooms.
+    pub verification: VerificationService,
     pub catalog: CatalogService,
     pub profile: ProfileService,
     pub moderation: ModerationService,
@@ -35,16 +41,36 @@ impl AppState {
     /// `identity::testing::test_config()`.
     pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
         let events = EventBus::default();
+        let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
+        let realtime = Hub::new();
+        let moderation = ModerationService::new(db.clone(), identity.clone());
+        let chat = ChatService::new(
+            db.clone(),
+            events.clone(),
+            moderation.clone(),
+            realtime.clone(),
+        );
+        // Moderation reads and removes chat content through these (moderation contract K5).
+        moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
+        moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
         Self {
-            identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
-            events,
+            identity,
+            verification: VerificationService::new(db.clone()),
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
-            moderation: ModerationService::new(db.clone()),
-            recommender: RecommenderService::new(db.clone()),
+            // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
+            // adapter over `profile` replaces this empty source.
+            recommender: RecommenderService::new(
+                db.clone(),
+                events.clone(),
+                Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
+            ),
             notification: NotificationService::new(db.clone()),
-            chat: ChatService::new(db.clone()),
             screenings: ScreeningsService::new(db.clone()),
+            moderation,
+            chat,
+            realtime,
+            events,
             db,
         }
     }
