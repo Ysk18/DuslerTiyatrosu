@@ -9,7 +9,7 @@ use futures::{StreamExt, stream};
 use sqlx::PgPool;
 
 use crate::{
-    domain::{self, ProviderKind, ReleaseSlice},
+    domain::{self, CleanupAction, ProviderKind, ReleaseSlice},
     store::{self, CreditRow, DetailsRows, FilmProviderRow, FilmRow, PersonRow, ProviderRow},
     tmdb::{DiscoverFilm, DiscoverQuery, MovieDetails, TmdbClient, TmdbError, UpcomingQuery},
 };
@@ -222,6 +222,18 @@ pub struct UpcomingReport {
     pub refresh_failed: u64,
     /// People rows written by the refreshes.
     pub people: u64,
+    /// What the clean-up after the refresh did.
+    pub cleanup: CleanupReport,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CleanupReport {
+    /// Films deleted with their details.
+    pub deleted: u64,
+    /// Films kept because another area uses them; tried again the next night.
+    pub in_use: u64,
+    /// Films that reached `MIN_VOTES` and stay as normal catalogue films.
+    pub kept_as_catalogue: u64,
 }
 
 /// Today's date in Istanbul (UTC+3 all year), the "today" of "Coming Soon" and the release
@@ -290,7 +302,40 @@ async fn run_upcoming_sync(
             }
         }
     }
+    report.cleanup = upcoming_cleanup(db, today).await?;
     Ok(())
+}
+
+/// Clean-up of the upcoming films nobody uses (design §5, SEC-CAT-04), run at the end of every
+/// upcoming sync. Only films the sync added and that are off tonight's list are candidates:
+/// after [`domain::UPCOMING_DROP_DAYS`] off the list before their release, or
+/// [`domain::UPCOMING_KEEP_AFTER_RELEASE_DAYS`] after it, a film is deleted, unless another
+/// area uses it (the database refuses), or kept as a catalogue film once it has `MIN_VOTES`.
+pub async fn upcoming_cleanup(
+    db: &PgPool,
+    today: time::Date,
+) -> Result<CleanupReport, ImportError> {
+    let mut report = CleanupReport::default();
+    for (film, release, last_listed, votes) in store::unlisted_added_films(db).await? {
+        match domain::upcoming_cleanup_action(today, release, last_listed, votes) {
+            CleanupAction::Wait => {}
+            CleanupAction::KeepAsCatalogue => {
+                store::stop_tracking(db, film).await?;
+                report.kept_as_catalogue += 1;
+            }
+            CleanupAction::Delete => {
+                if store::delete_unused_film(db, film).await? {
+                    report.deleted += 1;
+                } else {
+                    report.in_use += 1;
+                }
+            }
+        }
+    }
+    if report != CleanupReport::default() {
+        tracing::info!(?report, "upcoming films cleaned up");
+    }
+    Ok(report)
 }
 
 /// The first `top` films of one "Coming Soon" query, most popular first.
