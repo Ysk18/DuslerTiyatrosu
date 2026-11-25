@@ -9,6 +9,7 @@ mod service;
 mod store;
 mod tmdb;
 
+pub use domain::{Director, FilmSummary};
 pub use http::{ApiDoc, router};
 pub use jobs::{ImportError, ImportOptions, ImportReport, initial_import};
 pub use service::CatalogService;
