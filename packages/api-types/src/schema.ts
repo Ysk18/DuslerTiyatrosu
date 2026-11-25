@@ -337,6 +337,48 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/recommendations/films/{film_id}/also-liked': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same
+     *     list for every viewer; login is optional. Empty before the first model and for a film
+     *     without enough raters.
+     */
+    get: operations['also_liked'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/recommendations/for-you': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The caller's "For you" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too
+     *     few ratings, or while the engine cannot answer, popular films the caller has not watched
+     *     (FR-10.4); `reason` says why.
+     */
+    get: operations['for_you'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/reports': {
     parameters: {
       query?: never;
@@ -375,6 +417,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
+    AlsoLikedFilms: {
+      films: number[];
+    };
     ChangePasswordRequest: {
       current_password: string;
       new_password: string;
@@ -399,6 +445,11 @@ export interface components {
       /** @description The username, for accounts without a password (Google-only). */
       username?: string | null;
     };
+    /**
+     * @description Why popular films were returned instead of a personal list (D8).
+     * @enum {string}
+     */
+    FallbackReason: 'too_few_ratings' | 'unavailable';
     ForgotPasswordRequest: {
       email: string;
     };
@@ -513,6 +564,17 @@ export interface components {
      * @enum {string}
      */
     Reason: 'blocked_word' | 'flagged_word' | 'insecure_link' | 'blocked_domain';
+    /**
+     * @description Which list a [`Recommendations`] answer is.
+     * @enum {string}
+     */
+    RecommendationSource: 'personal' | 'popular';
+    /** @description A list of recommended films, best first. Film details come from `catalog`. */
+    Recommendations: {
+      films: number[];
+      reason?: components['schemas']['FallbackReason'] | null;
+      source: components['schemas']['RecommendationSource'];
+    };
     RedeemHandoffRequest: {
       /** @description The code from the page's fragment (`#code=…`). */
       code: string;
@@ -1271,6 +1333,77 @@ export interface operations {
       };
       /** @description `not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  also_liked: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description TMDB movie id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list; film details come from the catalog routes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AlsoLikedFilms'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not a film id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  for_you: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list; film details come from the catalog routes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Recommendations'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

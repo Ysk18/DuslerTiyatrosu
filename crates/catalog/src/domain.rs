@@ -1,5 +1,31 @@
 //! Pure business rules of the catalog area: plain Rust, no database, HTTP or async.
 
+use kernel::{FilmId, PersonId};
+
+/// What other areas need to show or count a film (FR-05.12): the film list's data, plus the
+/// runtime and directors when the film's details are stored (FR-05.14). For a film without
+/// stored details `runtime_minutes` is `None` and `directors` is empty.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilmSummary {
+    pub id: FilmId,
+    pub title: String,
+    pub original_title: String,
+    pub release_year: Option<i32>,
+    /// TMDB image path (`/abc.jpg`); clients build the image URL.
+    pub poster_path: Option<String>,
+    /// Genre names in TMDB's order.
+    pub genres: Vec<String>,
+    pub runtime_minutes: Option<i32>,
+    /// In credit order.
+    pub directors: Vec<Director>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Director {
+    pub id: PersonId,
+    pub name: String,
+}
+
 /// A film enters the catalogue with at least this many TMDB votes (FR-05.13).
 pub const MIN_VOTES: u32 = 20;
 /// Turkish films get a lower bar, so older and less known Turkish films are not lost (FR-05.13).
