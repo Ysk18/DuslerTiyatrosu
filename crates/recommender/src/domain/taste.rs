@@ -28,8 +28,8 @@ use super::matrix::RatingMatrix;
 use super::recommend::AlsoLiked;
 use super::rsvd::truncated_svd;
 use super::thresholds::{
-    FILM_BIAS_SHRINK, MIN_RATINGS, NEIGHBOR_SHRINK, NEIGHBORS_L, SVD_K, TWIN_LIST_LEN,
-    USER_BIAS_SHRINK,
+    FILM_BIAS_SHRINK, MIN_RATINGS, MIN_TWIN_SCORE, NEIGHBOR_SHRINK, NEIGHBORS_L, SVD_K,
+    TWIN_LIST_LEN, USER_BIAS_SHRINK,
 };
 
 /// Rating scale of Solaris (FR-08.2); predictions are kept inside it.
@@ -399,7 +399,8 @@ impl TasteModel {
     /// The users most similar to `user`, best first, at most `TWIN_LIST_LEN` of them.
     ///
     /// Empty when `user` has fewer than `MIN_RATINGS` ratings or is unknown. Never contains
-    /// `user` itself or users with fewer than `MIN_RATINGS` ratings. Ties are ordered by user
+    /// `user` itself, users with fewer than `MIN_RATINGS` ratings, or users with a score under
+    /// `MIN_TWIN_SCORE` (shown as 0 %: no shared taste is no twin). Ties are ordered by user
     /// id so the list is stable between runs. Blocks and suspensions are applied by the service
     /// when the list is read (FR-09.6), not here.
     pub fn twins(&self, user: UserId) -> Vec<Twin> {
@@ -492,6 +493,8 @@ impl TasteModel {
                     score,
                 }
             })
+            // Shown as 0 % or less: no shared taste is no twin (#56: match % is 1–100).
+            .filter(|twin| twin.score >= MIN_TWIN_SCORE)
             .collect();
 
         twins.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.user.cmp(&b.user)));
@@ -577,7 +580,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::domain::thresholds::{MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
+    use crate::domain::thresholds::{MIN_RATINGS, MIN_TWIN_SCORE, SVD_K, TWIN_LIST_LEN};
 
     fn user(n: u128) -> UserId {
         UserId(Uuid::from_u128(n))
@@ -655,7 +658,8 @@ mod tests {
 
         let me = model.matrix().user_index(user(1)).expect("in the club");
         let twins = model.twins(user(1));
-        assert_eq!(twins.len(), 2);
+        // User 3's opposite taste is no twin; user 2 is.
+        assert_eq!(twins.len(), 1);
         for twin in twins {
             let other = model.matrix().user_index(twin.user).expect("in the club");
             assert!((f64::from(twin.score) - cosine(me, other)).abs() < 1e-6);
@@ -688,8 +692,11 @@ mod tests {
         let me = model.fold_in(user(50), &newcomer).expect("enough ratings");
 
         let ids: Vec<_> = model.twins_of(&me).iter().map(|t| t.user).collect();
-        assert_eq!(&ids[..2], [user(1), user(2)].as_slice(), "{ids:?}");
-        assert_eq!(ids.last(), Some(&user(3)));
+        assert_eq!(
+            ids,
+            [user(1), user(2)],
+            "user 3's opposite taste is no twin"
+        );
     }
 
     /// Films the model has never seen carry no direction and are ignored; they do not count
@@ -732,13 +739,17 @@ mod tests {
         assert_eq!(model.twins_of(&me)[0].user, user(3));
     }
 
+    /// Opposite taste gives a negative score, which is no twin (#56: match % is 1–100).
     #[test]
-    fn similar_taste_ranks_above_opposite_taste() {
+    fn opposite_taste_is_not_a_twin() {
         let twins = TasteModel::fit(&club()).twins(user(1));
         let ids: Vec<_> = twins.iter().map(|t| t.user).collect();
-        assert_eq!(ids, vec![user(2), user(3)]);
-        assert!(twins[0].score > twins[1].score);
-        assert!(twins.iter().all(|t| (-1.0..=1.0).contains(&t.score)));
+        assert_eq!(ids, vec![user(2)]);
+        assert!(
+            twins
+                .iter()
+                .all(|t| (MIN_TWIN_SCORE..=1.0).contains(&t.score))
+        );
     }
 
     #[test]
