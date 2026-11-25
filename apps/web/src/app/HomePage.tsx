@@ -6,7 +6,8 @@ type HealthResponse = Schemas['HealthResponse'];
 
 type State = { kind: 'loading' } | { kind: 'ok'; health: HealthResponse } | { kind: 'error' };
 
-export default function App() {
+/** The lobby of Solaris. For now it shows whether the API and its database are reachable. */
+export default function HomePage() {
   const [state, setState] = useState<State>({ kind: 'loading' });
 
   useEffect(() => {
@@ -17,7 +18,7 @@ export default function App() {
   }, []);
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-6 bg-neutral-950 text-neutral-100">
+    <section className="flex flex-1 flex-col items-center justify-center gap-6 py-16">
       <motion.h1
         className="text-5xl font-bold tracking-tight"
         initial={{ opacity: 0, y: -12 }}
@@ -35,6 +36,6 @@ export default function App() {
           </span>
         )}
       </p>
-    </main>
+    </section>
   );
 }
