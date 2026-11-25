@@ -159,6 +159,11 @@ impl TmdbClient {
         self.get(&format!("/movie/{id}"), &params).await
     }
 
+    /// A person's biography and dates, for the person page (FR-05.4).
+    pub async fn person(&self, id: i64) -> Result<PersonDetails, TmdbError> {
+        self.get(&format!("/person/{id}"), &[]).await
+    }
+
     async fn get<T: DeserializeOwned>(
         &self,
         path: &str,
@@ -398,6 +403,18 @@ pub struct ReleaseDate {
     pub release_date: String,
     #[serde(rename = "type")]
     pub kind: i16,
+}
+
+/// `/person/{id}`: the fields of the person page that the film credits do not carry.
+#[derive(Debug, Deserialize)]
+pub struct PersonDetails {
+    pub id: i64,
+    #[serde(default)]
+    pub biography: Option<String>,
+    #[serde(default)]
+    pub birthday: Option<String>,
+    #[serde(default)]
+    pub deathday: Option<String>,
 }
 
 #[cfg(test)]

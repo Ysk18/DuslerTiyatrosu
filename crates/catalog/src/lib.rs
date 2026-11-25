@@ -9,7 +9,10 @@ mod service;
 mod store;
 mod tmdb;
 
-pub use domain::{Director, FilmSummary};
+pub use domain::{
+    ActedFilm, CastMember, Director, FilmCard, FilmCards, FilmDetails, FilmPage, FilmSummary,
+    Genre, OnDemandFetch, PersonCard, PersonPage, Platform, PlatformLink,
+};
 pub use http::{ApiDoc, router};
 pub use jobs::{ImportError, ImportOptions, ImportReport, initial_import};
 pub use service::CatalogService;
