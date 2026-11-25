@@ -32,8 +32,12 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   between 1 and 100. The thresholds are a product decision (accepted by the product owner in
   #48), not a requirement: change `POPULAR_MIN_VOTES` / `POPULAR_MIN_AVERAGE` in `domain.rs` if
   the catalogue turns out too small for the demo.
-- Planned: `film(id)`, `person(id)`, `search(query, filters)`, and `summaries(&[FilmId])`, the
-  batch lookup other areas use instead of joining `catalog` tables.
+- `summaries(&[FilmId])` → `HashMap<FilmId, FilmSummary>`: the batch lookup other areas use
+  instead of joining `catalog` tables (FR-05.12). Title, original title, year, poster and genre
+  names for every known film; runtime and directors only while the film's details are stored
+  (`None` / empty otherwise). Unknown ids are left out. It is not a page view: it does not
+  touch `last_viewed_at`.
+- Planned: `film(id)`, `person(id)`, `search(query, filters)`.
 
 ## Rules for this area
 

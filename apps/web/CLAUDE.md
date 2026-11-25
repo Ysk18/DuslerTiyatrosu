@@ -12,7 +12,8 @@ admin and moderation screens (web only).
 ## Commands
 
 `yarn dev` (from the repo root, API + web on http://localhost:8080), `yarn lint`,
-`yarn typecheck`, `yarn workspace @solaris/web build`.
+`yarn typecheck`, `yarn workspace @solaris/web test` (unit tests; `test:watch` while coding),
+`yarn workspace @solaris/web build`.
 
 ## Rules
 
@@ -23,7 +24,14 @@ admin and moderation screens (web only).
   origin, so no CORS and no hard-coded hosts.
 - Organise code by feature, mirroring the crates and their owners:
   `src/features/<area>/` (`chat`, `profile`, `screenings`, …); shared UI in `src/design/`.
-- Handle the API error shape `{"error": {"code", "message"}}` in one place in the API client.
+- Pages (React Router 8, data mode): every route is in `src/app/router.tsx` inside the shared
+  `Layout`; an area exports its routes from `src/features/<area>/routes.tsx` and adds them to
+  `featureRoutes` (`src/features/README.md`). `RouterProvider` comes from `react-router/dom`,
+  everything else from `react-router`.
+- Call the API only through `api()` from `src/api/client.ts` (never `fetch` directly): it adds the
+  token, refreshes once on `401`, and turns the error shape `{"error": {"code", "message"}}`
+  into one `ApiError` (`status`, `code`, `retryAfterSeconds`). React to sign-in state with
+  `useSession()` from `src/api/session.ts`.
 - Auth (ADR 0013): keep the access token **in memory only** (never `localStorage`) and send it as
   `Authorization: Bearer`. The refresh token is an `HttpOnly` cookie: call
   `POST /api/auth/refresh` on startup and on `401`, single-flight across tabs with
@@ -34,3 +42,6 @@ admin and moderation screens (web only).
 - Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR).
 - Everything in the bundle is public: `VITE_*` variables are not secrets.
 - Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
+- Unit tests (ADR 0018): Vitest + Testing Library, in `<name>.test.ts(x)` next to the code, written
+  before the code. Never call a real server: stub `fetch` and browser APIs with `vi.stubGlobal`
+  (reset after each test). Full user flows against the running app are Playwright's (E2E).

@@ -41,8 +41,9 @@ impl AppState {
     /// `identity::testing::test_config()`.
     pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
         let events = EventBus::default();
+        let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
-        let moderation = ModerationService::new(db.clone());
+        let moderation = ModerationService::new(db.clone(), identity.clone());
         let chat = ChatService::new(
             db.clone(),
             events.clone(),
@@ -53,7 +54,7 @@ impl AppState {
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
         Self {
-            identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
+            identity,
             verification: VerificationService::new(db.clone()),
             catalog: CatalogService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
