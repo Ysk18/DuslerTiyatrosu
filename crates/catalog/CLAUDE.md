@@ -42,7 +42,8 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 ## Rules for this area
 
 - `FilmId` and `PersonId` are TMDB ids. `catalog.films(id)` is one of the two allowed foreign-key targets for other areas.
-- The TMDB key (`TMDB_API_KEY`) is server-side only. Throttle the importer to TMDB's rate limits and record each run.
+- The TMDB access token (`TMDB_ACCESS_TOKEN`, TMDB's API Read Access Token) is server-side
+  only and sent as a bearer header, never in a URL. Throttle the importer to TMDB's rate limits and record each run.
 - Pages must work from the cache when TMDB is down (reliability NFR): never call TMDB inside a user request.
 - Posters and images are served from TMDB's CDN, not stored by us (R-01).
 - "Where to watch" defaults to Turkey; hide the section when there is no provider data (R-02).
