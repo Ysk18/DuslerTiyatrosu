@@ -10,7 +10,8 @@ types and forward the call, with no rules of their own.
 - `src/config.rs`: environment variables, read with `Config::from_vars` (tests pass a map):
   `DATABASE_URL`, `API_PORT` (= 3000), `JWT_SECRET` (≥ 32 bytes), `PUBLIC_BASE_URL`, `SMTP_URL`,
   `MAIL_FROM` (bare address), `TRUSTED_PROXIES`, `GOOGLE_CLIENT_IDS` (auth-google);
-  `TMDB_API_KEY`, secret, read only by the catalog jobs. Dev values in
+  `TMDB_ACCESS_TOKEN`, secret, read by the catalog jobs and by `main.rs` for the film and
+  person pages; optional for the server: without it those pages show only stored details. Dev values in
   `.devcontainer/compose.yaml`. List and rules: identity auth spec, section 14.
 - `src/state.rs`: `AppState::new(db, identity_config, mailer)` builds every service in
   dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`). This is the
@@ -33,7 +34,7 @@ types and forward the call, with no rules of their own.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/bin/catalog_import.rs`: the one-off initial TMDB import, `yarn catalog:import` (needs
-  `TMDB_API_KEY`).
+  `TMDB_ACCESS_TOKEN`).
 - `src/routes/`: system routes only (`/api/health`).
 - `tests/`: HTTP tests with `tower::ServiceExt::oneshot` and `#[sqlx::test(migrator = "api::MIGRATOR")]`.
 
