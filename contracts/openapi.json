@@ -218,6 +218,59 @@
         ]
       }
     },
+    "/api/auth/password/forgot": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set\nits first password). Always `202`, also over the limit (nothing is sent then).",
+        "operationId": "forgot_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; check the inbox"
+          },
+          "422": {
+            "description": "`validation`: malformed e-mail"
+          }
+        }
+      }
+    },
+    "/api/auth/password/reset": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Sets a new password with the token from the reset link and ends every session; the user then\nlogs in.",
+        "operationId": "reset_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Password set; every session ended"
+          },
+          "422": {
+            "description": "`validation`: invalid, used or expired link, or weak password"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
     "/api/auth/refresh": {
       "post": {
         "tags": ["auth"],
@@ -638,6 +691,105 @@
         }
       }
     },
+    "/api/moderation/queue": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "Open queue items, oldest first, 50 per page (FR-15.5). Moderators and Admins only; web only\n(FR-15.10).",
+        "operationId": "queue",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only items of this kind.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ContentKind"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The id of the last item of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of open items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "422": {
+            "description": "`validation`: unknown `kind` or an `after` that is not an id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/queue/{id}": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "One queue item with its reports, reporters and flags. Moderators and Admins only.",
+        "operationId": "queue_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Queue item id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueItemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/people": {
       "get": {
         "tags": ["catalog"],
@@ -706,6 +858,45 @@
             "description": "`not_found`"
           }
         }
+      }
+    },
+    "/api/reports": {
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Reports a user or a content item (FR-02.8). Reporting the same target twice counts once.",
+        "operationId": "report",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Reported"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: the target does not exist or is hidden from the reporter"
+          },
+          "422": {
+            "description": "`validation`: own content, comment over 500 characters or with an unsafe link"
+          },
+          "429": {
+            "description": "`rate_limited`: more than 20 reports in an hour, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/users/me/username": {
@@ -991,6 +1182,15 @@
           }
         }
       },
+      "ForgotPasswordRequest": {
+        "type": "object",
+        "required": ["email"],
+        "properties": {
+          "email": {
+            "type": "string"
+          }
+        }
+      },
       "GenreDto": {
         "type": "object",
         "required": ["id", "name"],
@@ -1174,6 +1374,168 @@
           }
         }
       },
+      "QueueFlag": {
+        "type": "object",
+        "required": ["reasons", "text", "created_at"],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            }
+          },
+          "text": {
+            "type": "string",
+            "description": "The text that was flagged."
+          }
+        }
+      },
+      "QueueItem": {
+        "type": "object",
+        "description": "An open queue item: every report and flag on one target (FR-15.5).",
+        "required": [
+          "id",
+          "target",
+          "author_name",
+          "text",
+          "report_reasons",
+          "filter_reasons",
+          "report_count",
+          "flag_count",
+          "opened_at",
+          "updated_at"
+        ],
+        "properties": {
+          "author_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` after the author deleted the account; `author_name` stays."
+          },
+          "author_name": {
+            "type": "string"
+          },
+          "filter_reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "description": "Distinct, in the order they first arrived."
+          },
+          "flag_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "opened_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "report_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "report_reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportReason"
+            },
+            "description": "Distinct, in the order they first arrived."
+          },
+          "target": {
+            "$ref": "#/components/schemas/ContentRef"
+          },
+          "text": {
+            "type": "string",
+            "description": "The newest copy of the content."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The newest report or flag."
+          }
+        }
+      },
+      "QueueItemDetail": {
+        "type": "object",
+        "description": "A queue item with its reports and flags, oldest first. Reporters are shown only here, on a\nstaff route (FR-02.8).",
+        "required": ["item", "reports", "flags"],
+        "properties": {
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueFlag"
+            }
+          },
+          "item": {
+            "$ref": "#/components/schemas/QueueItem"
+          },
+          "reports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueReport"
+            }
+          }
+        }
+      },
+      "QueuePage": {
+        "type": "object",
+        "description": "One page of open items, oldest first.",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueItem"
+            }
+          },
+          "next": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Pass as `after` for the next page; `null` on the last page."
+          }
+        }
+      },
+      "QueueReport": {
+        "type": "object",
+        "required": ["reporter_name", "reason", "text", "created_at"],
+        "properties": {
+          "comment": {
+            "type": ["string", "null"],
+            "description": "Plain text: show it without making links clickable."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          },
+          "reporter_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` after the reporter deleted the account; `reporter_name` stays."
+          },
+          "reporter_name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The content as the reporter saw it."
+          }
+        }
+      },
+      "Reason": {
+        "type": "string",
+        "description": "Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,\n`flagged_word`, `insecure_link`, `blocked_domain`.",
+        "enum": ["blocked_word", "flagged_word", "insecure_link", "blocked_domain"]
+      },
       "RedeemHandoffRequest": {
         "type": "object",
         "required": ["code"],
@@ -1220,6 +1582,19 @@
         "properties": {
           "email": {
             "type": "string"
+          }
+        }
+      },
+      "ResetPasswordRequest": {
+        "type": "object",
+        "required": ["token", "new_password"],
+        "properties": {
+          "new_password": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string",
+            "description": "The token from the link's fragment (`#token=…`)."
           }
         }
       },

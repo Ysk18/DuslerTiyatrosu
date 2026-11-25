@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use time::OffsetDateTime;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 // Content (FR-02.8)
@@ -51,6 +52,11 @@ impl ContentKind {
             Self::FilmEvent => "film_event",
         }
     }
+
+    /// The kind named by [`Self::as_str`].
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == name)
+    }
 }
 
 /// One piece of content. `id` is the owning area's own id (a `UserId` for `User`).
@@ -70,6 +76,33 @@ pub enum ReportReason {
     SexualContent,
     Spoiler,
     Other,
+}
+
+impl ReportReason {
+    pub const ALL: [ReportReason; 6] = [
+        Self::Spam,
+        Self::Harassment,
+        Self::HateSpeech,
+        Self::SexualContent,
+        Self::Spoiler,
+        Self::Other,
+    ];
+
+    /// The `snake_case` name, as in JSON and in the database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Spam => "spam",
+            Self::Harassment => "harassment",
+            Self::HateSpeech => "hate_speech",
+            Self::SexualContent => "sexual_content",
+            Self::Spoiler => "spoiler",
+            Self::Other => "other",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|reason| reason.as_str() == name)
+    }
 }
 
 /// Longest report comment, in characters.
@@ -93,8 +126,10 @@ pub enum WordAction {
     Flag,
 }
 
-/// Why a text was flagged or blocked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,
+/// `flagged_word`, `insecure_link`, `blocked_domain`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum Reason {
     BlockedWord,
     FlaggedWord,
@@ -105,6 +140,26 @@ pub enum Reason {
 }
 
 impl Reason {
+    pub const ALL: [Reason; 4] = [
+        Self::BlockedWord,
+        Self::FlaggedWord,
+        Self::InsecureLink,
+        Self::BlockedDomain,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::BlockedWord => "blocked_word",
+            Self::FlaggedWord => "flagged_word",
+            Self::InsecureLink => "insecure_link",
+            Self::BlockedDomain => "blocked_domain",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|reason| reason.as_str() == name)
+    }
+
     /// The message shown to the author. It never repeats the matched word.
     pub fn message(self) -> &'static str {
         match self {
@@ -376,6 +431,99 @@ fn lower_case_forms(word: &str) -> Vec<String> {
     } else {
         vec![default, turkish]
     }
+}
+
+// Queue (FR-15.5)
+
+/// Items per queue page.
+pub const QUEUE_PAGE: usize = 50;
+
+/// Reports one user may send per hour (SEC-MOD-01).
+pub const REPORTS_PER_HOUR: u32 = 20;
+
+/// Which open items to list. Without `kind`, every kind; `after` is the `next` of the page
+/// before.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct QueueQuery {
+    /// Only items of this kind.
+    pub kind: Option<ContentKind>,
+    /// The id of the last item of the previous page.
+    pub after: Option<Uuid>,
+}
+
+/// One page of open items, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct QueuePage {
+    pub items: Vec<QueueItem>,
+    /// Pass as `after` for the next page; `null` on the last page.
+    pub next: Option<Uuid>,
+}
+
+/// An open queue item: every report and flag on one target (FR-15.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct QueueItem {
+    pub id: Uuid,
+    pub target: ContentRef,
+    /// `null` after the author deleted the account; `author_name` stays.
+    pub author_id: Option<Uuid>,
+    pub author_name: String,
+    /// The newest copy of the content.
+    pub text: String,
+    /// Distinct, in the order they first arrived.
+    pub report_reasons: Vec<ReportReason>,
+    /// Distinct, in the order they first arrived.
+    pub filter_reasons: Vec<Reason>,
+    pub report_count: i64,
+    pub flag_count: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub opened_at: OffsetDateTime,
+    /// The newest report or flag.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+/// A queue item with its reports and flags, oldest first. Reporters are shown only here, on a
+/// staff route (FR-02.8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct QueueItemDetail {
+    pub item: QueueItem,
+    pub reports: Vec<QueueReport>,
+    pub flags: Vec<QueueFlag>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct QueueReport {
+    /// `null` after the reporter deleted the account; `reporter_name` stays.
+    pub reporter_id: Option<Uuid>,
+    pub reporter_name: String,
+    pub reason: ReportReason,
+    /// Plain text: show it without making links clickable.
+    pub comment: Option<String>,
+    /// The content as the reporter saw it.
+    pub text: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct QueueFlag {
+    pub reasons: Vec<Reason>,
+    /// The text that was flagged.
+    pub text: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// `items` without repeats, in the order they first appear.
+pub(crate) fn distinct_in_order<T: PartialEq>(items: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut seen = Vec::new();
+    for item in items {
+        if !seen.contains(&item) {
+            seen.push(item);
+        }
+    }
+    seen
 }
 
 #[cfg(test)]
@@ -659,5 +807,30 @@ mod tests {
             "\"film_event\""
         );
         assert_eq!(ContentKind::ALL.len(), 7);
+    }
+
+    // Queue
+
+    #[test]
+    fn names_round_trip_and_match_json() {
+        for kind in ContentKind::ALL {
+            assert_eq!(ContentKind::parse(kind.as_str()), Some(kind));
+            assert_eq!(serde_json::to_value(kind).unwrap(), kind.as_str());
+        }
+        for reason in ReportReason::ALL {
+            assert_eq!(ReportReason::parse(reason.as_str()), Some(reason));
+            assert_eq!(serde_json::to_value(reason).unwrap(), reason.as_str());
+        }
+        for reason in Reason::ALL {
+            assert_eq!(Reason::parse(reason.as_str()), Some(reason));
+            assert_eq!(serde_json::to_value(reason).unwrap(), reason.as_str());
+        }
+        assert_eq!(ContentKind::parse("Message"), None);
+    }
+
+    #[test]
+    fn distinct_keeps_the_first_arrival_order() {
+        assert_eq!(distinct_in_order([3, 1, 3, 2, 1]), [3, 1, 2]);
+        assert!(distinct_in_order(Vec::<u8>::new()).is_empty());
     }
 }
