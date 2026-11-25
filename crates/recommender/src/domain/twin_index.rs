@@ -8,10 +8,10 @@
 //! so their own list and their place in other users' lists change at once.
 //!
 //! The rules are those of `TasteModel::twins`: users under `MIN_RATINGS` are neither listed nor
-//! served, a user is never their own twin, a score under `MIN_TWIN_SCORE` is no twin, ties are ordered by
-//! user id, and the score of a pair is the same from both sides. The `skip` argument is where the service leaves out blocked and
-//! suspended users (FR-09.6) when the list is read; it is called only for users that would enter
-//! the list.
+//! served, a user is never their own twin, a score under `MIN_TWIN_SCORE` is no twin, ties are
+//! ordered by user id, and the score of a pair is the same from both sides. The `skip` argument
+//! is where the service leaves out blocked and suspended users (FR-09.6) when the list is read;
+//! it is called only for users that would enter the list.
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
