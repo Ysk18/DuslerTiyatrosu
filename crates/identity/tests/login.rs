@@ -222,3 +222,81 @@ async fn malformed_emails_do_not_create_limiter_keys(db: PgPool) {
         0
     );
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn concurrent_wrong_passwords_never_exceed_the_failure_limit(db: PgPool) {
+    // #69: every attempt peeked before any failure was counted, so ten parallel guesses were all
+    // verified. Counting comes before verifying now (throttle only, SEC-61).
+    let (svc, _) = verified(&db).await;
+    let mut attempts = tokio::task::JoinSet::new();
+    for n in 0..10u8 {
+        let svc = svc.clone();
+        attempts.spawn(async move {
+            let mut input = login_input("ada@solaris.test", "wrong horse battery staple");
+            input.ip = ip(150 + n);
+            svc.login(input).await
+        });
+    }
+    let (mut verified_guesses, mut throttled) = (0, 0);
+    while let Some(result) = attempts.join_next().await {
+        match result.unwrap() {
+            Err(AppError::Unauthorized) => verified_guesses += 1,
+            Err(AppError::RateLimited { .. }) => throttled += 1,
+            other => panic!("unexpected {:?}", other.map(|tokens| tokens.session)),
+        }
+    }
+    assert_eq!((verified_guesses, throttled), (5, 5));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_login_rehash_never_undoes_a_concurrent_password_change(db: PgPool) {
+    // Review: the rehash after a good login overwrote the hash unconditionally, so a reset that
+    // committed in between was undone and the old password worked again.
+    let (svc, id) = verified(&db).await;
+    let weak = Argon2::new(
+        Algorithm::Argon2id,
+        Version::V0x13,
+        Params::new(4096, 3, 1, None).unwrap(),
+    )
+    .hash_password(PASSWORD.as_bytes())
+    .unwrap()
+    .to_string();
+    sqlx::query("UPDATE identity.users SET password_hash = $2 WHERE id = $1")
+        .bind(id.0)
+        .bind(&weak)
+        .execute(&db)
+        .await
+        .unwrap();
+    // A reset in flight: the new hash is written but not committed yet.
+    let reset_hash = Argon2::default()
+        .hash_password(b"purple elephant dances quietly")
+        .unwrap()
+        .to_string();
+    let mut reset = db.begin().await.unwrap();
+    sqlx::query("UPDATE identity.users SET password_hash = $2 WHERE id = $1")
+        .bind(id.0)
+        .bind(&reset_hash)
+        .execute(&mut *reset)
+        .await
+        .unwrap();
+    let login = tokio::spawn({
+        let svc = svc.clone();
+        async move { svc.login(login_input("ada@solaris.test", PASSWORD)).await }
+    });
+    wait_for_lock_waiters(&db, 1).await;
+    reset.commit().await.unwrap();
+
+    let result = login.await.unwrap();
+    assert!(
+        matches!(result, Err(AppError::Unauthorized)),
+        "{:?}",
+        result.map(|tokens| tokens.session)
+    );
+    let stored: String =
+        sqlx::query_scalar("SELECT password_hash FROM identity.users WHERE id = $1")
+            .bind(id.0)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(stored, reset_hash, "the reset's hash was kept");
+}

@@ -13,7 +13,8 @@ use crate::{
 pub(crate) mod accounts;
 mod codes;
 mod delete;
-mod resolver;
+mod recovery;
+pub(crate) mod resolver;
 pub(crate) mod sessions;
 mod settings;
 mod ws;
@@ -47,6 +48,7 @@ impl IdentityService {
         mailer: Arc<dyn Mailer>,
         events: EventBus,
     ) -> Self {
+        crate::password::prepare_dummy_hash();
         Self {
             inner: Arc::new(Inner {
                 db,

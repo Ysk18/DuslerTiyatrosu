@@ -1,0 +1,274 @@
+//! Rooms: create, edit, list, join and leave (FR-11.1, FR-11.2, FR-11.6, FR-11.7, FR-11.14).
+
+use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
+use moderation::{ContentKind, ContentRef};
+use serde_json::json;
+use uuid::Uuid;
+
+use super::{ChatService, parse_kind, parse_role};
+use crate::domain::{
+    self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
+    RoomDetails, RoomKind, RoomRole,
+};
+use crate::store;
+
+impl ChatService {
+    /// Creates a room owned by `actor` (FR-11.1) and returns its id. The name and the
+    /// description pass the content filter (FR-15.1).
+    ///
+    /// Public rooms are only for verified users (FR-03.6). Until identity can tell who is
+    /// verified, every public room is refused (`Forbidden`, design D1).
+    pub async fn create_room(&self, actor: &Actor, new: NewRoom) -> Result<RoomId, AppError> {
+        match new.kind {
+            RoomKind::Private => {}
+            RoomKind::Public => return Err(AppError::Forbidden),
+            RoomKind::Direct => {
+                return Err(AppError::Validation(
+                    "A private conversation is opened with a match, not created.".into(),
+                ));
+            }
+        }
+        let name = domain::room_name(&new.name)?;
+        let description = domain::room_description(new.description.as_deref())?;
+        let id = Uuid::now_v7();
+        self.screen_room(actor, id, &name, description.as_deref())
+            .await?;
+
+        let mut tx = self.db.begin().await?;
+        store::insert_room(
+            &mut *tx,
+            id,
+            new.kind.as_str(),
+            Some(&name),
+            description.as_deref(),
+        )
+        .await?;
+        store::insert_member(&mut *tx, id, actor.id.0, RoomRole::Owner.as_str()).await?;
+        tx.commit().await?;
+
+        let room = RoomId(id);
+        self.hub.join_room(actor.id, room);
+        Ok(room)
+    }
+
+    /// Changes the name and the description (FR-11.6). Only the owner may.
+    pub async fn edit_room(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        name: &str,
+        description: Option<&str>,
+    ) -> Result<(), AppError> {
+        let membership = self.ensure_member(actor.id, room).await?;
+        if membership.role != RoomRole::Owner {
+            return Err(AppError::Forbidden);
+        }
+        let name = domain::room_name(name)?;
+        let description = domain::room_description(description)?;
+        self.screen_room(actor, room.0, &name, description.as_deref())
+            .await?;
+        store::update_room(&self.db, room.0, &name, description.as_deref()).await?;
+        Ok(())
+    }
+
+    /// The room as `actor`, a member, sees it. `NotFound` for anyone else.
+    pub async fn room(&self, actor: &Actor, room: RoomId) -> Result<RoomDetails, AppError> {
+        let (kind, name, description, role, members) =
+            store::room_details(&self.db, room.0, actor.id.0)
+                .await?
+                .ok_or(AppError::NotFound)?;
+        Ok(RoomDetails {
+            id: room,
+            kind: parse_kind(&kind)?,
+            name,
+            description,
+            members,
+            role: parse_role(&role)?,
+        })
+    }
+
+    /// One page of the public rooms, most members first, optionally only those whose name
+    /// contains `search` (FR-11.2). Pages start at 0 and hold 20 rooms. Private and direct
+    /// rooms never appear.
+    pub async fn public_rooms(
+        &self,
+        search: Option<&str>,
+        page: u32,
+    ) -> Result<Vec<PublicRoom>, AppError> {
+        let pattern = search
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(domain::like_pattern);
+        let rows = store::public_rooms(
+            &self.db,
+            pattern.as_deref(),
+            PUBLIC_ROOMS_PAGE,
+            i64::from(page) * PUBLIC_ROOMS_PAGE,
+        )
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, description, owner, members)| PublicRoom {
+                id: RoomId(id),
+                name,
+                description,
+                owner: UserId(owner),
+                members,
+            })
+            .collect())
+    }
+
+    /// `actor` joins a public room (FR-11.2). Joining a room one is already in returns the
+    /// membership. `NotFound` for a private, direct, closed or unknown room; `Forbidden` for a
+    /// removed user (FR-11.5); `Conflict` when the room is full (FR-11.4).
+    pub async fn join_public_room(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+    ) -> Result<Membership, AppError> {
+        let mut tx = self.db.begin().await?;
+        let (kind, open) = store::lock_room(&mut *tx, room.0)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        if !open {
+            return Err(AppError::NotFound);
+        }
+        let kind = parse_kind(&kind)?;
+        if let Some(role) = store::role_of(&mut *tx, room.0, actor.id.0).await? {
+            return Ok(Membership {
+                room,
+                kind,
+                role: parse_role(&role)?,
+            });
+        }
+        if kind != RoomKind::Public {
+            return Err(AppError::NotFound);
+        }
+        if store::is_removed(&mut *tx, room.0, actor.id.0).await? {
+            return Err(AppError::Forbidden);
+        }
+        self.add_member(&mut tx, room, actor.id).await?;
+        tx.commit().await?;
+
+        self.hub.join_room(actor.id, room);
+        Ok(Membership {
+            room,
+            kind,
+            role: RoomRole::Member,
+        })
+    }
+
+    /// `actor` leaves `room` (FR-11.5). When the owner leaves, the longest-standing room
+    /// moderator, otherwise the longest-standing member, becomes the owner; when the last
+    /// member leaves, the room is closed (FR-11.7). A private conversation cannot be left.
+    pub async fn leave_room(&self, actor: &Actor, room: RoomId) -> Result<(), AppError> {
+        let mut tx = self.db.begin().await?;
+        let (kind, open) = store::lock_room(&mut *tx, room.0)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        let role = match store::role_of(&mut *tx, room.0, actor.id.0).await? {
+            Some(role) if open => parse_role(&role)?,
+            _ => return Err(AppError::NotFound),
+        };
+        if parse_kind(&kind)? == RoomKind::Direct {
+            return Err(AppError::Validation(
+                "A private conversation cannot be left.".into(),
+            ));
+        }
+        store::delete_member(&mut *tx, room.0, actor.id.0).await?;
+        let mut closed = false;
+        if role == RoomRole::Owner {
+            let remaining = store::members_with_roles(&mut *tx, room.0)
+                .await?
+                .into_iter()
+                .map(|(user, role)| Ok((user, parse_role(&role)?)))
+                .collect::<Result<Vec<_>, AppError>>()?;
+            match domain::next_owner(&remaining) {
+                Some(next) => {
+                    store::set_role(&mut *tx, room.0, next, RoomRole::Owner.as_str()).await?;
+                }
+                None => {
+                    store::close_room(&mut *tx, room.0).await?;
+                    closed = true;
+                }
+            }
+        }
+        tx.commit().await?;
+
+        self.hub.leave_room(actor.id, room);
+        self.push(
+            room,
+            "chat.member_left",
+            &json!({ "room": room, "user": actor.id }),
+        );
+        self.events.publish(DomainEvent::RoomMemberLeft {
+            room,
+            user: actor.id,
+        });
+        if closed {
+            self.events.publish(DomainEvent::RoomClosed { room });
+        }
+        Ok(())
+    }
+
+    /// The open rooms and private conversations of `actor`, the most recently active first,
+    /// with their unread counters (FR-11.14, FR-11.16).
+    pub async fn my_rooms(&self, actor: &Actor) -> Result<Vec<MyRoom>, AppError> {
+        store::my_rooms(&self.db, actor.id.0)
+            .await?
+            .into_iter()
+            .map(|row| {
+                Ok(MyRoom {
+                    id: RoomId(row.id),
+                    kind: parse_kind(&row.kind)?,
+                    name: row.name,
+                    other: row.other.map(UserId),
+                    role: parse_role(&row.role)?,
+                    members: row.members,
+                    unread: row.unread,
+                })
+            })
+            .collect()
+    }
+
+    /// `actor` opened `room`: its unread counter goes back to 0 (FR-11.14).
+    pub async fn mark_read(&self, actor: &Actor, room: RoomId) -> Result<(), AppError> {
+        self.ensure_member(actor.id, room).await?;
+        store::mark_read(&self.db, room.0, actor.id.0).await?;
+        Ok(())
+    }
+
+    /// Adds `user` as a member inside a transaction that holds the room lock, unless the room is
+    /// full (FR-11.4).
+    pub(super) async fn add_member(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        room: RoomId,
+        user: UserId,
+    ) -> Result<(), AppError> {
+        if store::member_count(&mut **tx, room.0).await? >= ROOM_MEMBER_LIMIT {
+            return Err(AppError::Conflict("room is full".into()));
+        }
+        store::insert_member(&mut **tx, room.0, user.0, RoomRole::Member.as_str()).await?;
+        Ok(())
+    }
+
+    /// The content filter over a room's name and description (FR-11.1, FR-15.1).
+    async fn screen_room(
+        &self,
+        actor: &Actor,
+        room: Uuid,
+        name: &str,
+        description: Option<&str>,
+    ) -> Result<(), AppError> {
+        let text = match description {
+            Some(description) => format!("{name}\n{description}"),
+            None => name.to_owned(),
+        };
+        let target = ContentRef {
+            kind: ContentKind::Room,
+            id: room,
+        };
+        self.moderation.screen(actor.id, target, &text).await
+    }
+}
