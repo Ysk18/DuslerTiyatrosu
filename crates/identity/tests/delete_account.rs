@@ -594,3 +594,32 @@ async fn steps_do_not_run_when_the_deletion_is_refused(db: PgPool) {
     assert!(log.entries().is_empty(), "{:?}", log.entries());
     assert_eq!(user_count(&db).await, 1);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_step_reaches_clones_made_before_it_was_registered(db: PgPool) {
+    // services/api builds identity first and hands clones to other services (moderation),
+    // then registers chat's step: every clone must run it.
+    let log = Log::default();
+    let (svc, mailer) = test_service(db.clone());
+    let held_elsewhere = svc.clone();
+    let _svc = svc.with_deletion_step(Arc::new(FakeStep::new("chat", &log, &db)));
+    register_and_verify(
+        &held_elsewhere,
+        &mailer,
+        "ada@solaris.test",
+        "ada",
+        PASSWORD,
+    )
+    .await;
+    let actor = log_in(&held_elsewhere, "ada@solaris.test", PASSWORD).await;
+
+    held_elsewhere
+        .delete_account(&actor, with_password(PASSWORD))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        log.entries().first().map(String::as_str),
+        Some("chat: sees ada")
+    );
+}
