@@ -55,10 +55,16 @@ Chat sits in layer 4 and identity in layer 1, so identity cannot call chat (ADR 
 - A step is part of every deletion: a slow or failing step slows or blocks account deletion
   for everyone. Steps must be short, write only their own schema, and lock in a fixed order.
 - The user row is locked `FOR UPDATE` before the steps run, so a step that locks other rows
-  takes them after the user row. A transaction of the same user that locks one of those rows
-  first and then needs the user row (for example a join, whose foreign key needs a key-share
-  lock on it) can deadlock with the deletion. PostgreSQL ends one of them, and the user can try
-  again.
+  takes them after the user row. A transaction that holds one of those rows and then needs a
+  key-share lock on the user row can deadlock with the deletion. In chat: the user's own
+  message or read mark in one of their rooms (the `room_id` foreign key takes a key-share lock
+  on the room first, the user column's then waits for the user row), or a room moderator
+  removing the user, or the user removing someone, at that moment (the removal holds the room
+  and records both users). PostgreSQL ends one of them; a failed deletion answers `500` and the
+  user can try again. A join cannot deadlock: it is for rooms the user is not in, which the step
+  does not lock.
+- After-commit work runs inside the request, after the commit: it must be short and
+  infallible (publishing to the bus and the hub), never a database or network call.
 - The hourly clean-up of unverified accounts and the replacement of a pending registration
   run no steps: such accounts cannot log in, so they have no data in other areas.
 - A step holds only what it needs (pool parts, bus, hub), never a service that holds
