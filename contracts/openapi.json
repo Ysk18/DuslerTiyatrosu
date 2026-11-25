@@ -218,6 +218,59 @@
         ]
       }
     },
+    "/api/auth/password/forgot": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set\nits first password). Always `202`, also over the limit (nothing is sent then).",
+        "operationId": "forgot_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; check the inbox"
+          },
+          "422": {
+            "description": "`validation`: malformed e-mail"
+          }
+        }
+      }
+    },
+    "/api/auth/password/reset": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Sets a new password with the token from the reset link and ends every session; the user then\nlogs in.",
+        "operationId": "reset_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Password set; every session ended"
+          },
+          "422": {
+            "description": "`validation`: invalid, used or expired link, or weak password"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
     "/api/auth/refresh": {
       "post": {
         "tags": ["auth"],
@@ -717,6 +770,15 @@
           }
         }
       },
+      "ForgotPasswordRequest": {
+        "type": "object",
+        "required": ["email"],
+        "properties": {
+          "email": {
+            "type": "string"
+          }
+        }
+      },
       "HealthResponse": {
         "type": "object",
         "required": ["status", "database"],
@@ -1016,6 +1078,19 @@
         "properties": {
           "email": {
             "type": "string"
+          }
+        }
+      },
+      "ResetPasswordRequest": {
+        "type": "object",
+        "required": ["token", "new_password"],
+        "properties": {
+          "new_password": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string",
+            "description": "The token from the link's fragment (`#token=…`)."
           }
         }
       },

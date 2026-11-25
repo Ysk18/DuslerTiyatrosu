@@ -17,6 +17,7 @@ moderation.workspace = true
 recommender.workspace = true
 notification.workspace = true
 chat.workspace = true
+realtime.workspace = true
 screenings.workspace = true
 
 anyhow.workspace = true

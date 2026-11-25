@@ -54,6 +54,7 @@ async fn main() -> anyhow::Result<()> {
 fn spawn_hourly_jobs(state: &AppState) {
     let identity = state.identity.clone();
     let moderation = state.moderation.clone();
+    let verification = state.verification.clone();
     tokio::spawn(async move {
         let mut every_hour = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
         loop {
@@ -63,6 +64,7 @@ fn spawn_hourly_jobs(state: &AppState) {
                 Err(error) => tracing::warn!(%error, "identity clean-up failed"),
             }
             moderation::jobs::hourly(&moderation);
+            verification.retain_recent();
         }
     });
 }
