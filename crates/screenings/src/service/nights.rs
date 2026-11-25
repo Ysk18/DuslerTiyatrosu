@@ -424,7 +424,7 @@ impl ScreeningsService {
 
     /// The participants passed to the recommender: already members, suspended users left out
     /// (C3, A2).
-    async fn group(
+    pub(super) async fn group(
         &self,
         conn: &mut sqlx::PgConnection,
         id: MovieNightId,

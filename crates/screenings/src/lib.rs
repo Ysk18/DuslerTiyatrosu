@@ -12,8 +12,9 @@ pub mod jobs;
 mod service;
 mod store;
 
-pub use domain::{NightState, Source as CandidateSource};
+pub use domain::{NightState, Source as CandidateSource, TieScore};
 pub use http::{ApiDoc, router};
+pub use service::due::DueReport;
 pub use service::events::{
     EventCancelReason, FilmEvent, FilmEventChange, MyAttendance, NewFilmEvent,
 };

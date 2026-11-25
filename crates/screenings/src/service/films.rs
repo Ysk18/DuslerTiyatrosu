@@ -6,6 +6,8 @@ use async_trait::async_trait;
 use catalog::{CatalogService, FilmSummary};
 use kernel::{AppError, FilmId, UserId};
 use recommender::RecommenderService;
+
+use crate::domain::TieScore;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -21,6 +23,14 @@ pub trait GroupFilms: Send + Sync {
         exclude: &[FilmId],
         limit: usize,
     ) -> Result<Vec<FilmId>, AppError>;
+
+    /// The group scores of `films` for `group`, for a tie (V4). `None` when the engine cannot
+    /// answer; a film left out has no score. Either way the candidate added first wins.
+    async fn scores(
+        &self,
+        group: &[UserId],
+        films: &[FilmId],
+    ) -> Result<Option<HashMap<FilmId, TieScore>>, AppError>;
 }
 
 /// The recommender's group list (FR-10.3, FR-13.4): no film a participant watched, best group
@@ -43,6 +53,27 @@ impl GroupFilms for RecommendedFilms {
         limit: usize,
     ) -> Result<Vec<FilmId>, AppError> {
         Ok(self.0.group_suggestions(group, exclude, limit).await?.films)
+    }
+
+    async fn scores(
+        &self,
+        group: &[UserId],
+        films: &[FilmId],
+    ) -> Result<Option<HashMap<FilmId, TieScore>>, AppError> {
+        Ok(self.0.group_scores(group, films).await?.map(|scores| {
+            scores
+                .into_iter()
+                .map(|(film, score)| {
+                    (
+                        film,
+                        TieScore {
+                            passes_floor: score.passes_floor,
+                            mean: f64::from(score.mean),
+                        },
+                    )
+                })
+                .collect()
+        }))
     }
 }
 

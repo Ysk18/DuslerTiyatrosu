@@ -271,7 +271,11 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   5. send Film Event reminders (E5).
 
   Every step is a conditional update, so running the job twice, or after a restart, does each
-  step once (NFR-33). The job takes `now` as a parameter, so tests use a fixed clock.
+  step once (NFR-33). The job takes `now` as a parameter, so tests use a fixed clock. A night
+  that is behind takes every due step in one run; a night whose step fails is logged and tried
+  again the next minute without holding up the others. One run looks at 500 nights at most.
+  Steps 2–4 are built (`run_due`, `jobs::every_minute`); steps 1 and 5 send notifications and
+  come with them (J2).
 
 - **J2. Notifications (FR-13.12, FR-14.5, FR-14.6).** `notification` cannot ask `chat` who is in
   a room (layer 3 below layer 4), so `screenings` puts the recipients into the event (agreed on
