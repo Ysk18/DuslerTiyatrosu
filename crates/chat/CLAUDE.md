@@ -39,7 +39,9 @@ Room contract for `screenings` (design: `docs/superpowers/specs/2026-11-16-chat-
 - `post_card(author, room, RoomCard)`: a Movie Night / Film Event card in the timeline;
   idempotent, `Conflict` if the card is already in another room.
 - `chat::testing` (feature `test-util`): `room`, `conversation`, `set_role`, `remove`, `close`
-  for other crates' tests until the chat routes exist.
+  for other crates' tests until the chat routes exist. The users must exist:
+  `identity::testing::user(db)`.
+- `TimelineItem.author` is `None` only for a card whose creator deleted their account.
 
 Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). Every one takes
 `actor: &Actor`, so the routes only add the extractor:
@@ -80,8 +82,14 @@ available once identity's auth-core is on `develop`.
 - Handlers take `actor: kernel::Actor` (login required; add `security(("bearer" = []))` to the
   `#[utoipa::path]`) or `actor: Option<Actor>` (anonymous allowed). Never parse tokens.
 - Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
-- Tests: create users with `identity::testing::register_and_verify` (dev-dependency
-  `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
+- Tests: create users with `identity::testing::user(db)` (a row, no password), or
+  `register_and_verify` when the test needs tokens (dev-dependency
+  `identity = { workspace = true, features = ["test-util"] }`).
+- Every user column references `identity.users(id)` (ADR 0020; table in the backend design,
+  D11). The user's own data is `CASCADE`; a card's author and `removed_by`, `created_by`,
+  `deleted_by` are `SET NULL`. A new user column chooses one in the migration that adds it.
+  Until identity's deletion step calls chat (#67), an owner's account deletion leaves the room
+  without an owner (ignored tests in `tests/account_deletion.rs`).
 - DMs, invites and room joins: `policy.ensure_not_blocked(a, b)` first (`NotFound` when
   blocked). Filter messages with `policy.blocked_with(viewer)`. Until identity's authz-policy
   lands these answer "not blocked"; keep the calls.
