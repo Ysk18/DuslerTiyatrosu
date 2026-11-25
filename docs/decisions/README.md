@@ -17,12 +17,15 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0010](0010-kernel-conventions.md)          | Ids, errors and roles in the shared kernel                                 | Accepted, amended by 0016                          |
 | [0011](0011-merge-commits.md)               | PRs are merged with a merge commit, not squash or rebase                   | Accepted                                           |
 | [0012](0012-task-branches.md)               | Task branches with part branches; task PRs wait for review                 | Accepted                                           |
-| [0013](0013-authentication-and-sessions.md) | Own auth: JWT access + rotating refresh, verified e-mail, Google, passkeys | Accepted                                           |
+| [0013](0013-authentication-and-sessions.md) | Own auth: JWT access + rotating refresh, verified e-mail, Google, passkeys | Accepted, amended by 0021                          |
 | [0014](0014-email-delivery.md)              | E-mail over SMTP: Mailpit in dev, Gmail then Resend                        | Accepted                                           |
-| [0015](0015-rate-limiting-and-client-ip.md) | Keyed in-memory rate limits; client IP from trusted Caddy only             | Accepted                                           |
+| [0015](0015-rate-limiting-and-client-ip.md) | Keyed in-memory rate limits; client IP from trusted Caddy only             | Accepted, amended by 0021                          |
 | [0016](0016-closed-kernel.md)               | Kernel changes need an ADR (events and ids stay free)                      | Accepted                                           |
 | [0017](0017-same-layer-ports.md)            | Same-layer crates talk through ports and adapters in `services/api`        | Accepted                                           |
 | [0018](0018-web-unit-tests.md)              | Unit tests for web code with Vitest, jsdom and Testing Library             | Proposed                                           |
+| [0020](0020-account-deletion.md)            | Deleting an account removes the user row at once (CASCADE, name snapshots) | Accepted                                           |
+| [0021](0021-auth-additions.md)              | First Admin binary, web hand-off code, privacy additions, shared limiter   | Accepted                                           |
+| [0022](0022-json-body-extractor.md)         | Request bodies use `kernel::JsonBody` (rejections in the error contract)   | Accepted                                           |
 
 ## Writing a new record
 

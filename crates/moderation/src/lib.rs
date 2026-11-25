@@ -5,12 +5,14 @@
 
 mod domain;
 mod http;
+pub mod jobs;
 mod service;
 mod store;
 
 pub use domain::{
-    ContentKind, ContentRef, Filter, NewReport, REPORT_COMMENT_MAX, Reason, ReportReason, Verdict,
-    WordAction,
+    ContentKind, ContentRef, Filter, NewReport, QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail,
+    QueuePage, QueueQuery, QueueReport, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason,
+    Verdict, WordAction,
 };
 pub use http::{ApiDoc, router};
 pub use service::{ContentSnapshot, ContentSource, ModerationService};

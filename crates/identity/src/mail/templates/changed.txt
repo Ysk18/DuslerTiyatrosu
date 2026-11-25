@@ -1,0 +1,21 @@
+Your password was changed
+
+Hi {{username}},
+
+The password for your Solaris account was changed.
+
+Changed on: {{changed_at}}
+
+All your other sessions were logged out. If this was you, there's nothing else to do.
+
+If it wasn't you
+
+Reset your password now. This logs out every session, including the one that made the change:
+{{reset_url}}
+
+Then check that the e-mail address on your account is still yours.
+
+--
+You get this e-mail because of an action on your Solaris account. Solaris will never ask for your password by e-mail.
+
+Solaris · every profile is a small cinema

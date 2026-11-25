@@ -99,3 +99,35 @@ jobs:
       - run: yarn typecheck
       - run: yarn workspace @solaris/web test
       - run: yarn workspace @solaris/web build
+
+  mobile:
+    name: Mobile (format, analyze, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          # Same version as .devcontainer/Dockerfile
+          flutter-version: 3.47.9
+          channel: stable
+          cache: true
+      - run: flutter --disable-analytics
+      - run: flutter pub get
+      - name: Formatting (the generated API client is left as generated)
+        run: dart format --output=none --set-exit-if-changed $(git ls-files -co --exclude-standard '*.dart' | grep -v '^lib/api/generated/')
+      - run: flutter analyze
+      - run: flutter test
+      - name: Generated API client is up to date
+        run: |
+          dart run swagger_parser -f swagger_parser.yaml
+          if [ -n "$(git status --porcelain -- lib/api/generated)" ]; then
+            git status --short -- lib/api/generated
+            echo "::error::The Dart API client is outdated. Run 'yarn api:generate' and commit the result."
+            exit 1
+          fi
+      - name: Theme tokens are up to date
+        if: hashFiles('design/tokens/solaris.tokens.json') != ''
+        run: dart run tool/generate_tokens.dart --check
