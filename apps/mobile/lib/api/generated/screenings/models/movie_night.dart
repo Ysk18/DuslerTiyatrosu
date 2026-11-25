@@ -5,6 +5,7 @@ import 'my_night_part.dart';
 import 'night_cancel_reason.dart';
 import 'night_state.dart';
 import 'screening_film.dart';
+import 'screening_user.dart';
 
 /// A Movie Night as its card and detail screen show it (D1).
 class MovieNight {
@@ -13,8 +14,6 @@ class MovieNight {
 
     /// Added first first (FR-13.7).
     required this.candidates,
-
-    /// `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
     this.createdBy,
     required this.createdByName,
     this.endsAt,
@@ -55,7 +54,11 @@ class MovieNight {
     candidates: (json["candidates"] as List<Object?>)
         .map((item) => Candidate.fromJson(item as Map<String, Object?>))
         .toList(),
-    createdBy: json.containsKey("created_by") ? json["created_by"] as String? : null,
+    createdBy: json.containsKey("created_by")
+        ? json["created_by"] == null
+              ? null
+              : ScreeningUser.fromJson(json["created_by"] as Map<String, Object?>)
+        : null,
     createdByName: json["created_by_name"] as String,
     endsAt: json.containsKey("ends_at")
         ? json["ends_at"] == null
@@ -66,7 +69,9 @@ class MovieNight {
     id: json["id"] as String,
     me: MyNightPart.fromJson(json["me"] as Map<String, Object?>),
     participantCount: json["participant_count"] as int,
-    participants: (json["participants"] as List<Object?>).map((item) => item as String).toList(),
+    participants: (json["participants"] as List<Object?>)
+        .map((item) => ScreeningUser.fromJson(item as Map<String, Object?>))
+        .toList(),
     room: json["room"] as String,
     startsAt: DateTime.parse(json["starts_at"] as String).toUtc(),
     state: NightState.fromJson(json["state"]),
@@ -89,8 +94,7 @@ class MovieNight {
   /// Added first first (FR-13.7).
   final List<Candidate> candidates;
 
-  /// `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
-  final String? createdBy;
+  final ScreeningUser? createdBy;
 
   final String createdByName;
 
@@ -109,7 +113,7 @@ class MovieNight {
 
   /// Participants in the order they joined, without users blocked with the caller or
   /// suspended (FR-13.11).
-  final List<String> participants;
+  final List<ScreeningUser> participants;
 
   final String room;
 
@@ -154,14 +158,14 @@ class MovieNight {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     if (this.cancelled != null) "cancelled": this.cancelled?.toJson(),
     "candidates": this.candidates.map((item) => item.toJson()).toList(),
-    if (this.createdBy != null) "created_by": this.createdBy,
+    if (this.createdBy != null) "created_by": this.createdBy?.toJson(),
     "created_by_name": this.createdByName,
     if (this.endsAt != null) "ends_at": this.endsAt?.toUtc().toIso8601String(),
     "finished_voters": this.finishedVoters,
     "id": this.id,
     "me": this.me.toJson(),
     "participant_count": this.participantCount,
-    "participants": this.participants.map((item) => item).toList(),
+    "participants": this.participants.map((item) => item.toJson()).toList(),
     "room": this.room,
     "starts_at": this.startsAt.toUtc().toIso8601String(),
     "state": this.state.toJson(),

@@ -681,12 +681,7 @@ export interface components {
     };
     /** @description One candidate film. Votes stay private: only the caller's own vote is shown (V2). */
     Candidate: {
-      /**
-       * Format: uuid
-       * @description Who added it; `None` for a suggestion, a deleted account, or a user the caller may not
-       *     see (A2).
-       */
-      added_by?: string | null;
+      added_by?: components['schemas']['ScreeningUser'] | null;
       added_by_name?: string | null;
       film: components['schemas']['ScreeningFilm'];
       my_vote?: boolean | null;
@@ -744,11 +739,7 @@ export interface components {
       cancelled?: components['schemas']['EventCancelReason'] | null;
       /** @description Shown as "changed" on the card and the ticket card (FR-14.6). */
       changed: boolean;
-      /**
-       * Format: uuid
-       * @description `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
-       */
-      created_by?: string | null;
+      created_by?: components['schemas']['ScreeningUser'] | null;
       created_by_name: string;
       festival_url?: string | null;
       film: components['schemas']['ScreeningFilm'];
@@ -756,7 +747,7 @@ export interface components {
        * @description Who is going, in the order they joined, without users blocked with the caller or
        *     suspended (FR-14.7).
        */
-      going: string[];
+      going: components['schemas']['ScreeningUser'][];
       /**
        * Format: int64
        * @description Everyone going, the same number for every viewer (A2).
@@ -821,11 +812,7 @@ export interface components {
       cancelled?: components['schemas']['NightCancelReason'] | null;
       /** @description Added first first (FR-13.7). */
       candidates: components['schemas']['Candidate'][];
-      /**
-       * Format: uuid
-       * @description `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
-       */
-      created_by?: string | null;
+      created_by?: components['schemas']['ScreeningUser'] | null;
       created_by_name: string;
       /** Format: date-time */
       ends_at?: string | null;
@@ -846,7 +833,7 @@ export interface components {
        * @description Participants in the order they joined, without users blocked with the caller or
        *     suspended (FR-13.11).
        */
-      participants: string[];
+      participants: components['schemas']['ScreeningUser'][];
       /** Format: uuid */
       room: string;
       /** Format: date-time */
@@ -1045,6 +1032,16 @@ export interface components {
       /** Format: int32 */
       runtime_minutes?: number | null;
       title: string;
+    };
+    /**
+     * @description A user as a night or event shows them: a creator, a participant, someone going or who added
+     *     a candidate. The blue tick shows wherever the name does (FR-03.4).
+     */
+    ScreeningUser: {
+      /** Format: uuid */
+      id: string;
+      username: string;
+      verified: boolean;
     };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
