@@ -1,0 +1,44 @@
+name: Dependency audit
+
+# Known vulnerabilities in our dependencies (SEC-50, plan Security NFR). Runs on every pull
+# request, on pushes to develop and main, and weekly, because new advisories appear without any
+# change in this repository.
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust dependencies (cargo audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cargo-audit --locked
+      # Ignored advisories and their reasons: .cargo/audit.toml
+      - run: cargo audit
+
+  js:
+    name: JS dependencies (yarn npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      # What ships to users must be clean.
+      - name: Production dependencies
+        run: yarn npm audit --all --recursive --environment production
+      # Dev tools (ESLint, commitlint, ...) never reach users: listed for their owners, not blocking.
+      - name: Development dependencies (report only)
+        continue-on-error: true
+        run: yarn npm audit --all --recursive --environment development
