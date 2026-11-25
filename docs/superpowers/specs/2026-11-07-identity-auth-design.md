@@ -122,21 +122,21 @@ Migrations are named `<UTC timestamp>_identity_<description>.sql` (see `db/CLAUD
 keys are UUIDv7 generated in Rust. All times are `timestamptz`. The session that creates each
 table is in the last column.
 
-| Table                   | Columns (main)                                                                                                                                                                                                                                                                              | Created by        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `users`                 | `id uuid PK`, `email citext UNIQUE NOT NULL`, `username citext UNIQUE NOT NULL`, `password_hash text NULL` (null for Google-only accounts), `role identity.role NOT NULL DEFAULT 'user'`, `email_verified_at`, `created_at`, `updated_at`                                                   | auth-core         |
-| `sessions`              | `id uuid PK` (= JWT `sid`, the refresh "family"), `user_id → users ON DELETE CASCADE`, `created_at`, `last_used_at`, `expires_at` (created + 90 d), `revoked_at NULL`, `revoked_reason text NULL`, `user_agent text NULL`                                                                   | auth-core         |
-| `refresh_tokens`        | `id uuid PK`, `session_id → sessions ON DELETE CASCADE`, `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`, `replaced_by uuid NULL`                                                                                                                                     | auth-core         |
-| `email_tokens`          | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `kind identity.email_token_kind` (`verify_email`, `reset_password`), `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`                                                                                               | auth-core         |
-| `suspensions`           | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `reason text`, `suspended_by → users ON DELETE SET NULL NULL`, `suspended_by_name text NULL`, `starts_at`, `ends_at NULL` (null = indefinite), `lifted_at NULL`, `lifted_by → users ON DELETE SET NULL NULL`, `lifted_by_name text NULL` | auth-core (table) |
-| `oauth_identities`      | `provider text`, `subject text`, `user_id → users ON DELETE CASCADE`, `email citext`, `created_at`; `PRIMARY KEY (provider, subject)`, `UNIQUE (user_id, provider)`                                                                                                                         | auth-google       |
-| `passkeys`              | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `credential_id bytea UNIQUE`, `passkey jsonb` (webauthn-rs `Passkey`), `name text`, `created_at`, `last_used_at`                                                                                                                         | auth-passkey      |
-| `webauthn_challenges`   | `id uuid PK`, `user_id NULL`, `kind text` (`register`/`login`), `state jsonb`, `expires_at` (5 min)                                                                                                                                                                                         | auth-passkey      |
-| `privacy_settings`      | `user_id PK → users ON DELETE CASCADE`, one `identity.privacy_level` column per `Scope` (`profile`, `diary`, `reviews`, `lists`, `watchlist`, `stats`), default `public`; `use_ratings_for_twins boolean NOT NULL DEFAULT true` (FR-02.12)                                                  | authz-policy      |
-| `blocks`                | `blocker`, `blocked` (both `→ users ON DELETE CASCADE`), `created_at`; `PRIMARY KEY (blocker, blocked)`, index on `blocked`                                                                                                                                                                 | authz-policy      |
-| `role_changes`          | audit of role changes: `user_id → users ON DELETE CASCADE`, `old_role`, `new_role`, `changed_by → users ON DELETE SET NULL NULL` (null = the operator's `grant_admin`), `changed_by_name text NULL`, `changed_at`                                                                           | admin-api         |
-| `verification_requests` | owned by T-03 (@Ysk18), designed there (#66). Its follow-up adds the FKs: `user_id` CASCADE; `decided_by` / `revoked_by` `SET NULL` with name snapshots                                                                                                                                     | T-03              |
-| `reports`               | **not in identity**: `moderation.reports` (#40). Moderation's report snapshots keep the author's name and use `SET NULL` (section 6.1)                                                                                                                                                      | moderation        |
+| Table                   | Columns (main)                                                                                                                                                                                                                                                                                                | Created by        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `users`                 | `id uuid PK`, `email citext UNIQUE NOT NULL`, `username citext UNIQUE NOT NULL`, `password_hash text NULL` (null for Google-only accounts), `role identity.role NOT NULL DEFAULT 'user'`, `email_verified_at`, `created_at`, `updated_at`; `country text NOT NULL DEFAULT 'TR'` (`CHECK ~ '^[A-Z]{2}$'`, #75) | auth-core         |
+| `sessions`              | `id uuid PK` (= JWT `sid`, the refresh "family"), `user_id → users ON DELETE CASCADE`, `created_at`, `last_used_at`, `expires_at` (created + 90 d), `revoked_at NULL`, `revoked_reason text NULL`, `user_agent text NULL`                                                                                     | auth-core         |
+| `refresh_tokens`        | `id uuid PK`, `session_id → sessions ON DELETE CASCADE`, `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`, `replaced_by uuid NULL`                                                                                                                                                       | auth-core         |
+| `email_tokens`          | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `kind identity.email_token_kind` (`verify_email`, `reset_password`), `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`                                                                                                                 | auth-core         |
+| `suspensions`           | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `reason text`, `suspended_by → users ON DELETE SET NULL NULL`, `suspended_by_name text NULL`, `starts_at`, `ends_at NULL` (null = indefinite), `lifted_at NULL`, `lifted_by → users ON DELETE SET NULL NULL`, `lifted_by_name text NULL`                   | auth-core (table) |
+| `oauth_identities`      | `provider text`, `subject text`, `user_id → users ON DELETE CASCADE`, `email citext`, `created_at`; `PRIMARY KEY (provider, subject)`, `UNIQUE (user_id, provider)`                                                                                                                                           | auth-google       |
+| `passkeys`              | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `credential_id bytea UNIQUE`, `passkey jsonb` (webauthn-rs `Passkey`), `name text`, `created_at`, `last_used_at`                                                                                                                                           | auth-passkey      |
+| `webauthn_challenges`   | `id uuid PK`, `user_id NULL`, `kind text` (`register`/`login`), `state jsonb`, `expires_at` (5 min)                                                                                                                                                                                                           | auth-passkey      |
+| `privacy_settings`      | `user_id PK → users ON DELETE CASCADE`, one `identity.privacy_level` column per `Scope` (`profile`, `diary`, `reviews`, `lists`, `watchlist`, `stats`), default `public`; `use_ratings_for_twins boolean NOT NULL DEFAULT true` (FR-02.12)                                                                    | authz-policy      |
+| `blocks`                | `blocker`, `blocked` (both `→ users ON DELETE CASCADE`), `created_at`; `PRIMARY KEY (blocker, blocked)`, index on `blocked`                                                                                                                                                                                   | authz-policy      |
+| `role_changes`          | audit of role changes: `user_id → users ON DELETE CASCADE`, `old_role`, `new_role`, `changed_by → users ON DELETE SET NULL NULL` (null = the operator's `grant_admin`), `changed_by_name text NULL`, `changed_at`                                                                                             | admin-api         |
+| `verification_requests` | owned by T-03 (@Ysk18), designed there (#66). Its follow-up adds the FKs: `user_id` CASCADE; `decided_by` / `revoked_by` `SET NULL` with name snapshots                                                                                                                                                       | T-03              |
+| `reports`               | **not in identity**: `moderation.reports` (#40). Moderation's report snapshots keep the author's name and use `SET NULL` (section 6.1)                                                                                                                                                                        | moderation        |
 
 Types: `CREATE TYPE identity.role AS ENUM ('user', 'moderator', 'admin')`,
 `identity.email_token_kind AS ENUM ('verify_email', 'reset_password')`,
@@ -176,6 +176,16 @@ rejected: `admin`, `administrator`, `api`, `auth`, `me`, `mod`, `moderator`, `ro
 `solaris`, `support`, `system`, `www` (list in `domain.rs`). Changing it is allowed at any time
 (rate limited); the old name is free immediately and is not redirected. Other areas must never
 store usernames as references.
+
+**Country** (FR-05.10, issue #75): the country of "Where to watch", stored on the account as
+an ISO 3166-1 alpha-2 code, `TR` for every new account. It is set **only in the settings**
+(`PATCH /api/users/me/country`); register and Google sign-up take no country. The input is
+trimmed and upper-cased, then must be one of the 249 officially assigned codes (a static list
+in `domain.rs`, no extra crate). A well-formed but unassigned code (`XX`, `UK`, `EU`, `XK`) is
+`422 validation`: catalog would silently show no platforms for it. `Me.country` carries it to
+both clients, which pass it to `GET /api/films/{id}?country=` (catalog film API spec §2.3,
+§4); catalog never calls identity. Guests have no country: their client sends `TR`
+(UC-05.1 A4). Rate limited (section 12).
 
 **Password** (D3): length 10–128 (characters), then `zxcvbn::zxcvbn(password, &[email,
 username])` must score at least `Score::Three`. A rejection is `AppError::Validation` whose
@@ -601,7 +611,7 @@ TokenResponse { access_token: string, token_type: "Bearer", expires_in: 900,
                 user: Me }
 Me            { id: uuid, email: string, username: string, role: "user"|"moderator"|"admin",
                 has_password: bool, google_linked: bool, passkey_count: int,
-                created_at: datetime }
+                created_at: datetime, country: string }   // country: ISO 3166-1 alpha-2, "TR" by default
 WsTicket      { ticket: string, expires_in: 30 }
 WebHandoff    { code: string, expires_in: 60 }
 DeleteAccountRequest { password?: string, username?: string }
@@ -621,30 +631,31 @@ Confirmed with the web shell (#46, Q4/Q5):
 
 ### 9.2 Routes
 
-| Route                                              | Auth                        | Request                            | Success                        | Errors                                                          | Session       |
-| -------------------------------------------------- | --------------------------- | ---------------------------------- | ------------------------------ | --------------------------------------------------------------- | ------------- |
-| `POST /auth/register`                              | —                           | `{email, username, password}`      | `202`                          | `409` username taken, `422`, `429`                              | auth-core     |
-| `POST /auth/verify-email`                          | —                           | `{token}`                          | `204`                          | `422` invalid/expired                                           | auth-core     |
-| `POST /auth/verify-email/resend`                   | —                           | `{email}`                          | `202` always                   | `422` malformed e-mail                                          | auth-core     |
-| `POST /auth/login`                                 | —                           | `{email, password}`                | `200 TokenResponse` (+ cookie) | `401`, `403 email_not_verified`, `403 account_suspended`, `429` | auth-core     |
-| `POST /auth/refresh`                               | cookie or `{refresh_token}` | —                                  | `200 TokenResponse` (+ cookie) | `401`, `403 account_suspended`, `429`                           | auth-core     |
-| `POST /auth/logout`                                | cookie or `{refresh_token}` | —                                  | `204` (clears cookie)          | —                                                               | auth-core     |
-| `POST /auth/logout-all`                            | Bearer                      | —                                  | `204`                          | `401`                                                           | auth-core     |
-| `GET /auth/me`                                     | Bearer                      | —                                  | `200 Me`                       | `401`, `403 account_suspended`                                  | auth-core     |
-| `POST /auth/password/change`                       | Bearer                      | `{current_password, new_password}` | `204`                          | `401` wrong current password, `422`, `429`                      | auth-core     |
-| `PATCH /users/me/username`                         | Bearer                      | `{username}`                       | `200 Me`                       | `409`, `422`, `429`                                             | auth-core     |
-| `POST /auth/ws-ticket`                             | Bearer                      | —                                  | `200 WsTicket`                 | `401`, `403`, `429`                                             | auth-core     |
-| `DELETE /auth/account`                             | Bearer                      | `DeleteAccountRequest`             | `204` (clears cookie)          | `401`, `409` Admin, `422` wrong confirmation, `429`             | auth-core     |
-| `POST /auth/web-handoff`                           | Bearer                      | —                                  | `200 WebHandoff`               | `401`, `403`, `429`                                             | auth-core     |
-| `POST /auth/web-handoff/redeem`                    | — (Origin checked)          | `{code}`                           | `200 TokenResponse` + cookie   | `401` unknown/used/expired, `403 account_suspended`, `429`      | auth-core     |
-| `POST /auth/password/forgot`                       | —                           | `{email}`                          | `202` always                   | `422` malformed e-mail                                          | auth-recovery |
-| `POST /auth/password/reset`                        | —                           | `{token, new_password}`            | `204`                          | `422`, `429`                                                    | auth-recovery |
-| `POST /auth/google`                                | —                           | `{id_token}`                       | `200 TokenResponse + created`  | `401` invalid token, `403`, `404` when Google is not configured | auth-google   |
-| `POST /auth/google/link`                           | Bearer                      | `{id_token}`                       | `204`                          | `401`, `409` Google account linked elsewhere                    | auth-google   |
-| `DELETE /auth/google/link`                         | Bearer                      | —                                  | `204`                          | `409` no password set                                           | auth-google   |
-| `POST /auth/passkeys/register/start` / `…/finish`  | Bearer                      | — / credential                     | options / `201`                | `401`, `422`                                                    | auth-passkey  |
-| `POST /auth/passkeys/login/start` / `…/finish`     | —                           | — / assertion                      | options / `200 TokenResponse`  | `401`, `403`, `429`                                             | auth-passkey  |
-| `GET /auth/passkeys`, `DELETE /auth/passkeys/{id}` | Bearer                      | —                                  | list / `204`                   | `401`, `404`                                                    | auth-passkey  |
+| Route                                              | Auth                        | Request                            | Success                        | Errors                                                          | Session           |
+| -------------------------------------------------- | --------------------------- | ---------------------------------- | ------------------------------ | --------------------------------------------------------------- | ----------------- |
+| `POST /auth/register`                              | —                           | `{email, username, password}`      | `202`                          | `409` username taken, `422`, `429`                              | auth-core         |
+| `POST /auth/verify-email`                          | —                           | `{token}`                          | `204`                          | `422` invalid/expired                                           | auth-core         |
+| `POST /auth/verify-email/resend`                   | —                           | `{email}`                          | `202` always                   | `422` malformed e-mail                                          | auth-core         |
+| `POST /auth/login`                                 | —                           | `{email, password}`                | `200 TokenResponse` (+ cookie) | `401`, `403 email_not_verified`, `403 account_suspended`, `429` | auth-core         |
+| `POST /auth/refresh`                               | cookie or `{refresh_token}` | —                                  | `200 TokenResponse` (+ cookie) | `401`, `403 account_suspended`, `429`                           | auth-core         |
+| `POST /auth/logout`                                | cookie or `{refresh_token}` | —                                  | `204` (clears cookie)          | —                                                               | auth-core         |
+| `POST /auth/logout-all`                            | Bearer                      | —                                  | `204`                          | `401`                                                           | auth-core         |
+| `GET /auth/me`                                     | Bearer                      | —                                  | `200 Me`                       | `401`, `403 account_suspended`                                  | auth-core         |
+| `POST /auth/password/change`                       | Bearer                      | `{current_password, new_password}` | `204`                          | `401` wrong current password, `422`, `429`                      | auth-core         |
+| `PATCH /users/me/username`                         | Bearer                      | `{username}`                       | `200 Me`                       | `409`, `422`, `429`                                             | auth-core         |
+| `PATCH /users/me/country`                          | Bearer                      | `{country}`                        | `200 Me`                       | `422`, `429`                                                    | identity-requests |
+| `POST /auth/ws-ticket`                             | Bearer                      | —                                  | `200 WsTicket`                 | `401`, `403`, `429`                                             | auth-core         |
+| `DELETE /auth/account`                             | Bearer                      | `DeleteAccountRequest`             | `204` (clears cookie)          | `401`, `409` Admin, `422` wrong confirmation, `429`             | auth-core         |
+| `POST /auth/web-handoff`                           | Bearer                      | —                                  | `200 WebHandoff`               | `401`, `403`, `429`                                             | auth-core         |
+| `POST /auth/web-handoff/redeem`                    | — (Origin checked)          | `{code}`                           | `200 TokenResponse` + cookie   | `401` unknown/used/expired, `403 account_suspended`, `429`      | auth-core         |
+| `POST /auth/password/forgot`                       | —                           | `{email}`                          | `202` always                   | `422` malformed e-mail                                          | auth-recovery     |
+| `POST /auth/password/reset`                        | —                           | `{token, new_password}`            | `204`                          | `422`, `429`                                                    | auth-recovery     |
+| `POST /auth/google`                                | —                           | `{id_token}`                       | `200 TokenResponse + created`  | `401` invalid token, `403`, `404` when Google is not configured | auth-google       |
+| `POST /auth/google/link`                           | Bearer                      | `{id_token}`                       | `204`                          | `401`, `409` Google account linked elsewhere                    | auth-google       |
+| `DELETE /auth/google/link`                         | Bearer                      | —                                  | `204`                          | `409` no password set                                           | auth-google       |
+| `POST /auth/passkeys/register/start` / `…/finish`  | Bearer                      | — / credential                     | options / `201`                | `401`, `422`                                                    | auth-passkey      |
+| `POST /auth/passkeys/login/start` / `…/finish`     | —                           | — / assertion                      | options / `200 TokenResponse`  | `401`, `403`, `429`                                             | auth-passkey      |
+| `GET /auth/passkeys`, `DELETE /auth/passkeys/{id}` | Bearer                      | —                                  | list / `204`                   | `401`, `404`                                                    | auth-passkey      |
 
 Malformed e-mails get `422` even on the "always 202" routes: that reveals nothing about
 accounts. A malformed body (missing field, invalid JSON, no `Content-Type`) is `422 validation`
@@ -923,6 +934,7 @@ cannot grow memory. The hourly job calls `retain_recent()` to drop idle keys.
 | "attempt" notice (E-02)        | e-mail        | shares the resend budget, 3 / hour, silent                                                                                                                |
 | password change                | user          | 5 / 15 minutes                                                                                                                                            |
 | username change                | user          | 5 / day                                                                                                                                                   |
+| country change                 | user          | 30 / hour _(designer's call, #75)_                                                                                                                        |
 | account deletion               | user          | 5 attempts / 15 minutes (#67)                                                                                                                             |
 
 **Client IP:** Caddy sets `header_up X-Real-IP {remote_host}` on `/api/*` and `/ws`, which
@@ -1256,3 +1268,17 @@ Choices the auth-recovery session made from this spec without a new decision (no
 Residual risks: anyone can spend an address's 3 forgot mails per hour (inherent to a per-e-mail
 limit, as for resend); two forgot requests in the same instant can leave two live links until
 one is used, which then uses up the other.
+
+## 23. Country setting and deletion steps (2026-11-25, identity-requests)
+
+Choices made from #75, the review of #78 and ADR 0020 (ADR 0023 records the second):
+
+| Choice                                                                                                                                 | Why                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `PATCH /api/users/me/country` answers `200 Me`, like the username route                                                                | Clients replace their copy of `Me` in one step                                                             |
+| Only the 249 assigned ISO 3166-1 alpha-2 codes; `XK` (Kosovo, user-assigned) is refused too                                            | Unknown codes would show no platforms; the rule asked for assigned codes only                              |
+| 30 country changes per hour per user                                                                                                   | Every write route of the settings is limited; the number leaves room for comparing countries               |
+| `AccountDeletionStep::before_delete(&mut PgConnection, UserId) -> Result<AfterCommit, AppError>`, registered with `with_deletion_step` | The step must share the deletion's transaction; it returns work for after the commit instead of publishing |
+| `AfterCommit` is a lazy future, awaited after `SessionsRevoked`, in registration order                                                 | Frames and events need no database; a future also allows async work later                                  |
+| A step's error is logged with the step's name only, and answers `500`                                                                  | The error may carry personal data; the user can try again                                                  |
+| Steps run after the row lock, the Admin check and the confirmation; the clean-up job of unverified accounts runs none                  | A refused deletion must not touch other areas; unverified accounts never logged in                         |
