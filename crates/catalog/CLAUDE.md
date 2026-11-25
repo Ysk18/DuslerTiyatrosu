@@ -21,8 +21,12 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 
 - Schema `catalog` (tables: films, film_details, people, credits, genres, providers, film_providers, releases_tr, import_runs, upcoming_films, release_reminders). Migrations: `db/migrations/*_catalog_*.sql`.
 - Routes: `/api/films/*`, `/api/people/*`, `/api/releases/*`
-- Jobs: initial TMDB import (`initial_import`, run once with `yarn catalog:import`), TMDB sync
-  (nightly), release reminders (daily → `ReleaseUpcoming`)
+- Jobs: initial TMDB import (`initial_import`, run once with `yarn catalog:import`); upcoming
+  sync (`upcoming_sync`, once a day through `CatalogService::sync_upcoming_if_due`, checked every
+  hour by `services/api`): tonight's "Coming Soon" list (the 50 most popular Turkish theatrical
+  releases and the world's 50 most popular films of the next 30 days) and a refresh of every
+  tracked film (design `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md`);
+  release reminders (daily → `ReleaseUpcoming`, planned); general nightly TMDB sync (planned)
 - Events: publishes `ReleaseUpcoming`
 
 ## Public API
