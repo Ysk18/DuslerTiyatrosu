@@ -41,6 +41,10 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Recommendations (`src/service/recommendations.rs`): `for_you(actor)` → `Recommendations`
   (`source`: `personal` | `popular`, `reason`: `too_few_ratings` | `unavailable`, `films`).
   `also_liked(film)` → film ids (FR-10.2), the same list for every viewer, from memory.
+- Routes (`src/http.rs`): `GET /api/recommendations/for-you` (bearer) → `Recommendations`;
+  `GET /api/recommendations/films/{film_id}/also-liked` (login optional) → `AlsoLikedFilms`
+  (`{ "films": [...] }`); a malformed or non-positive id is `404`. Film ids only, never a
+  predicted rating or another user's data (SEC-REC-02). Tests: `services/api/tests/recommendations_http.rs`.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
   `decline(actor, requester)`, `withdraw_request(actor, target)`, `relations(actor, users)`
