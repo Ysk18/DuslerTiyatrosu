@@ -2,12 +2,14 @@
 //! (FR-07.5), and read in bulk for the release reminders of T-06 (FR-06.7).
 //! Each test gets a fresh database with every migration applied.
 
+mod common;
+
+use common::new_user;
 use std::collections::HashSet;
 
 use kernel::{AppError, EventBus, FilmId, UserId};
 use profile::ProfileService;
 use sqlx::PgPool;
-use uuid::Uuid;
 
 const DUNE: FilmId = FilmId(438_631);
 const ARRIVAL: FilmId = FilmId(329_865);
@@ -27,21 +29,20 @@ async fn setup(db: &PgPool) -> ProfileService {
     ProfileService::new(db.clone(), EventBus::default())
 }
 
-fn new_user() -> UserId {
-    UserId(Uuid::now_v7())
-}
-
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_new_user_has_an_empty_watchlist(db: PgPool) {
     let profile = setup(&db).await;
 
-    assert_eq!(profile.watchlist(new_user()).await.unwrap(), vec![]);
+    assert_eq!(
+        profile.watchlist(new_user(&db).await).await.unwrap(),
+        vec![]
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn added_films_are_listed_newest_first(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
 
     profile.add_to_watchlist(deniz, DUNE).await.unwrap();
     profile.add_to_watchlist(deniz, STALKER).await.unwrap();
@@ -56,7 +57,7 @@ async fn added_films_are_listed_newest_first(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn adding_a_film_again_keeps_it_once_in_its_place(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile.add_to_watchlist(deniz, DUNE).await.unwrap();
     profile.add_to_watchlist(deniz, ARRIVAL).await.unwrap();
 
@@ -68,7 +69,7 @@ async fn adding_a_film_again_keeps_it_once_in_its_place(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_removed_film_is_gone_and_removing_again_is_harmless(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile.add_to_watchlist(deniz, DUNE).await.unwrap();
     profile.add_to_watchlist(deniz, ARRIVAL).await.unwrap();
 
@@ -82,7 +83,9 @@ async fn a_removed_film_is_gone_and_removing_again_is_harmless(db: PgPool) {
 async fn a_film_outside_the_catalogue_is_not_found(db: PgPool) {
     let profile = setup(&db).await;
 
-    let result = profile.add_to_watchlist(new_user(), UNKNOWN_FILM).await;
+    let result = profile
+        .add_to_watchlist(new_user(&db).await, UNKNOWN_FILM)
+        .await;
 
     assert!(matches!(result, Err(AppError::NotFound)), "got {result:?}");
 }
@@ -90,18 +93,23 @@ async fn a_film_outside_the_catalogue_is_not_found(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn is_on_watchlist_tells_whether_a_film_was_added(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile.add_to_watchlist(deniz, DUNE).await.unwrap();
 
     assert!(profile.is_on_watchlist(deniz, DUNE).await.unwrap());
     assert!(!profile.is_on_watchlist(deniz, ARRIVAL).await.unwrap());
-    assert!(!profile.is_on_watchlist(new_user(), DUNE).await.unwrap());
+    assert!(
+        !profile
+            .is_on_watchlist(new_user(&db).await, DUNE)
+            .await
+            .unwrap()
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn each_user_has_their_own_watchlist(db: PgPool) {
     let profile = setup(&db).await;
-    let (deniz, ada) = (new_user(), new_user());
+    let (deniz, ada) = (new_user(&db).await, new_user(&db).await);
 
     profile.add_to_watchlist(deniz, DUNE).await.unwrap();
     profile.add_to_watchlist(ada, ARRIVAL).await.unwrap();
@@ -114,7 +122,11 @@ async fn each_user_has_their_own_watchlist(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn watchers_lists_who_waits_for_each_of_the_given_films(db: PgPool) {
     let profile = setup(&db).await;
-    let (deniz, ada, cem) = (new_user(), new_user(), new_user());
+    let (deniz, ada, cem) = (
+        new_user(&db).await,
+        new_user(&db).await,
+        new_user(&db).await,
+    );
     profile.add_to_watchlist(deniz, DUNE).await.unwrap();
     profile.add_to_watchlist(ada, DUNE).await.unwrap();
     profile.add_to_watchlist(ada, ARRIVAL).await.unwrap();
