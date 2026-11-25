@@ -43,7 +43,21 @@ impl AccountDeletionStep for AccountDeletion {
         "chat"
     }
 
+    /// Identity logs only this step's name when it fails, so the cause (a deadlock, a schema
+    /// problem) is logged here, without the user id.
     async fn before_delete(
+        &self,
+        conn: &mut PgConnection,
+        user: UserId,
+    ) -> Result<AfterCommit, AppError> {
+        self.leave_everything(conn, user)
+            .await
+            .inspect_err(|error| tracing::warn!(%error, "chat account deletion step failed"))
+    }
+}
+
+impl AccountDeletion {
+    async fn leave_everything(
         &self,
         conn: &mut PgConnection,
         user: UserId,
