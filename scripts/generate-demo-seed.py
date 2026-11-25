@@ -122,21 +122,46 @@ def users_sql():
     )
 
 
+def demo_popularity(rank):
+    """Demo values, not TMDB's: (popularity, vote average, vote count) of the film at `rank`.
+
+    Every film passes catalog's popular filter (at least 100 votes and an average of at least
+    6.0), so the popular list, and the recommendations fallback with it (FR-10.4, NFR-22), is
+    not empty before the TMDB import. The ranks interleave the clusters, so the top of the
+    popular list mixes all four tastes.
+    """
+    return 100.0 - 2 * rank, round(8.4 - 0.15 * (rank % 10), 2), 5000 - 100 * rank
+
+
 def films_sql():
     rows = []
-    for films in CLUSTERS.values():
-        for fid, title, original, released, genres in films:
+    clusters = list(CLUSTERS.values())
+    for c, films in enumerate(clusters):
+        for i, (fid, title, original, released, genres) in enumerate(films):
             genre_list = "{" + ",".join(str(g) for g in genres) + "}"
+            popularity, average, votes = demo_popularity(i * len(clusters) + c)
             rows.append(
-                f"    ({fid}, {sql_text(title)}, {sql_text(original)}, '{released}', '{genre_list}')"
+                f"    ({fid}, {sql_text(title)}, {sql_text(original)}, '{released}', '{genre_list}',"
+                f" {popularity}, {average}, {votes})"
             )
     return (
         HEADER
         + "-- Films the demo ratings refer to, before the TMDB import (WBS-5.1) runs. The importer\n"
-        + "-- upserts the same TMDB ids with full data (posters, Turkish titles, popularity).\n\n"
-        + "INSERT INTO catalog.films (id, title, original_title, release_date, genre_ids) VALUES\n"
+        + "-- upserts the same TMDB ids with full data (posters, Turkish titles, popularity).\n"
+        + "-- popularity, vote_average and vote_count are demo values, not TMDB's: they let the\n"
+        + "-- popular list work before the import, which replaces them. They are written only\n"
+        + "-- for films without TMDB data (no votes yet).\n\n"
+        + "INSERT INTO catalog.films\n"
+        + "    (id, title, original_title, release_date, genre_ids, popularity, vote_average, vote_count)\n"
+        + "VALUES\n"
         + ",\n".join(rows)
-        + "\nON CONFLICT (id) DO NOTHING;\n"
+        # A film already seeded without TMDB data (020) gets the demo values; an imported film
+        # (with votes) keeps TMDB's.
+        + "\nON CONFLICT (id) DO UPDATE SET\n"
+        + "    popularity = EXCLUDED.popularity,\n"
+        + "    vote_average = EXCLUDED.vote_average,\n"
+        + "    vote_count = EXCLUDED.vote_count\n"
+        + "WHERE catalog.films.vote_count = 0;\n"
     )
 
 
