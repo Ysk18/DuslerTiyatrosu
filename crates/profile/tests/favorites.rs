@@ -1,10 +1,12 @@
 //! Favorite films (FR-07.2): at most four films from the catalogue, in the order the user chose.
 //! Each test gets a fresh database with every migration applied.
 
-use kernel::{AppError, FilmId, UserId};
+mod common;
+
+use common::new_user;
+use kernel::{AppError, FilmId};
 use profile::ProfileService;
 use sqlx::PgPool;
-use uuid::Uuid;
 
 const DUNE: FilmId = FilmId(438_631);
 const ARRIVAL: FilmId = FilmId(329_865);
@@ -32,21 +34,20 @@ async fn setup(db: &PgPool) -> ProfileService {
     ProfileService::new(db.clone())
 }
 
-fn new_user() -> UserId {
-    UserId(Uuid::now_v7())
-}
-
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_new_user_has_no_favorites(db: PgPool) {
     let profile = setup(&db).await;
 
-    assert_eq!(profile.favorites(new_user()).await.unwrap(), vec![]);
+    assert_eq!(
+        profile.favorites(new_user(&db).await).await.unwrap(),
+        vec![]
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn four_favorites_are_kept_in_the_chosen_order(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
 
     profile
         .set_favorites(deniz, &[SOLARIS, STALKER, ARRIVAL, DUNE])
@@ -62,7 +63,7 @@ async fn four_favorites_are_kept_in_the_chosen_order(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_new_order_replaces_the_old_one(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile
         .set_favorites(deniz, &[SOLARIS, STALKER, ARRIVAL, DUNE])
         .await
@@ -82,7 +83,7 @@ async fn a_new_order_replaces_the_old_one(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_removed_favorite_disappears_and_the_others_keep_their_order(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile
         .set_favorites(deniz, &[SOLARIS, STALKER, ARRIVAL, DUNE])
         .await
@@ -102,7 +103,7 @@ async fn a_removed_favorite_disappears_and_the_others_keep_their_order(db: PgPoo
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn an_empty_list_removes_every_favorite(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile
         .set_favorites(deniz, &[SOLARIS, DUNE])
         .await
@@ -116,7 +117,7 @@ async fn an_empty_list_removes_every_favorite(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_fifth_favorite_is_refused_and_the_old_list_is_kept(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile
         .set_favorites(deniz, &[SOLARIS, STALKER, ARRIVAL, DUNE])
         .await
@@ -141,7 +142,7 @@ async fn the_same_film_twice_is_refused(db: PgPool) {
     let profile = setup(&db).await;
 
     let result = profile
-        .set_favorites(new_user(), &[SOLARIS, DUNE, SOLARIS])
+        .set_favorites(new_user(&db).await, &[SOLARIS, DUNE, SOLARIS])
         .await;
 
     assert!(
@@ -153,7 +154,7 @@ async fn the_same_film_twice_is_refused(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_film_outside_the_catalogue_is_not_found_and_the_old_list_is_kept(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile
         .set_favorites(deniz, &[SOLARIS, DUNE])
         .await
@@ -172,7 +173,7 @@ async fn a_film_outside_the_catalogue_is_not_found_and_the_old_list_is_kept(db: 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn each_user_has_their_own_favorites(db: PgPool) {
     let profile = setup(&db).await;
-    let (deniz, ada) = (new_user(), new_user());
+    let (deniz, ada) = (new_user(&db).await, new_user(&db).await);
 
     profile
         .set_favorites(deniz, &[SOLARIS, DUNE])
@@ -187,7 +188,7 @@ async fn each_user_has_their_own_favorites(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_limit_of_four_lives_in_the_code_not_in_the_table(db: PgPool) {
     setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     let insert = |position: i16| {
         sqlx::query(
             "INSERT INTO profile.favorites (user_id, position, film_id) VALUES ($1, $2, $3)",
@@ -211,5 +212,42 @@ async fn the_limit_of_four_lives_in_the_code_not_in_the_table(db: PgPool) {
     assert!(
         matches!(&zero, Err(sqlx::Error::Database(error)) if error.is_check_violation()),
         "positions start at 1, got {zero:?}"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn deleting_an_account_removes_its_favorites(db: PgPool) {
+    let profile = setup(&db).await;
+    let (deniz, ada) = (new_user(&db).await, new_user(&db).await);
+    profile
+        .set_favorites(deniz, &[DUNE, ARRIVAL])
+        .await
+        .unwrap();
+    profile.set_favorites(ada, &[STALKER]).await.unwrap();
+
+    // Account deletion removes the identity.users row; the key cascades (ADR 0020, FR-01.19).
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(deniz.0)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    assert_eq!(profile.favorites(deniz).await.unwrap(), vec![]);
+    assert_eq!(profile.favorites(ada).await.unwrap(), vec![STALKER]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_favorite_for_a_user_without_an_account_is_refused(db: PgPool) {
+    setup(&db).await;
+    let result = sqlx::query(
+        "INSERT INTO profile.favorites (user_id, position, film_id) VALUES ($1, 1, $2)",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(DUNE)
+    .execute(&db)
+    .await;
+    assert!(
+        matches!(&result, Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation()),
+        "got {result:?}"
     );
 }

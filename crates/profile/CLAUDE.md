@@ -16,7 +16,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile`. Tables: `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check). Planned: lists, list_items, diary_entries, ratings, reviews, watchlist, photos. Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Planned: lists, list_items, diary_entries, ratings, reviews, watchlist, photos. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes: `/api/profiles/*`, `/api/diary/*`, `/api/lists/*`, `/api/watchlist/*`
 - Jobs: none
 - Events: publishes `RatingLogged` (after commit)
@@ -50,7 +50,9 @@ available once identity's auth-core is on `develop`.
 - Handlers take `actor: kernel::Actor` (login required; add `security(("bearer" = []))` to the
   `#[utoipa::path]`) or `actor: Option<Actor>` (anonymous allowed). Never parse tokens.
 - Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
-- Tests: create users with `identity::testing::register_and_verify` (dev-dependency
+- Tests: every profile row needs a real account. `tests/common::new_user(&db)` inserts one
+  (switch to `identity::testing::user` once #78 is on `develop`); a test that must log in uses
+  `identity::testing::register_and_verify` (dev-dependency
   `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
 - Every read of another user's data: `policy.ensure_can_view(viewer, owner, Scope::…)`
   (`Profile`, `Diary`, `Reviews`, `Lists`, `Stats`); lists and feeds use `visible_owners`.
