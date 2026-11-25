@@ -1,6 +1,7 @@
 //! A film that users rated, put on their watchlist or logged cannot be deleted from the
 //! catalogue (issue #49): an accidental delete fails loudly instead of wiping user data.
-//! Catalog never deletes rows of `catalog.films`, so this blocks nothing in normal use.
+//! Catalog deletes only films without user data (the Coming Soon clean-up, T-06), so this blocks
+//! nothing in normal use.
 
 mod common;
 
