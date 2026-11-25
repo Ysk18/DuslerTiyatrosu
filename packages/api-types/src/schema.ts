@@ -300,6 +300,60 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/moderation/queue': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Open queue items, oldest first, 50 per page (FR-15.5). Moderators and Admins only; web only
+     *     (FR-15.10).
+     */
+    get: operations['queue'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/queue/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One queue item with its reports, reporters and flags. Moderators and Admins only. */
+    get: operations['queue_item'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/reports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reports a user or a content item (FR-02.8). Reporting the same target twice counts once. */
+    post: operations['report'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/users/me/username': {
     parameters: {
       query?: never;
@@ -384,6 +438,81 @@ export interface components {
       reason: components['schemas']['ReportReason'];
       target: components['schemas']['ContentRef'];
     };
+    QueueFlag: {
+      /** Format: date-time */
+      created_at: string;
+      reasons: components['schemas']['Reason'][];
+      /** @description The text that was flagged. */
+      text: string;
+    };
+    /** @description An open queue item: every report and flag on one target (FR-15.5). */
+    QueueItem: {
+      /**
+       * Format: uuid
+       * @description `null` after the author deleted the account; `author_name` stays.
+       */
+      author_id?: string | null;
+      author_name: string;
+      /** @description Distinct, in the order they first arrived. */
+      filter_reasons: components['schemas']['Reason'][];
+      /** Format: int64 */
+      flag_count: number;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      opened_at: string;
+      /** Format: int64 */
+      report_count: number;
+      /** @description Distinct, in the order they first arrived. */
+      report_reasons: components['schemas']['ReportReason'][];
+      target: components['schemas']['ContentRef'];
+      /** @description The newest copy of the content. */
+      text: string;
+      /**
+       * Format: date-time
+       * @description The newest report or flag.
+       */
+      updated_at: string;
+    };
+    /**
+     * @description A queue item with its reports and flags, oldest first. Reporters are shown only here, on a
+     *     staff route (FR-02.8).
+     */
+    QueueItemDetail: {
+      flags: components['schemas']['QueueFlag'][];
+      item: components['schemas']['QueueItem'];
+      reports: components['schemas']['QueueReport'][];
+    };
+    /** @description One page of open items, oldest first. */
+    QueuePage: {
+      items: components['schemas']['QueueItem'][];
+      /**
+       * Format: uuid
+       * @description Pass as `after` for the next page; `null` on the last page.
+       */
+      next?: string | null;
+    };
+    QueueReport: {
+      /** @description Plain text: show it without making links clickable. */
+      comment?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      reason: components['schemas']['ReportReason'];
+      /**
+       * Format: uuid
+       * @description `null` after the reporter deleted the account; `reporter_name` stays.
+       */
+      reporter_id?: string | null;
+      reporter_name: string;
+      /** @description The content as the reporter saw it. */
+      text: string;
+    };
+    /**
+     * @description Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,
+     *     `flagged_word`, `insecure_link`, `blocked_domain`.
+     * @enum {string}
+     */
+    Reason: 'blocked_word' | 'flagged_word' | 'insecure_link' | 'blocked_domain';
     RedeemHandoffRequest: {
       /** @description The code from the page's fragment (`#code=…`). */
       code: string;
@@ -1056,6 +1185,146 @@ export interface operations {
         content: {
           'application/json': components['schemas']['HealthResponse'];
         };
+      };
+    };
+  };
+  queue: {
+    parameters: {
+      query?: {
+        /** @description Only items of this kind. */
+        kind?: components['schemas']['ContentKind'];
+        /** @description The id of the last item of the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of open items */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QueuePage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: unknown `kind` or an `after` that is not an id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  queue_item: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Queue item id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The item */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QueueItemDetail'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  report: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewReport'];
+      };
+    };
+    responses: {
+      /** @description Reported */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: the target does not exist or is hidden from the reporter */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: own content, comment over 500 characters or with an unsafe link */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`: more than 20 reports in an hour, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

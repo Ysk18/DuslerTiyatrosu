@@ -65,6 +65,8 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `IdentityService::redeem_ws_ticket(&str) -> Result<Actor, AppError>` for the `/ws` handshake
   and `ensure_session_active(&Actor)`, which `/ws` calls right after `Hub::connect` (spec §8.4).
   `sweep_ws_tickets()` is called by the hourly job.
+- `IdentityService::usernames(&[UserId]) -> HashMap<UserId, String>`: current names for the
+  `*_name` snapshots of ADR 0020 and for showing names; ids without an account are missing.
 - `KeyedLimit`, `Quota`, `ClientIp`, `TrustedProxies`: the rate limiter for every crate (usage
   below). Identity's own rules: `RateLimiter` / `Rule`. JSON request bodies: `kernel::JsonBody` (ADR 0022).
 - `mail::{Mailer, Mail, SmtpMailer, MemoryMailer}`; `jobs::cleanup`; `Operator` (first Admin,
