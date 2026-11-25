@@ -48,13 +48,15 @@ pub(crate) async fn insert_refresh_token(
     Ok(())
 }
 
-/// What every token resolution needs, in one indexed query (spec §7.1): the user's current role,
-/// whether the session is alive (not revoked, not past its absolute end) and whether the user is
-/// suspended. `None` when the session does not exist for that user (or the user was deleted).
+/// What every token resolution and refresh needs, in one indexed query (spec §7.1, §7.2): the
+/// user's current role, whether the session is alive (not revoked, not past its absolute end),
+/// whether the e-mail is still verified and whether the user is suspended. `None` when the session
+/// does not exist for that user (or the user was deleted).
 #[derive(Debug, sqlx::FromRow)]
 pub(crate) struct SessionState {
     pub(crate) role: String,
     pub(crate) alive: bool,
+    pub(crate) verified: bool,
     pub(crate) suspended: bool,
 }
 
@@ -67,6 +69,7 @@ pub(crate) async fn session_state(
     sqlx::query_as(
         "SELECT u.role::text AS role,
                 (s.revoked_at IS NULL AND s.expires_at > $3) AS alive,
+                u.email_verified_at IS NOT NULL AS verified,
                 EXISTS (SELECT 1 FROM identity.suspensions p
                          WHERE p.user_id = u.id AND p.lifted_at IS NULL AND p.starts_at <= $3
                            AND (p.ends_at IS NULL OR p.ends_at > $3)) AS suspended
@@ -81,6 +84,17 @@ pub(crate) async fn session_state(
     .await
 }
 
+/// Locks one session row (`FOR UPDATE`) before its tokens, the order of the cascade when a
+/// session or user is deleted. `false` when the session is gone.
+pub(crate) async fn lock(conn: &mut PgConnection, session: Uuid) -> Result<bool, sqlx::Error> {
+    let row: Option<i32> =
+        sqlx::query_scalar("SELECT 1 FROM identity.sessions WHERE id = $1 FOR UPDATE")
+            .bind(session)
+            .fetch_optional(conn)
+            .await?;
+    Ok(row.is_some())
+}
+
 /// A refresh token with its session, locked for the rotation.
 #[derive(Debug, sqlx::FromRow)]
 pub(crate) struct RefreshRow {
@@ -89,7 +103,6 @@ pub(crate) struct RefreshRow {
     pub(crate) user_id: Uuid,
     pub(crate) token_expires_at: OffsetDateTime,
     pub(crate) used_at: Option<OffsetDateTime>,
-    pub(crate) session_revoked_at: Option<OffsetDateTime>,
     pub(crate) session_expires_at: OffsetDateTime,
 }
 
@@ -101,7 +114,7 @@ pub(crate) async fn find_refresh_for_update(
 ) -> Result<Option<RefreshRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT r.id, r.session_id, s.user_id, r.expires_at AS token_expires_at, r.used_at,
-                s.revoked_at AS session_revoked_at, s.expires_at AS session_expires_at
+                s.expires_at AS session_expires_at
            FROM identity.refresh_tokens r
            JOIN identity.sessions s ON s.id = r.session_id
           WHERE r.token_hash = $1
@@ -207,4 +220,35 @@ pub(crate) async fn live_sessions(
     .bind(user)
     .fetch_all(conn)
     .await
+}
+
+/// Clean-up: deletes sessions past their absolute end or revoked before `revoked_before` (their
+/// refresh tokens cascade). Returns the number deleted.
+pub(crate) async fn delete_ended(
+    conn: &mut PgConnection,
+    now: OffsetDateTime,
+    revoked_before: OffsetDateTime,
+) -> Result<u64, sqlx::Error> {
+    let deleted = sqlx::query(
+        "DELETE FROM identity.sessions
+          WHERE expires_at <= $1 OR (revoked_at IS NOT NULL AND revoked_at <= $2)",
+    )
+    .bind(now)
+    .bind(revoked_before)
+    .execute(conn)
+    .await?;
+    Ok(deleted.rows_affected())
+}
+
+/// Clean-up: deletes expired refresh tokens. Used but unexpired ones stay: they are what detects
+/// a replayed token (spec §7.2).
+pub(crate) async fn delete_expired_refresh_tokens(
+    conn: &mut PgConnection,
+    now: OffsetDateTime,
+) -> Result<u64, sqlx::Error> {
+    let deleted = sqlx::query("DELETE FROM identity.refresh_tokens WHERE expires_at <= $1")
+        .bind(now)
+        .execute(conn)
+        .await?;
+    Ok(deleted.rows_affected())
 }

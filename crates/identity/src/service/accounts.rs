@@ -113,10 +113,19 @@ impl IdentityService {
     /// Marks the e-mail verified. Unknown, used or expired link → `Validation`.
     pub async fn verify_email(&self, token: &str) -> Result<(), AppError> {
         let now = self.now();
+        let invalid = || AppError::Validation("invalid or expired link".to_owned());
+        let hash = hash_opaque(token);
         let mut tx = self.inner.db.begin().await?;
-        let user = email_tokens::consume(&mut tx, Kind::VerifyEmail, &hash_opaque(token), now)
+        // User row first, then the token: the lock order of account deletion (spec §22).
+        let user = email_tokens::find_valid(&mut tx, Kind::VerifyEmail, &hash, now)
             .await?
-            .ok_or_else(|| AppError::Validation("invalid or expired link".to_owned()))?;
+            .ok_or_else(invalid)?;
+        if !users::lock(&mut tx, user).await? {
+            return Err(invalid());
+        }
+        if email_tokens::consume(&mut tx, Kind::VerifyEmail, &hash, now).await? != Some(user) {
+            return Err(invalid());
+        }
         users::mark_verified(&mut tx, user, now).await?;
         tx.commit().await?;
         Ok(())
