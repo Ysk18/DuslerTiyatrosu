@@ -14,6 +14,8 @@ pub(crate) struct UserRow {
     pub(crate) role: String,
     pub(crate) email_verified_at: Option<OffsetDateTime>,
     pub(crate) created_at: OffsetDateTime,
+    /// ISO 3166-1 alpha-2, `TR` by default (FR-05.10).
+    pub(crate) country: String,
 }
 
 impl UserRow {
@@ -35,7 +37,7 @@ pub(crate) fn role_from_db(role: &str) -> Role {
 }
 
 const COLUMNS: &str = "id, email::text AS email, username::text AS username, password_hash, \
-                       role::text AS role, email_verified_at, created_at";
+                       role::text AS role, email_verified_at, created_at, country";
 
 pub(crate) async fn find_by_email(
     conn: &mut PgConnection,
@@ -228,6 +230,21 @@ pub(crate) async fn set_username(
     sqlx::query("UPDATE identity.users SET username = $2, updated_at = $3 WHERE id = $1")
         .bind(id)
         .bind(username)
+        .bind(now)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn set_country(
+    conn: &mut PgConnection,
+    id: Uuid,
+    country: &str,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE identity.users SET country = $2, updated_at = $3 WHERE id = $1")
+        .bind(id)
+        .bind(country)
         .bind(now)
         .execute(conn)
         .await?;

@@ -156,6 +156,7 @@ pub enum Rule {
     RefreshPerIp,
     PasswordChangePerUser,
     UsernameChangePerUser,
+    CountryChangePerUser,
     AccountDeletePerUser,
     WebHandoffPerUser,
     WebHandoffRedeemPerIp,
@@ -170,7 +171,7 @@ pub enum Rule {
 }
 
 impl Rule {
-    const ALL: [Rule; 15] = [
+    const ALL: [Rule; 16] = [
         Rule::LoginPerIp,
         Rule::LoginFailuresPerEmail,
         Rule::RegisterPerIp,
@@ -179,6 +180,7 @@ impl Rule {
         Rule::RefreshPerIp,
         Rule::PasswordChangePerUser,
         Rule::UsernameChangePerUser,
+        Rule::CountryChangePerUser,
         Rule::AccountDeletePerUser,
         Rule::WebHandoffPerUser,
         Rule::WebHandoffRedeemPerIp,
@@ -204,6 +206,7 @@ impl Rule {
                 Quota::new(5, Duration::from_secs(15 * 60)),
             ),
             Rule::UsernameChangePerUser => ("username_change_per_user", Quota::per_day(5)),
+            Rule::CountryChangePerUser => ("country_change_per_user", Quota::per_hour(30)),
             Rule::AccountDeletePerUser => (
                 "account_delete_per_user",
                 Quota::new(5, Duration::from_secs(15 * 60)),

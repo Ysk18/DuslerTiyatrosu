@@ -300,6 +300,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/users/me/country': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Changes the country of "Where to watch" (FR-05.10). Every account starts with `TR`. */
+    patch: operations['change_country'];
+    trace?: never;
+  };
   '/api/users/me/username': {
     parameters: {
       query?: never;
@@ -321,6 +338,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    ChangeCountryRequest: {
+      /**
+       * @description An ISO 3166-1 alpha-2 code; case and surrounding spaces do not matter.
+       * @example DE
+       */
+      country: string;
+    };
     ChangePasswordRequest: {
       current_password: string;
       new_password: string;
@@ -360,6 +384,12 @@ export interface components {
     };
     /** @description The logged-in user's own account (spec §9.1). */
     Me: {
+      /**
+       * @description The country of "Where to watch": an ISO 3166-1 alpha-2 code, `TR` for a new account
+       *     (FR-05.10). Clients pass it to `GET /api/films/{id}?country=`.
+       * @example TR
+       */
+      country: string;
       /** Format: date-time */
       created_at: string;
       email: string;
@@ -1056,6 +1086,51 @@ export interface operations {
         content: {
           'application/json': components['schemas']['HealthResponse'];
         };
+      };
+    };
+  };
+  change_country: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangeCountryRequest'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Me'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not an assigned ISO 3166-1 alpha-2 code */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

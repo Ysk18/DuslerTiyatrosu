@@ -29,6 +29,7 @@ pub(crate) mod users;
         users::me,
         users::change_password,
         users::change_username,
+        users::change_country,
         users::delete_account,
     ),
     components(schemas(
@@ -45,6 +46,7 @@ pub(crate) mod users;
         transport::TokenResponse,
         users::ChangePasswordRequest,
         users::ChangeUsernameRequest,
+        users::ChangeCountryRequest,
         users::DeleteAccountRequest,
         crate::Me,
         crate::UserRole,

@@ -23,5 +23,6 @@ export 'models/report_reason.dart';
 export 'system/models/health_response.dart';
 export 'system/models/health_status.dart';
 export 'system/system_client.dart';
+export 'users/models/change_country_request.dart';
 export 'users/models/change_username_request.dart';
 export 'users/users_client.dart';
