@@ -54,6 +54,21 @@ impl AppState {
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        // And screenings' nights and events (screenings design M2).
+        moderation.set_source(
+            ContentKind::MovieNight,
+            Arc::new(screenings::MovieNightSource::new(
+                db.clone(),
+                chat::RoomAccess::new(&chat),
+            )),
+        );
+        moderation.set_source(
+            ContentKind::FilmEvent,
+            Arc::new(screenings::FilmEventSource::new(
+                db.clone(),
+                chat::RoomAccess::new(&chat),
+            )),
+        );
         // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
         // adapter over `profile` replaces this empty source.
         let recommender = RecommenderService::new(

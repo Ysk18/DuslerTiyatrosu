@@ -31,7 +31,7 @@ impl Room {
         let ada = world.user("ada").await;
         let bob = world.user("bob").await;
         let eve = world.user("eve").await;
-        let staff = world.user("mod").await;
+        let staff = world.user("molly").await;
         identity::testing::set_role(&world.db, staff.id, Role::Moderator).await;
         let staff = Actor {
             role: Role::Moderator,
