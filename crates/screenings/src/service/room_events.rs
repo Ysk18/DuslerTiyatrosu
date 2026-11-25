@@ -2,7 +2,7 @@
 //! `services/api` forwards the events after chat's commit. Every handler is idempotent: a
 //! second delivery finds nothing left to change.
 
-use kernel::{AppError, DomainEvent, MovieNightId, RoomId, UserId};
+use kernel::{AppError, DomainEvent, FilmEventId, MovieNightId, RoomId, UserId};
 
 use super::ScreeningsService;
 use super::events::EventCancelReason;
@@ -56,10 +56,15 @@ impl ScreeningsService {
             if voting && left && !cancelled {
                 self.refresh(MovieNightId(id)).await;
             }
+            if left || cancelled {
+                self.night_updated(room, MovieNightId(id));
+            }
         }
         let mut conn = self.db.acquire().await?;
         for id in store::events::upcoming_of_room(&self.db, room.0, now).await? {
-            store::events::leave(&mut conn, id, user.0).await?;
+            if store::events::leave(&mut conn, id, user.0).await? {
+                self.event_updated(room, FilmEventId(id));
+            }
         }
         Ok(())
     }

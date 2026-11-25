@@ -2,7 +2,7 @@
 //! (V3–V6), cancelling a night nobody picked a film for (V5), going live and ending (FR-13.9).
 //! The voting and event reminders (J1 steps 1 and 5) come with the notifications.
 
-use kernel::{AppError, FilmId, MovieNightId};
+use kernel::{AppError, FilmId, MovieNightId, RoomId};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -34,7 +34,10 @@ impl ScreeningsService {
             // At most one step per state: voting → scheduled → live → ended.
             for _ in 0..4 {
                 match self.next_step(MovieNightId(id), now).await {
-                    Ok(Some(step)) => report.count(step),
+                    Ok(Some((step, room))) => {
+                        report.count(step);
+                        self.night_updated(room, MovieNightId(id));
+                    }
                     Ok(None) => break,
                     Err(error) => {
                         tracing::warn!(night = %id, %error, "movie night step failed");
@@ -52,7 +55,7 @@ impl ScreeningsService {
         &self,
         id: MovieNightId,
         now: OffsetDateTime,
-    ) -> Result<Option<Done>, AppError> {
+    ) -> Result<Option<(Done, RoomId)>, AppError> {
         let mut tx = self.db.begin().await?;
         let Some(row) = store::nights::lock(&mut tx, id.0).await? else {
             return Ok(None);
@@ -80,7 +83,7 @@ impl ScreeningsService {
                 .then_some(Done::Ended),
         };
         tx.commit().await?;
-        Ok(done)
+        Ok(done.map(|done| (done, RoomId(row.room_id))))
     }
 
     /// V3–V6 under the night's row lock: the most "yes" votes win, a tie goes to the group

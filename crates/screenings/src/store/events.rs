@@ -201,13 +201,16 @@ pub async fn join(conn: &mut PgConnection, event: Uuid, user: Uuid) -> sqlx::Res
 }
 
 /// Takes `user` off the going list, with their ticket mark.
-pub async fn leave(conn: &mut PgConnection, event: Uuid, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM screenings.event_participants WHERE event_id = $1 AND user_id = $2")
-        .bind(event)
-        .bind(user)
-        .execute(conn)
-        .await
-        .map(|_| ())
+/// False when `user` was not going.
+pub async fn leave(conn: &mut PgConnection, event: Uuid, user: Uuid) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "DELETE FROM screenings.event_participants WHERE event_id = $1 AND user_id = $2",
+    )
+    .bind(event)
+    .bind(user)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// Sets the ticket mark of `user`. False when `user` is not going.
