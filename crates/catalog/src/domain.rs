@@ -58,6 +58,15 @@ pub const POPULAR_MIN_AVERAGE: f32 = 6.0;
 /// Most popular films one call can ask for.
 pub const POPULAR_MAX_LIMIT: u32 = 100;
 
+/// "Coming Soon" (WBS-6.1, design `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md`
+/// §3): the most popular Turkish theatrical releases and the world's most popular films out
+/// within [`UPCOMING_WINDOW_DAYS`]. Chosen by the catalog owner to start small.
+pub const UPCOMING_TR_TOP: usize = 50;
+pub const UPCOMING_WORLD_TOP: usize = 50;
+pub const UPCOMING_WINDOW_DAYS: i64 = 30;
+/// The upcoming sync runs when its last successful run is at least this old (§8).
+pub const UPCOMING_SYNC_EVERY_HOURS: i32 = 24;
+
 /// The number of popular films to return: at least 1, at most [`POPULAR_MAX_LIMIT`].
 pub fn popular_limit(requested: u32) -> i64 {
     i64::from(requested.clamp(1, POPULAR_MAX_LIMIT))

@@ -11,6 +11,26 @@ use crate::AppState;
 pub fn spawn(state: &AppState) {
     forward_events(state);
     recompute_twins(state);
+    sync_upcoming(state);
+}
+
+/// "Coming Soon" (WBS-6.1): checked every hour, runs once a day, and only when the catalog has
+/// a TMDB client (`TMDB_ACCESS_TOKEN`). The first check is at startup.
+fn sync_upcoming(state: &AppState) {
+    let catalog = state.catalog.clone();
+    tokio::spawn(async move {
+        let mut ticks = interval(std::time::Duration::from_secs(60 * 60));
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            ticks.tick().await;
+            if let Err(error) = catalog
+                .sync_upcoming_if_due(catalog::today_in_istanbul())
+                .await
+            {
+                tracing::error!(%error, "upcoming sync failed; retrying within the hour");
+            }
+        }
+    });
 }
 
 /// Forwards domain events to the areas that react to them.

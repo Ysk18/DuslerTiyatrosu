@@ -45,6 +45,23 @@ impl CatalogService {
         self
     }
 
+    /// Runs the upcoming sync (WBS-6.1, [`jobs::upcoming_sync`]) when TMDB is configured and
+    /// no run succeeded in the last [`domain::UPCOMING_SYNC_EVERY_HOURS`] hours. Checked every
+    /// hour, so a run missed by a restart or a TMDB outage is retried within the hour. `today`
+    /// is the date in Istanbul ([`jobs::today_in_istanbul`]). `None`: nothing to do.
+    pub async fn sync_upcoming_if_due(
+        &self,
+        today: time::Date,
+    ) -> Result<Option<jobs::UpcomingReport>, jobs::ImportError> {
+        let Some(tmdb) = &self.tmdb else {
+            return Ok(None);
+        };
+        if store::upcoming_synced_within(&self.db, domain::UPCOMING_SYNC_EVERY_HOURS).await? {
+            return Ok(None);
+        }
+        jobs::upcoming_sync(&self.db, tmdb, today).await.map(Some)
+    }
+
     /// The most popular released films, most popular first: the list recommendations fall back
     /// to when they cannot be computed (FR-10.4, NFR-22, R-05). Only films with at least
     /// [`domain::POPULAR_MIN_VOTES`] votes and an average of [`domain::POPULAR_MIN_AVERAGE`]

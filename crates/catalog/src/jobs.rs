@@ -11,7 +11,7 @@ use sqlx::PgPool;
 use crate::{
     domain::{self, ProviderKind, ReleaseSlice},
     store::{self, CreditRow, DetailsRows, FilmProviderRow, FilmRow, PersonRow, ProviderRow},
-    tmdb::{DiscoverQuery, MovieDetails, TmdbClient, TmdbError},
+    tmdb::{DiscoverFilm, DiscoverQuery, MovieDetails, TmdbClient, TmdbError, UpcomingQuery},
 };
 
 /// Details requests in flight at once; the client's throttle still caps the request rate.
@@ -183,27 +183,172 @@ async fn import_list(
 
 async fn write_page(
     db: &PgPool,
-    films: Vec<crate::tmdb::DiscoverFilm>,
+    films: Vec<DiscoverFilm>,
     on_film: &mut (dyn FnMut(i64) + Send),
 ) -> Result<u64, ImportError> {
     let rows: Vec<FilmRow> = films
         .into_iter()
         .map(|film| {
             on_film(film.id);
-            FilmRow {
-                id: film.id,
-                title: film.title,
-                original_title: film.original_title,
-                release_date: film.release_date.as_deref().and_then(domain::date_part),
-                poster_path: film.poster_path,
-                genre_ids: film.genre_ids,
-                popularity: film.popularity,
-                vote_average: film.vote_average,
-                vote_count: film.vote_count,
-            }
+            film_row(film)
         })
         .collect();
     Ok(store::upsert_films(db, &rows).await?)
+}
+
+fn film_row(film: DiscoverFilm) -> FilmRow {
+    FilmRow {
+        id: film.id,
+        title: film.title,
+        original_title: film.original_title,
+        release_date: film.release_date.as_deref().and_then(domain::date_part),
+        poster_path: film.poster_path,
+        genre_ids: film.genre_ids,
+        popularity: film.popularity,
+        vote_average: film.vote_average,
+        vote_count: film.vote_count,
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UpcomingReport {
+    /// Films on tonight's "Coming Soon" list.
+    pub listed: u64,
+    /// Films the sync added to the film list tonight.
+    pub added: u64,
+    /// Tracked films refreshed from TMDB.
+    pub refreshed: u64,
+    /// Tracked films that could not be refreshed (logged, the run continues).
+    pub refresh_failed: u64,
+    /// People rows written by the refreshes.
+    pub people: u64,
+}
+
+/// Today's date in Istanbul (UTC+3 all year), the "today" of "Coming Soon" and the release
+/// reminders.
+pub fn today_in_istanbul() -> time::Date {
+    let istanbul = time::UtcOffset::from_hms(3, 0, 0).unwrap_or(time::UtcOffset::UTC);
+    time::OffsetDateTime::now_utc().to_offset(istanbul).date()
+}
+
+/// The upcoming sync (WBS-6.1, FR-06.1, FR-06.8; design
+/// `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md` §3–§4): builds
+/// tonight's "Coming Soon" list from TMDB, then refreshes every tracked film (row, details and
+/// Turkish date). Recorded in `catalog.import_runs` as `upcoming`. It fails only when a list
+/// cannot be read, and then the previous list stays.
+pub async fn upcoming_sync(
+    db: &PgPool,
+    tmdb: &TmdbClient,
+    today: time::Date,
+) -> Result<UpcomingReport, ImportError> {
+    let run = store::start_import_run(db, "upcoming").await?;
+    let mut report = UpcomingReport::default();
+    let result = run_upcoming_sync(db, tmdb, today, &mut report).await;
+
+    let error = result.as_ref().err().map(ToString::to_string);
+    store::finish_import_run(db, run, report.listed, report.people, error.as_deref()).await?;
+    match &result {
+        Ok(()) => tracing::info!(?report, "upcoming sync finished"),
+        Err(error) => tracing::error!(%error, ?report, "upcoming sync failed"),
+    }
+    result.map(|()| report)
+}
+
+async fn run_upcoming_sync(
+    db: &PgPool,
+    tmdb: &TmdbClient,
+    today: time::Date,
+    report: &mut UpcomingReport,
+) -> Result<(), ImportError> {
+    let last_day = today.saturating_add(time::Duration::days(domain::UPCOMING_WINDOW_DAYS));
+    let turkish = upcoming_list(tmdb, Some("TR"), today, last_day, domain::UPCOMING_TR_TOP).await?;
+    let world = upcoming_list(tmdb, None, today, last_day, domain::UPCOMING_WORLD_TOP).await?;
+
+    let mut seen = HashSet::new();
+    let listed: Vec<FilmRow> = turkish
+        .into_iter()
+        .chain(world)
+        .filter(|film| seen.insert(film.id))
+        .map(film_row)
+        .collect();
+    report.listed = listed.len() as u64;
+    report.added = store::save_upcoming_list(db, &listed, today).await?;
+
+    let tracked = store::tracked_upcoming_films(db).await?;
+    let mut results = stream::iter(tracked)
+        .map(|(id, added)| async move { (id, refresh_film(db, tmdb, id, added).await) })
+        .buffer_unordered(DETAILS_CONCURRENCY);
+    while let Some((id, result)) = results.next().await {
+        match result {
+            Ok(people) => {
+                report.refreshed += 1;
+                report.people += people;
+            }
+            Err(error) => {
+                report.refresh_failed += 1;
+                tracing::warn!(film_id = id, %error, "upcoming film not refreshed");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The first `top` films of one "Coming Soon" query, most popular first.
+async fn upcoming_list(
+    tmdb: &TmdbClient,
+    region: Option<&str>,
+    first_day: time::Date,
+    last_day: time::Date,
+    top: usize,
+) -> Result<Vec<DiscoverFilm>, ImportError> {
+    let query = UpcomingQuery {
+        region: region.map(str::to_owned),
+        from_date: first_day.to_string(),
+        to_date: last_day.to_string(),
+    };
+    let mut films = Vec::new();
+    let mut page = 1;
+    loop {
+        let answer = tmdb.discover_upcoming(&query, page).await?;
+        let empty = answer.results.is_empty();
+        films.extend(answer.results);
+        if films.len() >= top || empty || page >= answer.total_pages.min(domain::MAX_DISCOVER_PAGES)
+        {
+            break;
+        }
+        page += 1;
+    }
+    films.truncate(top);
+    Ok(films)
+}
+
+/// Refreshes one tracked film from `/movie/{id}`: its film-list row (so the clean-up sees its
+/// votes), its details and its Turkish date. Details of a film the sync added are permanent.
+async fn refresh_film(
+    db: &PgPool,
+    tmdb: &TmdbClient,
+    film_id: i64,
+    added_by_sync: bool,
+) -> Result<u64, ImportError> {
+    let mut movie = tmdb.movie(film_id).await?;
+    movie.id = film_id;
+    if let (Some(title), Some(original_title)) = (movie.title.clone(), movie.original_title.clone())
+    {
+        let row = FilmRow {
+            id: film_id,
+            title,
+            original_title,
+            release_date: movie.release_date.as_deref().and_then(domain::date_part),
+            poster_path: movie.poster_path.clone(),
+            genre_ids: movie.genres.iter().map(|genre| genre.id).collect(),
+            popularity: movie.popularity,
+            vote_average: movie.vote_average,
+            vote_count: movie.vote_count,
+        };
+        store::upsert_films(db, &[row]).await?;
+    }
+    let rows = details_rows(movie, added_by_sync);
+    Ok(store::save_details(db, &rows).await?)
 }
 
 /// Fetches one film's details from TMDB and stores them. Returns the people rows written.
