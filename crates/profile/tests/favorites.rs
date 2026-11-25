@@ -251,3 +251,30 @@ async fn a_favorite_for_a_user_without_an_account_is_refused(db: PgPool) {
         "got {result:?}"
     );
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn saving_twice_at_the_same_moment_keeps_one_whole_list(db: PgPool) {
+    let profile = setup(&db).await;
+    let deniz = new_user(&db).await;
+
+    // A double tap: the same user saves at the same moment. Each save replaces the whole list,
+    // so one of them wins and neither fails.
+    let saves = (0..8).map(|i| {
+        let profile = profile.clone();
+        let films = if i % 2 == 0 {
+            vec![DUNE, ARRIVAL]
+        } else {
+            vec![STALKER, SOLARIS, HER]
+        };
+        tokio::spawn(async move { profile.set_favorites(deniz, &films).await })
+    });
+    for save in saves.collect::<Vec<_>>() {
+        save.await.unwrap().unwrap();
+    }
+
+    let list = profile.favorites(deniz).await.unwrap();
+    assert!(
+        list == vec![DUNE, ARRIVAL] || list == vec![STALKER, SOLARIS, HER],
+        "{list:?}"
+    );
+}

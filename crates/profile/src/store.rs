@@ -11,6 +11,15 @@ pub async fn replace_favorites(
     films: &[FilmId],
 ) -> Result<(), sqlx::Error> {
     let mut tx = db.begin().await?;
+    // Two saves of the same user at once (a double tap) would both delete the old rows and then
+    // collide on (user_id, position). Saves of one user wait for each other; the lock ends with
+    // the transaction.
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('profile.favorites:' || $1::text, 0))",
+    )
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("DELETE FROM profile.favorites WHERE user_id = $1")
         .bind(user)
         .execute(&mut *tx)
