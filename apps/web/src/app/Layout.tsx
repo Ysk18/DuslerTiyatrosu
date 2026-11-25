@@ -16,6 +16,9 @@ export default function Layout() {
             Solaris
           </Link>
           {/* Feature owners add their top-level links here as their pages land. */}
+          <Link to="/twins" className="text-neutral-300 hover:text-neutral-100">
+            Film twins
+          </Link>
         </nav>
       </header>
       <main id="content" className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4">
