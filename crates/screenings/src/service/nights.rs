@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::films::{FilmCards, ScreeningFilm};
 use super::people::ScreeningUser;
-use super::{ScreeningsService, acts_as_creator, may_manage};
+use super::{ScreeningsService, acts_as_creator, may_manage, may_pick};
 use crate::domain::{self, CandidateState, NightState, Source};
 use crate::store::{self, nights::NewCandidate, nights::NewNightRow, nights::NightRow};
 
@@ -424,6 +424,64 @@ impl ScreeningsService {
 
     /// The participants passed to the recommender: already members, suspended users left out
     /// (C3, A2).
+    /// V5 (FR-13.7, #87): a night that closed without a "yes" vote gets its film from the
+    /// creator, or from a room moderator when the creator is no longer in the room. After the
+    /// start it is too late; the minute job cancels the night (`no_film`).
+    pub async fn pick_film(
+        &self,
+        actor: &Actor,
+        id: MovieNightId,
+        film: FilmId,
+    ) -> Result<(), AppError> {
+        self.count_write(actor)?;
+        let (row, membership) = self.visible_night(actor, id).await?;
+        let creator_is_member = match row.created_by {
+            Some(creator) => self
+                .chat
+                .members(RoomId(row.room_id))
+                .await?
+                .contains(&UserId(creator)),
+            None => false,
+        };
+        if !may_pick(actor, row.created_by, creator_is_member, &membership) {
+            return Err(AppError::Forbidden);
+        }
+
+        let mut tx = self.db.begin().await?;
+        let row = store::nights::lock(&mut tx, id.0)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        let state = parse_state(&row.state)?;
+        let due = domain::due_step(
+            state,
+            self.now(),
+            row.voting_deadline,
+            row.starts_at,
+            row.ends_at,
+        );
+        if due == Some(domain::Step::CancelWithoutFilm) {
+            return Err(AppError::Conflict(
+                "It is too late to pick a film: the Movie Night has started.".into(),
+            ));
+        }
+        let candidates: Vec<FilmId> = store::nights::candidates(&mut tx, &[id.0])
+            .await?
+            .into_iter()
+            .map(|c| FilmId(c.film_id))
+            .collect();
+        domain::check_pick(state, &candidates, film)?;
+        if !self
+            .store_winner(&mut tx, id.0, "awaiting_pick", film, row.starts_at)
+            .await?
+        {
+            return Err(AppError::Conflict(
+                "This Movie Night is not waiting for a pick.".into(),
+            ));
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub(super) async fn group(
         &self,
         conn: &mut sqlx::PgConnection,

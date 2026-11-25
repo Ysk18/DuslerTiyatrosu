@@ -34,6 +34,7 @@ use crate::{
         join_night,
         leave_night,
         add_candidate,
+        pick_film,
         vote,
         create_event,
         film_event,
@@ -82,6 +83,7 @@ pub fn router(service: ScreeningsService) -> Router {
             put(join_night).delete(leave_night),
         )
         .route("/movie-nights/{id}/candidates", post(add_candidate))
+        .route("/movie-nights/{id}/pick", post(pick_film))
         .route("/movie-nights/{id}/votes/{film}", put(vote))
         .route("/rooms/{room}/movie-nights", get(room_nights))
         .route("/film-events", post(create_event))
@@ -313,6 +315,35 @@ pub(crate) async fn add_candidate(
 ) -> Result<StatusCode, AppError> {
     let id = MovieNightId(id(path)?);
     service.add_candidate(&actor, id, body.film).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Picks the film of a night that closed without a "yes" vote (FR-13.7, V5): the creator, or a
+/// room moderator when the creator is no longer in the room, before the start.
+#[utoipa::path(
+    post,
+    path = "/api/movie-nights/{id}/pick",
+    tag = "screenings",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Movie Night id")),
+    request_body = CandidateInput,
+    responses(
+        (status = 204, description = "Picked; the night is scheduled"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: not the creator, or a room moderator while the creator is in the room"),
+        (status = 404, description = "`not_found`"),
+        (status = 409, description = "`conflict`: not waiting for a pick, or the start has passed"),
+        (status = 422, description = "`validation`: not one of the candidates"),
+    )
+)]
+pub(crate) async fn pick_film(
+    State(service): State<ScreeningsService>,
+    actor: Actor,
+    path: IdPath,
+    JsonBody(body): JsonBody<CandidateInput>,
+) -> Result<StatusCode, AppError> {
+    let id = MovieNightId(id(path)?);
+    service.pick_film(&actor, id, body.film).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

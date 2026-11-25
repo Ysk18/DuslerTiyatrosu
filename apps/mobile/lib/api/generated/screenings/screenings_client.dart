@@ -659,6 +659,52 @@ class ScreeningsClient {
     );
   }
 
+  /// Picks the film of a night that closed without a "yes" vote (FR-13.7, V5): the creator, or a
+  /// room moderator when the creator is no longer in the room, before the start.
+  Future<void> pickFilm({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Movie Night id
+    required String id,
+    required models.CandidateInput body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/movie-nights/" + Uri.encodeComponent(id) + "/pick",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
   /// Votes "yes" or "no" on a candidate (FR-13.5). The same vote again changes nothing.
   Future<void> vote({
     Map<String, Object?> extra = const {

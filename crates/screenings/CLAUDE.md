@@ -48,12 +48,13 @@ jobs, routes).
 - Film Events (`service/events.rs`): `create_event`, `film_event`, `room_events`,
   `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets`; DTOs
   `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
-- HTTP (`http.rs`): every route of design section 12 except `POST /api/movie-nights/{id}/pick`;
-  tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
+- HTTP (`http.rs`): every route of design section 12; tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
 - Minute job (`service/due.rs`): `run_due(now) -> DueReport`. A tie asks
   `GroupFilms::scores` (`TieScore`); a failing engine counts as no engine (V4).
-- Planned: the pick (V5), and `MovieNightSource` / `FilmEventSource` (moderation's
-  `ContentSource` for the two kinds).
+- The pick (V5, FR-13.7 as amended on #87): `pick_film`; the creator, or a room moderator once
+  the creator is no longer in the room.
+- Planned: `MovieNightSource` / `FilmEventSource` (moderation's `ContentSource` for the two
+  kinds), room event handlers, notices and live updates (`--service`).
 
 ## Rules for this area
 

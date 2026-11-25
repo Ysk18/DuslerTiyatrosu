@@ -312,7 +312,7 @@ All routes take `actor: Actor` (login required). Bodies use `kernel::JsonBody` (
 | `PUT`/`DELETE /api/movie-nights/{id}/participation` | join / leave (N3)               | 404, 409 voting closed          |
 | `POST /api/movie-nights/{id}/candidates`            | add a film (C2)                 | 404, 409 closed, 422 full/dup   |
 | `PUT /api/movie-nights/{id}/votes/{film}`           | vote (V1)                       | 404, 403 not a participant, 409 |
-| `POST /api/movie-nights/{id}/pick`                  | creator's pick (V5)             | 404, 403, 409                   |
+| `POST /api/movie-nights/{id}/pick`                  | the pick (V5)                   | 404, 403, 409, 422              |
 | `POST /api/film-events`                             | create (E1)                     | 404, 422                        |
 | `GET /api/film-events/{id}`                         | detail                          | 404                             |
 | `GET /api/rooms/{room}/film-events`                 | the room's events               | 404                             |
@@ -324,9 +324,11 @@ All routes take `actor: Actor` (login required). Bodies use `kernel::JsonBody` (
 
 Bodies: `NewMovieNight`, `NightTimeChange` (`voting_deadline` optional), `CandidateInput`
 (`{ film }`), `VoteInput` (`{ yes }`), `NewFilmEvent`, `FilmEventChange` (the whole edit form).
-Creating answers `201` with the night or event; join, leave, candidate, vote and ticket answer
-`204`. An id in the path that does not parse is `404` like an unknown one. `POST …/pick` comes
-with the `--jobs` part, together with closing the vote.
+Creating answers `201` with the night or event; join, leave, candidate, vote, pick and ticket
+answer `204`. An id in the path that does not parse is `404` like an unknown one. `POST …/pick`
+takes `CandidateInput`; `403` is a member who is neither the creator nor, once the creator has
+left the room, a room moderator; `409` is a night not waiting for a pick or a start that has
+passed; `422` is a film that is not a candidate.
 
 Every film in an answer (a candidate, the winner, an event's film) is a `ScreeningFilm`: id,
 title, original title, year, poster path and runtime, from `catalog`'s `summaries` in one lookup
