@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use catalog::CatalogService;
 use chat::{ChatService, Membership};
 use identity::config::{Clock, SystemClock};
 use identity::{IdentityService, KeyedLimit, Quota};
@@ -26,6 +27,8 @@ pub const WRITES_PER_MINUTE: u32 = 60;
 pub struct ScreeningsService {
     pub(crate) db: PgPool,
     pub(crate) identity: IdentityService,
+    /// Film cards (`summaries`); the film foreign keys keep every referenced film there.
+    pub(crate) catalog: CatalogService,
     pub(crate) chat: ChatService,
     pub(crate) moderation: ModerationService,
     pub(crate) films: Arc<dyn GroupFilms>,
@@ -38,6 +41,7 @@ impl ScreeningsService {
     pub fn new(
         db: PgPool,
         identity: IdentityService,
+        catalog: CatalogService,
         chat: ChatService,
         moderation: ModerationService,
         films: Arc<dyn GroupFilms>,
@@ -45,6 +49,7 @@ impl ScreeningsService {
         Self {
             db,
             identity,
+            catalog,
             chat,
             moderation,
             films,

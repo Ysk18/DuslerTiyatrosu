@@ -10,6 +10,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::films::{FilmCards, ScreeningFilm};
 use super::{ScreeningsService, acts_as_creator, may_manage};
 use crate::domain::{self, EventTexts};
 use crate::store::{self, events::EventFields, events::EventRow, events::NewEventRow};
@@ -92,8 +93,7 @@ pub struct FilmEvent {
     pub id: FilmEventId,
     #[schema(value_type = Uuid)]
     pub room: RoomId,
-    #[schema(value_type = i64)]
-    pub film: FilmId,
+    pub film: ScreeningFilm,
     /// `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
     #[schema(value_type = Option<Uuid>)]
     pub created_by: Option<UserId>,
@@ -354,6 +354,8 @@ impl ScreeningsService {
         for entry in store::events::going(&self.db, &ids).await? {
             going.entry(entry.event_id).or_default().push(entry);
         }
+        let cards =
+            FilmCards::of(&self.catalog, rows.iter().map(|row| FilmId(row.film_id))).await?;
         let mut views = Vec::with_capacity(rows.len());
         for row in rows {
             let entries = going.remove(&row.id).unwrap_or_default();
@@ -367,7 +369,7 @@ impl ScreeningsService {
             views.push(FilmEvent {
                 id: FilmEventId(row.id),
                 room: RoomId(row.room_id),
-                film: FilmId(row.film_id),
+                film: cards.get(FilmId(row.film_id))?,
                 created_by: row.created_by.map(UserId),
                 created_by_name: row.created_by_name,
                 starts_at: row.starts_at,

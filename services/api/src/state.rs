@@ -67,6 +67,7 @@ impl AppState {
             screenings: ScreeningsService::new(
                 db.clone(),
                 identity.clone(),
+                catalog.clone(),
                 chat.clone(),
                 moderation.clone(),
                 // The Movie Night candidates (screenings C3, FR-10.3).

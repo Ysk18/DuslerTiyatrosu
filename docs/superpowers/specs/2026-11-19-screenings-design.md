@@ -38,8 +38,8 @@ review the rules before any table exists.
 | `ensure_member`, `members`, `post_card`              | `chat` room contract                               | #57, approved |
 | `RoomMemberLeft`, `RoomClosed` events                | `chat` (asked on #57 and #60)                      | to be added   |
 | `broadcast(room, kind, data)` for live counts        | `chat` (room contract spec §8 question 2)          | to be added   |
-| `group_suggestions`, `group_scores`                  | `recommender` (spec 2026-11-16, §3.3)              | designed      |
-| `summaries(&[FilmId])`: title, poster, year, runtime | `catalog`                                          | #61           |
+| `group_suggestions`, `group_scores`                  | `recommender` (spec 2026-11-16, §3.3)              | #81, merged   |
+| `summaries(&[FilmId])`: title, poster, year, runtime | `catalog`                                          | #61, merged   |
 | short summary (overview) of a film                   | `catalog`: not in `FilmSummary` yet (FR-13.5 card) | to be asked   |
 | `blocked_with`, `is_suspended`, `Actor`              | `identity` auth-core                               | #69           |
 | `screen`, `check_link`, `ContentSource`              | `moderation`                                       | on `develop`  |
@@ -323,6 +323,11 @@ Bodies: `NewMovieNight`, `NightTimeChange` (`voting_deadline` optional), `Candid
 Creating answers `201` with the night or event; join, leave, candidate, vote and ticket answer
 `204`. An id in the path that does not parse is `404` like an unknown one. `POST …/pick` comes
 with the `--jobs` part, together with closing the vote.
+
+Every film in an answer (a candidate, the winner, an event's film) is a `ScreeningFilm`: id,
+title, original title, year, poster path and runtime, from `catalog`'s `summaries` in one lookup
+per answer. The overview is not in `FilmSummary`; the swipe card reads it from the film page
+(`GET /api/films/{id}`, #76) until catalog offers it in bulk.
 
 `403` is used only where the caller can already see the night or event (a member who is not
 the creator or a room moderator, or not a participant); everything hidden is `404`. Every write use case counts against one limit, 60 writes a minute per user (`identity::KeyedLimit`, ADR 0015/0021), as `SEC-SCR-01`; `jobs::hourly` forgets idle keys.

@@ -184,7 +184,7 @@ async fn a_member_plans_a_night_adds_a_film_votes_and_reads_it(db: PgPool) {
         .as_array()
         .unwrap()
         .iter()
-        .find(|c| c["film"] == MATRIX)
+        .find(|c| c["film"]["id"] == MATRIX)
         .unwrap();
     assert_eq!(matrix["source"], "added");
     assert_eq!(matrix["my_vote"], true);

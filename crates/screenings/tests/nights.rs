@@ -23,7 +23,7 @@ fn new_night(room: RoomId) -> NewMovieNight {
 }
 
 fn films(night: &MovieNight) -> Vec<FilmId> {
-    night.candidates.iter().map(|c| c.film).collect()
+    night.candidates.iter().map(|c| c.film.id).collect()
 }
 
 /// Ada's private room with Bob and Cem.
@@ -225,7 +225,7 @@ async fn suggestions_never_pass_five_or_fill_the_list_beyond_ten(db: PgPool) {
     }
     for candidate in &night.candidates {
         screenings
-            .vote(&r.bob, night.id, candidate.film, true)
+            .vote(&r.bob, night.id, candidate.film.id, true)
             .await
             .unwrap();
     }
@@ -420,7 +420,8 @@ async fn a_participant_adds_films_and_others_may_not(db: PgPool) {
         .unwrap();
     let seen = r.seen_by(&r.cem, night.id).await;
     let added = &seen.candidates[0];
-    assert_eq!(added.film, MATRIX);
+    assert_eq!(added.film.id, MATRIX);
+    assert_eq!(added.film.title, "The Matrix");
     assert_eq!(added.source, CandidateSource::Added);
     assert_eq!(added.added_by, Some(r.bob.id));
     assert_eq!(added.added_by_name.as_deref(), Some("bob"));
