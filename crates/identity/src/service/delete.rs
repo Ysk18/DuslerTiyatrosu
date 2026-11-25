@@ -77,8 +77,9 @@ impl IdentityService {
         let live = sessions::live_sessions(&mut tx, user.id).await?;
         // Other areas' steps see the user and write in this transaction (ADR 0023). Dropping
         // `tx` on an error rolls their writes back with ours.
-        let mut after_commit = Vec::with_capacity(self.inner.deletion_steps.len());
-        for step in &self.inner.deletion_steps {
+        let steps = self.deletion_steps();
+        let mut after_commit = Vec::with_capacity(steps.len());
+        for step in &steps {
             match step.before_delete(&mut tx, actor.id).await {
                 Ok(work) => after_commit.push(work),
                 Err(_) => {
