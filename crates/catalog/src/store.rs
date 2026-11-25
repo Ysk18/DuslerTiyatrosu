@@ -605,6 +605,28 @@ pub async fn upcoming_films(
     .await
 }
 
+/// Records a release reminder for every film released on `today` (its Turkish date, else its
+/// primary date) that has none yet, and returns those films (FR-06.7, FR-06.8). One statement,
+/// so two runs at once cannot both claim a film.
+pub async fn claim_release_reminders(db: &PgPool, today: time::Date) -> sqlx::Result<Vec<i64>> {
+    sqlx::query_scalar(
+        "INSERT INTO catalog.release_reminders (film_id, release_date)
+         SELECT r.film_id, r.release_date
+         FROM catalog.releases_tr r
+         WHERE r.release_date = $1
+         UNION ALL
+         SELECT f.id, f.release_date
+         FROM catalog.films f
+         WHERE f.release_date = $1
+           AND NOT EXISTS (SELECT 1 FROM catalog.releases_tr r WHERE r.film_id = f.id)
+         ON CONFLICT (film_id) DO NOTHING
+         RETURNING film_id",
+    )
+    .bind(today)
+    .fetch_all(db)
+    .await
+}
+
 /// `(film_id, added_by_sync)` of every film the upcoming sync refreshes.
 pub async fn tracked_upcoming_films(db: &PgPool) -> sqlx::Result<Vec<(i64, bool)>> {
     sqlx::query_as("SELECT film_id, added_by_sync FROM catalog.upcoming_films ORDER BY film_id")

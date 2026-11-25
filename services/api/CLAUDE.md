@@ -28,7 +28,9 @@ types and forward the call, with no rules of their own.
   area crate's `router()` under `/api`; `MIGRATOR` embeds `db/migrations`.
 - `src/jobs.rs`: background tasks, started once from `main.rs` (`jobs::spawn`): forwards
   `state.events` to the crates that handle them and runs the scheduled jobs (recommender twin
-  recompute every 15 minutes; catalog's upcoming sync, checked every hour, runs once a day).
+  recompute every 15 minutes; every hour, catalog's upcoming sync (runs once a day) and the
+  release reminders of the day). `state.rs` gives catalog the shared bus (`with_events`);
+  `tests/catalog_events.rs` checks it.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/bin/catalog_import.rs`: the one-off initial TMDB import, `yarn catalog:import` (needs
