@@ -199,7 +199,7 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
 - `cargo run -p api` runs the server (`default-run`); the contract printer is
   `--bin openapi`.
 - Raw strings containing `"#` need `r##"..."##`.
-- Crates that embed `db/migrations` (`identity`, `services/api`) have a `build.rs` with
+- Crates that embed `db/migrations` (`identity`, `catalog`, `services/api`) have a `build.rs` with
   `rerun-if-changed`; without it a new migration is not picked up until something else changes.
 - Bind `citext` comparisons as `$1::citext`; a plain `text` bind compares case-sensitively.
 - Postgres major version must match Supabase (17). Changing it needs a new volume name.
