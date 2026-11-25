@@ -2,10 +2,12 @@
 //! accidental delete fails loudly instead of wiping user data. Catalog never deletes rows of
 //! `catalog.films`, so this blocks nothing in normal use.
 
-use kernel::{FilmId, UserId};
+mod common;
+
+use common::new_user;
+use kernel::FilmId;
 use profile::ProfileService;
 use sqlx::PgPool;
-use uuid::Uuid;
 
 const DUNE: FilmId = FilmId(438_631);
 
@@ -32,7 +34,7 @@ async fn delete_film(db: &PgPool) -> Result<(), sqlx::Error> {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_favorite_film_cannot_be_deleted(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = UserId(Uuid::now_v7());
+    let deniz = new_user(&db).await;
     profile.set_favorites(deniz, &[DUNE]).await.unwrap();
 
     let result = delete_film(&db).await;
