@@ -4,20 +4,64 @@
 use axum::{
     Json, Router,
     extract::{Path, State},
-    routing::get,
+    routing::{delete, get, post},
 };
 use kernel::{Actor, AppError, FilmId};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::{FallbackReason, RecommendationSource, Recommendations, RecommenderService};
+use crate::{
+    FallbackReason, FilmCard, MatchEntry, MatchList, MatchRequests, RecommendationSource,
+    Recommendations, RecommenderService, Relation, RequestEntry, TwinCard, TwinDetail, TwinList,
+    TwinListStatus, UserCard,
+};
+
+mod matches;
+
+use matches::{
+    __path_approve_request, __path_decline_request, __path_match_list, __path_match_requests,
+    __path_send_request, __path_twin_detail, __path_twin_list, __path_withdraw_request,
+    approve_request, decline_request, match_list, match_requests, send_request, twin_detail,
+    twin_list, withdraw_request,
+};
+pub use matches::{MatchRequestResult, MatchRequestSent, NewMatchRequest};
 
 /// OpenAPI description of the recommender routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
 #[derive(utoipa::OpenApi)]
 #[openapi(
-    paths(for_you, also_liked),
-    components(schemas(Recommendations, RecommendationSource, FallbackReason, AlsoLikedFilms))
+    paths(
+        for_you,
+        also_liked,
+        twin_list,
+        twin_detail,
+        match_requests,
+        send_request,
+        withdraw_request,
+        approve_request,
+        decline_request,
+        match_list
+    ),
+    components(schemas(
+        Recommendations,
+        RecommendationSource,
+        FallbackReason,
+        AlsoLikedFilms,
+        TwinList,
+        TwinListStatus,
+        TwinCard,
+        TwinDetail,
+        UserCard,
+        FilmCard,
+        Relation,
+        MatchRequests,
+        RequestEntry,
+        MatchList,
+        MatchEntry,
+        NewMatchRequest,
+        MatchRequestSent,
+        MatchRequestResult
+    ))
 )]
 pub struct ApiDoc;
 
@@ -29,6 +73,13 @@ pub fn router(service: RecommenderService) -> Router {
             "/recommendations/films/{film_id}/also-liked",
             get(also_liked),
         )
+        .route("/matches", get(match_list))
+        .route("/matches/twins", get(twin_list))
+        .route("/matches/twins/{user_id}", get(twin_detail))
+        .route("/matches/requests", get(match_requests).post(send_request))
+        .route("/matches/requests/{user_id}", delete(withdraw_request))
+        .route("/matches/requests/{user_id}/approve", post(approve_request))
+        .route("/matches/requests/{user_id}/decline", post(decline_request))
         .with_state(service)
 }
 

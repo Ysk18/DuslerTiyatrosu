@@ -1,0 +1,417 @@
+//! Film twin and match routes over HTTP (T-09, spec 2026-11-25): names and ticks in the
+//! answers, hidden users are `404` and never listed, a request names an existing user, and new
+//! requests are limited. Every route answers `401` without a token (`protected_routes.rs`).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use api::AppState;
+use axum::{
+    Extension, Router,
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use http_body_util::BodyExt;
+use identity::{mail::MemoryMailer, testing};
+use kernel::{ActorResolverHandle, FilmId, UserId};
+use recommender::{Ratings, RecommenderService};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+/// Likes films 1–6 and dislikes 7–12 (`likes_first = true`), or the other way round; `nudge`
+/// keeps two users of the same taste from being identical.
+fn taste(likes_first: bool, nudge: f32) -> Ratings {
+    (1..=12)
+        .map(|film| {
+            let liked = (film <= 6) == likes_first;
+            let stars = if liked { 5.0 - nudge } else { 1.0 + nudge };
+            (FilmId(film), stars)
+        })
+        .collect()
+}
+
+struct TestApp {
+    /// The whole API, for logins.
+    api: Router,
+    /// The recommender routes over a service with the test ratings.
+    matches: Router,
+    state: AppState,
+    service: RecommenderService,
+    users: HashMap<&'static str, UserId>,
+    tokens: HashMap<&'static str, String>,
+}
+
+impl TestApp {
+    /// ada and deniz like the same films; cem has the opposite taste; eve is close to ada.
+    /// `rated` users get their ratings; everyone else has none.
+    async fn new(db: PgPool, rated: &[(&'static str, Ratings)], others: &[&'static str]) -> Self {
+        let mailer = Arc::new(MemoryMailer::default());
+        let state = AppState::new(db.clone(), testing::test_config(), mailer.clone());
+        let api = api::app(state.clone());
+
+        let mut users = HashMap::new();
+        let mut ratings = HashMap::new();
+        let names = rated
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(others.iter().copied());
+        for name in names {
+            let id = testing::register_and_verify(
+                &state.identity,
+                &mailer,
+                &format!("{name}@solaris.test"),
+                name,
+                PASSWORD,
+            )
+            .await;
+            users.insert(name, id);
+        }
+        for (name, given) in rated {
+            ratings.insert(users[name], given.clone());
+        }
+
+        let service = RecommenderService::new(db, state.events.clone(), Arc::new(ratings))
+            .with_people(state.identity.clone(), state.verification.clone())
+            .with_film_summaries(state.catalog.clone());
+        service.recompute_twins().await.unwrap();
+        let matches = Router::new()
+            .nest("/api", recommender::router(service.clone()))
+            .layer(Extension(ActorResolverHandle(Arc::new(
+                state.identity.clone(),
+            ))));
+
+        let mut app = Self {
+            api,
+            matches,
+            state,
+            service,
+            users,
+            tokens: HashMap::new(),
+        };
+        let all: Vec<&'static str> = app.users.keys().copied().collect();
+        for name in all {
+            let token = app.log_in(name).await;
+            app.tokens.insert(name, token);
+        }
+        app
+    }
+
+    async fn log_in(&self, name: &str) -> String {
+        let login = Request::post("/api/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"email": format!("{name}@solaris.test"), "password": PASSWORD}).to_string(),
+            ))
+            .unwrap();
+        let (status, body) = send(&self.api, login).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["access_token"].as_str().unwrap().to_owned()
+    }
+
+    fn id(&self, name: &str) -> String {
+        self.users[name].0.to_string()
+    }
+
+    async fn call(
+        &self,
+        method: &str,
+        uri: &str,
+        who: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder().method(method).uri(uri).header(
+            header::AUTHORIZATION,
+            format!("Bearer {}", self.tokens[who]),
+        );
+        let body = match body {
+            Some(json) => {
+                request = request.header(header::CONTENT_TYPE, "application/json");
+                Body::from(json.to_string())
+            }
+            None => Body::empty(),
+        };
+        send(&self.matches, request.body(body).unwrap()).await
+    }
+
+    async fn get(&self, uri: &str, who: &str) -> (StatusCode, Value) {
+        self.call("GET", uri, who, None).await
+    }
+
+    async fn ask(&self, who: &str, target: &str) -> (StatusCode, Value) {
+        let body = json!({ "user_id": target });
+        self.call("POST", "/api/matches/requests", who, Some(body))
+            .await
+    }
+
+    fn twin_names(list: &Value) -> Vec<String> {
+        list["twins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|twin| twin["user"]["username"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    (status, body)
+}
+
+fn club() -> Vec<(&'static str, Ratings)> {
+    vec![
+        ("ada", taste(true, 0.0)),
+        ("deniz", taste(true, 0.5)),
+        ("cem", taste(false, 0.0)),
+    ]
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_user_with_few_ratings_is_told_how_many_more_to_rate(db: PgPool) {
+    let mut rated = club();
+    rated.push((
+        "eve",
+        (1..=4).map(|film| (FilmId(film), 4.0)).collect::<Ratings>(),
+    ));
+    let app = TestApp::new(db, &rated, &[]).await;
+
+    let (status, body) = app.get("/api/matches/twins", "eve").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "too_few_ratings");
+    assert_eq!(body["ratings_needed"], 6);
+    assert_eq!(body["twins"], json!([]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_twin_list_shows_names_ticks_and_whole_percents(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+
+    let (status, body) = app.get("/api/matches/twins", "ada").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "ready");
+    // cem's opposite taste is no twin (choice 66).
+    assert_eq!(TestApp::twin_names(&body), ["deniz"]);
+    let twin = &body["twins"][0];
+    assert_eq!(twin["user"]["id"], app.id("deniz"));
+    assert_eq!(twin["user"]["verified"], false);
+    assert_eq!(twin["relation"], "none");
+    let percent = twin["match_percent"].as_u64().unwrap();
+    assert!((1..=100).contains(&percent), "{percent}");
+    // Films 1–6, both rated 4.5 or more: six shared favorites (no catalog rows, so no cards).
+    assert_eq!(twin["shared_favorites_count"], 6);
+    assert_eq!(twin["shared_favorites"], json!([]));
+    // No e-mail address or score of anyone else in the answer.
+    assert!(!body.to_string().contains("@solaris.test"));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_suspended_twin_is_not_listed_and_their_detail_is_not_found(db: PgPool) {
+    let mut rated = club();
+    rated.push(("eve", taste(true, 0.25)));
+    let app = TestApp::new(db.clone(), &rated, &[]).await;
+    let (_, before) = app.get("/api/matches/twins", "ada").await;
+    assert!(TestApp::twin_names(&before).contains(&"eve".to_owned()));
+
+    testing::suspend(&db, app.users["eve"]).await;
+
+    let (_, after) = app.get("/api/matches/twins", "ada").await;
+    assert_eq!(TestApp::twin_names(&after), ["deniz"]);
+    let (status, _) = app
+        .get(&format!("/api/matches/twins/{}", app.id("eve")), "ada")
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = app.ask("ada", &app.id("eve")).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "no request to a suspended user"
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_detail_is_only_for_users_on_the_list(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+
+    let (status, body) = app
+        .get(&format!("/api/matches/twins/{}", app.id("deniz")), "ada")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["user"]["username"], "deniz");
+    assert_eq!(body["films_hidden"], false);
+    assert_eq!(body["relation"], "none");
+
+    // cem exists but is not ada's twin: his ratings stay private.
+    for uri in [
+        format!("/api/matches/twins/{}", app.id("cem")),
+        format!("/api/matches/twins/{}", Uuid::now_v7()),
+        "/api/matches/twins/not-a-uuid".to_owned(),
+    ] {
+        let (status, body) = app.get(&uri, "ada").await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        assert_eq!(body["error"]["code"], "not_found", "{uri}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_request_to_an_unknown_user_is_not_found_and_not_stored(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+
+    let (status, body) = app.ask("ada", &Uuid::now_v7().to_string()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (_, requests) = app.get("/api/matches/requests", "ada").await;
+    assert_eq!(requests["sent"], json!([]));
+
+    let (status, body) = app.ask("ada", &app.id("ada")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_request_approved_makes_a_match_both_see(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+
+    let (status, body) = app.ask("ada", &app.id("deniz")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["outcome"], "requested");
+    let (status, _) = app.ask("ada", &app.id("deniz")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "already sent");
+
+    let (_, ada_side) = app.get("/api/matches/requests", "ada").await;
+    assert_eq!(ada_side["sent"][0]["user"]["username"], "deniz");
+    assert_eq!(ada_side["received"], json!([]));
+    let (_, list) = app.get("/api/matches/twins", "ada").await;
+    assert_eq!(list["twins"][0]["relation"], "request_sent");
+
+    let (_, deniz_side) = app.get("/api/matches/requests", "deniz").await;
+    assert_eq!(deniz_side["received"][0]["user"]["username"], "ada");
+    assert!(deniz_side["received"][0]["sent_at"].is_string());
+
+    let uri = format!("/api/matches/requests/{}/approve", app.id("ada"));
+    let (status, _) = app.call("POST", &uri, "deniz", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (_, ada_matches) = app.get("/api/matches", "ada").await;
+    assert_eq!(ada_matches["matches"][0]["user"]["username"], "deniz");
+    let (_, deniz_matches) = app.get("/api/matches", "deniz").await;
+    assert_eq!(deniz_matches["matches"][0]["user"]["username"], "ada");
+    let (_, list) = app.get("/api/matches/twins", "ada").await;
+    assert_eq!(list["twins"][0]["relation"], "matched");
+    let (_, requests) = app.get("/api/matches/requests", "deniz").await;
+    assert_eq!(requests["received"], json!([]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_declined_request_still_shows_as_sent(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    app.ask("cem", &app.id("ada")).await;
+
+    let uri = format!("/api/matches/requests/{}/decline", app.id("cem"));
+    let (status, _) = app.call("POST", &uri, "ada", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, ada_side) = app.get("/api/matches/requests", "ada").await;
+    assert_eq!(ada_side["received"], json!([]));
+    // cem is not told: the request still shows as sent.
+    let (_, cem_side) = app.get("/api/matches/requests", "cem").await;
+    assert_eq!(cem_side["sent"][0]["user"]["username"], "ada");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_withdrawn_request_is_gone(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    app.ask("ada", &app.id("deniz")).await;
+
+    let uri = format!("/api/matches/requests/{}", app.id("deniz"));
+    let (status, _) = app.call("DELETE", &uri, "ada", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = app.call("DELETE", &uri, "ada", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "nothing left to withdraw");
+    let (_, ada_side) = app.get("/api/matches/requests", "ada").await;
+    assert_eq!(ada_side["sent"], json!([]));
+    let (_, deniz_side) = app.get("/api/matches/requests", "deniz").await;
+    assert_eq!(deniz_side["received"], json!([]));
+}
+
+/// SEC-REC-03: withdrawing a request must look the same whether or not it was declined.
+/// Today a declined request keeps its row (so the 30-day wait still applies) and stays in
+/// "Sent" after a withdrawal, while a pending one disappears: the sender can tell it was
+/// declined. Needs a `withdrawn_at` column (a new migration) and a product decision.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+#[ignore = "SEC-REC-03, planned: a withdrawn declined request still shows as sent"]
+async fn withdrawing_a_declined_request_looks_like_withdrawing_a_pending_one(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    app.ask("cem", &app.id("ada")).await;
+    let uri = format!("/api/matches/requests/{}/decline", app.id("cem"));
+    app.call("POST", &uri, "ada", None).await;
+
+    let uri = format!("/api/matches/requests/{}", app.id("ada"));
+    let (status, _) = app.call("DELETE", &uri, "cem", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, cem_side) = app.get("/api/matches/requests", "cem").await;
+    assert_eq!(cem_side["sent"], json!([]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn answering_a_request_that_does_not_exist_is_not_found(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    for action in ["approve", "decline"] {
+        let uri = format!("/api/matches/requests/{}/{action}", app.id("deniz"));
+        let (status, body) = app.call("POST", &uri, "ada", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{action}: {body}");
+    }
+    let (_, matches) = app.get("/api/matches", "ada").await;
+    assert_eq!(matches["matches"], json!([]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn new_match_requests_are_limited_per_day(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    // Every attempt counts, also one that fails: 30 to ids without an account.
+    for _ in 0..30 {
+        let (status, _) = app.ask("ada", &Uuid::now_v7().to_string()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    let (status, body) = app.ask("ada", &app.id("deniz")).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(body["error"]["code"], "rate_limited");
+    // Another user's limit is their own.
+    let (status, _) = app.ask("deniz", &app.id("ada")).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// FR-09.6: neither user of a block appears in the other's twin list, requests or matches.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+#[ignore = "waits for identity's authz-policy: AccessPolicy::blocked_with is empty until then"]
+async fn blocked_users_are_hidden_from_each_other(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    let _ = (&app.state, &app.service);
+    unimplemented!("block deniz for ada through identity, then expect deniz missing everywhere");
+}
+
+/// FR-02.12: a user who turned off "Use my ratings for film twins" is in nobody else's list
+/// but still gets their own.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+#[ignore = "waits for identity's authz-policy: AccessPolicy::twin_opt_outs is empty until then"]
+async fn an_opted_out_user_is_in_nobody_elses_list(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    let _ = (&app.state, &app.service);
+    unimplemented!("turn the setting off for deniz, then expect deniz missing from ada's list");
+}
+
+/// UC-09.1 step 4: the detail's films follow the twin's diary privacy level.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+#[ignore = "waits for identity's authz-policy: every privacy level is public until then"]
+async fn a_private_diary_hides_the_detail_films(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    let _ = (&app.state, &app.service);
+    unimplemented!("set deniz's diary to private, then expect films_hidden and empty lists");
+}
