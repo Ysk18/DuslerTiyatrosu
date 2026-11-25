@@ -40,6 +40,7 @@ Each item: the question, the screen IDs it affects, what the design does now (th
 34. **Quick logging and photos.** A "+" quick-log action and long-press on posters (not in the spec), square crop and compression before upload (NFR-16). Affects: M-DIARY-01, M-PROFILE-03, W-PROFILE-02. Default: as designed. **Owner:** @cigdemahmet27.
 35. _(Resolved: States: a Movie Night stores `voting`, `awaiting_pick` (nobody said yes; the creator picks, [M-NIGHT-05.no-yes-creator-picks](mobile/night.dc.html#M-NIGHT-05.no-yes-creator-picks)), `scheduled`, `live`, `ended` and `cancelled`. A Film Event stores only whether it is cancelled; upcoming, today, started and past come from its date. "Time changed" is a flag on the card; "going" and "has ticket" are per user. (@itu-itis23-ciftcia22, #56))_
 36. _(Resolved: Moderation item: blur as designed. The context is limited to a few messages before and after a reported message, read through an optional `ContentSource` method that chat implements after #60. (@itu-itis23-ciftcia22, #56))_
+37. _(Resolved: Date pickers stop where the API stops: a Movie Night starts at most 180 days ahead, a Film Event at most 365 days (FR-13.1, FR-13.10, FR-14.1 through #74). The pickers on [M-NIGHT-02](mobile/night-events.dc.html#M-NIGHT-02), [W-NIGHT-03](web/night-events.dc.html#W-NIGHT-03), [M-EVENT-01](mobile/night-events.dc.html#M-EVENT-01) and [W-EVENT-01](web/night-events.dc.html#W-EVENT-01) offer no later date, so the apps never offer a time the server refuses. (@cigdemahmet27, @itu-itis23-ciftcia22, @eemreyazc, #70))_
 
 ## Changes for the next export
 
@@ -54,5 +55,6 @@ The answers above that change frames. Make them in the Claude Design project and
 - M-FILM-01, W-FILM-01: platform icons open the platform's home page (28).
 - Movie Night result and Film Event detail: remove "Add to calendar" and "Open in maps" (5).
 - M-NIGHT-08, W-NIGHT-01: the state list includes `awaiting_pick` (35).
+- M-NIGHT-02, W-NIGHT-03: the start date picker ends 180 days from today; M-EVENT-01, W-EVENT-01: 365 days (37).
 - M-SAFETY-03, W-SAFETY-01: the unblock confirmation says "match requests", not "invitations" (Requirements Specification, #67).
 - After #59 is agreed: "Mark as spoiler" in the room moderator menu, the read-only banner for non-participants of a live night, and (if accepted) the film clock and the "spoiler at {time}" placeholder.
