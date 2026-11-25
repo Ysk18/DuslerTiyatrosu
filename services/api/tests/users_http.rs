@@ -104,6 +104,7 @@ async fn country_route_answers_422_for_an_unknown_or_malformed_code(db: PgPool) 
 
     for body in [
         r#"{"country":"XX"}"#,
+        r#"{"country":"BR"}"#,
         r#"{"country":"DEU"}"#,
         r#"{"country":7}"#,
         "{}",
@@ -127,9 +128,10 @@ fn the_contract_lists_the_country_route_and_me_country() {
         route["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
         "#/components/schemas/Me"
     );
-    for status in ["401", "422", "429"] {
+    for status in ["401", "422"] {
         assert!(route["responses"][status].is_object(), "{status}");
     }
+    assert!(route["responses"]["429"].is_null(), "no rate limit");
     let me = &doc["components"]["schemas"]["Me"];
     assert!(
         me["required"]

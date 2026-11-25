@@ -230,7 +230,7 @@ async fn country_change_is_returned_and_kept_after_a_new_login(db: PgPool) {
 async fn invalid_country_is_validation_and_changes_nothing(db: PgPool) {
     let (svc, _, actor) = ada(&db).await;
     svc.change_country(&actor, "GB").await.unwrap();
-    for bad in ["XX", "UK", "gbr", "", "1A"] {
+    for bad in ["BR", "XX", "gbr", ""] {
         assert!(
             matches!(
                 svc.change_country(&actor, bad).await,
@@ -243,18 +243,11 @@ async fn invalid_country_is_validation_and_changes_nothing(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn country_changes_are_rate_limited_per_user(db: PgPool) {
-    let (svc, mailer, actor) = ada(&db).await;
-    for n in 0..30 {
+async fn the_country_can_be_changed_freely(db: PgPool) {
+    // No rate limit on the country (decided on #86).
+    let (svc, _, actor) = ada(&db).await;
+    for n in 0..40 {
         let code = if n % 2 == 0 { "DE" } else { "FR" };
         svc.change_country(&actor, code).await.unwrap();
     }
-    assert!(matches!(
-        svc.change_country(&actor, "IT").await,
-        Err(AppError::RateLimited { .. })
-    ));
-    // Another user has their own budget.
-    register_and_verify(&svc, &mailer, "baran@solaris.test", "baran", PASSWORD).await;
-    let baran = log_in(&svc, "baran@solaris.test", PASSWORD).await;
-    svc.change_country(&baran, "IT").await.unwrap();
 }
