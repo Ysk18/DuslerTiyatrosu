@@ -205,3 +205,5 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
   `rerun-if-changed`; without it a new migration is not picked up until something else changes.
 - Bind `citext` comparisons as `$1::citext`; a plain `text` bind compares case-sensitively.
 - Postgres major version must match Supabase (17). Changing it needs a new volume name.
+- The CI Rust job builds with `line-tables-only` debug info: with full debug info the test build
+  (10.8 GB) filled the runner's disk (dev log 2026-11-25). Keep it when changing that job.

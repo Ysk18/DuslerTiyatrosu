@@ -871,6 +871,167 @@
         ]
       }
     },
+    "/api/films": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "Films matching a search and filters, one page of 20 (FR-05.5, FR-05.6).",
+        "operationId": "search_films",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Title search, at most 100 characters",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "genre",
+            "in": "query",
+            "description": "Genre id; repeat or comma-separate to require several",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year_from",
+            "in": "query",
+            "description": "First release year",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "year_to",
+            "in": "query",
+            "description": "Last release year",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "director",
+            "in": "query",
+            "description": "Person id of a director",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "description": "Person id of an actor",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 50, default 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of films",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmCardsDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`"
+          }
+        }
+      }
+    },
+    "/api/films/{id}": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "The film page with \"Where to watch\" for one country (FR-05.3, FR-05.7, FR-05.11).",
+        "operationId": "film",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "TMDB film id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "country",
+            "in": "query",
+            "description": "ISO 3166-1 code, default TR",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The film page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmPageDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: invalid country"
+          }
+        }
+      }
+    },
+    "/api/genres": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "Every genre, by name (FR-05.6).",
+        "operationId": "genres",
+        "responses": {
+          "200": {
+            "description": "Genres",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GenreDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": ["system"],
@@ -1437,6 +1598,76 @@
         ]
       }
     },
+    "/api/people": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "People whose name matches, at most 20 (FR-05.5).",
+        "operationId": "search_people",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Name search, 1 to 100 characters",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching people",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonCardDto"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`"
+          }
+        }
+      }
+    },
+    "/api/people/{id}": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "The person page with the filmography (FR-05.4).",
+        "operationId": "person",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "TMDB person id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonPageDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        }
+      }
+    },
     "/api/recommendations/films/{film_id}/also-liked": {
       "get": {
         "tags": ["recommendations"],
@@ -1682,6 +1913,18 @@
   },
   "components": {
     "schemas": {
+      "ActedFilmDto": {
+        "type": "object",
+        "required": ["film"],
+        "properties": {
+          "character": {
+            "type": ["string", "null"]
+          },
+          "film": {
+            "$ref": "#/components/schemas/FilmCardDto"
+          }
+        }
+      },
       "AlsoLikedFilms": {
         "type": "object",
         "description": "\"People who liked this also liked\" (FR-10.2): film ids only, best first.",
@@ -1742,6 +1985,25 @@
         "description": "Where a candidate came from (C1): the group suggestions or a participant.",
         "enum": ["suggested", "added"]
       },
+      "CastMemberDto": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "character": {
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "profile_path": {
+            "type": ["string", "null"]
+          }
+        }
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "required": ["current_password", "new_password"],
@@ -1795,6 +2057,19 @@
           }
         }
       },
+      "DirectorDto": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "EventCancelReason": {
         "type": "string",
         "description": "Why a Film Event was cancelled.",
@@ -1804,6 +2079,83 @@
         "type": "string",
         "description": "Why popular films were returned instead of a personal list (D8).",
         "enum": ["too_few_ratings", "unavailable"]
+      },
+      "FilmCardDto": {
+        "type": "object",
+        "description": "A film in a list. Image paths are TMDB paths (`/abc.jpg`); clients build the CDN URL.",
+        "required": ["id", "title", "original_title", "genres"],
+        "properties": {
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "original_title": {
+            "type": "string"
+          },
+          "poster_path": {
+            "type": ["string", "null"]
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "FilmCardsDto": {
+        "type": "object",
+        "required": ["films", "page", "has_more"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCardDto"
+            }
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Another page follows."
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "FilmDetailsDto": {
+        "type": "object",
+        "required": ["overview", "cast", "platforms"],
+        "properties": {
+          "backdrop_path": {
+            "type": ["string", "null"]
+          },
+          "cast": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CastMemberDto"
+            },
+            "description": "Main cast in billing order, at most 15."
+          },
+          "overview": {
+            "type": "string"
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformDto"
+            },
+            "description": "Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide\n\"Where to watch\" (FR-05.11)."
+          }
+        }
       },
       "FilmEvent": {
         "type": "object",
@@ -1923,11 +2275,84 @@
           }
         }
       },
+      "FilmInfoDto": {
+        "type": "object",
+        "required": ["id", "title", "original_title", "genres", "directors"],
+        "properties": {
+          "directors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectorDto"
+            }
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "original_title": {
+            "type": "string"
+          },
+          "poster_path": {
+            "type": ["string", "null"]
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "runtime_minutes": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "FilmPageDto": {
+        "type": "object",
+        "description": "The film page. Show the TMDB attribution with it, and the JustWatch attribution under\n\"Where to watch\" (NFR-28).",
+        "required": ["film"],
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FilmDetailsDto",
+                "description": "`null`: the details cannot be loaded right now; show the film with a notice (NFR-21)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "film": {
+            "$ref": "#/components/schemas/FilmInfoDto"
+          }
+        }
+      },
       "ForgotPasswordRequest": {
         "type": "object",
         "required": ["email"],
         "properties": {
           "email": {
+            "type": "string"
+          }
+        }
+      },
+      "GenreDto": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
             "type": "string"
           }
         }
@@ -2242,6 +2667,85 @@
           "voting_deadline": {
             "type": ["string", "null"],
             "format": "date-time"
+          }
+        }
+      },
+      "PersonCardDto": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "known_for_department": {
+            "type": ["string", "null"],
+            "description": "TMDB's department, for example `Directing` or `Acting`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "profile_path": {
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "PersonPageDto": {
+        "type": "object",
+        "description": "The person page. The filmography lists only films whose details are stored.",
+        "required": ["id", "name", "biography", "directed", "acted"],
+        "properties": {
+          "acted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActedFilmDto"
+            },
+            "description": "Newest release first."
+          },
+          "biography": {
+            "type": "string",
+            "description": "Empty until fetched from TMDB, or when TMDB has none in Turkish."
+          },
+          "birthday": {
+            "type": ["string", "null"],
+            "description": "`YYYY-MM-DD`"
+          },
+          "deathday": {
+            "type": ["string", "null"]
+          },
+          "directed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCardDto"
+            },
+            "description": "Newest release first."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "profile_path": {
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "PlatformDto": {
+        "type": "object",
+        "required": ["key", "name", "search_url"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "`netflix`, `prime_video`, `disney_plus`, `apple_tv` or `hbo_max`: picks the icon."
+          },
+          "name": {
+            "type": "string"
+          },
+          "search_url": {
+            "type": "string",
+            "description": "The platform's website on a search for the film (FR-05.8); the mobile app opens the\nplatform's app on it where it can (FR-05.9)."
           }
         }
       },

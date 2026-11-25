@@ -35,7 +35,21 @@ async fn main() -> anyhow::Result<()> {
 
     let mailer = SmtpMailer::new(&config.smtp_url, &config.mail_from)
         .map_err(|error| anyhow::anyhow!("mail settings: {error}"))?;
-    let state = AppState::new(db, config.identity, Arc::new(mailer));
+    let mut state = AppState::new(db, config.identity, Arc::new(mailer));
+    // Film and person pages fetch missing details from TMDB when they are opened (FR-05.14).
+    // Without a token they show only what is stored, as when TMDB is down (NFR-21).
+    match api::config::tmdb_access_token() {
+        Ok(token) => {
+            let tmdb = catalog::TmdbClient::new(catalog::TmdbConfig::new(token))
+                .map_err(|error| anyhow::anyhow!("TMDB client: {error}"))?;
+            state.catalog = state
+                .catalog
+                .with_tmdb(tmdb, catalog::OnDemandFetch::default());
+        }
+        Err(_) => {
+            tracing::warn!("TMDB_ACCESS_TOKEN is not set: film pages show only stored details")
+        }
+    }
     api::jobs::spawn(&state);
     spawn_hourly_jobs(&state);
 
