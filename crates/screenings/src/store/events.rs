@@ -228,3 +228,19 @@ pub async fn set_ticket(
     .await?;
     Ok(done.rows_affected() == 1)
 }
+
+/// A3: the room's events that are not cancelled and start after `now`.
+pub async fn upcoming_of_room(
+    db: &PgPool,
+    room: Uuid,
+    now: OffsetDateTime,
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT id FROM screenings.film_events
+          WHERE room_id = $1 AND removed_at IS NULL AND cancelled_at IS NULL AND starts_at > $2",
+    )
+    .bind(room)
+    .bind(now)
+    .fetch_all(db)
+    .await
+}

@@ -53,6 +53,8 @@ jobs, routes).
   `GroupFilms::scores` (`TieScore`); a failing engine counts as no engine (V4).
 - The pick (V5, FR-13.7 as amended on #87): `pick_film`; the creator, or a room moderator once
   the creator is no longer in the room.
+- Room events (`service/room_events.rs`): `handle_event(&DomainEvent)` for `RoomMemberLeft`,
+  `RoomMemberRemoved` and `RoomClosed` (design A3, A4); `services/api/src/jobs.rs` forwards them.
 - Planned: `MovieNightSource` / `FilmEventSource` (moderation's `ContentSource` for the two
   kinds), room event handlers, notices and live updates (`--service`).
 
