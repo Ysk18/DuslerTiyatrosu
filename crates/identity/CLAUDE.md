@@ -75,6 +75,11 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
 - `RelationshipLookup` trait (already defined): implemented by `recommender`, late-bound into
   identity in `services/api/src/state.rs` (authz-policy).
+- `VerificationService` (T-03, `src/verification/`, design
+  `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`): `apply`, `my_status`,
+  and for admins `pending`, `application`, `approve`, `reject`, `revoke`; `is_verified(&[UserId])`
+  for the blue tick and public rooms (no actor: the tick is public). Built in `state.rs` as
+  `AppState::verification`; routes follow auth-core.
 
 ## Rate limits in other crates
 

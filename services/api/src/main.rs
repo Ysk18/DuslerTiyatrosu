@@ -36,6 +36,7 @@ async fn main() -> anyhow::Result<()> {
     let mailer = SmtpMailer::new(&config.smtp_url, &config.mail_from)
         .map_err(|error| anyhow::anyhow!("mail settings: {error}"))?;
     let state = AppState::new(db, config.identity, Arc::new(mailer));
+    api::jobs::spawn(&state);
     spawn_hourly_jobs(&state);
 
     // Connect info lets `identity::ClientIp` see the TCP peer (ADR 0015).
@@ -52,6 +53,7 @@ async fn main() -> anyhow::Result<()> {
 /// Background jobs of the areas (services/api/CLAUDE.md "New background job").
 fn spawn_hourly_jobs(state: &AppState) {
     let identity = state.identity.clone();
+    let verification = state.verification.clone();
     tokio::spawn(async move {
         let mut every_hour = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
         loop {
@@ -60,6 +62,7 @@ fn spawn_hourly_jobs(state: &AppState) {
                 Ok(report) => tracing::info!(?report, "identity clean-up"),
                 Err(error) => tracing::warn!(%error, "identity clean-up failed"),
             }
+            verification.retain_recent();
         }
     });
 }
