@@ -1,11 +1,13 @@
 //! Use cases of the chat area. Design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`
 //! (and the room contract design for `ensure_member`, `members` and `post_card`).
 
+mod deletion;
 mod members;
 mod messages;
 mod rooms;
 mod sources;
 
+pub use deletion::AccountDeletion;
 pub use sources::{MessageSource, RoomSource};
 
 use kernel::{AppError, EventBus, MessageId, RoomId, UserId};
