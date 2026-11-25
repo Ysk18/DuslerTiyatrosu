@@ -417,7 +417,7 @@ mod tests {
         let ratings = Live::new(four_users());
         let service = service(&db, &ratings);
         service.recompute_twins().await.unwrap();
-        assert!(ids(&twins(&service, 1).await).contains(&user(3)));
+        assert!(ids(&twins(&service, 4).await).contains(&user(3)));
 
         ratings.set(user(3), None);
         rating_logged(&service, 3).await.unwrap();
@@ -590,6 +590,10 @@ mod tests {
         running.await.unwrap().unwrap();
 
         assert!(service.engine_version().unwrap() > old);
-        assert_ne!(twins(&service, 1).await[0].user, user(2), "new model");
+        // User 2 now has the opposite taste, so they are no twin of user 1 in the new model.
+        assert!(
+            !ids(&twins(&service, 1).await).contains(&user(2)),
+            "new model"
+        );
     }
 }

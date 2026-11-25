@@ -4,6 +4,7 @@ pub mod baseline;
 pub mod evaluation;
 pub mod favorites;
 pub mod matrix;
+pub mod recommend;
 pub mod relation;
 pub mod rsvd;
 pub mod similarity;

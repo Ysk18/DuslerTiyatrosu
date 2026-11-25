@@ -860,6 +860,73 @@
         }
       }
     },
+    "/api/recommendations/films/{film_id}/also-liked": {
+      "get": {
+        "tags": ["recommendations"],
+        "summary": "Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same\nlist for every viewer; login is optional. Empty before the first model and for a film\nwithout enough raters.",
+        "operationId": "also_liked",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB movie id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The list; film details come from the catalog routes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlsoLikedFilms"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: not a film id"
+          }
+        }
+      }
+    },
+    "/api/recommendations/for-you": {
+      "get": {
+        "tags": ["recommendations"],
+        "summary": "The caller's \"For you\" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too\nfew ratings, or while the engine cannot answer, popular films the caller has not watched\n(FR-10.4); `reason` says why.",
+        "operationId": "for_you",
+        "responses": {
+          "200": {
+            "description": "The list; film details come from the catalog routes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recommendations"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/reports": {
       "post": {
         "tags": ["moderation"],
@@ -960,6 +1027,20 @@
           }
         }
       },
+      "AlsoLikedFilms": {
+        "type": "object",
+        "description": "\"People who liked this also liked\" (FR-10.2): film ids only, best first.",
+        "required": ["films"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
       "CastMemberDto": {
         "type": "object",
         "required": ["id", "name"],
@@ -1044,6 +1125,11 @@
             "type": "string"
           }
         }
+      },
+      "FallbackReason": {
+        "type": "string",
+        "description": "Why popular films were returned instead of a personal list (D8).",
+        "enum": ["too_few_ratings", "unavailable"]
       },
       "FilmCardDto": {
         "type": "object",
@@ -1535,6 +1621,39 @@
         "type": "string",
         "description": "Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,\n`flagged_word`, `insecure_link`, `blocked_domain`.",
         "enum": ["blocked_word", "flagged_word", "insecure_link", "blocked_domain"]
+      },
+      "RecommendationSource": {
+        "type": "string",
+        "description": "Which list a [`Recommendations`] answer is.",
+        "enum": ["personal", "popular"]
+      },
+      "Recommendations": {
+        "type": "object",
+        "description": "A list of recommended films, best first. Film details come from `catalog`.",
+        "required": ["source", "films"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FallbackReason",
+                "description": "Set only when `source` is `popular`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/RecommendationSource"
+          }
+        }
       },
       "RedeemHandoffRequest": {
         "type": "object",
