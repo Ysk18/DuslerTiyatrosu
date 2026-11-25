@@ -11,9 +11,12 @@ mod store;
 
 pub use domain::Ratings;
 pub use domain::relation::Relation;
-pub use http::{ApiDoc, router};
+pub use http::{AlsoLikedFilms, ApiDoc, router};
 pub use jobs::RECOMPUTE_EVERY;
-pub use service::{MatchRequestOutcome, RatingsSource, RecommenderService};
+pub use service::{
+    FallbackReason, GroupScore, MatchRequestOutcome, PopularFilms, RatingsSource,
+    RecommendationSource, Recommendations, RecommenderService,
+};
 
 /// The pure engine. Public only because this crate's `examples/` (the accuracy and scale
 /// measurements) and `tests/` are compiled as separate crates and need it; hidden from the docs.
@@ -21,6 +24,6 @@ pub use service::{MatchRequestOutcome, RatingsSource, RecommenderService};
 /// public (root `CLAUDE.md`).
 #[doc(hidden)]
 pub use domain::{
-    baseline, evaluation, favorites, matrix, rsvd, similarity, sparse, taste, thresholds,
-    twin_index,
+    baseline, evaluation, favorites, matrix, recommend, rsvd, similarity, sparse, taste,
+    thresholds, twin_index,
 };

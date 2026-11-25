@@ -8,10 +8,10 @@
 //! so their own list and their place in other users' lists change at once.
 //!
 //! The rules are those of `TasteModel::twins`: users under `MIN_RATINGS` are neither listed nor
-//! served, a user is never their own twin, ties are ordered by user id, and the score of a pair
-//! is the same from both sides. The `skip` argument is where the service leaves out blocked and
-//! suspended users (FR-09.6) when the list is read; it is called only for users that would enter
-//! the list.
+//! served, a user is never their own twin, a score under `MIN_TWIN_SCORE` is no twin, ties are
+//! ordered by user id, and the score of a pair is the same from both sides. The `skip` argument
+//! is where the service leaves out blocked and suspended users (FR-09.6) when the list is read;
+//! it is called only for users that would enter the list.
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
@@ -19,7 +19,7 @@ use std::collections::{BinaryHeap, HashMap};
 use kernel::UserId;
 
 use super::taste::{TasteModel, TasteVector, Twin};
-use super::thresholds::{CONFIDENCE_SHRINK, MIN_RATINGS, TWIN_LIST_LEN};
+use super::thresholds::{CONFIDENCE_SHRINK, MIN_RATINGS, MIN_TWIN_SCORE, TWIN_LIST_LEN};
 
 /// The listed users' unit taste vectors, searchable for twins.
 #[derive(Debug, Clone)]
@@ -179,6 +179,10 @@ impl TwinIndex {
             }
             let cosine = dot(query, row).clamp(-1.0, 1.0);
             let score = cosine * self.confidence(my_count, self.counts[slot]);
+            // Shown as 0 % or less: no shared taste is no twin (#56: match % is 1–100).
+            if score < MIN_TWIN_SCORE {
+                continue;
+            }
             let candidate = Twin { user, score };
             if best.len() == n
                 && better(&candidate, &best.peek().expect("n > 0").0) != Ordering::Less
@@ -309,6 +313,46 @@ mod tests {
         twins.iter().map(|t| t.user).collect()
     }
 
+    fn vector(n: u128, values: [f64; 2]) -> TasteVector {
+        TasteVector {
+            user: user(n),
+            rating_count: MIN_RATINGS,
+            values: values.to_vec(),
+        }
+    }
+
+    #[test]
+    fn no_shared_or_opposite_taste_is_not_a_twin() {
+        let mut index = TwinIndex::new(2).with_confidence_shrink(0.0);
+        for v in [
+            vector(1, [1.0, 0.0]),
+            vector(2, [1.0, 0.1]),   // same taste
+            vector(3, [-1.0, 0.0]),  // opposite taste: cosine −1
+            vector(4, [0.0, 1.0]),   // nothing in common: cosine 0
+            vector(5, [0.004, 1.0]), // shown as 0 %
+        ] {
+            index.upsert(&v);
+        }
+
+        assert_eq!(ids(&index.twins(user(1), |_| false)), vec![user(2)]);
+        assert_eq!(
+            ids(&index.twins_of(&vector(9, [1.0, 0.0]), |_| false)),
+            vec![user(1), user(2)]
+        );
+    }
+
+    #[test]
+    fn every_listed_score_shows_as_at_least_one_percent() {
+        let model = model();
+        let index = TwinIndex::from_model(&model);
+        for n in 1..=60 {
+            for twin in index.twins(user(n), |_| false) {
+                assert!(twin.score >= MIN_TWIN_SCORE, "user {n}: {}", twin.score);
+                assert!((twin.score * 100.0).round() >= 1.0);
+            }
+        }
+    }
+
     #[test]
     fn lists_equal_the_models_lists() {
         let model = model();
@@ -350,13 +394,14 @@ mod tests {
 
     #[test]
     fn skipped_users_are_left_out_and_the_list_is_filled_from_the_next_best() {
+        // 10 of the 18 others in user 1's taste group, so the next best fills the gap.
         let index = off(&model());
-        let full = index.twins(user(1), |_| false);
+        let full = index.top(user(1), 10, |_| false);
         let hidden = full[0].user;
-        let got = index.twins(user(1), |u| u == hidden);
+        let got = index.top(user(1), 10, |u| u == hidden);
         assert!(!ids(&got).contains(&hidden));
-        assert_eq!(got.len(), TWIN_LIST_LEN);
-        assert_eq!(ids(&got[..TWIN_LIST_LEN - 1]), ids(&full[1..]));
+        assert_eq!(got.len(), 10);
+        assert_eq!(ids(&got[..9]), ids(&full[1..]));
     }
 
     #[test]
@@ -408,7 +453,7 @@ mod tests {
         assert_eq!(got[0].user, user(4));
         assert_eq!(
             ids(&got[1..]),
-            ids(&index.twins(user(4), |_| false)[..TWIN_LIST_LEN - 1])
+            ids(&index.twins(user(4), |_| false)[..got.len() - 1])
         );
     }
 
