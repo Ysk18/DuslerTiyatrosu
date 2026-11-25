@@ -2,6 +2,7 @@
 //! writes only to a temporary database, dropped at the end.
 //!
 //!     cargo run --release -p recommender --example scale_check
+//!     cargo run --release -p recommender --example scale_check -- E    (only section E)
 //!
 //! Synthetic, repeatable data: users in 8 taste groups, 1000 films, 40 ratings per user.
 //!
@@ -14,6 +15,12 @@
 //!   list (also with 1000 users skipped, as blocks will be), and one upsert.
 //! - D: the real service and job at 100 000 users, in a temporary database: first fit, a rating
 //!   folded in at once, twin lists, a fold-in run, a refit run and a restart. Needs `DATABASE_URL`.
+//! - E: predicted ratings from the stored model (`FilmSpace::predictor`, T-10): every film of
+//!   the model predicted for one user, as the "For you" list needs it.
+//! - F: "also liked" lists (`recommend::also_liked`, T-10), counted at each refit: time and size.
+//! - G: the real service at 100 000 users and 10 000 films (NFR-14), in a temporary database:
+//!   "For you", a Movie Night group of 10 (suggestions and scores) and "also liked", with the
+//!   ratings reads. Needs `DATABASE_URL`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,8 +31,9 @@ use kernel::{Actor, AppError, DomainEvent, EventBus, Role, SessionId};
 use kernel::{FilmId, UserId};
 use nalgebra::DMatrix;
 use recommender::Ratings;
-use recommender::taste::{TasteModel, TasteVector, Twin};
-use recommender::thresholds::{MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
+use recommender::recommend;
+use recommender::taste::{FilmSpace, TasteModel, TasteVector, Twin};
+use recommender::thresholds::{ALSO_LIKED_LEN, MIN_RATINGS, SVD_K, TWIN_LIST_LEN};
 use recommender::twin_index::TwinIndex;
 use recommender::{RatingsSource, RecommenderService};
 use sqlx::Connection;
@@ -471,6 +479,54 @@ fn section_c() {
     println!();
 }
 
+fn section_e() {
+    println!("E. Every film predicted for one user from the stored model, 100 users each");
+    println!("     users |  films | factors | predict all mean | p95     | one prediction");
+    for (users, films) in [(10_000_u64, 1000_u64), (10_000, 10_000)] {
+        let all = synthetic_catalog(users, films, 17);
+        let saved = TasteModel::fit(&all).to_saved();
+        let space = FilmSpace::from_saved(&saved);
+        let ids: Vec<FilmId> = space.films().iter().map(|&(film, _)| film).collect();
+        let mut times = Vec::new();
+        for q in 0..100 {
+            let ratings = &all[&user((q * 97) % users)];
+            let started = Instant::now();
+            let predictor = space.predictor(ratings);
+            for &film in &ids {
+                std::hint::black_box(predictor.predict(film));
+            }
+            times.push(started.elapsed());
+        }
+        let (mean, p95) = mean_p95(&mut times);
+        println!(
+            "   {users:>7} | {:>6} | {:>4.1} MB | {mean:>13.1} ms | {p95:>4.1} ms | {:>5.2} µs",
+            ids.len(),
+            (saved.k() * ids.len() * 8) as f64 / 1e6,
+            mean * 1e3 / ids.len() as f64,
+        );
+    }
+    println!();
+}
+
+fn section_f() {
+    println!("F. \"Also liked\" lists of every film, counted as at a refit");
+    println!("      users |  films | count time | lists | entries | memory");
+    for (users, films) in [(10_000_u64, 1000_u64), (100_000, 1000), (100_000, 10_000)] {
+        let all = synthetic_catalog(users, films, 23);
+        let started = Instant::now();
+        let lists = recommend::also_liked(&all, ALSO_LIKED_LEN);
+        let took = started.elapsed();
+        let entries: usize = lists.values().map(Vec::len).sum();
+        println!(
+            "   {users:>8} | {films:>6} | {:>8.2} s | {:>5} | {entries:>7} | {:>4.2} MB",
+            secs(took),
+            lists.len(),
+            (entries * std::mem::size_of::<(FilmId, u32)>()) as f64 / 1e6,
+        );
+    }
+    println!();
+}
+
 /// Ratings the measurement changes while the service runs.
 struct LiveRatings(std::sync::Mutex<HashMap<UserId, Ratings>>);
 
@@ -497,39 +553,68 @@ fn mean_p95(times: &mut [Duration]) -> (f64, f64) {
     (mean * 1e3, p95 * 1e3)
 }
 
-async fn section_d() -> Result<(), Box<dyn std::error::Error>> {
-    let Ok(url) = std::env::var("DATABASE_URL") else {
-        println!("D. skipped: DATABASE_URL is not set");
+type Outcome = Result<(), Box<dyn std::error::Error>>;
+
+/// A migrated temporary database, dropped by [`TempDb::drop_now`].
+struct TempDb {
+    admin: sqlx::PgConnection,
+    name: String,
+    pool: sqlx::PgPool,
+}
+
+impl TempDb {
+    /// `None` without `DATABASE_URL`.
+    async fn create(section: &str) -> Result<Option<Self>, Box<dyn std::error::Error>> {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            println!("{section}. skipped: DATABASE_URL is not set");
+            return Ok(None);
+        };
+        let name = format!(
+            "scale_check_{}_{}",
+            section.to_lowercase(),
+            std::process::id()
+        );
+        let mut admin = sqlx::PgConnection::connect(&url).await?;
+        // `name` is built from constants and the process id only.
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&mut admin)
+            .await?;
+        let options = url.parse::<PgConnectOptions>()?.database(&name);
+        let pool = PgPoolOptions::new()
+            .max_connections(8)
+            .connect_with(options)
+            .await?;
+        let migrations =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../db/migrations");
+        sqlx::migrate::Migrator::new(migrations)
+            .await?
+            .run(&pool)
+            .await?;
+        Ok(Some(Self { admin, name, pool }))
+    }
+
+    async fn drop_now(mut self) -> Outcome {
+        self.pool.close().await;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP DATABASE {} WITH (FORCE)",
+            self.name
+        )))
+        .execute(&mut self.admin)
+        .await?;
+        Ok(())
+    }
+}
+
+async fn section_d() -> Outcome {
+    let Some(temp) = TempDb::create("D").await? else {
         return Ok(());
     };
-    let name = format!("scale_check_{}", std::process::id());
-    let mut admin = sqlx::PgConnection::connect(&url).await?;
-    // `name` is built from the process id only.
-    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
-        .execute(&mut admin)
-        .await?;
-    let options = url.parse::<PgConnectOptions>()?.database(&name);
-    let pool = PgPoolOptions::new()
-        .max_connections(8)
-        .connect_with(options)
-        .await?;
-    let result = section_d_in(&pool).await;
-    pool.close().await;
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DROP DATABASE {name} WITH (FORCE)"
-    )))
-    .execute(&mut admin)
-    .await?;
+    let result = section_d_in(&temp.pool).await;
+    temp.drop_now().await?;
     result
 }
 
-async fn section_d_in(db: &sqlx::PgPool) -> Result<(), Box<dyn std::error::Error>> {
-    let migrations = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../db/migrations");
-    sqlx::migrate::Migrator::new(migrations)
-        .await?
-        .run(db)
-        .await?;
-
+async fn section_d_in(db: &sqlx::PgPool) -> Outcome {
     let users = 100_000_u64;
     println!("D. The real service and job, {users} users, 1000 films (temporary database)");
     let source = Arc::new(LiveRatings(std::sync::Mutex::new(synthetic(users, 7))));
@@ -616,11 +701,122 @@ async fn section_d_in(db: &sqlx::PgPool) -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
+/// Popular films for the fallback: the first 100 film ids.
+struct FirstFilms;
+
+#[async_trait]
+impl recommender::PopularFilms for FirstFilms {
+    async fn popular(&self, limit: u32) -> Result<Vec<FilmId>, AppError> {
+        Ok((1..=i64::from(limit.min(100))).map(FilmId).collect())
+    }
+}
+
+async fn section_g() -> Outcome {
+    let Some(temp) = TempDb::create("G").await? else {
+        return Ok(());
+    };
+    let result = section_g_in(&temp.pool).await;
+    temp.drop_now().await?;
+    result
+}
+
+/// NFR-14: each answer under 1 s with its reads; target 300 ms for the computation.
+async fn section_g_in(db: &sqlx::PgPool) -> Outcome {
+    let (users, films) = (100_000_u64, 10_000_u64);
+    println!(
+        "G. Recommendations from the real service, {users} users, {films} films (temporary database)"
+    );
+    let source = Arc::new(LiveRatings(std::sync::Mutex::new(synthetic_catalog(
+        users, films, 29,
+    ))));
+    let service = RecommenderService::new(db.clone(), EventBus::default(), source)
+        .with_popular(Arc::new(FirstFilms));
+    let started = Instant::now();
+    service.recompute_twins().await?;
+    println!(
+        "   first run (fit, also-liked lists, save, index): {:.1} s",
+        secs(started.elapsed())
+    );
+
+    let actor = |n: u64| Actor {
+        id: user(n % users),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let rounds = 100_u64;
+    let mut for_you = Vec::new();
+    for q in 0..rounds {
+        let started = Instant::now();
+        let list = service.for_you(&actor(q * 7919)).await?;
+        for_you.push(started.elapsed());
+        assert_eq!(list.source, recommender::RecommendationSource::Personal);
+    }
+
+    let mut suggestions = Vec::new();
+    let mut scores = Vec::new();
+    for q in 0..rounds {
+        let group: Vec<UserId> = (0..10)
+            .map(|i| user((q * 1009 + i * 104_729) % users))
+            .collect();
+        let started = Instant::now();
+        let list = service.group_suggestions(&group, &[], 10).await?;
+        suggestions.push(started.elapsed());
+        assert_eq!(list.source, recommender::RecommendationSource::Personal);
+        let started = Instant::now();
+        std::hint::black_box(service.group_scores(&group, &list.films).await?);
+        scores.push(started.elapsed());
+    }
+
+    let mut also = Vec::new();
+    for q in 0..rounds {
+        let started = Instant::now();
+        std::hint::black_box(
+            service
+                .also_liked(FilmId((q * 97 % films) as i64 + 1))
+                .await?,
+        );
+        also.push(started.elapsed());
+    }
+
+    println!("   request                              | mean      | p95");
+    for (name, times) in [
+        ("\"For you\" (for_you)", &mut for_you),
+        ("group of 10, suggestions (10 films)", &mut suggestions),
+        ("group of 10, scores of 10 films", &mut scores),
+        ("\"also liked\" of one film", &mut also),
+    ] {
+        let (mean, p95) = mean_p95(times);
+        println!("   {name:<36} | {mean:>6.2} ms | {p95:>6.2} ms");
+    }
+    println!();
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    section_a();
-    section_b();
-    section_c();
-    section_d().await?;
+    // Sections named on the command line (`-- B E`), or all of them.
+    let chosen: Vec<String> = std::env::args().skip(1).map(|a| a.to_uppercase()).collect();
+    let run = |section: &str| chosen.is_empty() || chosen.iter().any(|c| c == section);
+    if run("A") {
+        section_a();
+    }
+    if run("B") {
+        section_b();
+    }
+    if run("C") {
+        section_c();
+    }
+    if run("E") {
+        section_e();
+    }
+    if run("F") {
+        section_f();
+    }
+    if run("D") {
+        section_d().await?;
+    }
+    if run("G") {
+        section_g().await?;
+    }
     Ok(())
 }
