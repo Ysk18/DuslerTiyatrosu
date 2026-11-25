@@ -1,6 +1,7 @@
-//! `/api/films`, `/api/people`, `/api/genres`: the public catalogue routes (WBS-5.2; design
-//! `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md`). Every route is anonymous:
-//! the answers do not depend on who asks.
+//! `/api/films`, `/api/people`, `/api/genres`, `/api/releases/upcoming`: the public catalogue
+//! routes (WBS-5.2, design `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md`;
+//! WBS-6.1, design `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md`).
+//! Every route is anonymous: the answers do not depend on who asks.
 
 use axum::{
     Json, Router,
@@ -13,14 +14,14 @@ use utoipa::ToSchema;
 
 use crate::{
     ActedFilm, CastMember, CatalogService, FilmCard, FilmCards, FilmPage, Genre, PersonCard,
-    PersonPage, PlatformLink, domain,
+    PersonPage, PlatformLink, UpcomingFilm, UpcomingFilms, domain, jobs,
 };
 
 /// OpenAPI description of the catalog routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
 #[derive(utoipa::OpenApi)]
 #[openapi(
-    paths(search_films, search_people, film, person, genres),
+    paths(search_films, search_people, film, person, genres, upcoming),
     components(schemas(
         FilmCardDto,
         FilmCardsDto,
@@ -34,6 +35,8 @@ use crate::{
         PlatformDto,
         PersonPageDto,
         ActedFilmDto,
+        UpcomingFilmDto,
+        UpcomingFilmsDto,
     ))
 )]
 pub struct ApiDoc;
@@ -46,6 +49,7 @@ pub fn router(service: CatalogService) -> Router {
         .route("/people", get(search_people))
         .route("/people/{id}", get(person))
         .route("/genres", get(genres))
+        .route("/releases/upcoming", get(upcoming))
         .with_state(service)
 }
 
@@ -157,6 +161,29 @@ pub(crate) async fn genres(
 ) -> Result<Json<Vec<GenreDto>>, AppError> {
     let genres = service.genres().await?;
     Ok(Json(genres.into_iter().map(Into::into).collect()))
+}
+
+/// "Coming Soon": upcoming films from today (Istanbul) on, nearest first, 20 per page
+/// (FR-06.2–FR-06.5).
+#[utoipa::path(
+    get,
+    path = "/api/releases/upcoming",
+    tag = "catalog",
+    params(
+        ("genre" = Option<i32>, Query, description = "Only films of this genre id"),
+        ("page" = Option<u32>, Query, description = "1 to 50, default 1"),
+    ),
+    responses(
+        (status = 200, description = "One page of upcoming films", body = UpcomingFilmsDto),
+        (status = 422, description = "`validation`"),
+    )
+)]
+pub(crate) async fn upcoming(
+    State(service): State<CatalogService>,
+    Query(query): Query<Vec<(String, String)>>,
+) -> Result<Json<UpcomingFilmsDto>, AppError> {
+    let films = service.upcoming(&query, jobs::today_in_istanbul()).await?;
+    Ok(Json(films.into()))
 }
 
 /// The last value of `key`, if any.
@@ -396,6 +423,54 @@ impl From<ActedFilm> for ActedFilmDto {
         Self {
             film: acted.film.into(),
             character: acted.character,
+        }
+    }
+}
+
+/// A film on "Coming Soon". Show `release_date` with a "not the Turkish date" note when
+/// `turkish_date` is `false` (FR-06.3).
+#[derive(Serialize, ToSchema)]
+pub struct UpcomingFilmDto {
+    id: i64,
+    title: String,
+    original_title: String,
+    poster_path: Option<String>,
+    genres: Vec<String>,
+    /// `YYYY-MM-DD`: the Turkish release date when known, else the primary release date.
+    #[schema(format = Date)]
+    release_date: String,
+    /// `release_date` is the Turkish release date.
+    turkish_date: bool,
+}
+
+impl From<UpcomingFilm> for UpcomingFilmDto {
+    fn from(film: UpcomingFilm) -> Self {
+        Self {
+            id: film.id.0,
+            title: film.title,
+            original_title: film.original_title,
+            poster_path: film.poster_path,
+            genres: film.genres,
+            release_date: film.release_date.to_string(),
+            turkish_date: film.turkish_date,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct UpcomingFilmsDto {
+    films: Vec<UpcomingFilmDto>,
+    page: u32,
+    /// Another page follows.
+    has_more: bool,
+}
+
+impl From<UpcomingFilms> for UpcomingFilmsDto {
+    fn from(films: UpcomingFilms) -> Self {
+        Self {
+            films: films.films.into_iter().map(Into::into).collect(),
+            page: films.page,
+            has_more: films.has_more,
         }
     }
 }

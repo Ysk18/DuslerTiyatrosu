@@ -11,7 +11,7 @@ use crate::{
     TmdbClient,
     domain::{
         self, ActedFilm, CastMember, Director, FilmCard, FilmCards, FilmDetails, FilmPage,
-        FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage,
+        FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage, UpcomingFilm, UpcomingFilms,
     },
     jobs, store,
 };
@@ -43,6 +43,49 @@ impl CatalogService {
         self.tmdb = Some(tmdb);
         self.on_demand = on_demand;
         self
+    }
+
+    /// "Coming Soon" (FR-06.2–FR-06.5, design §7): tonight's list from `today` on, nearest
+    /// first, 20 per page, optionally of one genre. `today` is the date in Istanbul
+    /// ([`jobs::today_in_istanbul`]): a film is listed on its release day and gone the next.
+    pub async fn upcoming(
+        &self,
+        query: &[(String, String)],
+        today: time::Date,
+    ) -> Result<UpcomingFilms, AppError> {
+        let request = domain::upcoming_request(query)?;
+        // One more than a page tells whether another page follows.
+        let mut rows = store::upcoming_films(
+            &self.db,
+            today,
+            request.genre,
+            domain::FILMS_PER_PAGE + 1,
+            request.offset(),
+        )
+        .await?;
+        let has_more =
+            rows.len() as i64 > domain::FILMS_PER_PAGE && request.page < domain::MAX_FILM_PAGE;
+        rows.truncate(domain::FILMS_PER_PAGE as usize);
+        Ok(UpcomingFilms {
+            films: rows
+                .into_iter()
+                .map(
+                    |(id, title, original_title, poster_path, genres, release_date, turkish)| {
+                        UpcomingFilm {
+                            id: FilmId(id),
+                            title,
+                            original_title,
+                            poster_path,
+                            genres,
+                            release_date,
+                            turkish_date: turkish,
+                        }
+                    },
+                )
+                .collect(),
+            page: request.page,
+            has_more,
+        })
     }
 
     /// Runs the upcoming sync (WBS-6.1, [`jobs::upcoming_sync`]) when TMDB is configured and

@@ -48,6 +48,10 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   Video, Disney+, Apple TV and HBO Max, one icon each with a search link, no stream / rent /
   buy groups (`domain::Platform`). The country comes from the client (`?country=`, default
   `TR`); identity stores each user's country (#75).
+- "Coming Soon" (WBS-6.1): `upcoming(query pairs, today)` behind the public route
+  `GET /api/releases/upcoming?genre=&page=`: tonight's list from today (Istanbul,
+  `today_in_istanbul()`) on, by the Turkish date when known (`turkish_date`), else the primary
+  date, nearest first, 20 per page. Reads only the database (NFR-21).
 - `CatalogService::with_tmdb(client, OnDemandFetch)` turns on the on-demand fetches;
   `services/api/src/main.rs` does it when `TMDB_ACCESS_TOKEN` is set.
 
