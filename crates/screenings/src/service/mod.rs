@@ -12,6 +12,7 @@ use moderation::ModerationService;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
+pub mod due;
 pub mod events;
 pub mod films;
 pub mod nights;

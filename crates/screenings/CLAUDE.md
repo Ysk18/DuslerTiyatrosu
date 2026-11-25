@@ -25,8 +25,10 @@ jobs, routes).
   is added.
 - Routes: `/api/movie-nights/*`, `/api/film-events/*`, `/api/rooms/{room}/movie-nights`,
   `/api/rooms/{room}/film-events`
-- Jobs: `jobs::hourly` (forget idle write-limit keys, SEC-SCR-01; run by `services/api`);
-  planned: `run_due(now)` every minute (voting reminder, closing, live, end, event reminder)
+- Jobs (run by `services/api`): `jobs::hourly` (forget idle write-limit keys, SEC-SCR-01);
+  `jobs::every_minute` (`run_due(now)`: closing the vote and the winner, cancelling an unpicked
+  night, live, end; design J1 steps 2–4). Planned with the notifications: the voting and event
+  reminders (J1 steps 1 and 5).
 - Events: publishes `ScreeningNotice` with its recipients (spec J2); listens to
   `RoomMemberLeft`, `RoomMemberRemoved`, `RoomClosed`
 
@@ -48,8 +50,10 @@ jobs, routes).
   `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
 - HTTP (`http.rs`): every route of design section 12 except `POST /api/movie-nights/{id}/pick`;
   tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
-- Planned: closing the vote and the pick (V3–V6), `run_due`, and `MovieNightSource` / `FilmEventSource`
-  (moderation's `ContentSource` for the two kinds).
+- Minute job (`service/due.rs`): `run_due(now) -> DueReport`. A tie asks
+  `GroupFilms::scores` (`TieScore`); a failing engine counts as no engine (V4).
+- Planned: the pick (V5), and `MovieNightSource` / `FilmEventSource` (moderation's
+  `ContentSource` for the two kinds).
 
 ## Rules for this area
 
