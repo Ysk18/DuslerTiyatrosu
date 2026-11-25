@@ -36,5 +36,6 @@ utoipa.workspace = true
 tracing-test = { workspace = true, features = ["no-env-filter"] }
 identity = { workspace = true, features = ["test-util"] }
 http-body-util.workspace = true
+time.workspace = true
 tower.workspace = true
 uuid.workspace = true
