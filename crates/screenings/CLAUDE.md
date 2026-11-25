@@ -55,8 +55,10 @@ jobs, routes).
   the creator is no longer in the room.
 - Room events (`service/room_events.rs`): `handle_event(&DomainEvent)` for `RoomMemberLeft`,
   `RoomMemberRemoved` and `RoomClosed` (design A3, A4); `services/api/src/jobs.rs` forwards them.
-- Planned: `MovieNightSource` / `FilmEventSource` (moderation's `ContentSource` for the two
-  kinds), room event handlers, notices and live updates (`--service`).
+- Moderation (`service/sources.rs`): `MovieNightSource::new(db, chat::RoomAccess)` and
+  `FilmEventSource`, moderation's `ContentSource` for the two kinds (design M2). They hold no
+  service (reference cycle, dev log 2026-11-22).
+- Planned: notices and live updates (`--service`, J2, J3).
 
 ## Rules for this area
 

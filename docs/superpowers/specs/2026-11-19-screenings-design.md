@@ -262,7 +262,11 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   `snapshot` returns the creator and the texts (title; venue, note and links) for room members
   and staff; `remove` cancels the night or event (`moderation`), notifies its participants as a
   cancellation does and hides it from everyone except staff (FR-15.6). Both are idempotent.
-  `services/api` registers them with `set_source`.
+  `services/api` registers them with `set_source`. A live night is hidden and stays live (D2).
+  The sources hold the pool and `chat::RoomAccess` (membership without a `ChatService`), never a
+  service: both services hold moderation, which holds the sources (dev log 2026-11-22). A night
+  or event whose creator deleted their account has no author to report, so its snapshot is
+  `NotFound`; the participants' notice on removal comes with J2.
 
 ## 11. Jobs, notifications and live updates
 

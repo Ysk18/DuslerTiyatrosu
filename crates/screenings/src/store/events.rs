@@ -244,3 +244,46 @@ pub async fn upcoming_of_room(
     .fetch_all(db)
     .await
 }
+
+// ---------------------------------------------------------------------------------------------
+// Moderation (design M2, FR-15.6)
+// ---------------------------------------------------------------------------------------------
+
+/// `(room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url)` of an
+/// event that is not removed.
+pub type EventSnapshotRow = (
+    Uuid,
+    Option<Uuid>,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+pub async fn snapshot(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventSnapshotRow>> {
+    sqlx::query_as(
+        "SELECT room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url
+           FROM screenings.film_events
+          WHERE id = $1 AND removed_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Hides the event from everyone but staff and cancels it (`moderation`) unless it already
+/// was. Removing twice changes nothing.
+pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "UPDATE screenings.film_events
+            SET removed_at = clock_timestamp(),
+                cancelled_at = coalesce(cancelled_at, clock_timestamp()),
+                cancel_reason = coalesce(cancel_reason, 'moderation')
+          WHERE id = $1 AND removed_at IS NULL",
+    )
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
