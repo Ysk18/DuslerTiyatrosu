@@ -1,0 +1,181 @@
+//! Rooms: creating, locking, listing and closing them.
+
+use sqlx::{PgExecutor, PgPool};
+use uuid::Uuid;
+
+/// Locks the room row for a membership change (design D2). `(kind, open)`, or `None` if the
+/// room does not exist.
+pub async fn lock_room(
+    db: impl PgExecutor<'_>,
+    room: Uuid,
+) -> sqlx::Result<Option<(String, bool)>> {
+    sqlx::query_as("SELECT kind, closed_at IS NULL FROM chat.rooms WHERE id = $1 FOR UPDATE")
+        .bind(room)
+        .fetch_optional(db)
+        .await
+}
+
+pub async fn insert_room(
+    db: impl PgExecutor<'_>,
+    room: Uuid,
+    kind: &str,
+    name: Option<&str>,
+    description: Option<&str>,
+) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO chat.rooms (id, kind, name, description) VALUES ($1, $2, $3, $4)")
+        .bind(room)
+        .bind(kind)
+        .bind(name)
+        .bind(description)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn update_room(
+    db: &PgPool,
+    room: Uuid,
+    name: &str,
+    description: Option<&str>,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE chat.rooms SET name = $2, description = $3 WHERE id = $1")
+        .bind(room)
+        .bind(name)
+        .bind(description)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn close_room(db: impl PgExecutor<'_>, room: Uuid) -> sqlx::Result<u64> {
+    let done =
+        sqlx::query("UPDATE chat.rooms SET closed_at = now() WHERE id = $1 AND closed_at IS NULL")
+            .bind(room)
+            .execute(db)
+            .await?;
+    Ok(done.rows_affected())
+}
+
+/// `(kind, name, description, viewer's role, members)` of an open room the viewer is in.
+pub type RoomRow = (String, Option<String>, Option<String>, String, i64);
+
+pub async fn room_details(db: &PgPool, room: Uuid, viewer: Uuid) -> sqlx::Result<Option<RoomRow>> {
+    sqlx::query_as(
+        "SELECT r.kind, r.name, r.description, m.role,
+                (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id)
+           FROM chat.rooms r
+           JOIN chat.members m ON m.room_id = r.id AND m.user_id = $2
+          WHERE r.id = $1 AND r.closed_at IS NULL",
+    )
+    .bind(room)
+    .bind(viewer)
+    .fetch_optional(db)
+    .await
+}
+
+/// `(id, name, description, owner, members)` of a public room.
+pub type PublicRoomRow = (Uuid, String, Option<String>, Uuid, i64);
+
+/// Open public rooms, most members first, optionally only those whose name matches the `LIKE`
+/// pattern `name_like` (case-insensitive).
+pub async fn public_rooms(
+    db: &PgPool,
+    name_like: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> sqlx::Result<Vec<PublicRoomRow>> {
+    sqlx::query_as(
+        "SELECT r.id, r.name, r.description, o.user_id,
+                (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id) AS member_count
+           FROM chat.rooms r
+           JOIN chat.members o ON o.room_id = r.id AND o.role = 'owner'
+          WHERE r.kind = 'public' AND r.closed_at IS NULL
+            AND ($1::text IS NULL OR r.name ILIKE $1)
+          ORDER BY member_count DESC, r.created_at, r.id
+          LIMIT $2 OFFSET $3",
+    )
+    .bind(name_like)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+}
+
+/// A row of a user's own room list.
+#[derive(Debug, sqlx::FromRow)]
+pub struct MyRoomRow {
+    pub id: Uuid,
+    pub kind: String,
+    pub name: Option<String>,
+    pub other: Option<Uuid>,
+    pub role: String,
+    pub members: i64,
+    pub unread: i64,
+}
+
+/// The open rooms of `user`, the most recently active first, with their unread counters
+/// (design D7): the other members' visible items after the read mark, or after joining.
+pub async fn my_rooms(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<MyRoomRow>> {
+    sqlx::query_as(
+        "SELECT r.id, r.kind, r.name, other.user_id AS other, m.role,
+                (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id) AS members,
+                (SELECT count(*) FROM chat.messages g
+                  WHERE g.room_id = r.id AND g.author_id <> m.user_id
+                    AND g.deleted_at IS NULL AND g.removed_at IS NULL
+                    AND g.created_at > COALESCE(rm.last_read_at, m.joined_at)) AS unread
+           FROM chat.members m
+           JOIN chat.rooms r ON r.id = m.room_id
+           LEFT JOIN chat.read_marks rm ON rm.room_id = r.id AND rm.user_id = m.user_id
+           LEFT JOIN chat.members other
+                  ON r.kind = 'direct' AND other.room_id = r.id AND other.user_id <> m.user_id
+          WHERE m.user_id = $1 AND r.closed_at IS NULL
+          ORDER BY (SELECT max(g.created_at) FROM chat.messages g WHERE g.room_id = r.id)
+                   DESC NULLS LAST,
+                   m.joined_at DESC, r.id",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await
+}
+
+/// Marks `room` as read by `user` now (FR-11.14).
+pub async fn mark_read(db: &PgPool, room: Uuid, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO chat.read_marks (room_id, user_id, last_read_at) VALUES ($1, $2, now())
+         ON CONFLICT (room_id, user_id) DO UPDATE SET last_read_at = now()",
+    )
+    .bind(room)
+    .bind(user)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// `(kind, name, description, owner)` of a room that moderation has not removed.
+pub type RoomSnapshotRow = (String, Option<String>, Option<String>, Option<Uuid>);
+
+pub async fn room_snapshot(db: &PgPool, room: Uuid) -> sqlx::Result<Option<RoomSnapshotRow>> {
+    sqlx::query_as(
+        "SELECT r.kind, r.name, r.description,
+                (SELECT o.user_id FROM chat.members o WHERE o.room_id = r.id AND o.role = 'owner')
+           FROM chat.rooms r
+          WHERE r.id = $1 AND r.removed_at IS NULL",
+    )
+    .bind(room)
+    .fetch_optional(db)
+    .await
+}
+
+/// Removes and closes the room (FR-15.6). True if this call removed it; repeating it changes
+/// nothing and returns false.
+pub async fn remove_room(db: &PgPool, room: Uuid) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "UPDATE chat.rooms
+            SET removed_at = now(), closed_at = COALESCE(closed_at, now())
+          WHERE id = $1 AND removed_at IS NULL",
+    )
+    .bind(room)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
