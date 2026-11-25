@@ -4,6 +4,7 @@ import 'candidate.dart';
 import 'my_night_part.dart';
 import 'night_cancel_reason.dart';
 import 'night_state.dart';
+import 'screening_film.dart';
 
 /// A Movie Night as its card and detail screen show it (D1).
 class MovieNight {
@@ -72,7 +73,11 @@ class MovieNight {
     timeChanged: json["time_changed"] as bool,
     title: json.containsKey("title") ? json["title"] as String? : null,
     votingDeadline: DateTime.parse(json["voting_deadline"] as String).toUtc(),
-    winner: json.containsKey("winner") ? json["winner"] as int? : null,
+    winner: json.containsKey("winner")
+        ? json["winner"] == null
+              ? null
+              : ScreeningFilm.fromJson(json["winner"] as Map<String, Object?>)
+        : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -120,7 +125,7 @@ class MovieNight {
 
   final DateTime votingDeadline;
 
-  final int? winner;
+  final ScreeningFilm? winner;
 
   static const _knownKeys = <String>{
     "cancelled",
@@ -163,6 +168,6 @@ class MovieNight {
     "time_changed": this.timeChanged,
     if (this.title != null) "title": this.title,
     "voting_deadline": this.votingDeadline.toUtc().toIso8601String(),
-    if (this.winner != null) "winner": this.winner,
+    if (this.winner != null) "winner": this.winner?.toJson(),
   };
 }

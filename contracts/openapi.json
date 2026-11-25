@@ -1656,8 +1656,7 @@
             "type": ["string", "null"]
           },
           "film": {
-            "type": "integer",
-            "format": "int64"
+            "$ref": "#/components/schemas/ScreeningFilm"
           },
           "my_vote": {
             "type": ["boolean", "null"]
@@ -1789,8 +1788,7 @@
             "type": ["string", "null"]
           },
           "film": {
-            "type": "integer",
-            "format": "int64"
+            "$ref": "#/components/schemas/ScreeningFilm"
           },
           "going": {
             "type": "array",
@@ -2038,8 +2036,14 @@
             "format": "date-time"
           },
           "winner": {
-            "type": ["integer", "null"],
-            "format": "int64"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningFilm"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -2425,6 +2429,35 @@
           "token": {
             "type": "string",
             "description": "The token from the link's fragment (`#token=…`)."
+          }
+        }
+      },
+      "ScreeningFilm": {
+        "type": "object",
+        "description": "A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the\ncatalogue's summaries. `runtime_minutes` is `None` until the film's details are stored\n(FR-05.14); the overview is on the film page (`GET /api/films/{id}`).",
+        "required": ["id", "title", "original_title"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "original_title": {
+            "type": "string"
+          },
+          "poster_path": {
+            "type": ["string", "null"],
+            "description": "TMDB image path (`/abc.jpg`); clients build the image URL."
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "runtime_minutes": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },

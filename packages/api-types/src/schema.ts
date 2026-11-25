@@ -688,8 +688,7 @@ export interface components {
        */
       added_by?: string | null;
       added_by_name?: string | null;
-      /** Format: int64 */
-      film: number;
+      film: components['schemas']['ScreeningFilm'];
       my_vote?: boolean | null;
       source: components['schemas']['CandidateSource'];
     };
@@ -752,8 +751,7 @@ export interface components {
       created_by?: string | null;
       created_by_name: string;
       festival_url?: string | null;
-      /** Format: int64 */
-      film: number;
+      film: components['schemas']['ScreeningFilm'];
       /**
        * @description Who is going, in the order they joined, without users blocked with the caller or
        *     suspended (FR-14.7).
@@ -859,8 +857,7 @@ export interface components {
       title?: string | null;
       /** Format: date-time */
       voting_deadline: string;
-      /** Format: int64 */
-      winner?: number | null;
+      winner?: components['schemas']['ScreeningFilm'] | null;
     };
     /** @description The caller's own part in an event. */
     MyAttendance: {
@@ -1031,6 +1028,23 @@ export interface components {
       new_password: string;
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
+    };
+    /**
+     * @description A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the
+     *     catalogue's summaries. `runtime_minutes` is `None` until the film's details are stored
+     *     (FR-05.14); the overview is on the film page (`GET /api/films/{id}`).
+     */
+    ScreeningFilm: {
+      /** Format: int64 */
+      id: number;
+      original_title: string;
+      /** @description TMDB image path (`/abc.jpg`); clients build the image URL. */
+      poster_path?: string | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      /** Format: int32 */
+      runtime_minutes?: number | null;
+      title: string;
     };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {

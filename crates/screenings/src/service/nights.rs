@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::films::{FilmCards, ScreeningFilm};
 use super::{ScreeningsService, acts_as_creator, may_manage};
 use crate::domain::{self, CandidateState, NightState, Source};
 use crate::store::{self, nights::NewCandidate, nights::NewNightRow, nights::NightRow};
@@ -80,8 +81,7 @@ impl NightCancelReason {
 /// One candidate film. Votes stay private: only the caller's own vote is shown (V2).
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Candidate {
-    #[schema(value_type = i64)]
-    pub film: FilmId,
+    pub film: ScreeningFilm,
     pub source: Source,
     /// Who added it; `None` for a suggestion, a deleted account, or a user the caller may not
     /// see (A2).
@@ -114,8 +114,7 @@ pub struct MovieNight {
     #[serde(with = "time::serde::rfc3339")]
     pub voting_deadline: OffsetDateTime,
     pub state: NightState,
-    #[schema(value_type = Option<i64>)]
-    pub winner: Option<FilmId>,
+    pub winner: Option<ScreeningFilm>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub ends_at: Option<OffsetDateTime>,
     /// The card's "time changed" flag (FR-13.10).
@@ -527,6 +526,16 @@ impl ScreeningsService {
         }
         drop(conn);
 
+        let cards = FilmCards::of(
+            &self.catalog,
+            candidates
+                .values()
+                .flatten()
+                .map(|c| FilmId(c.film_id))
+                .chain(rows.iter().filter_map(|row| row.winner_film_id.map(FilmId))),
+        )
+        .await?;
+
         // Everyone a list could name, checked once (A2).
         let named: HashSet<UserId> = participants
             .values()
@@ -566,7 +575,7 @@ impl ScreeningsService {
                 .map(|c| {
                     let shown = c.added_by.map(UserId).filter(|user| visible.contains(user));
                     Ok(Candidate {
-                        film: FilmId(c.film_id),
+                        film: cards.get(FilmId(c.film_id))?,
                         source: parse_source(&c.source)?,
                         added_by: shown,
                         added_by_name: if c.added_by.is_some() && shown.is_none() {
@@ -587,7 +596,10 @@ impl ScreeningsService {
                 starts_at: row.starts_at,
                 voting_deadline: row.voting_deadline,
                 state: parse_state(&row.state)?,
-                winner: row.winner_film_id.map(FilmId),
+                winner: row
+                    .winner_film_id
+                    .map(|film| cards.get(FilmId(film)))
+                    .transpose()?,
                 ends_at: row.ends_at,
                 time_changed: row.time_changed_at.is_some(),
                 cancelled: row
