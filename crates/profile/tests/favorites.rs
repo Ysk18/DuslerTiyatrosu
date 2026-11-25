@@ -214,3 +214,40 @@ async fn the_limit_of_four_lives_in_the_code_not_in_the_table(db: PgPool) {
         "positions start at 1, got {zero:?}"
     );
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn deleting_an_account_removes_its_favorites(db: PgPool) {
+    let profile = setup(&db).await;
+    let (deniz, ada) = (new_user(&db).await, new_user(&db).await);
+    profile
+        .set_favorites(deniz, &[DUNE, ARRIVAL])
+        .await
+        .unwrap();
+    profile.set_favorites(ada, &[STALKER]).await.unwrap();
+
+    // Account deletion removes the identity.users row; the key cascades (ADR 0020, FR-01.19).
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(deniz.0)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    assert_eq!(profile.favorites(deniz).await.unwrap(), vec![]);
+    assert_eq!(profile.favorites(ada).await.unwrap(), vec![STALKER]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_favorite_for_a_user_without_an_account_is_refused(db: PgPool) {
+    setup(&db).await;
+    let result = sqlx::query(
+        "INSERT INTO profile.favorites (user_id, position, film_id) VALUES ($1, 1, $2)",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(DUNE)
+    .execute(&db)
+    .await;
+    assert!(
+        matches!(&result, Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation()),
+        "got {result:?}"
+    );
+}
