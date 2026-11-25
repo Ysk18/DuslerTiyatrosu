@@ -1,13 +1,15 @@
 //! Ratings (FR-08.2): one current rating per user and film, 0.5 to 5 stars in half-star steps.
 //! Each test gets a fresh database with every migration applied.
 
+mod common;
+
+use common::new_user;
 use std::collections::HashMap;
 
-use kernel::{AppError, DomainEvent, EventBus, FilmId, UserId};
+use kernel::{AppError, DomainEvent, EventBus, FilmId};
 use profile::ProfileService;
 use sqlx::PgPool;
 use tokio::sync::broadcast::error::TryRecvError;
-use uuid::Uuid;
 
 const DUNE: FilmId = FilmId(438_631);
 const ARRIVAL: FilmId = FilmId(329_865);
@@ -28,14 +30,10 @@ async fn setup(db: &PgPool) -> (ProfileService, EventBus) {
     (ProfileService::new(db.clone(), events.clone()), events)
 }
 
-fn new_user() -> UserId {
-    UserId(Uuid::now_v7())
-}
-
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_rating_is_saved_and_read_back(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let ada = new_user();
+    let ada = new_user(&db).await;
 
     profile.rate(ada, DUNE, 4.5).await.unwrap();
 
@@ -46,7 +44,7 @@ async fn a_rating_is_saved_and_read_back(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn every_half_star_value_is_accepted(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let ada = new_user();
+    let ada = new_user(&db).await;
 
     for half_stars in 1..=10u8 {
         let stars = f32::from(half_stars) / 2.0;
@@ -58,7 +56,7 @@ async fn every_half_star_value_is_accepted(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_new_rating_replaces_the_older_one(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let ada = new_user();
+    let ada = new_user(&db).await;
 
     profile.rate(ada, DUNE, 3.0).await.unwrap();
     profile.rate(ada, DUNE, 4.5).await.unwrap();
@@ -71,7 +69,7 @@ async fn a_new_rating_replaces_the_older_one(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_rating_outside_the_range_or_between_half_stars_is_refused(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let ada = new_user();
+    let ada = new_user(&db).await;
 
     for stars in [0.0, 0.25, 3.3, 5.5, -1.0, f32::NAN, f32::INFINITY] {
         let result = profile.rate(ada, DUNE, stars).await;
@@ -86,7 +84,7 @@ async fn a_rating_outside_the_range_or_between_half_stars_is_refused(db: PgPool)
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_refused_rating_keeps_the_older_one(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let ada = new_user();
+    let ada = new_user(&db).await;
 
     profile.rate(ada, DUNE, 4.0).await.unwrap();
     assert!(profile.rate(ada, DUNE, 7.0).await.is_err());
@@ -98,7 +96,7 @@ async fn a_refused_rating_keeps_the_older_one(db: PgPool) {
 async fn rating_a_film_that_is_not_in_the_catalogue_is_not_found(db: PgPool) {
     let (profile, _) = setup(&db).await;
 
-    let result = profile.rate(new_user(), UNKNOWN_FILM, 4.0).await;
+    let result = profile.rate(new_user(&db).await, UNKNOWN_FILM, 4.0).await;
 
     assert!(matches!(result, Err(AppError::NotFound)), "got {result:?}");
 }
@@ -106,7 +104,7 @@ async fn rating_a_film_that_is_not_in_the_catalogue_is_not_found(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_removed_rating_is_gone_and_removing_again_is_harmless(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let ada = new_user();
+    let ada = new_user(&db).await;
     profile.rate(ada, DUNE, 2.5).await.unwrap();
 
     profile.remove_rating(ada, DUNE).await.unwrap();
@@ -118,7 +116,7 @@ async fn a_removed_rating_is_gone_and_removing_again_is_harmless(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn removing_a_rating_does_not_touch_other_users_or_films(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let (ada, deniz) = (new_user(), new_user());
+    let (ada, deniz) = (new_user(&db).await, new_user(&db).await);
     profile.rate(ada, DUNE, 2.5).await.unwrap();
     profile.rate(ada, ARRIVAL, 5.0).await.unwrap();
     profile.rate(deniz, DUNE, 4.0).await.unwrap();
@@ -132,7 +130,11 @@ async fn removing_a_rating_does_not_touch_other_users_or_films(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn all_ratings_are_grouped_by_user(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let (ada, deniz, cem) = (new_user(), new_user(), new_user());
+    let (ada, deniz, cem) = (
+        new_user(&db).await,
+        new_user(&db).await,
+        new_user(&db).await,
+    );
     profile.rate(ada, DUNE, 4.5).await.unwrap();
     profile.rate(ada, ARRIVAL, 3.0).await.unwrap();
     profile.rate(deniz, ARRIVAL, 5.0).await.unwrap();
@@ -153,7 +155,12 @@ async fn all_ratings_are_grouped_by_user(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn ratings_of_returns_only_the_asked_users(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let (ada, deniz, cem, ece) = (new_user(), new_user(), new_user(), new_user());
+    let (ada, deniz, cem, ece) = (
+        new_user(&db).await,
+        new_user(&db).await,
+        new_user(&db).await,
+        new_user(&db).await,
+    );
     profile.rate(ada, DUNE, 4.5).await.unwrap();
     profile.rate(ada, ARRIVAL, 3.0).await.unwrap();
     profile.rate(deniz, ARRIVAL, 5.0).await.unwrap();
@@ -174,7 +181,7 @@ async fn ratings_of_returns_only_the_asked_users(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn ratings_of_no_users_is_empty(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    profile.rate(new_user(), DUNE, 4.0).await.unwrap();
+    profile.rate(new_user(&db).await, DUNE, 4.0).await.unwrap();
 
     assert!(profile.ratings_of(&[]).await.unwrap().is_empty());
 }
@@ -183,7 +190,7 @@ async fn ratings_of_no_users_is_empty(db: PgPool) {
 async fn setting_and_removing_a_rating_publishes_rating_logged(db: PgPool) {
     let (profile, events) = setup(&db).await;
     let mut received = events.subscribe();
-    let ada = new_user();
+    let ada = new_user(&db).await;
     let logged = DomainEvent::RatingLogged {
         user: ada,
         film: DUNE,
@@ -200,7 +207,7 @@ async fn setting_and_removing_a_rating_publishes_rating_logged(db: PgPool) {
 async fn nothing_is_published_when_nothing_changed(db: PgPool) {
     let (profile, events) = setup(&db).await;
     let mut received = events.subscribe();
-    let ada = new_user();
+    let ada = new_user(&db).await;
 
     assert!(profile.rate(ada, DUNE, 9.0).await.is_err());
     assert!(profile.rate(ada, UNKNOWN_FILM, 4.0).await.is_err());

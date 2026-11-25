@@ -2,7 +2,10 @@
 //! filtered by year and month; logging a film takes it off the watchlist.
 //! Each test gets a fresh database with every migration applied.
 
-use kernel::{AppError, DomainEvent, EventBus, FilmId, UserId};
+mod common;
+
+use common::new_user;
+use kernel::{AppError, DomainEvent, EventBus, FilmId};
 use profile::{DiaryEntry, EntryChange, LogFilm, ProfileService};
 use sqlx::PgPool;
 use tokio::sync::broadcast::error::TryRecvError;
@@ -25,10 +28,6 @@ async fn setup(db: &PgPool) -> (ProfileService, EventBus) {
     }
     let events = EventBus::default();
     (ProfileService::new(db.clone(), events.clone()), events)
-}
-
-fn new_user() -> UserId {
-    UserId(Uuid::now_v7())
 }
 
 /// A date relative to today in UTC, as `YYYY-MM-DD`.
@@ -60,7 +59,7 @@ fn is_validation<T: std::fmt::Debug>(result: &Result<T, AppError>) -> bool {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_logged_film_is_in_the_diary_with_its_details(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
 
     let id = profile
         .log_film(
@@ -92,7 +91,7 @@ async fn a_logged_film_is_in_the_diary_with_its_details(db: PgPool) {
 async fn a_rating_in_a_log_becomes_the_current_rating(db: PgPool) {
     let (profile, events) = setup(&db).await;
     let mut received = events.subscribe();
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
 
     let mut first = log(DUNE, "2026-10-01");
     first.rating = Some(3.0);
@@ -115,7 +114,7 @@ async fn a_rating_in_a_log_becomes_the_current_rating(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_log_without_a_rating_keeps_the_current_rating(db: PgPool) {
     let (profile, events) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile.rate(deniz, DUNE, 4.0).await.unwrap();
     let mut received = events.subscribe();
 
@@ -148,7 +147,7 @@ fn change(watched_on: &str, rating: Option<f32>) -> EntryChange {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_back_dated_log_keeps_the_rating_of_a_newer_viewing(db: PgPool) {
     let (profile, events) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile
         .log_film(deniz, rated(DUNE, "2026-11-01", 5.0))
         .await
@@ -176,7 +175,7 @@ async fn a_back_dated_log_keeps_the_rating_of_a_newer_viewing(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn editing_an_older_viewing_keeps_the_rating_of_a_newer_one(db: PgPool) {
     let (profile, events) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     let first = profile
         .log_film(deniz, rated(DUNE, "2026-10-01", 3.0))
         .await
@@ -205,7 +204,7 @@ async fn editing_an_older_viewing_keeps_the_rating_of_a_newer_one(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn editing_the_newest_rated_viewing_changes_the_current_rating(db: PgPool) {
     let (profile, events) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     let first = profile
         .log_film(deniz, rated(DUNE, "2026-10-01", 3.0))
         .await
@@ -238,7 +237,7 @@ async fn editing_the_newest_rated_viewing_changes_the_current_rating(db: PgPool)
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn moving_a_viewing_to_the_newest_date_makes_its_rating_current(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     let first = profile
         .log_film(deniz, rated(DUNE, "2026-10-01", 3.0))
         .await
@@ -259,7 +258,7 @@ async fn moving_a_viewing_to_the_newest_date_makes_its_rating_current(db: PgPool
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn logging_a_film_takes_it_off_the_watchlist(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile.add_to_watchlist(deniz, DUNE).await.unwrap();
     profile.add_to_watchlist(deniz, ARRIVAL).await.unwrap();
 
@@ -274,7 +273,7 @@ async fn logging_a_film_takes_it_off_the_watchlist(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_date_up_to_tomorrow_is_accepted_and_a_later_one_is_refused(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     let today = days_from_today(&db, 0).await;
     let tomorrow = days_from_today(&db, 1).await;
     let later = days_from_today(&db, 2).await;
@@ -294,7 +293,7 @@ async fn a_date_up_to_tomorrow_is_accepted_and_a_later_one_is_refused(db: PgPool
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_malformed_date_is_refused(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
 
     for date in [
         "",
@@ -316,7 +315,7 @@ async fn a_malformed_date_is_refused(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_refused_log_changes_nothing(db: PgPool) {
     let (profile, events) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile.add_to_watchlist(deniz, DUNE).await.unwrap();
     profile.rate(deniz, DUNE, 2.0).await.unwrap();
     let mut received = events.subscribe();
@@ -342,7 +341,7 @@ async fn a_refused_log_changes_nothing(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_diary_shows_the_newest_viewing_first(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     profile
         .log_film(deniz, log(DUNE, "2026-09-15"))
         .await
@@ -369,7 +368,7 @@ async fn the_diary_shows_the_newest_viewing_first(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_diary_can_be_filtered_by_year_and_month(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     for (film, date) in [
         (DUNE, "2025-11-05"),
         (ARRIVAL, "2026-10-20"),
@@ -391,7 +390,7 @@ async fn the_diary_can_be_filtered_by_year_and_month(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_month_needs_a_year_and_must_exist(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
 
     assert!(is_validation(&profile.diary(deniz, None, Some(11)).await));
     assert!(is_validation(
@@ -405,7 +404,7 @@ async fn a_month_needs_a_year_and_must_exist(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn an_entry_can_be_edited_by_its_owner(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     let id = profile
         .log_film(deniz, log(DUNE, "2026-11-01"))
         .await
@@ -445,7 +444,7 @@ async fn an_entry_can_be_edited_by_its_owner(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn an_edit_follows_the_same_rules_as_a_log(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     let id = profile
         .log_film(deniz, log(DUNE, "2026-11-01"))
         .await
@@ -479,7 +478,7 @@ async fn an_edit_follows_the_same_rules_as_a_log(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn an_entry_can_be_deleted_and_the_current_rating_stays(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let deniz = new_user();
+    let deniz = new_user(&db).await;
     let mut entry = log(DUNE, "2026-11-01");
     entry.rating = Some(4.0);
     let id = profile.log_film(deniz, entry).await.unwrap();
@@ -493,7 +492,7 @@ async fn an_entry_can_be_deleted_and_the_current_rating_stays(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn another_users_or_a_missing_entry_is_not_found(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let (deniz, cem) = (new_user(), new_user());
+    let (deniz, cem) = (new_user(&db).await, new_user(&db).await);
     let id = profile
         .log_film(deniz, log(DUNE, "2026-11-01"))
         .await
@@ -524,7 +523,7 @@ async fn another_users_or_a_missing_entry_is_not_found(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn each_user_has_their_own_diary(db: PgPool) {
     let (profile, _) = setup(&db).await;
-    let (deniz, ada) = (new_user(), new_user());
+    let (deniz, ada) = (new_user(&db).await, new_user(&db).await);
 
     profile
         .log_film(deniz, log(DUNE, "2026-11-01"))

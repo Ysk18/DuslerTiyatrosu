@@ -4,10 +4,9 @@
 --
 -- film_id is ON DELETE RESTRICT (issue #49): catalog never deletes films, so an accidental
 -- delete fails instead of silently removing users' data.
--- user_id gets its foreign key to identity.users in a later migration, once identity's tables
--- are on develop (the same approach as recommender's tables).
+-- user_id is ON DELETE CASCADE (ADR 0020): deleting an account removes this data (FR-01.19).
 CREATE TABLE profile.watchlist (
-    user_id  uuid        NOT NULL,
+    user_id  uuid        NOT NULL REFERENCES identity.users (id) ON DELETE CASCADE,
     film_id  bigint      NOT NULL REFERENCES catalog.films (id) ON DELETE RESTRICT,
     -- clock_timestamp(), not now(): films added in one transaction still get their own order.
     added_at timestamptz NOT NULL DEFAULT clock_timestamp(),

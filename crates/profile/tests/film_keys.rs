@@ -2,10 +2,12 @@
 //! catalogue (issue #49): an accidental delete fails loudly instead of wiping user data.
 //! Catalog never deletes rows of `catalog.films`, so this blocks nothing in normal use.
 
-use kernel::{EventBus, FilmId, UserId};
+mod common;
+
+use common::new_user;
+use kernel::{EventBus, FilmId};
 use profile::{LogFilm, ProfileService};
 use sqlx::PgPool;
-use uuid::Uuid;
 
 const DUNE: FilmId = FilmId(438_631);
 
@@ -36,7 +38,7 @@ fn is_foreign_key_violation(result: &Result<(), sqlx::Error>) -> bool {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_rated_film_cannot_be_deleted(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = UserId(Uuid::now_v7());
+    let deniz = new_user(&db).await;
     profile.rate(deniz, DUNE, 4.0).await.unwrap();
 
     let result = delete_film(&db).await;
@@ -48,7 +50,7 @@ async fn a_rated_film_cannot_be_deleted(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_film_on_a_watchlist_cannot_be_deleted(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = UserId(Uuid::now_v7());
+    let deniz = new_user(&db).await;
     profile.add_to_watchlist(deniz, DUNE).await.unwrap();
 
     let result = delete_film(&db).await;
@@ -60,7 +62,7 @@ async fn a_film_on_a_watchlist_cannot_be_deleted(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_logged_film_cannot_be_deleted(db: PgPool) {
     let profile = setup(&db).await;
-    let deniz = UserId(Uuid::now_v7());
+    let deniz = new_user(&db).await;
     let log = LogFilm {
         film: DUNE,
         watched_on: "2026-11-01".to_owned(),
