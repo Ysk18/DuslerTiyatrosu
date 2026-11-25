@@ -16,21 +16,60 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `chat` (planned tables: rooms, members, invites, messages, room_moderators). Migrations: `db/migrations/*_chat_*.sql`.
-- Routes: `/api/rooms/*`, `/api/messages/*`
+- Schema `chat`: `rooms`, `members` (role per room), `conversations` (pair → direct room),
+  `messages` (text messages and Movie Night / Film Event cards), `removals`, `invites`,
+  `read_marks`; `chat.rfc3339(timestamptz)` writes times as text. Migrations:
+  `db/migrations/*_chat_*.sql`.
+- Routes: `/api/rooms/*`, `/api/messages/*` (after auth-core)
 - Jobs: none
-- Events: publishes `MessageSent`; listens to `UserSuspended`, `UserBlocked`, `ContentRemoved`
+- Events: publishes `MessageSent`, `RoomModeratorAppointed`, `RoomMemberRemoved`,
+  `RoomMemberLeft` and `RoomClosed` (the last two for `screenings`). Listens to nothing yet:
+  blocks and suspensions are checked through identity on every request.
+- Frames to `Topic::Room`: `chat.message` (a `TimelineItem`), `chat.message_deleted`,
+  `chat.message_removed`, `chat.member_left`, `chat.room_closed`. Other areas send their own
+  frames with `broadcast(room, kind, data)`; `chat.*` kinds are refused there.
 
-## Public API (planned)
+## Public API
 
-- `ChatService::send(actor, room, text, spoiler)`, room create/join/leave, invite codes
-- room contract for `screenings`: `ensure_member(user, room)`, `post_system(room, message)`
+Room contract for `screenings` (design: `docs/superpowers/specs/2026-11-16-chat-room-contract-design.md`):
+
+- `ensure_member(user, room) -> Membership { room, kind, role }`; `NotFound` for a non-member,
+  an unknown or a closed room. `RoomRole::can_moderate()` is owner or room moderator.
+- `members(room)`: current members, longest-standing first.
+- `post_card(author, room, RoomCard)`: a Movie Night / Film Event card in the timeline;
+  idempotent, `Conflict` if the card is already in another room.
+- `chat::testing` (feature `test-util`): `room`, `conversation`, `set_role`, `remove`, `close`
+  for other crates' tests until the chat routes exist.
+
+Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). Every one takes
+`actor: &Actor`, so the routes only add the extractor:
+
+- Rooms: `create_room`, `edit_room`, `room`, `public_rooms(search, page)`, `join_public_room`,
+  `leave_room` (ownership transfer, closing), `my_rooms` (unread counters), `mark_read`.
+- Members: `member_list`, `remove_member`, `removed_users`, `lift_removal`, `set_room_role`,
+  `create_invite`, `invites`, `revoke_invite`, `join_with_code`.
+- Messages: `send`, `history(before)`, `delete_message`; `broadcast` for other areas' live
+  updates (`screenings.night_updated`).
+- `MessageSource` and `RoomSource`: moderation's `ContentSource` for `Message` and `Room`,
+  built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. They
+  hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
+  log 2026-11-22).
+- `chat::testing::service(db)` builds a service for other crates' tests.
+
+Planned: HTTP routes (after auth-core), `open_conversation(actor, other)` (after #44),
+the spoiler mark (#59).
 
 ## Rules for this area
 
 - On every send: membership, block check (`identity`), `moderation.screen` (see the moderation contract), then store, then publish to `realtime`. Stored before delivered (reliability NFR).
-- Private messages only between users with an approved match (`recommender::are_matched`).
-- Public rooms can be created only by verified users; rooms have at most 100 members.
+- A private conversation is a room of kind `Direct` (two `Member`s, no owner, never listed), one
+  per pair, opened only between users with an approved match (`recommender::are_matched`).
+- Public rooms can be created only by verified users; until identity can tell, `create_room`
+  refuses every public room (fail closed). Rooms have at most 100 members.
+- Membership changes lock the room row first (`store::lock_room`), so the member limit and the
+  ownership transfer cannot race.
+- Rules that wait for identity are ignored tests in `tests/identity_pending.rs`: turn each on
+  when its identity part lands.
 - The room contract is used by `screenings` (critical path R-07): changing it needs the screenings owner's review.
 
 ## Using identity

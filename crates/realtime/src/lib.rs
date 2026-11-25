@@ -1,7 +1,10 @@
 //! WebSocket hub: one connection per client carries chat messages, notifications and Movie
-//! Night updates (WBS-16.6). The hub itself is built as part of WBS-16.6; this crate already
-//! fixes the message shape every area publishes.
+//! Night updates (WBS-16.6). [`Hub`] decides who receives a frame; `services/api` owns the
+//! `/ws` route and the sockets.
 
+mod hub;
+
+pub use hub::{CloseReason, Connection, ConnectionId, DEFAULT_BUFFER, Hub, Outgoing};
 use kernel::{RoomId, UserId};
 use serde::{Deserialize, Serialize};
 
