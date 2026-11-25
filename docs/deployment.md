@@ -43,8 +43,12 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
 7. **Deploy pipeline:** GitHub Actions builds the images and deploys `develop` to staging (and
    `main` to production in WBS-16.7).
 8. **First catalogue:** run `yarn catalog:import` against the staging database once.
-9. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
-   the date they were checked.
+9. **No demo seed:** never run `yarn db:seed` or `yarn db:reset` against staging or production.
+   The seeded accounts, admins included, share a public password; `scripts/db-seed.sh` refuses
+   any host but a local one unless `SEED_ANY_DATABASE=yes` is set (SEC-OPS-07). Create the
+   first admin with `yarn admin:grant` instead.
+10. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
+    the date they were checked.
 
 ## Dependency audit
 
