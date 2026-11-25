@@ -60,7 +60,7 @@ impl NightCancelReason {
         Self::Moderation,
     ];
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Creator => "creator",
             Self::RoomModerator => "room_moderator",
@@ -378,7 +378,7 @@ impl ScreeningsService {
     /// C3: replaces the suggestions nobody voted on with fresh group suggestions. A failing
     /// recommender leaves the list as it was and is logged; the next join or leave tries again
     /// (C4).
-    async fn refresh(&self, id: MovieNightId) {
+    pub(super) async fn refresh(&self, id: MovieNightId) {
         if let Err(error) = self.try_refresh(id).await {
             tracing::warn!(%error, night = %id, "the group suggestions could not be refreshed");
         }

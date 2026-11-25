@@ -371,3 +371,15 @@ pub async fn cancel_unpicked(conn: &mut PgConnection, id: Uuid) -> sqlx::Result<
     .await?;
     Ok(done.rows_affected() == 1)
 }
+
+/// A3: the room's nights that are not live, over or cancelled.
+pub async fn open_of_room(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT id FROM screenings.movie_nights
+          WHERE room_id = $1 AND removed_at IS NULL
+            AND state IN ('voting', 'awaiting_pick', 'scheduled')",
+    )
+    .bind(room)
+    .fetch_all(db)
+    .await
+}

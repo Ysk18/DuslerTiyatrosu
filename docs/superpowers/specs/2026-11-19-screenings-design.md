@@ -245,6 +245,10 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   the voting deadline this is a normal leave (N3, N4); after it, only the participant list
   changes and the result stays. On `RoomClosed` the room's open nights and upcoming events are cancelled
   (`room_closed`) and their participants notified. Handlers are idempotent.
+  Account deletion removes the participant row before chat's `RoomMemberLeft` arrives (#86), so
+  the handler cancels a voting night that has no participants left whether or not it removed
+  one itself. `services/api/src/jobs.rs` forwards the events; a lagging bus drops events and
+  there is no catch-up yet (`SEC-SCR-04`).
 - **A4. Account deletion (ADR 0020, FR-01.19).** Participants, votes and ticket marks cascade.
   Nights and events created by the user stay (`created_by` becomes `NULL`, the name snapshot
   remains); room moderators can still change or cancel them, and V5 lets them pick.

@@ -26,7 +26,8 @@ types and forward the call, with no rules of their own.
 - `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
   area crate's `router()` under `/api`; `MIGRATOR` embeds `db/migrations`.
 - `src/jobs.rs`: background tasks, started once from `main.rs` (`jobs::spawn`): forwards
-  `state.events` to the crates that handle them and runs the scheduled jobs (recommender twin
+  `state.events` to the crates that handle them (recommender; screenings for chat's room
+  events) and runs the scheduled jobs (recommender twin
   recompute every 15 minutes, screenings' Movie Night steps every minute).
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.

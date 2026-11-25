@@ -17,6 +17,7 @@ pub mod events;
 pub mod films;
 pub mod nights;
 pub mod people;
+mod room_events;
 
 use films::GroupFilms;
 

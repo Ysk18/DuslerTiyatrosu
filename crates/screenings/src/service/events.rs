@@ -62,7 +62,7 @@ impl EventCancelReason {
         Self::Moderation,
     ];
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Creator => "creator",
             Self::RoomModerator => "room_moderator",
