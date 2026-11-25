@@ -234,6 +234,8 @@
 | FR-11.14 | T-11 | D-01, D-02, D-03 | The system shall show, for each room and private conversation of a user, the number of messages the user has not read yet, and shall reset it when the user opens the room or conversation. | Should | API test: the counter increases with each new message and is 0 after opening; E2E check of the counter on the web and on mobile. |
 | FR-11.15 | T-11, T-13, T-14 | D-01, D-02, D-03 | The system shall show the Movie Night (T-13) and Film Event (T-14) cards in the message timeline of the room or private conversation they were created in, in time order with the messages, and only to its members. | Must | Use-case tests: creating a Movie Night or a Film Event adds its card to the timeline; a non-member does not receive the card. |
 | FR-11.16 | T-11 | D-01, D-02 | The web and mobile apps shall provide the chat screens: the list of the user's rooms and private conversations with their unread counters, the public room list with search, creating a room, joining with an invite code, the room screen with the message timeline, tagging and revealing spoilers, the member list with roles and the room moderator actions, and the private conversation screen. | Must | E2E tests on the web (Playwright) and on mobile (Flutter integration tests): create a room, join it with an invite code, send a spoiler message and send a private message to a match. |
+| FR-11.17 | T-11, T-15 | D-01, D-02, D-03 | The system shall let the owner and the room moderators mark any message in their room as a spoiler instead of deleting it (FR-11.10). The message stays in the timeline and is shown hidden to every reader as in FR-11.11, without a film title. Only the owner or a room moderator can remove the mark, for example when it was a mistake; the author cannot. Marking notifies the author (T-12) and is recorded with who marked the message and when, as a spoiler mark of the author (FR-15.12); removing the mark also removes it from the author's count. | Should | Use-case tests: a room moderator marks a member's message and every reader gets it with the spoiler tag; a member's request to mark another member's message and the author's request to remove the mark are refused; the author gets one notification; removing the mark removes it from the author's count. |
+| FR-11.18 | T-11, T-13 | D-01, D-02, D-03 | While a Movie Night is live (FR-13.9), the system shall store with every message sent in its room the sender's film position (FR-13.15), if the sender has one. A message tagged as a spoiler (FR-11.11, FR-11.17) whose film position is ahead of the reader's own film position is shown hidden with that position (for example "spoiler at 45:10") and is revealed automatically, without reloading, as soon as the reader's film position reaches it; the reader can still reveal it earlier. Messages without a spoiler tag are shown at once, and their film position is not shown. A reader without a film position sees tagged messages as in FR-11.11. | Could | Unit tests of the reveal rule (reader behind, at the same position, ahead, paused, without a position); API test: the position is stored with every message and returned only for tagged ones; E2E check: a spoiler at 45:10 is revealed when the reader's clock reaches 45:10. |
 
 
 #### 2.1.12 T-12 — Notifications
@@ -242,7 +244,7 @@
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-12.1 | T-12 | D-03 | The system shall create an in-app notification for the users concerned when one of these events happens: a match request is received or approved (T-09); a private message is received (FR-11.12); the user is appointed as a room moderator or removed from a room (FR-11.5, FR-11.6); a Movie Night or Film Event event that requires a notification (FR-13.9, FR-13.10, FR-13.12, FR-14.5, FR-14.6); a release reminder is due (FR-06.7); the user's content is removed by moderation (FR-15.6). Messages in rooms do not create notifications; they only change the unread counters (FR-11.14). | Must | Use-case test for each event type: the expected users receive one notification of the right type, and no other user receives one. |
+| FR-12.1 | T-12 | D-03 | The system shall create an in-app notification for the users concerned when one of these events happens: a match request is received or approved (T-09); a private message is received (FR-11.12); the user is appointed as a room moderator or removed from a room (FR-11.5, FR-11.6); a message of the user is marked as a spoiler by a room moderator (FR-11.17); the user's report has been reviewed (FR-15.8); the user's verification application is approved or rejected, or their blue tick is revoked (FR-03.3, FR-03.5); a Movie Night or Film Event event that requires a notification (FR-13.9, FR-13.10, FR-13.12, FR-14.5, FR-14.6); a release reminder is due (FR-06.7); the user's content is removed by moderation (FR-15.6). Messages in rooms do not create notifications; they only change the unread counters (FR-11.14). | Must | Use-case test for each event type: the expected users receive one notification of the right type, and no other user receives one. |
 | FR-12.2 | T-12 | D-03 | Each notification shall have a type, a short text, the time, the user who caused it (if any), a link to its target (the room, conversation, film, Movie Night, Film Event or content item) and a read or unread state. | Must | API test: the notifications of every type return all fields, and each link opens its target. |
 | FR-12.3 | T-12 | D-01, D-02, D-03 | The system shall store a notification first and then deliver it live to every open connection of the user (FR-11.13). Notifications created while the user is offline are shown the next time the user opens the app. | Must | Integration tests: an online user receives the notification over the WebSocket connection; an offline user finds it in the notification list after logging in. |
 | FR-12.4 | T-12 | D-01, D-02, D-03 | The system shall show a user their notifications, newest first, in pages of 20, together with the number of unread notifications. Opening a notification marks it as read and opens its target; the user can also mark all notifications as read. | Must | API tests: order and paging of the list; opening a notification marks it as read and lowers the counter by one; "mark all as read" sets the counter to 0. |
@@ -272,6 +274,8 @@
 | FR-13.11 | T-13 | D-01, D-02, D-03 | A Movie Night shall be visible only to the members of its room (or the two users of its private conversation); for anyone else it does not exist ("not found", FR-02.5). Block and suspension rules (FR-02.6, FR-02.10) apply to its suggestions and participants. | Must | Use-case tests: a non-member gets "not found"; a blocked user's suggestion and participation are hidden from the user who blocked them. |
 | FR-13.12 | T-13 | D-01, D-02, D-03 | The system shall send these notifications (T-12): when a Movie Night is created, to the other members of its room (or the other user of the private conversation); one hour before the voting deadline, to each participant who has not voted; when the winner is chosen, to the participants. | Should | Use-case tests: each event creates the expected notification for the expected users only; the creator gets no creation notice. |
 | FR-13.13 | T-13 | D-01, D-02 | The web and mobile apps shall provide the Movie Night screens: creating a night in a room or a private conversation, the candidate list with adding a film, the swipe voting cards (with buttons as an alternative to swiping), the result with the countdown, and the night card in the room. | Must | E2E tests on the web (Playwright) and on mobile (Flutter integration tests): create, vote, see the winner. |
+| FR-13.14 | T-13, T-11 | D-01, D-02, D-03 | The creator of a Movie Night in a room shall be able to switch on "participants only" for its live chat; it is off by default. While a night with this setting is live (FR-13.9), only its participants, the room owner and the room moderators can send messages in the room; the other members can still read it and receive its live updates. If two such nights are live in the same room, the participants of either can write. When the night ends, every member can write again. In a private conversation the setting is not offered, since both users always write. | Could | Use-case tests: the setting is off for a new night and every member can write during it; with the setting on, during the live night a non-participant's message is refused and a participant's, the owner's and a room moderator's are accepted; after the night ends the non-participant can write again. |
+| FR-13.15 | T-13 | D-01, D-02, D-03 | The system shall give every participant of a live Movie Night a personal film clock that they can start, pause, resume and correct to a position (for example 52:10). The clock shows the participant's position in the film, never goes beyond the film's runtime and stops when the night ends. The system keeps the clock, so all of the participant's devices show the same position. | Could | Unit tests of the position with a controlled clock: start, pause, resume, correct and the runtime limit; API test: a second device of the same participant receives the same position live. |
 
 
 #### 2.1.14 T-14 — Film Events
@@ -307,6 +311,7 @@
 | FR-15.9 | T-15 | D-01, D-03 | Moderators and Admins shall be able to add and remove words in the word lists and domains in the blocked-domain list; changes apply to new content immediately. | Should | Use-case test: after adding a word, new text containing it is flagged or blocked. |
 | FR-15.10 | T-15 | D-01, D-03 | Only Moderators and Admins shall be able to use the moderation API and screens; any other caller is refused. The moderation screens exist only in the web application. | Must | Role-matrix test: every moderation route is refused for a guest and a User and allowed for a Moderator and an Admin. |
 | FR-15.11 | T-15 | D-01 | The web application shall provide a moderator queue screen with dismiss, remove and suspend actions, a decision history view, and screens to manage the word lists and the blocked-domain list. | Must | E2E test on the web: a moderator removes a reported review and suspends its author. |
+| FR-15.12 | T-15, T-11 | D-01, D-03 | The system shall count the spoiler marks of each user (FR-11.17). A mark counts only if no mark already counted for that user comes from the same room moderator on the same day, so that one room moderator cannot push a user into the queue alone in a minute. When a user has three counted marks within 30 days, in any rooms, the system shall add the user to the moderator review queue (FR-15.5) as one item with the marked messages, who marked each one and when; further counted marks are added to the open item. The item keeps showing a marked message after it is deleted. The Moderator dismisses the item or suspends the user (FR-15.7). When the item is closed, its marks stay on the messages but no longer count, so the user reaches the queue again only with three new counted marks. The system never suspends a user automatically. The threshold of three marks in 30 days is provisional and may change after testing. | Should | Use-case tests with a controlled clock: three marks by one room moderator on one day count once; marks by two room moderators on one day count twice; a third counted mark within 30 days creates one item that shows who marked each message; three counted marks spread over 31 days create none; a fourth counted mark joins the open item; after a dismissed item, one new mark creates no item and three new counted marks create a new one; a marked message deleted afterwards is still shown in the item; a removed mark is not counted. |
 
 
 **Functional requirement notes:**
@@ -314,6 +319,7 @@
 - **T-01, T-02, T-04 (Authentication, Authorization, Admin Panel):** Solaris has no personal invitations. Private rooms are joined only with invite codes (FR-11.3, FR-11.4) that members share outside Solaris, and the only request one user sends another is a match request (FR-09.4); blocking stops it (FR-02.6). Deleting an account (FR-01.19) removes the user's data in every area at once; there is no waiting period. The first Admin is appointed on the server (FR-04.9); after that every role change goes through FR-04.3.
 - **T-05 and T-06 (Film Database, Upcoming Releases):** TMDB is the only source of film data; users cannot add or edit film metadata (out of scope). Films and people keep their TMDB IDs, so the other features refer to them by these IDs. A film outside the catalogue (FR-05.13) cannot be found in Solaris; a new release appears after the next nightly sync. The director and actor filters and the person pages cover only the films whose details are available (FR-05.14), so a person's filmography can be incomplete. The countries a user can choose for "Where to watch" are the countries for which TMDB provides watch-provider data. The watchlist belongs to T-08 and the delivery of notifications to T-12; T-06 only decides when a release reminder is due.
 - **T-11 (Chat Rooms & Private Messages):** Room owner and room moderator are roles inside one room (Section 3.1). Platform Moderators and Admins handle reported messages and rooms through the moderator queue (FR-02.8, FR-15.5), not through the room roles. Room messages can be read only by the room's members, also in public rooms; a public room can be found and joined by anyone, but its messages are not public content. Messages are text only (links included); sharing images or files is not part of T-11, and video and voice calls are out of scope (Project Plan, Section 1.1). The room contract used by T-13 and T-14 (membership check and room cards, FR-11.15) is delivered with WBS-16.6.
+- **Spoilers (T-11, T-13, T-15):** Spoilers are handled in steps. The sender tags a spoiler (FR-11.11); if they do not, the owner or a room moderator marks it afterwards (FR-11.17), which keeps the conversation and warns the author. Repeated marks reach a platform Moderator (FR-15.12), who decides about a suspension: room roles never suspend anyone. While a Movie Night is live, its creator can let only the participants write (FR-13.14, optional), and with the optional film clock (FR-13.15, FR-11.18) a tagged spoiler waits until each reader reaches its scene. The content filter (FR-15.1) cannot recognise spoilers. A private conversation is the direct chat of two matched users (FR-11.12), and a Movie Night can also be planned inside it (FR-13.2); then the conversation is the night's live chat. Both users always write there (FR-13.14), and the film clock works as in a room. A private conversation has no room moderators, so FR-11.17 and FR-15.12 do not apply there; a user can report a message (FR-02.8) or block the other user (FR-02.6) instead.
 - **T-12 (Notifications):** Notifications are in-app only. Solaris sends no operating-system push notifications; the only e-mails are the account e-mails of T-01. The features that cause a notification decide when it is due (for example T-06 for release reminders and T-13 for voting reminders); T-12 stores, delivers and lists it.
 
 ### 2.2 Non-functional Requirements
@@ -736,6 +742,8 @@ Each user-facing WBS activity of the Project Plan (Section 2) has at least one u
 | US-11.7 | SC-13.1 | WBS-11.1 | As a room member, I want Movie Night and Film Event cards to appear in the room's timeline, so that our plans and our chat are in the same place. | FR-11.15 |
 | US-11.8 | SC-11.1 | WBS-11.2 | As a web user, I want the room list, the room screen with spoiler blur and my private conversations in the browser, so that I can chat from my computer. | FR-11.16 |
 | US-11.9 | SC-11.2 | WBS-11.3 | As a mobile user, I want the same chat screens in the app, so that I can chat from my phone. | FR-11.16 |
+| US-11.10 | SC-11.1 | WBS-11.1 | As a room moderator, I want to mark a message as a spoiler instead of deleting it, so that the conversation stays and the author learns the rule. | FR-11.17 |
+| US-11.11 | SC-13.1 | WBS-11.1 | As a participant of a live Movie Night, I want a spoiler from someone ahead of me to stay hidden until I reach that scene, so that I can chat while watching without learning what comes next. | FR-11.18 |
 
 ##### T-12 — Notifications
 
@@ -761,6 +769,8 @@ Each user-facing WBS activity of the Project Plan (Section 2) has at least one u
 | US-13.5 | SC-13.1 | WBS-13.1 | As a participant, I want a countdown, a "starting now" notification and the platforms where the film is available, so that we all start the film at the same time. | FR-13.8, FR-13.9, FR-13.12 |
 | US-13.6 | SC-13.1 | WBS-13.2 | As a web user, I want candidate cards I can swipe or click, a countdown and the night card in the room, so that I can take part from my browser. | FR-13.13 |
 | US-13.7 | SC-13.1 | WBS-13.3 | As a mobile user, I want the same Movie Night flow with swipe gestures in the app, so that I can vote and join from my phone. | FR-13.13 |
+| US-13.8 | SC-13.1 | WBS-13.1 | As the creator of a Movie Night, I want to let only the participants write while the film plays, so that the live chat follows the film while the other members can read along. | FR-13.14 |
+| US-13.9 | SC-13.1 | WBS-13.1 | As a participant, I want a film clock that I start and pause with the film, so that the chat knows where I am in the film. | FR-13.15 |
 
 
 ##### T-14 — Film Events
@@ -787,6 +797,7 @@ Each user-facing WBS activity of the Project Plan (Section 2) has at least one u
 | US-15.3 | SC-15.1 | WBS-15.1 | As a moderator, I want to remove content, dismiss false alarms and suspend authors for a limited time, with every decision recorded, so that I can act quickly and the team can check my decisions. | FR-15.6, FR-15.7, FR-15.8 |
 | US-15.4 | SC-15.1 | WBS-15.1 | As a moderator or admin, I want to edit the word lists and blocked domains and to switch the filter to flag-only mode, so that we can correct it when it misjudges Turkish text. | FR-15.2, FR-15.9 |
 | US-15.5 | SC-15.1 | WBS-15.2 | As a moderator, I want web screens for the queue, the decision history and the lists, so that I can moderate from my browser. | FR-15.11 |
+| US-15.6 | SC-15.1 | WBS-15.1 | As a moderator, I want users with repeated spoiler marks to reach my queue with their history, so that a person decides about a suspension instead of the system. | FR-15.12 |
 
 
 ##### T-16 — Setup, Infrastructure & Release
@@ -1254,6 +1265,7 @@ flowchart LR
         Live(["Deliver in real time"])
         Spoiler(["Tag or reveal a spoiler"])
         Code(["Enter an invite code"])
+        Mark(["Mark a message as a spoiler"])
     end
 
     Filter(["Check the content<br/>(T-15 Content Moderation)"])
@@ -1282,11 +1294,12 @@ flowchart LR
     Spoiler -.->|«extend»| UC111
     Spoiler -.->|«extend»| UC115
     Code -.->|«extend»| UC113
+    Mark -.->|«extend»| UC114
     Report -.->|«extend»| UC111
 ```
 
-**Functionality covered:** T-11 / FR-11.1–FR-11.16 / UC-11.1–UC-11.5
-**Diagram notes:** Every registered user can create a private room, join rooms, chat in them and write to their matches. A verified user is a registered user with a blue tick ("is a"); the extra link to UC-11.2 stands for creating public rooms (FR-03.6). The owner and the room moderators are registered users with a role inside one room; only they manage members, room moderators and invite codes (UC-11.4). Every message passes the content filter of T-15 before it is stored, and is then delivered in real time over the WebSocket connection (FR-11.8, FR-11.13). Joining a room always runs the central access check of T-02 (blocks, suspensions, private-room access); a private room is joined with an invite code («extend»). A private message is possible only after the match check of T-09 and creates a notification (T-12). Tagging and revealing spoilers and reporting a message are optional steps («extend»). Showing Movie Night and Film Event cards in the timeline (FR-11.15) is part of UC-11.1; planning them belongs to T-13 and T-14.
+**Functionality covered:** T-11 / FR-11.1–FR-11.18 / UC-11.1–UC-11.5
+**Diagram notes:** Every registered user can create a private room, join rooms, chat in them and write to their matches. A verified user is a registered user with a blue tick ("is a"); the extra link to UC-11.2 stands for creating public rooms (FR-03.6). The owner and the room moderators are registered users with a role inside one room; only they manage members, room moderators and invite codes (UC-11.4). Every message passes the content filter of T-15 before it is stored, and is then delivered in real time over the WebSocket connection (FR-11.8, FR-11.13). Joining a room always runs the central access check of T-02 (blocks, suspensions, private-room access); a private room is joined with an invite code («extend»). A private message is possible only after the match check of T-09 and creates a notification (T-12). Tagging and revealing spoilers and reporting a message are optional steps («extend»). Showing Movie Night and Film Event cards in the timeline (FR-11.15) is part of UC-11.1; planning them belongs to T-13 and T-14. Instead of deleting a message, the owner or a room moderator can mark it as a spoiler (FR-11.17); the mark is counted for the author by T-15 (FR-15.12).
 
 
 #### 3.3.13 Functionality-Specific Use Case Diagram — T-12 Notifications
@@ -1337,6 +1350,8 @@ flowchart LR
         UC132(["UC-13.2: Vote on candidates"])
         UC133(["UC-13.3: Watch together"])
         Suggest(["Get group suggestions"])
+        Only(["Let only participants write<br/>(optional)"])
+        Clock(["Follow the film with a clock<br/>(optional)"])
     end
 
     Recs(["Group recommendations<br/>(T-10 Recommendations)"])
@@ -1349,10 +1364,12 @@ flowchart LR
     UC131 -.->|«include»| Suggest
     Suggest -.->|«include»| Recs
     UC133 -.->|«include»| Chat
+    Only -.->|«extend»| UC133
+    Clock -.->|«extend»| UC133
 ```
 
-**Functionality covered:** T-13 / FR-13.1–FR-13.13 / UC-13.1–UC-13.3
-**Diagram notes:** Any registered user can take part, but only inside a chat room they belong to or a private conversation with a match (FR-13.1, FR-13.2, FR-13.11). Planning a night, and joining or leaving it, always updates the suggested candidates from group recommendations (T-10, outside this boundary). Two steps are not «include» relationships because the system does them later, without the user: at the voting deadline it closes the vote and chooses the winner by the rule of FR-13.7, and at the start time it notifies the participants (T-12, FR-13.9). Watching together uses the existing room chat (T-11), which is specified with that task.
+**Functionality covered:** T-13 / FR-13.1–FR-13.15 / UC-13.1–UC-13.3
+**Diagram notes:** Any registered user can take part, but only inside a chat room they belong to or a private conversation with a match (FR-13.1, FR-13.2, FR-13.11). Planning a night, and joining or leaving it, always updates the suggested candidates from group recommendations (T-10, outside this boundary). Two steps are not «include» relationships because the system does them later, without the user: at the voting deadline it closes the vote and chooses the winner by the rule of FR-13.7, and at the start time it notifies the participants (T-12, FR-13.9). Watching together uses the existing room chat (T-11), which is specified with that task. Two optional extensions of watching together are Could items: the creator can let only the participants write while the night is live (FR-13.14), and each participant can follow the film with a personal clock, so that a spoiler written further in the film waits until the reader reaches it (FR-13.15, FR-11.18).
 
 
 #### 3.3.15 Functionality-Specific Use Case Diagram — T-14 Film Events
@@ -1415,8 +1432,8 @@ flowchart LR
     UC152 -.->|«extend»| Suspend
 ```
 
-**Functionality covered:** T-15 / FR-15.1–FR-15.11 / UC-15.1–UC-15.3
-**Diagram notes:** Every registered user meets the filter when they post text or links (UC-15.1). Its flags and the users' reports (UC-02.4, specified with T-02) both end up in the moderator queue. Only Moderators and Admins reach the queue and the lists, and only in the web application (FR-15.10). Every queue decision is recorded (FR-15.8); suspending the author is an optional extension, and the suspension itself is stored and enforced by identity (FR-02.10).
+**Functionality covered:** T-15 / FR-15.1–FR-15.12 / UC-15.1–UC-15.3
+**Diagram notes:** Every registered user meets the filter when they post text or links (UC-15.1). Its flags and the users' reports (UC-02.4, specified with T-02) both end up in the moderator queue. Only Moderators and Admins reach the queue and the lists, and only in the web application (FR-15.10). Every queue decision is recorded (FR-15.8); suspending the author is an optional extension, and the suspension itself is stored and enforced by identity (FR-02.10). Users whose messages room moderators marked as spoilers repeatedly also reach the queue, as one item per user (FR-15.12); they are not reported by anyone.
 
 
 ### 3.4 Use Cases
@@ -1439,11 +1456,11 @@ Every feature task of the Project Plan has at least one detailed use case with i
 | T-08 | FR-08.1–FR-08.9 | UC-08.1 | SC-08.1 |
 | T-09 | FR-09.1–FR-09.6 | UC-09.1 | SC-09.1 |
 | T-10 | FR-10.1–FR-10.4 | UC-10.1, UC-10.2 | SC-10.1, SC-13.1 |
-| T-11 | FR-11.1–FR-11.16 | UC-11.1, UC-11.2, UC-11.3, UC-11.4, UC-11.5 | SC-11.1, SC-11.2 |
+| T-11 | FR-11.1–FR-11.18 | UC-11.1, UC-11.2, UC-11.3, UC-11.4, UC-11.5 | SC-11.1, SC-11.2 |
 | T-12 | FR-12.1–FR-12.9 | UC-12.1, UC-12.2 | SC-12.1 |
-| T-13 | FR-13.1–FR-13.13 | UC-13.1, UC-13.2, UC-13.3 | SC-13.1 |
+| T-13 | FR-13.1–FR-13.15 | UC-13.1, UC-13.2, UC-13.3 | SC-13.1 |
 | T-14 | FR-14.1–FR-14.8 | UC-14.1, UC-14.2 | SC-14.1 |
-| T-15 | FR-15.1–FR-15.11 | UC-15.1, UC-15.2, UC-15.3 | SC-15.1 |
+| T-15 | FR-15.1–FR-15.12 | UC-15.1, UC-15.2, UC-15.3 | SC-15.1 |
 | T-16, T-17, T-18 | — | — | — |
 
 #### 3.4.2 UC-01.1 — Register and verify an account (T-01 Authentication)
@@ -2522,7 +2539,7 @@ The candidate list holds up to 5 suggestions for the current participants and th
 | **Goal / Purpose** | A room member talks with the other members in real time, so that the group can discuss films and plan what to watch. |
 | **Actor(s)** | UT-02 — Registered user (room member) |
 | **Related Project Plan task(s)** | T-11; uses T-15 (content filter), T-02 (blocks and reports) and T-16 (WBS-16.6, real-time connection) |
-| **Related functional requirement(s)** | FR-11.8, FR-11.9, FR-11.10, FR-11.11, FR-11.13, FR-11.14, FR-11.15 |
+| **Related functional requirement(s)** | FR-11.8, FR-11.9, FR-11.10, FR-11.11, FR-11.13, FR-11.14, FR-11.15, FR-11.18 |
 
 **Pre-condition(s):**
 The user is logged in and is a member of the room, and the app has an open real-time connection.
@@ -2554,6 +2571,9 @@ The user is logged in and is a member of the room, and the app has an open real-
 - **A5 — Connection lost (branches from step 6):**
   1. The app loses its connection and reconnects with a new one-time ticket.
   2. The app loads the missed messages from the history and shows them; the flow returns to step 6.
+- **A6 — Spoiler further in the film (optional, branches from step 6):**
+  1. During a live Movie Night, a participant who is further in the film sends a message tagged as a spoiler (FR-11.18).
+  2. For a reader whose film clock is behind that point, the system shows the message hidden, with the point in the film; when the reader's clock reaches it, the message is shown without reloading. The flow returns to step 6.
 
 **Exception / error flows (if applicable):**
 
@@ -2663,7 +2683,7 @@ The user is a member of the room, sees its history and receives its new messages
 | **Goal / Purpose** | The owner and the room moderators keep a room friendly, so that its members can talk without spam or abuse. |
 | **Actor(s)** | UT-02 — Registered user (room owner or room moderator) |
 | **Related Project Plan task(s)** | T-11; uses T-12 (notifications) and T-15 (content filter) |
-| **Related functional requirement(s)** | FR-11.3, FR-11.5, FR-11.6, FR-11.7, FR-11.10, FR-12.1 |
+| **Related functional requirement(s)** | FR-11.3, FR-11.5, FR-11.6, FR-11.7, FR-11.10, FR-11.17, FR-12.1, FR-15.12 |
 
 **Pre-condition(s):**
 The user is the owner or a room moderator of the room.
@@ -2691,10 +2711,17 @@ The user is the owner or a room moderator of the room.
 - **A4 — The owner leaves (branches from any step):**
   1. The owner leaves the room.
   2. The system passes the ownership to the longest-standing room moderator or, if there is none, to the longest-standing member (FR-11.7). If no member is left, the room is closed. The use case ends.
+- **A5 — Mark a message as a spoiler (branches from step 1):**
+  1. The owner or a room moderator chooses a message in the room that gives away a film and "Mark as spoiler".
+  2. The system shows the message hidden to every reader, records who marked it and when, notifies the author (T-12) and counts the mark for the author (FR-15.12). The flow returns to step 2.
+- **A6 — Remove a spoiler mark (branches from A5):**
+  1. The owner or a room moderator removes a mark, for example one made by mistake.
+  2. The message is shown as before and the mark no longer counts for the author. The flow returns to step 2.
 
 **Exception / error flows (if applicable):**
 
 - **E1 — Action not allowed (occurs at step 3 or 5):** A room moderator tries to appoint a room moderator, or to remove the owner or another room moderator. The system refuses the action, and the member list does not change.
+- **E2 — Mark not allowed (occurs at A5 or A6):** A member who is neither the owner nor a room moderator tries to mark a message, or the author tries to remove the mark from their own message. The system refuses the action and the message does not change.
 
 **Post-condition(s):**
 The room's roles and members are updated; a removed user can no longer read or send messages in the room.
@@ -2928,7 +2955,7 @@ The Movie Night has one winning film and a start time; the participants see the 
 | **Goal / Purpose** | The participants start the chosen film at the same time and talk about it while they watch. |
 | **Actor(s)** | UT-02 — Registered user (participant) |
 | **Related Project Plan task(s)** | T-13; uses T-05 (platform links), T-11 (room chat), T-12 (notifications) |
-| **Related functional requirement(s)** | FR-13.8, FR-13.9 |
+| **Related functional requirement(s)** | FR-13.8, FR-13.9, FR-13.14, FR-13.15, FR-11.18 |
 
 **Pre-condition(s):**
 The Movie Night has a winning film and its start time has not passed.
@@ -2946,6 +2973,12 @@ The Movie Night has a winning film and its start time has not passed.
 - **A1 — Late participant (branches from step 3):**
   1. A participant opens the room after the start.
   2. The night card shows "now playing" and the chat; the flow continues at step 4.
+- **A2 — Participants only (optional, branches from step 4):**
+  1. The creator switched on "participants only" for the night (FR-13.14).
+  2. Room members who are not participants read the chat but cannot write in it until the night ends; the room owner and the room moderators can still write. The flow continues at step 4.
+- **A3 — Film clock (optional, branches from step 3):**
+  1. The participant starts their film clock when they start the film, and pauses, resumes or corrects it while watching (FR-13.15).
+  2. The system shows the same position on all of the participant's devices, and spoilers written further in the film wait until the clock reaches them (FR-11.18). The flow continues at step 4.
 
 **Exception / error flows (if applicable):**
 
@@ -3087,7 +3120,7 @@ Only allowed or flagged text is stored; every flagged text has an item in the mo
 | **Goal / Purpose** | A moderator decides on reported and flagged content, so that rule-breaking content is removed and abusive users are stopped. |
 | **Actor(s)** | UT-04 — Moderator; UT-05 — Admin |
 | **Related Project Plan task(s)** | T-15; receives reports from T-02 (UC-02.4) |
-| **Related functional requirement(s)** | FR-15.4, FR-15.5, FR-15.6, FR-15.7, FR-15.8, FR-15.10, FR-15.11 |
+| **Related functional requirement(s)** | FR-15.4, FR-15.5, FR-15.6, FR-15.7, FR-15.8, FR-15.10, FR-15.11, FR-15.12 |
 
 **Pre-condition(s):**
 The user is logged in with the Moderator or Admin role and uses the web application.
@@ -3108,6 +3141,10 @@ The user is logged in with the Moderator or Admin role and uses the web applicat
 - **A2 — Suspend the author (branches from step 4):**
   1. The moderator also suspends the author with a reason and an end date of at most 30 days.
   2. Identity stores the suspension; from the author's next request it applies (FR-02.10). The decision is recorded.
+- **A3 — Repeated spoiler marks (branches from step 2):**
+  1. The moderator opens an item of a user whose messages room moderators marked as spoilers repeatedly (FR-15.12).
+  2. The system shows the marked messages, also those deleted since, with who marked each one and when, so that the moderator also sees whether one room moderator marks unfairly.
+  3. The moderator dismisses the item (A1) or suspends the user (A2). The messages stay marked, but these marks no longer count for the user (FR-15.12). The flow continues at step 5.
 
 **Exception / error flows (if applicable):**
 
