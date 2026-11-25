@@ -244,10 +244,16 @@ username?: string }` → `204`, and the refresh cookie is cleared.
        keeps `401` for a wrong current password, as designed; the web client never refreshes or
        retries `/api/auth/*`, so neither answer logs the user out.)
 - **Transaction:**
-  - Read the user's live session ids.
+  - Lock the user row (`FOR UPDATE`) and read the user's live session ids.
+  - Run every registered **deletion step** of another area (ADR 0023) on the same connection,
+    in registration order. A step still sees all of the user's rows; its writes commit or roll
+    back with the deletion.
   - Delete the row with `DELETE FROM identity.users WHERE id = $1 AND role <> 'admin'`, so a
     promotion that races the request cannot delete an Admin. Zero rows → re-read and answer
     `409`.
+  - A step's error rolls everything back: `500 internal`, logged as `account deletion step
+failed` with the step's name only; the account and its sessions stay, and the user can try
+    again.
 - **Effects of the delete:**
   - `ON DELETE CASCADE` removes the user's sessions, tokens, suspensions and settings, and their
     data in every other area (each area's FKs to `identity.users`, `db/CLAUDE.md`).
@@ -256,12 +262,17 @@ username?: string }` → `204`, and the refresh cookie is cleared.
     They show "<name> (deleted)".
   - The e-mail address and username are free at once.
 - **After commit:** publish `SessionsRevoked { user, sessions }`. The hub closes the sockets.
+  Then run the steps' `AfterCommit` work (their frames and events), in registration order.
   Open ws tickets and hand-off codes die, because redemption re-checks the session (sections
   11.3, 8.6). Log `account deleted` with the user id only.
-- **Other areas:** nothing to call and no event to handle. One exception is the owner of a chat
-  room (FR-11.7). `chat.rooms.owner_id` must not cascade a room that still has members away; chat
-  decides how (for example `SET NULL` plus "the longest member becomes owner"). Open item for
-  @tahacali, section 20.
+- **Other areas (ADR 0023):** most areas need nothing: foreign keys cascade the user's own
+  data and keep name snapshots for records about others. A rule that a key cannot express is
+  an **`AccountDeletionStep`**: a trait in identity, implemented by the higher area, registered
+  in `services/api/src/state.rs` with `IdentityService::with_deletion_step`. Today only chat
+  has one: it hands over the rooms the user owned as when the owner leaves (FR-11.7), closes
+  the rooms where the user is the last member, and closes the user's private 1:1
+  conversations, which then disappear for the other side. Screenings needs none (its design,
+  A4). The hourly clean-up of unverified accounts runs no steps: such accounts never logged in.
 - **Tests** (`crates/identity/tests/delete_account.rs`):
   - `delete_removes_the_user_and_frees_email_and_username`
   - `delete_publishes_sessions_revoked_and_refresh_fails`
@@ -271,6 +282,12 @@ username?: string }` → `204`, and the refresh cookie is cleared.
   - `sixth_attempt_in_15_minutes_is_rate_limited`
   - `delete_cascades_to_sessions_tokens_and_suspensions`
   - `suspension_by_a_deleted_admin_keeps_the_name` (`SET NULL` + snapshot)
+  - Deletion steps (ADR 0023): `a_step_runs_before_the_row_goes_and_sees_the_user`,
+    `a_failing_step_deletes_nothing_answers_500_and_logs_nothing_personal`,
+    `a_failing_step_rolls_back_the_writes_of_earlier_steps`,
+    `after_commit_work_runs_only_once_the_deletion_committed`,
+    `steps_do_not_run_when_the_deletion_is_refused`; chat's step:
+    `crates/chat/tests/account_deletion.rs`
 
 ### 6.2 First Admin (FR-04.9; ADR 0021)
 
@@ -1114,7 +1131,10 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
   - Give every user column `REFERENCES identity.users(id)` with an index (`db/CLAUDE.md`).
   - Use `ON DELETE CASCADE` for the user's own data.
   - Use `ON DELETE SET NULL` plus a `<column>_name` snapshot for records about other people.
-  - There is no deletion event to handle.
+  - There is no deletion event to handle. If a rule cannot be a foreign key (chat's room
+    ownership), implement `identity::AccountDeletionStep` and register it in
+    `services/api/src/state.rs` (ADR 0023): it runs inside the deletion's transaction, before
+    the `users` row goes, and returns its frames and events as `AfterCommit` work.
 - **Rate limits** in your area: use `identity::KeyedLimit` and `ClientIp` (section 11.5).
 - **`Actor` gained `session`.** auth-core fixes the literal `Actor { .. }` constructions in tests
   already on `develop`. In new tests, use `identity::testing::log_in`.
@@ -1158,8 +1178,8 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
   after `Hub::connect`, call `state.identity.ensure_session_active(&actor)` and drop the
   connection on error** (the race of section 8.4; you wire `/ws` after #58).
 - `chat.messages.author_id`: `REFERENCES identity.users(id) ON DELETE CASCADE` plus an index (#57).
-- Room ownership on deletion (FR-11.7) is chat's: `rooms.owner_id` must not cascade a room
-  with members away (section 6.1).
+- Room ownership on deletion (FR-11.7) is chat's deletion step (`chat::AccountDeletion`,
+  ADR 0023, section 6.1): it reuses `leave_room`'s hand-over and closes 1:1 conversations.
 - Listen to `UserSuspended { user }` (close all of the user's sockets) and
   `SessionsRevoked { user, sessions }` (close the sockets opened from those sessions; remember
   `actor.session` per socket).
