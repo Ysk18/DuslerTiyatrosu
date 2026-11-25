@@ -104,7 +104,7 @@ pub(crate) async fn change_username(
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct ChangeCountryRequest {
-    /// An ISO 3166-1 alpha-2 code; case and surrounding spaces do not matter.
+    /// One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.
     #[schema(example = "DE")]
     country: String,
 }
@@ -119,8 +119,7 @@ pub(crate) struct ChangeCountryRequest {
     responses(
         (status = 200, description = "Changed", body = Me),
         (status = 401, description = "`unauthorized`"),
-        (status = 422, description = "`validation`: not an assigned ISO 3166-1 alpha-2 code"),
-        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+        (status = 422, description = "`validation`: not a supported country"),
     )
 )]
 pub(crate) async fn change_country(

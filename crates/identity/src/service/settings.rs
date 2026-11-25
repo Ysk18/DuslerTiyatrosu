@@ -97,13 +97,10 @@ impl IdentityService {
         Ok(Me::from(&user))
     }
 
-    /// The country of "Where to watch" (FR-05.10, #75). Only an assigned ISO 3166-1 alpha-2
-    /// code is accepted (`Validation` otherwise, nothing changes). Set only here: register and
-    /// Google sign-up take no country, so every account starts with `TR`.
+    /// The country of "Where to watch" (FR-05.10, #75). Only one of the supported countries is
+    /// accepted (`Validation` otherwise, nothing changes). Set only here: register and Google
+    /// sign-up take no country, so every account starts with `TR`.
     pub async fn change_country(&self, actor: &Actor, country: &str) -> Result<Me, AppError> {
-        self.inner
-            .limits
-            .check(Rule::CountryChangePerUser, &actor.id.to_string())?;
         let country = parse_country(country)?;
         let mut tx = self.inner.db.begin().await?;
         users::set_country(&mut tx, actor.id.0, country.as_str(), self.now()).await?;

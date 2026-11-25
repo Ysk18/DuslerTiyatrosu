@@ -80,7 +80,7 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   identity in `services/api/src/state.rs` (authz-policy).
 - `Me.country` (FR-05.10, #75): ISO 3166-1 alpha-2, `TR` for every new account, also in
   `TokenResponse.user`. Changed only with `PATCH /api/users/me/country` (`{ "country": "DE" }`
-  → `200 Me`; `422` for anything but the 249 assigned codes; 30 per hour). Register and Google
+  → `200 Me`; `422` for anything but `SUPPORTED_COUNTRIES` in `domain.rs`: DE, ES, FR, GB, IT, NL, TR, US; no rate limit). Register and Google
   sign-up take no country. Clients pass it to catalog (`GET /api/films/{id}?country=`);
   catalog never asks identity.
 - `AccountDeletionStep` + `AfterCommit` (ADR 0023): an area whose rule a foreign key cannot

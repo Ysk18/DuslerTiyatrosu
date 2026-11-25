@@ -180,12 +180,12 @@ store usernames as references.
 **Country** (FR-05.10, issue #75): the country of "Where to watch", stored on the account as
 an ISO 3166-1 alpha-2 code, `TR` for every new account. It is set **only in the settings**
 (`PATCH /api/users/me/country`); register and Google sign-up take no country. The input is
-trimmed and upper-cased, then must be one of the 249 officially assigned codes (a static list
-in `domain.rs`, no extra crate). A well-formed but unassigned code (`XX`, `UK`, `EU`, `XK`) is
-`422 validation`: catalog would silently show no platforms for it. `Me.country` carries it to
+trimmed and upper-cased, then must be one of a short list to start with (`SUPPORTED_COUNTRIES`
+in `domain.rs`: DE, ES, FR, GB, IT, NL, TR, US; decided on #86); anything else is
+`422 validation`. Adding a country is one line there. `Me.country` carries it to
 both clients, which pass it to `GET /api/films/{id}?country=` (catalog film API spec §2.3,
 §4); catalog never calls identity. Guests have no country: their client sends `TR`
-(UC-05.1 A4). Rate limited (section 12).
+(UC-05.1 A4). Changing it is not rate limited (#86).
 
 **Password** (D3): length 10–128 (characters), then `zxcvbn::zxcvbn(password, &[email,
 username])` must score at least `Score::Three`. A rejection is `AppError::Validation` whose
@@ -934,7 +934,6 @@ cannot grow memory. The hourly job calls `retain_recent()` to drop idle keys.
 | "attempt" notice (E-02)        | e-mail        | shares the resend budget, 3 / hour, silent                                                                                                                |
 | password change                | user          | 5 / 15 minutes                                                                                                                                            |
 | username change                | user          | 5 / day                                                                                                                                                   |
-| country change                 | user          | 30 / hour _(designer's call, #75)_                                                                                                                        |
 | account deletion               | user          | 5 attempts / 15 minutes (#67)                                                                                                                             |
 
 **Client IP:** Caddy sets `header_up X-Real-IP {remote_host}` on `/api/*` and `/ws`, which
@@ -1276,8 +1275,7 @@ Choices made from #75, the review of #78 and ADR 0020 (ADR 0023 records the seco
 | Choice                                                                                                                                 | Why                                                                                                        |
 | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `PATCH /api/users/me/country` answers `200 Me`, like the username route                                                                | Clients replace their copy of `Me` in one step                                                             |
-| Only the 249 assigned ISO 3166-1 alpha-2 codes; `XK` (Kosovo, user-assigned) is refused too                                            | Unknown codes would show no platforms; the rule asked for assigned codes only                              |
-| 30 country changes per hour per user                                                                                                   | Every write route of the settings is limited; the number leaves room for comparing countries               |
+| A short list of countries (DE, ES, FR, GB, IT, NL, TR, US), no rate limit                                                              | Decided on #86: enough to try "Where to watch"; one line in `domain.rs` adds a country                     |
 | `AccountDeletionStep::before_delete(&mut PgConnection, UserId) -> Result<AfterCommit, AppError>`, registered with `with_deletion_step` | The step must share the deletion's transaction; it returns work for after the commit instead of publishing |
 | `AfterCommit` is a lazy future, awaited after `SessionsRevoked`, in registration order                                                 | Frames and events need no database; a future also allows async work later                                  |
 | A step's error is logged with the step's name only, and answers `500`                                                                  | The error may carry personal data; the user can try again                                                  |

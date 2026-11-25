@@ -560,10 +560,7 @@
             "description": "`unauthorized`"
           },
           "422": {
-            "description": "`validation`: not an assigned ISO 3166-1 alpha-2 code"
-          },
-          "429": {
-            "description": "`rate_limited`, with `Retry-After`"
+            "description": "`validation`: not a supported country"
           }
         },
         "security": [
@@ -628,7 +625,7 @@
         "properties": {
           "country": {
             "type": "string",
-            "description": "An ISO 3166-1 alpha-2 code; case and surrounding spaces do not matter.",
+            "description": "One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.",
             "example": "DE"
           }
         }
