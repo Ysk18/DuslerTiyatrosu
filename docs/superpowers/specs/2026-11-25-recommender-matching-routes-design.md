@@ -35,7 +35,7 @@ answers carry the current username (`IdentityService::usernames`) and the blue t
 | `DELETE /api/matches/requests/{user_id}`       | `204`; `404` when the viewer never asked                                                                                                                   |
 | `POST /api/matches/requests/{user_id}/approve` | `204`; `404` when there is no pending request                                                                                                              |
 | `POST /api/matches/requests/{user_id}/decline` | `204`; `404` when there is no pending request                                                                                                              |
-| `GET /api/matches`                             | `MatchList { matches: [UserCard] }`, newest first                                                                                                          |
+| `GET /api/matches`                             | `MatchList { matches: [MatchEntry] }`, newest first                                                                                                        |
 
 DTOs:
 
@@ -47,7 +47,7 @@ DTOs:
   catalog does not know is left out.
 - `TwinList.status`: `ready`, `too_few_ratings` (with `ratings_needed = MIN_RATINGS − own ratings`)
   or `unavailable` (no model yet). `relation`: `none`, `request_sent`, `request_received`, `matched`.
-- `RequestEntry { user: UserCard, sent_at }`.
+- `RequestEntry { user: UserCard, sent_at }`, `MatchEntry { user: UserCard, matched_at }`.
 
 ## Rules (security pass)
 

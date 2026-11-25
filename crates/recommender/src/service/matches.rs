@@ -3,15 +3,16 @@
 //! Requests work like follow requests on Instagram: wherever a user appears to another, the
 //! viewer sees where they stand ([`Relation`]) and can answer from there.
 //!
-//! **Not yet enforced: blocking and suspension (FR-09.6).** identity's access policy
-//! (`AccessPolicy`, `is_blocked` / `blocked_with`) is not on `develop` yet. When it is, every use
-//! case here hides blocked users (as `NotFound`, never `Forbidden`) and `twins` filters them out,
-//! with a test for each rule.
+//! Hidden users (spec 2026-11-25, "Rules"): users blocked in either direction (FR-09.6), users
+//! who opted out of film twins (FR-02.12) and suspended users are left out of every list, and
+//! naming one is `NotFound`, never `Forbidden`. The rules come from identity's `AccessPolicy`
+//! (permissive for blocks and the opt-out until authz-policy) when the service has
+//! [`RecommenderService::with_people`]; without it (engine-only crate tests) nothing is hidden.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
-use identity::RelationshipLookup;
+use identity::{RelationshipLookup, Scope};
 use kernel::{Actor, AppError, DomainEvent, UserId};
 
 use super::RecommenderService;
@@ -34,8 +35,66 @@ impl RecommenderService {
     /// before the first model or while the actor has too few ratings.
     pub async fn twins(&self, actor: &Actor) -> Result<Vec<Twin>, AppError> {
         self.ensure_engine().await?;
-        // FR-09.6: blocked and suspended users are skipped here once identity's policy lands.
-        Ok(self.twins_from_index(actor.id, |_| false))
+        let hidden = self.hidden_from(actor.id).await?;
+        let twins = self.twins_from_index(actor.id, |user| hidden.contains(&user));
+        let shown = self
+            .visible_users(actor, &twins.iter().map(|t| t.user).collect::<Vec<_>>())
+            .await?;
+        Ok(twins
+            .into_iter()
+            .filter(|twin| shown.contains(&twin.user))
+            .collect())
+    }
+
+    /// Users `viewer` never sees in a twin or match list: blocked in either direction (FR-09.6)
+    /// and opted out of film twins (FR-02.12). The viewer's own opt-out does not hide anyone
+    /// from them, and they still get their own list.
+    pub(crate) async fn hidden_from(&self, viewer: UserId) -> Result<HashSet<UserId>, AppError> {
+        let Some(people) = &self.people else {
+            return Ok(HashSet::new());
+        };
+        let policy = people.identity.policy();
+        let mut hidden = policy.blocked_with(viewer).await?;
+        hidden.extend(policy.twin_opt_outs().await?);
+        hidden.remove(&viewer);
+        Ok(hidden)
+    }
+
+    /// The subset of `users` that `actor` may see here: they have an account, are not hidden
+    /// ([`Self::hidden_from`]) and are not suspended. Every user when the service has no
+    /// identity (engine-only crate tests).
+    pub(crate) async fn visible_users(
+        &self,
+        actor: &Actor,
+        users: &[UserId],
+    ) -> Result<HashSet<UserId>, AppError> {
+        let Some(people) = &self.people else {
+            return Ok(users.iter().copied().collect());
+        };
+        if users.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let hidden = self.hidden_from(actor.id).await?;
+        let candidates: Vec<UserId> = users
+            .iter()
+            .copied()
+            .filter(|user| !hidden.contains(user))
+            .collect();
+        // Suspended users are hidden (policy rule 4); an id without an account is missing.
+        people
+            .identity
+            .policy()
+            .visible_owners(Some(actor), &candidates, Scope::Profile)
+            .await
+    }
+
+    /// `NotFound` unless `actor` may see `user` here ([`Self::visible_users`]).
+    pub(crate) async fn ensure_visible(&self, actor: &Actor, user: UserId) -> Result<(), AppError> {
+        if self.visible_users(actor, &[user]).await?.contains(&user) {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
     }
 
     /// Sends a match request to `target` (FR-09.4).
@@ -55,6 +114,10 @@ impl RecommenderService {
                 "you cannot send a match request to yourself".into(),
             ));
         }
+        // Before any other work (identity's limiter rules); counts every attempt.
+        self.request_limit.check(&actor.id.to_string())?;
+        // A random, hidden or suspended id is never stored or announced.
+        self.ensure_visible(actor, target).await?;
         match store::request_or_match(&self.db, actor.id, target).await? {
             store::Requested::Pending => {
                 self.events.publish(DomainEvent::MatchRequested {
@@ -107,8 +170,11 @@ impl RecommenderService {
     }
 
     /// Approves `requester`'s pending request: the two users are matched and `MatchApproved` is
-    /// published. `NotFound` when there is no pending request from them.
+    /// published. `NotFound` when there is no pending request from them, or when they are hidden
+    /// from the actor (blocked, suspended). Declining and withdrawing work for hidden users too:
+    /// they only remove a request.
     pub async fn approve(&self, actor: &Actor, requester: UserId) -> Result<(), AppError> {
+        self.ensure_visible(actor, requester).await?;
         if store::approve_request(&self.db, requester, actor.id).await? {
             self.announce_match(requester, actor.id);
             Ok(())

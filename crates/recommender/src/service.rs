@@ -3,17 +3,24 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
+use identity::{KeyedLimit, Quota};
 use kernel::{AppError, EventBus, FilmId, UserId};
 use sqlx::PgPool;
 
 use crate::Ratings;
+use crate::thresholds::MATCH_REQUESTS_PER_DAY;
 
 mod engine;
+mod match_views;
 mod matches;
 mod recommendations;
 
 pub use crate::domain::recommend::GroupScore;
 pub(crate) use engine::Engine;
+pub use match_views::{
+    FilmCard, MatchEntry, MatchList, MatchRequests, RequestEntry, TwinCard, TwinDetail, TwinList,
+    TwinListStatus, UserCard,
+};
 pub use matches::MatchRequestOutcome;
 pub use recommendations::{FallbackReason, RecommendationSource, Recommendations};
 
@@ -100,6 +107,21 @@ pub struct RecommenderService {
     pub(crate) engine: Arc<RwLock<Option<Engine>>>,
     /// Set when the event channel dropped events (fix B); the next job run takes it.
     pub(crate) events_missed: Arc<AtomicBool>,
+    /// Names, blue ticks and the access policy for the match routes; `None` until
+    /// [`Self::with_people`] (crate tests that only exercise the engine and the store).
+    pub(crate) people: Option<People>,
+    /// Titles and posters of the films a twin card or detail shows; `None` until
+    /// [`Self::with_film_summaries`], then no films are shown.
+    pub(crate) films: Option<catalog::CatalogService>,
+    /// New match requests per user (spec 2026-11-25, "Limits").
+    pub(crate) request_limit: KeyedLimit,
+}
+
+/// identity's services the match routes need: who exists and is visible, and their names.
+#[derive(Clone)]
+pub(crate) struct People {
+    pub(crate) identity: identity::IdentityService,
+    pub(crate) verification: identity::VerificationService,
 }
 
 impl RecommenderService {
@@ -111,7 +133,33 @@ impl RecommenderService {
             popular: Arc::new(Vec::<FilmId>::new()),
             engine: Arc::default(),
             events_missed: Arc::default(),
+            people: None,
+            films: None,
+            request_limit: KeyedLimit::new(
+                "match_request_per_user",
+                Quota::per_day(MATCH_REQUESTS_PER_DAY),
+            ),
         }
+    }
+
+    /// Sets identity's services: the match routes use them for names, blue ticks and the access
+    /// policy (blocks, the twin opt-out, suspension). `services/api` always sets them.
+    pub fn with_people(
+        mut self,
+        identity: identity::IdentityService,
+        verification: identity::VerificationService,
+    ) -> Self {
+        self.people = Some(People {
+            identity,
+            verification,
+        });
+        self
+    }
+
+    /// Sets where the titles and posters of twin cards come from (`catalog` in `services/api`).
+    pub fn with_film_summaries(mut self, catalog: catalog::CatalogService) -> Self {
+        self.films = Some(catalog);
+        self
     }
 
     /// Sets where the popular films of the fallback come from (`catalog` in `services/api`).

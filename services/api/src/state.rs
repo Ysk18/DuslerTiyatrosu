@@ -43,6 +43,7 @@ impl AppState {
         let events = EventBus::default();
         let catalog = CatalogService::new(db.clone());
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
+        let verification = VerificationService::new(db.clone());
         let realtime = Hub::new();
         let moderation = ModerationService::new(db.clone(), identity.clone());
         let chat = ChatService::new(
@@ -54,19 +55,23 @@ impl AppState {
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        // No ratings exist until profile's ratings table (WBS-8.1) is built; then an adapter
+        // over `profile` replaces this empty source.
+        let recommender = RecommenderService::new(
+            db.clone(),
+            events.clone(),
+            Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
+        )
+        // Popular films for the fallback of every recommendation list (FR-10.4).
+        .with_popular(Arc::new(catalog.clone()))
+        // Names, blue ticks and the access policy of the match routes; film posters.
+        .with_people(identity.clone(), verification.clone())
+        .with_film_summaries(catalog.clone());
         Self {
             identity,
-            verification: VerificationService::new(db.clone()),
+            verification,
             profile: ProfileService::new(db.clone()),
-            // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
-            // adapter over `profile` replaces this empty source.
-            recommender: RecommenderService::new(
-                db.clone(),
-                events.clone(),
-                Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
-            )
-            // Popular films for the fallback of every recommendation list (FR-10.4).
-            .with_popular(Arc::new(catalog.clone())),
+            recommender,
             notification: NotificationService::new(db.clone()),
             screenings: ScreeningsService::new(db.clone()),
             catalog,

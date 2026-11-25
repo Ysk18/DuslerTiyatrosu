@@ -54,6 +54,8 @@ impl RecommenderService {
     /// If the run fails, the marks (and a missed-events note) are put back, so the next run tries
     /// again, and the model in memory and in the store stays as it was.
     pub async fn recompute_twins(&self) -> Result<usize, AppError> {
+        // Forget idle keys of the match request limit (identity's limiter rules).
+        self.request_limit.retain_recent();
         let dirty = store::take_dirty_users(&self.db).await?;
         let missed = self.events_missed.swap(false, Ordering::AcqRel);
         let result = self.refresh(&dirty, missed).await;

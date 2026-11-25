@@ -45,6 +45,15 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `GET /api/recommendations/films/{film_id}/also-liked` (login optional) → `AlsoLikedFilms`
   (`{ "films": [...] }`); a malformed or non-positive id is `404`. Film ids only, never a
   predicted rating or another user's data (SEC-REC-02). Tests: `services/api/tests/recommendations_http.rs`.
+- Match routes (`src/http/matches.rs`, spec `docs/superpowers/specs/2026-11-25-recommender-matching-routes-design.md`):
+  `GET /api/matches/twins` → `TwinList`, `GET /api/matches/twins/{user_id}` → `TwinDetail`,
+  `GET /api/matches/requests` → `MatchRequests`, `POST /api/matches/requests` (`{user_id}`),
+  `DELETE /api/matches/requests/{user_id}`, `POST …/{user_id}/approve` and `…/decline`,
+  `GET /api/matches` → `MatchList`; all bearer. Answers come from `src/service/match_views.rs`
+  (`twin_list`, `twin_detail`, `match_requests`, `match_list`), which need
+  `.with_people(identity, verification)` and `.with_film_summaries(catalog)`. Hidden users
+  (blocked, opted out, suspended) are never listed and are `404` (`visible_users`). Tests:
+  `services/api/tests/matches_http.rs`.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
   `decline(actor, requester)`, `withdraw_request(actor, target)`, `relations(actor, users)`

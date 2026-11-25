@@ -11,11 +11,14 @@ mod store;
 
 pub use domain::Ratings;
 pub use domain::relation::Relation;
-pub use http::{AlsoLikedFilms, ApiDoc, router};
+pub use http::{
+    AlsoLikedFilms, ApiDoc, MatchRequestResult, MatchRequestSent, NewMatchRequest, router,
+};
 pub use jobs::RECOMPUTE_EVERY;
 pub use service::{
-    FallbackReason, GroupScore, MatchRequestOutcome, PopularFilms, RatingsSource,
-    RecommendationSource, Recommendations, RecommenderService,
+    FallbackReason, FilmCard, GroupScore, MatchEntry, MatchList, MatchRequestOutcome,
+    MatchRequests, PopularFilms, RatingsSource, RecommendationSource, Recommendations,
+    RecommenderService, RequestEntry, TwinCard, TwinDetail, TwinList, TwinListStatus, UserCard,
 };
 
 /// The pure engine. Public only because this crate's `examples/` (the accuracy and scale
