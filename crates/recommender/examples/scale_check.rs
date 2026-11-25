@@ -18,6 +18,9 @@
 //! - E: predicted ratings from the stored model (`FilmSpace::predictor`, T-10): every film of
 //!   the model predicted for one user, as the "For you" list needs it.
 //! - F: "also liked" lists (`recommend::also_liked`, T-10), counted at each refit: time and size.
+//! - G: the real service at 100 000 users and 10 000 films (NFR-14), in a temporary database:
+//!   "For you", a Movie Night group of 10 (suggestions and scores) and "also liked", with the
+//!   ratings reads. Needs `DATABASE_URL`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -550,39 +553,68 @@ fn mean_p95(times: &mut [Duration]) -> (f64, f64) {
     (mean * 1e3, p95 * 1e3)
 }
 
-async fn section_d() -> Result<(), Box<dyn std::error::Error>> {
-    let Ok(url) = std::env::var("DATABASE_URL") else {
-        println!("D. skipped: DATABASE_URL is not set");
+type Outcome = Result<(), Box<dyn std::error::Error>>;
+
+/// A migrated temporary database, dropped by [`TempDb::drop_now`].
+struct TempDb {
+    admin: sqlx::PgConnection,
+    name: String,
+    pool: sqlx::PgPool,
+}
+
+impl TempDb {
+    /// `None` without `DATABASE_URL`.
+    async fn create(section: &str) -> Result<Option<Self>, Box<dyn std::error::Error>> {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            println!("{section}. skipped: DATABASE_URL is not set");
+            return Ok(None);
+        };
+        let name = format!(
+            "scale_check_{}_{}",
+            section.to_lowercase(),
+            std::process::id()
+        );
+        let mut admin = sqlx::PgConnection::connect(&url).await?;
+        // `name` is built from constants and the process id only.
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&mut admin)
+            .await?;
+        let options = url.parse::<PgConnectOptions>()?.database(&name);
+        let pool = PgPoolOptions::new()
+            .max_connections(8)
+            .connect_with(options)
+            .await?;
+        let migrations =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../db/migrations");
+        sqlx::migrate::Migrator::new(migrations)
+            .await?
+            .run(&pool)
+            .await?;
+        Ok(Some(Self { admin, name, pool }))
+    }
+
+    async fn drop_now(mut self) -> Outcome {
+        self.pool.close().await;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP DATABASE {} WITH (FORCE)",
+            self.name
+        )))
+        .execute(&mut self.admin)
+        .await?;
+        Ok(())
+    }
+}
+
+async fn section_d() -> Outcome {
+    let Some(temp) = TempDb::create("D").await? else {
         return Ok(());
     };
-    let name = format!("scale_check_{}", std::process::id());
-    let mut admin = sqlx::PgConnection::connect(&url).await?;
-    // `name` is built from the process id only.
-    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
-        .execute(&mut admin)
-        .await?;
-    let options = url.parse::<PgConnectOptions>()?.database(&name);
-    let pool = PgPoolOptions::new()
-        .max_connections(8)
-        .connect_with(options)
-        .await?;
-    let result = section_d_in(&pool).await;
-    pool.close().await;
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DROP DATABASE {name} WITH (FORCE)"
-    )))
-    .execute(&mut admin)
-    .await?;
+    let result = section_d_in(&temp.pool).await;
+    temp.drop_now().await?;
     result
 }
 
-async fn section_d_in(db: &sqlx::PgPool) -> Result<(), Box<dyn std::error::Error>> {
-    let migrations = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../db/migrations");
-    sqlx::migrate::Migrator::new(migrations)
-        .await?
-        .run(db)
-        .await?;
-
+async fn section_d_in(db: &sqlx::PgPool) -> Outcome {
     let users = 100_000_u64;
     println!("D. The real service and job, {users} users, 1000 films (temporary database)");
     let source = Arc::new(LiveRatings(std::sync::Mutex::new(synthetic(users, 7))));
@@ -669,6 +701,97 @@ async fn section_d_in(db: &sqlx::PgPool) -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
+/// Popular films for the fallback: the first 100 film ids.
+struct FirstFilms;
+
+#[async_trait]
+impl recommender::PopularFilms for FirstFilms {
+    async fn popular(&self, limit: u32) -> Result<Vec<FilmId>, AppError> {
+        Ok((1..=i64::from(limit.min(100))).map(FilmId).collect())
+    }
+}
+
+async fn section_g() -> Outcome {
+    let Some(temp) = TempDb::create("G").await? else {
+        return Ok(());
+    };
+    let result = section_g_in(&temp.pool).await;
+    temp.drop_now().await?;
+    result
+}
+
+/// NFR-14: each answer under 1 s with its reads; target 300 ms for the computation.
+async fn section_g_in(db: &sqlx::PgPool) -> Outcome {
+    let (users, films) = (100_000_u64, 10_000_u64);
+    println!(
+        "G. Recommendations from the real service, {users} users, {films} films (temporary database)"
+    );
+    let source = Arc::new(LiveRatings(std::sync::Mutex::new(synthetic_catalog(
+        users, films, 29,
+    ))));
+    let service = RecommenderService::new(db.clone(), EventBus::default(), source)
+        .with_popular(Arc::new(FirstFilms));
+    let started = Instant::now();
+    service.recompute_twins().await?;
+    println!(
+        "   first run (fit, also-liked lists, save, index): {:.1} s",
+        secs(started.elapsed())
+    );
+
+    let actor = |n: u64| Actor {
+        id: user(n % users),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let rounds = 100_u64;
+    let mut for_you = Vec::new();
+    for q in 0..rounds {
+        let started = Instant::now();
+        let list = service.for_you(&actor(q * 7919)).await?;
+        for_you.push(started.elapsed());
+        assert_eq!(list.source, recommender::RecommendationSource::Personal);
+    }
+
+    let mut suggestions = Vec::new();
+    let mut scores = Vec::new();
+    for q in 0..rounds {
+        let group: Vec<UserId> = (0..10)
+            .map(|i| user((q * 1009 + i * 104_729) % users))
+            .collect();
+        let started = Instant::now();
+        let list = service.group_suggestions(&group, &[], 10).await?;
+        suggestions.push(started.elapsed());
+        assert_eq!(list.source, recommender::RecommendationSource::Personal);
+        let started = Instant::now();
+        std::hint::black_box(service.group_scores(&group, &list.films).await?);
+        scores.push(started.elapsed());
+    }
+
+    let mut also = Vec::new();
+    for q in 0..rounds {
+        let started = Instant::now();
+        std::hint::black_box(
+            service
+                .also_liked(FilmId((q * 97 % films) as i64 + 1))
+                .await?,
+        );
+        also.push(started.elapsed());
+    }
+
+    println!("   request                              | mean      | p95");
+    for (name, times) in [
+        ("\"For you\" (for_you)", &mut for_you),
+        ("group of 10, suggestions (10 films)", &mut suggestions),
+        ("group of 10, scores of 10 films", &mut scores),
+        ("\"also liked\" of one film", &mut also),
+    ] {
+        let (mean, p95) = mean_p95(times);
+        println!("   {name:<36} | {mean:>6.2} ms | {p95:>6.2} ms");
+    }
+    println!();
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Sections named on the command line (`-- B E`), or all of them.
@@ -691,6 +814,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if run("D") {
         section_d().await?;
+    }
+    if run("G") {
+        section_g().await?;
     }
     Ok(())
 }
