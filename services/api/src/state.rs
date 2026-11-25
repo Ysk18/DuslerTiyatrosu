@@ -41,8 +41,9 @@ impl AppState {
     /// `identity::testing::test_config()`.
     pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
         let events = EventBus::default();
+        let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
-        let moderation = ModerationService::new(db.clone());
+        let moderation = ModerationService::new(db.clone(), identity.clone());
         let chat = ChatService::new(
             db.clone(),
             events.clone(),
@@ -54,8 +55,7 @@ impl AppState {
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
         // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
         // private conversations close (ADR 0023, FR-11.7).
-        let identity = IdentityService::new(db.clone(), identity, mailer, events.clone())
-            .with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
+        let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
         Self {
             identity,
             verification: VerificationService::new(db.clone()),

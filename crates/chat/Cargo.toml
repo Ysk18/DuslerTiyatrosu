@@ -26,7 +26,7 @@ serde_json.workspace = true
 [features]
 # `chat::testing`: rooms and conversations for other crates' tests, written straight to the
 # database. Never enabled in the API binary.
-test-util = []
+test-util = ["identity/test-util"]
 
 [dev-dependencies]
 chat = { workspace = true, features = ["test-util"] }

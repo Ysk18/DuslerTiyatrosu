@@ -10,6 +10,7 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 | ---------- | --------------------------------------------------------------------------------------------------------- |
 | 2026-11-25 | [Identity: country setting and account deletion steps](2026-11-25-identity-country-and-deletion-steps.md) |
 | 2026-11-22 | [Chat backend: a reference cycle through moderation sources](2026-11-22-chat-backend-source-cycle.md)     |
+| 2026-11-19 | [Moderation queue](2026-11-19-moderation-queue.md)                                                        |
 | 2026-11-19 | [Identity auth core](2026-11-19-identity-auth-core.md)                                                    |
 | 2026-11-19 | [The Flutter app shell](2026-11-19-flutter-shell.md)                                                      |
 | 2026-11-19 | [Identity auth recovery](2026-11-19-identity-auth-recovery.md)                                            |

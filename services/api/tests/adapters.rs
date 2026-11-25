@@ -9,7 +9,8 @@ use uuid::Uuid;
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn profile_texts_go_through_the_moderation_screen(db: PgPool) {
-    let screen = ModerationTextScreen::new(ModerationService::new(db));
+    let (identity, _) = identity::testing::test_service(db.clone());
+    let screen = ModerationTextScreen::new(ModerationService::new(db, identity));
     let author = UserId(Uuid::now_v7());
 
     let bio = screen
