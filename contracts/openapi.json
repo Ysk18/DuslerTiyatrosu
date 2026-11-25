@@ -1319,6 +1319,60 @@
         ]
       }
     },
+    "/api/movie-nights/{id}/pick": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Picks the film of a night that closed without a \"yes\" vote (FR-13.7, V5): the creator, or a\nroom moderator when the creator is no longer in the room, before the start.",
+        "operationId": "pick_film",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Picked; the night is scheduled"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the creator, or a room moderator while the creator is in the room"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: not waiting for a pick, or the start has passed"
+          },
+          "422": {
+            "description": "`validation`: not one of the candidates"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/movie-nights/{id}/votes/{film}": {
       "put": {
         "tags": ["screenings"],

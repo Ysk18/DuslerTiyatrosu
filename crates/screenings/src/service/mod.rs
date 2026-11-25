@@ -128,6 +128,17 @@ pub(crate) fn may_manage(
     created_by == Some(actor.id.0) || membership.role.can_moderate()
 }
 
+/// V5 (FR-13.7 as amended on #87): the creator picks; when the creator is no longer a member
+/// of the room (left, removed or deleted), the room's owner and moderators may.
+pub(crate) fn may_pick(
+    actor: &Actor,
+    created_by: Option<uuid::Uuid>,
+    creator_is_member: bool,
+    membership: &Membership,
+) -> bool {
+    created_by == Some(actor.id.0) || (!creator_is_member && membership.role.can_moderate())
+}
+
 /// Whether the actor acts as the creator or as a room moderator, for the cancel reason.
 pub(crate) fn acts_as_creator(actor: &Actor, created_by: Option<uuid::Uuid>) -> bool {
     created_by == Some(actor.id.0)
