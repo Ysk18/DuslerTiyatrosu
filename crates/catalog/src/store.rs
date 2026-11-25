@@ -559,6 +559,52 @@ pub async fn save_upcoming_list(
     Ok(added.len() as u64)
 }
 
+/// `(id, title, original_title, poster_path, genre names, date, the date is Turkish)` of a film
+/// on "Coming Soon".
+pub type UpcomingRow = (
+    i64,
+    String,
+    String,
+    Option<String>,
+    Vec<String>,
+    time::Date,
+    bool,
+);
+
+/// Tonight's "Coming Soon" films whose date (Turkish, else primary) is `today` or later,
+/// nearest first, then the most popular (design §7). Reads only the database (NFR-21).
+pub async fn upcoming_films(
+    db: &PgPool,
+    today: time::Date,
+    genre: Option<i32>,
+    limit: i64,
+    offset: i64,
+) -> sqlx::Result<Vec<UpcomingRow>> {
+    sqlx::query_as(
+        "SELECT f.id, f.title, f.original_title, f.poster_path,
+                ARRAY(SELECT g.name
+                      FROM unnest(f.genre_ids) WITH ORDINALITY AS u(genre_id, ord)
+                      JOIN catalog.genres g ON g.id = u.genre_id
+                      ORDER BY u.ord),
+                coalesce(r.release_date, f.release_date) AS day,
+                r.release_date IS NOT NULL
+         FROM catalog.upcoming_films u
+         JOIN catalog.films f ON f.id = u.film_id
+         LEFT JOIN catalog.releases_tr r ON r.film_id = f.id
+         WHERE u.listed
+           AND coalesce(r.release_date, f.release_date) >= $1
+           AND ($2::integer IS NULL OR $2 = ANY (f.genre_ids))
+         ORDER BY day, f.popularity DESC, f.id
+         LIMIT $3 OFFSET $4",
+    )
+    .bind(today)
+    .bind(genre)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+}
+
 /// `(film_id, added_by_sync)` of every film the upcoming sync refreshes.
 pub async fn tracked_upcoming_films(db: &PgPool) -> sqlx::Result<Vec<(i64, bool)>> {
     sqlx::query_as("SELECT film_id, added_by_sync FROM catalog.upcoming_films ORDER BY film_id")

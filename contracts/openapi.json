@@ -708,6 +708,51 @@
         }
       }
     },
+    "/api/releases/upcoming": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "\"Coming Soon\": upcoming films from today (Istanbul) on, nearest first, 20 per page\n(FR-06.2–FR-06.5).",
+        "operationId": "upcoming",
+        "parameters": [
+          {
+            "name": "genre",
+            "in": "query",
+            "description": "Only films of this genre id",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 50, default 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of upcoming films",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpcomingFilmsDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`"
+          }
+        }
+      }
+    },
     "/api/users/me/username": {
       "patch": {
         "tags": ["users"],
@@ -1246,6 +1291,62 @@
           },
           "user": {
             "$ref": "#/components/schemas/Me"
+          }
+        }
+      },
+      "UpcomingFilmDto": {
+        "type": "object",
+        "description": "A film on \"Coming Soon\". Show `release_date` with a \"not the Turkish date\" note when\n`turkish_date` is `false` (FR-06.3).",
+        "required": ["id", "title", "original_title", "genres", "release_date", "turkish_date"],
+        "properties": {
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "original_title": {
+            "type": "string"
+          },
+          "poster_path": {
+            "type": ["string", "null"]
+          },
+          "release_date": {
+            "type": "string",
+            "format": "date",
+            "description": "`YYYY-MM-DD`: the Turkish release date when known, else the primary release date."
+          },
+          "title": {
+            "type": "string"
+          },
+          "turkish_date": {
+            "type": "boolean",
+            "description": "`release_date` is the Turkish release date."
+          }
+        }
+      },
+      "UpcomingFilmsDto": {
+        "type": "object",
+        "required": ["films", "page", "has_more"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpcomingFilmDto"
+            }
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Another page follows."
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
