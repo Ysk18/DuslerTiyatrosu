@@ -6,7 +6,10 @@ Accounts, sessions, roles, privacy, blocking, verified accounts and admin. (Repo
 **Pitfalls found in auth-core:** compare `citext` columns with `$1::citext` (a `text` bind
 makes the comparison case-sensitive); integration tests that assert on another crate's logs
 need `tracing-test`'s `no-env-filter` feature; `FixedClock` does not follow the database's
-`now()`, so advance it past SQL fixtures.
+`now()`, so advance it past SQL fixtures. Found in auth-recovery: take the `users` row lock first
+in any transaction that also touches the user's sessions or tokens (`users::lock`,
+`lock_against_delete`, `lock_for_delete`), or it can deadlock with account deletion's cascade;
+race tests park requests on a held row lock and poll `pg_stat_activity` (`tests/common`).
 
 - **Plan:** T-01 Authentication, T-02 Authorization & Security, T-03 Verified Accounts, T-04 Admin Panel (API)
 - **Owner:** @eemreyazc; `src/verification/` (T-03) is owned by @Ysk18
@@ -16,7 +19,8 @@ need `tracing-test`'s `no-env-filter` feature; `FixedClock` does not follow the 
 - **Design:** `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (read it before changing auth);
   ADRs 0013 (auth and sessions), 0014 (e-mail), 0015 (rate limiting), 0016 (closed kernel),
   0020 (account deletion), 0021 (first Admin, web hand-off code, privacy additions, shared limiter)
-- **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google, auth-passkey)
+- **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google, auth-passkey);
+  auth-recovery: `docs/superpowers/plans/2026-11-19-identity-auth-recovery.md`
 
 ## Layout
 
@@ -46,7 +50,9 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
 
 ## Public API
 
-Available since auth-core; signatures are fixed by the spec (sections 10–11).
+Available since auth-core; signatures are fixed by the spec (sections 10–11). Password
+forgot/reset (`POST /api/auth/password/forgot`, `/reset`) is live since auth-recovery; it changes
+nothing for other areas (a reset publishes `SessionsRevoked` like every revocation).
 
 - `kernel::Actor` / `Option<Actor>` extractors, resolved lazily through `IdentityService` as
   `kernel::ActorResolver`. Other crates take `actor: Actor` and never parse tokens. Mark such
@@ -59,6 +65,8 @@ Available since auth-core; signatures are fixed by the spec (sections 10–11).
 - `IdentityService::redeem_ws_ticket(&str) -> Result<Actor, AppError>` for the `/ws` handshake
   and `ensure_session_active(&Actor)`, which `/ws` calls right after `Hub::connect` (spec §8.4).
   `sweep_ws_tickets()` is called by the hourly job.
+- `IdentityService::usernames(&[UserId]) -> HashMap<UserId, String>`: current names for the
+  `*_name` snapshots of ADR 0020 and for showing names; ids without an account are missing.
 - `KeyedLimit`, `Quota`, `ClientIp`, `TrustedProxies`: the rate limiter for every crate (usage
   below). Identity's own rules: `RateLimiter` / `Rule`. JSON request bodies: `kernel::JsonBody` (ADR 0022).
 - `mail::{Mailer, Mail, SmtpMailer, MemoryMailer}`; `jobs::cleanup`; `Operator` (first Admin,
@@ -69,6 +77,11 @@ Available since auth-core; signatures are fixed by the spec (sections 10–11).
   `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
 - `RelationshipLookup` trait (already defined): implemented by `recommender`, late-bound into
   identity in `services/api/src/state.rs` (authz-policy).
+- `VerificationService` (T-03, `src/verification/`, design
+  `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`): `apply`, `my_status`,
+  and for admins `pending`, `application`, `approve`, `reject`, `revoke`; `is_verified(&[UserId])`
+  for the blue tick and public rooms (no actor: the tick is public). Built in `state.rs` as
+  `AppState::verification`; routes follow auth-core.
 
 ## Rate limits in other crates
 
@@ -87,13 +100,19 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 
 - Key by `actor.id` for logged-in routes; by `ClientIp` (an extractor that works with any router
   state) for anonymous ones. Never read `X-Forwarded-For` or `X-Real-IP` yourself.
-- `peek(key)` checks without counting, for rules where only failures count.
+- Rules where only failures count: `check(key)` before the attempt, `refund(key)` after a
+  success. `peek(key)` checks without counting, but peek-then-check overshoots under concurrency.
 - Call `retain_recent()` on each of your limits from your crate's hourly job.
 - Put the numbers in your spec; the requirement is FR-02.9 / NFR-10. A refusal is logged with the
   limit's name only, never the key.
 
 ## Rules for this area
 
+- **Test-first, visible in history** (Project Plan Maintainability NFR, R-03, R-12, WBS-17.1):
+  every behaviour change starts with failing tests, committed alone as `test(identity): …`
+  before the `feat`/`fix` commit that makes them pass. Note the red result (the failing tests
+  and why they failed) in the part merge and in the PR. A test that strengthens an existing one
+  shows its red by breaking the code on purpose. Docs-only changes are exempt.
 - `AccessPolicy` is the single implementation of block, privacy and suspension rules. Other crates call it; they never re-implement or cache it.
 - Hidden resources return `AppError::NotFound` so a blocked user cannot tell they are blocked.
 - No endpoint may reveal whether an e-mail has an account: register, resend and forgot answer
@@ -108,6 +127,16 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
   `SET NULL` with a `*_by_name` snapshot. An Admin cannot delete their account.
 - No route grants Admin except an Admin's role change; the first Admin comes from `grant_admin`.
 - Every session revocation publishes `SessionsRevoked { user, sessions }` after commit.
+- Every path that turns a credential into an `Actor` or new tokens (resolver, refresh, ws ticket,
+  hand-off code) uses `service::resolver::session_access`: session alive, e-mail verified, not
+  suspended. Do not add a second copy of these checks.
+- Lock order in transactions: user row → sessions → tokens (account deletion's cascade order).
+  A new session goes through `start_session` with a `SessionProof`, which locks the user row
+  `FOR SHARE` and re-checks the proof, so a concurrent reset, password change or logout-all
+  cannot miss it. `FOR KEY SHARE` alone does not conflict with `UPDATE users`.
+- Reset links (forgot) and verification links: 32 random bytes in the URL fragment, SHA-256
+  stored, single use; a new link invalidates the older ones of its kind. Limits: forgot 3/hour
+  per e-mail and 10/hour per IP (silent `202`), reset 30/minute per IP (spec §12, §22).
 - Rate-limit every auth route through `RateLimiter` (limits in the spec, section 12); the client
   IP comes only from `ClientIp` (never read `X-Forwarded-For`).
 - Never log passwords, tokens, refresh cookies, reset/verification links or auth request bodies.

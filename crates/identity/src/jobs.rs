@@ -3,7 +3,10 @@
 use kernel::AppError;
 use time::Duration;
 
-use crate::IdentityService;
+use crate::{
+    IdentityService,
+    store::{email_tokens, sessions, users},
+};
 
 /// Accounts not verified within this time are deleted, freeing e-mail and username (SEC-32).
 const UNVERIFIED_ACCOUNT_LIFETIME: Duration = Duration::days(7);
@@ -26,35 +29,14 @@ pub struct CleanupReport {
 /// detects a replayed token (spec §7.2).
 pub async fn cleanup(service: &IdentityService) -> Result<CleanupReport, AppError> {
     let now = service.now();
-    let db = &service.inner.db;
-    let sessions = sqlx::query(
-        "DELETE FROM identity.sessions
-          WHERE expires_at <= $1 OR (revoked_at IS NOT NULL AND revoked_at <= $2)",
-    )
-    .bind(now)
-    .bind(now - REVOKED_SESSION_RETENTION)
-    .execute(db)
-    .await?
-    .rows_affected();
-    let refresh_tokens = sqlx::query("DELETE FROM identity.refresh_tokens WHERE expires_at <= $1")
-        .bind(now)
-        .execute(db)
-        .await?
-        .rows_affected();
-    let email_tokens = sqlx::query(
-        "DELETE FROM identity.email_tokens WHERE expires_at <= $1 OR used_at IS NOT NULL",
-    )
-    .bind(now)
-    .execute(db)
-    .await?
-    .rows_affected();
-    let unverified_accounts = sqlx::query(
-        "DELETE FROM identity.users WHERE email_verified_at IS NULL AND created_at <= $1",
-    )
-    .bind(now - UNVERIFIED_ACCOUNT_LIFETIME)
-    .execute(db)
-    .await?
-    .rows_affected();
+    let mut conn = service.inner.db.acquire().await?;
+    let sessions = sessions::delete_ended(&mut conn, now, now - REVOKED_SESSION_RETENTION).await?;
+    let refresh_tokens = sessions::delete_expired_refresh_tokens(&mut conn, now).await?;
+    let email_tokens = email_tokens::delete_spent(&mut conn, now).await?;
+    let unverified_accounts =
+        users::delete_unverified_created_before(&mut conn, now - UNVERIFIED_ACCOUNT_LIFETIME)
+            .await?;
+    drop(conn);
     let codes = service.sweep_ws_tickets();
     service.limits().retain_recent();
 

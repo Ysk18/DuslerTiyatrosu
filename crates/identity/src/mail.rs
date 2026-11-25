@@ -1,5 +1,5 @@
 //! E-mail: the `Mailer` port, its SMTP and in-memory implementations, and the account mails
-//! (identity auth spec §11.4 and §13; templates E-01, E-02 and E-04 of `design/email/`).
+//! (identity auth spec §11.4 and §13; templates E-01 to E-04 of `design/email/`).
 
 use std::sync::{
     Arc, Mutex,
@@ -178,6 +178,12 @@ const ATTEMPT: Template = Template {
     text: include_str!("mail/templates/attempt.txt"),
     html: include_str!("mail/templates/attempt.html"),
 };
+const RESET: Template = Template {
+    id: "reset",
+    subject: "Reset your Solaris password",
+    text: include_str!("mail/templates/reset.txt"),
+    html: include_str!("mail/templates/reset.html"),
+};
 const CHANGED: Template = Template {
     id: "changed",
     subject: "Your Solaris password was changed",
@@ -242,6 +248,19 @@ pub fn already_registered_mail(to: &str, username: &str, login_url: &str, reset_
             ("username", username),
             ("login_url", login_url),
             ("reset_url", reset_url),
+        ],
+    )
+}
+
+/// E-03: the reset link (30 minutes); also sets the first password of a Google-only account.
+pub fn reset_password_mail(to: &str, username: &str, link: &str) -> Mail {
+    render(
+        &RESET,
+        to,
+        &[
+            ("username", username),
+            ("action_url", link),
+            ("expires_in", "30 minutes"),
         ],
     )
 }
@@ -353,6 +372,7 @@ mod tests {
         let mails = [
             verify_email_mail("a@b.test", "ada", LINK),
             already_registered_mail("a@b.test", "ada", base, base),
+            reset_password_mail("a@b.test", "ada", base),
             password_changed_mail("a@b.test", "ada", datetime!(2026-11-19 11:05 UTC), base),
         ];
         for mail in mails {

@@ -6,12 +6,14 @@ import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 
 import 'models/change_password_request.dart' as models show ChangePasswordRequest;
 import 'models/delete_account_request.dart' as models show DeleteAccountRequest;
+import 'models/forgot_password_request.dart' as models show ForgotPasswordRequest;
 import 'models/login_request.dart' as models show LoginRequest;
 import 'models/me.dart' as models show Me;
 import 'models/redeem_handoff_request.dart' as models show RedeemHandoffRequest;
 import 'models/refresh_request.dart' as models show RefreshRequest;
 import 'models/register_request.dart' as models show RegisterRequest;
 import 'models/resend_request.dart' as models show ResendRequest;
+import 'models/reset_password_request.dart' as models show ResetPasswordRequest;
 import 'models/token_response.dart' as models show TokenResponse;
 import 'models/verify_email_request.dart' as models show VerifyEmailRequest;
 import 'models/web_handoff.dart' as models show WebHandoff;
@@ -222,6 +224,62 @@ class AuthClient {
     );
     await _transport.request<dynamic>(
       "/api/auth/password/change",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set
+  /// its first password). Always `202`, also over the limit (nothing is sent then).
+  Future<void> forgotPassword({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required models.ForgotPasswordRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 202),
+    );
+    await _transport.request<dynamic>(
+      "/api/auth/password/forgot",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Sets a new password with the token from the reset link and ends every session; the user then
+  /// logs in.
+  Future<void> resetPassword({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required models.ResetPasswordRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/auth/password/reset",
       options: _options,
       data: convert.jsonEncode(body),
       cancelToken: cancelToken,
