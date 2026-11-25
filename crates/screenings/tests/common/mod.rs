@@ -3,6 +3,7 @@
 
 #![allow(dead_code, reason = "each test file uses a different part")]
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -12,7 +13,7 @@ use identity::testing::{FixedClock, register_and_verify, test_service};
 use identity::{AccountType, ApplicationForm, IdentityService, VerificationService};
 use kernel::{Actor, AppError, FilmId, Role, RoomId, SessionId, UserId};
 use moderation::ModerationService;
-use screenings::{GroupFilms, ScreeningUser, ScreeningsService};
+use screenings::{GroupFilms, ScreeningUser, ScreeningsService, TieScore};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -34,6 +35,10 @@ pub struct FakeFilms {
     pub down: Mutex<bool>,
     /// The groups it was asked about, in order.
     pub asked: Mutex<Vec<Vec<UserId>>>,
+    /// The group scores it gives for a tie (V4); `None` is an unavailable engine.
+    pub scores: Mutex<Option<HashMap<FilmId, TieScore>>>,
+    /// The groups it was asked to score, in order.
+    pub scored: Mutex<Vec<Vec<UserId>>>,
 }
 
 impl FakeFilms {
@@ -43,6 +48,32 @@ impl FakeFilms {
 
     pub fn set_down(&self, down: bool) {
         *self.down.lock().unwrap() = down;
+    }
+
+    pub fn score(&self, scores: &[(FilmId, f64)]) {
+        *self.scores.lock().unwrap() = Some(
+            scores
+                .iter()
+                .map(|&(film, mean)| {
+                    (
+                        film,
+                        TieScore {
+                            passes_floor: true,
+                            mean,
+                        },
+                    )
+                })
+                .collect(),
+        );
+    }
+
+    pub fn last_scored_group(&self) -> Vec<UserId> {
+        self.scored
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn last_group(&self) -> Vec<UserId> {
@@ -73,6 +104,20 @@ impl GroupFilms for FakeFilms {
             .filter(|film| !exclude.contains(film))
             .take(limit)
             .collect())
+    }
+
+    async fn scores(
+        &self,
+        group: &[UserId],
+        films: &[FilmId],
+    ) -> Result<Option<HashMap<FilmId, TieScore>>, AppError> {
+        self.scored.lock().unwrap().push(group.to_vec());
+        Ok(self.scores.lock().unwrap().clone().map(|scores| {
+            scores
+                .into_iter()
+                .filter(|(film, _)| films.contains(film))
+                .collect()
+        }))
     }
 }
 

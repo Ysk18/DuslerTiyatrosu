@@ -48,3 +48,13 @@ async fn films_already_on_the_night_are_not_suggested_again(db: PgPool) {
 
     assert_eq!(got, vec![film(1), film(3), film(5), film(6)]);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn without_a_model_there_are_no_scores_for_a_tie(db: PgPool) {
+    let films = RecommendedFilms::new(recommender(db, vec![]));
+    let group = [UserId(Uuid::now_v7())];
+
+    let scores = films.scores(&group, &[film(1), film(2)]).await.unwrap();
+
+    assert_eq!(scores, None, "V4: the candidate added first wins");
+}
