@@ -22,7 +22,12 @@ Schema and sample data. Production database: PostgreSQL 17 on Supabase (see
 ## Foreign keys
 
 - **To `catalog.films(id)`: `ON DELETE RESTRICT`.** Catalog never deletes film rows, so an
-  accidental delete fails instead of silently removing users' data (issue #49).
+  accidental delete fails instead of silently removing users' data (issue #49). One exception:
+  catalog's upcoming clean-up deletes films its "Coming Soon" sync added and nobody uses (WBS-6.1,
+  design `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md` §5). It relies on
+  this rule: a film that a rating, watchlist, diary entry or night points at cannot be deleted,
+  so it stays. Never use `CASCADE` or `SET NULL` for a film key, and give every column that
+  stores a film id its key; a film id without one is not protected.
 - **To `identity.users(id)` (ADR 0020):** deleting an account deletes the user row at once, so
   every user column gets its key in the migration that adds the column, and chooses one of:
   - `ON DELETE CASCADE` for the user's own data (ratings, watchlist, matches, taste vectors,
