@@ -26,4 +26,5 @@ the same data. Use numeric prefixes per area (`010_identity_users.sql`, `020_cat
 Seed demo users with ratings so matching works in the demo (R-05). Demo accounts and their
 fixed ids are defined in `010_identity_users.sql` (identity auth spec, section 15); reference
 those ids from other seeds. Never put real personal data
-here.
+here. The seeded accounts share a public password, so `scripts/db-seed.sh` loads only into a
+local database; keep it that way (SEC-OPS-07, `db/seed/README.md`).
