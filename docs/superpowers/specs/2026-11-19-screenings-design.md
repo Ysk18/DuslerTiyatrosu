@@ -171,9 +171,9 @@ night or event, a winner and `ends_at` together (V6), text lengths and `https://
   because of the engine.
 
   `screenings` asks through its own small trait, `GroupFilms::suggestions(group, exclude,
-limit)`, passed to `ScreeningsService::new`. Until `recommender` has `group_suggestions`,
-  `services/api` passes `PopularFilms` (catalog's popular films, the same NFR-22 answer); then
-  an implementation over the recommender replaces it, and the tests use a fake. The refresh
+limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedFilms`, which
+  forwards `RecommenderService::group_suggestions` and returns its `films` (#81); the tests use
+  a fake. The refresh
   holds the night's row lock, so two joins cannot add the same suggestions twice.
 
 - **C4.** If the recommender call fails, the night is still created or the join still happens;

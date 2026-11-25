@@ -34,8 +34,8 @@ jobs, routes).
 
 - `ScreeningsService::new(db, identity, chat, moderation, films)`, `.with_clock(clock)`
   (tests: `identity::testing::FixedClock`). `films: Arc<dyn GroupFilms>` gives the group
-  suggestions: `PopularFilms` (catalog) until recommender has `group_suggestions`; tests use
-  `FakeFilms` from `tests/common`.
+  suggestions: `RecommendedFilms` (recommender's `group_suggestions`, which falls back to
+  popular films itself); tests use `FakeFilms` from `tests/common`.
 - Movie Nights (`service/nights.rs`): `create_night`, `movie_night`, `room_nights`,
   `join_night`, `leave_night`, `add_candidate`, `vote`, `change_night_time`, `cancel_night`;
   DTOs `NewMovieNight`, `NightTimeChange`, `MovieNight`, `Candidate`, `CandidateSource`,

@@ -54,28 +54,29 @@ impl AppState {
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
+        // adapter over `profile` replaces this empty source.
+        let recommender = RecommenderService::new(
+            db.clone(),
+            events.clone(),
+            Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
+        )
+        // Popular films for the fallback of every recommendation list (FR-10.4).
+        .with_popular(Arc::new(catalog.clone()));
         Self {
             screenings: ScreeningsService::new(
                 db.clone(),
                 identity.clone(),
                 chat.clone(),
                 moderation.clone(),
-                // Until recommender has group suggestions (NFR-22 fallback, screenings C3).
-                Arc::new(screenings::PopularFilms::new(catalog.clone())),
+                // The Movie Night candidates (screenings C3, FR-10.3).
+                Arc::new(screenings::RecommendedFilms::new(recommender.clone())),
             ),
             identity,
             verification: VerificationService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
             moderation,
-            // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
-            // adapter over `profile` replaces this empty source.
-            recommender: RecommenderService::new(
-                db.clone(),
-                events.clone(),
-                Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
-            )
-            // Popular films for the fallback of every recommendation list (FR-10.4).
-            .with_popular(Arc::new(catalog.clone())),
+            recommender,
             notification: NotificationService::new(db.clone()),
             catalog,
             chat,
