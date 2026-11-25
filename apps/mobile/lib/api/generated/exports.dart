@@ -3,12 +3,14 @@
 export 'auth/auth_client.dart';
 export 'auth/models/change_password_request.dart';
 export 'auth/models/delete_account_request.dart';
+export 'auth/models/forgot_password_request.dart';
 export 'auth/models/login_request.dart';
 export 'auth/models/me.dart';
 export 'auth/models/redeem_handoff_request.dart';
 export 'auth/models/refresh_request.dart';
 export 'auth/models/register_request.dart';
 export 'auth/models/resend_request.dart';
+export 'auth/models/reset_password_request.dart';
 export 'auth/models/token_response.dart';
 export 'auth/models/user_role.dart';
 export 'auth/models/verify_email_request.dart';
