@@ -30,6 +30,8 @@ pub(crate) fn router() -> Router<IdentityService> {
         .route("/auth/ws-ticket", post(ws_ticket))
         .route("/auth/web-handoff", post(web_handoff))
         .route("/auth/web-handoff/redeem", post(redeem_web_handoff))
+        .route("/auth/password/forgot", post(forgot_password))
+        .route("/auth/password/reset", post(reset_password))
 }
 
 fn user_agent(headers: &HeaderMap) -> Option<String> {
@@ -314,4 +316,61 @@ pub(crate) async fn redeem_web_handoff(
         .redeem_web_handoff(&body.code, user_agent(&headers).as_deref(), ip)
         .await?;
     Ok(token_response(tokens, Transport::Web))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct ForgotPasswordRequest {
+    email: String,
+}
+
+/// E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set
+/// its first password). Always `202`, also over the limit (nothing is sent then).
+#[utoipa::path(
+    post,
+    path = "/api/auth/password/forgot",
+    tag = "auth",
+    request_body = ForgotPasswordRequest,
+    responses(
+        (status = 202, description = "Accepted; check the inbox"),
+        (status = 422, description = "`validation`: malformed e-mail"),
+    )
+)]
+pub(crate) async fn forgot_password(
+    State(service): State<IdentityService>,
+    ClientIp(ip): ClientIp,
+    JsonBody(body): JsonBody<ForgotPasswordRequest>,
+) -> Result<StatusCode, AppError> {
+    service.forgot_password(&body.email, ip).await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct ResetPasswordRequest {
+    /// The token from the link's fragment (`#token=…`).
+    token: String,
+    new_password: String,
+}
+
+/// Sets a new password with the token from the reset link and ends every session; the user then
+/// logs in.
+#[utoipa::path(
+    post,
+    path = "/api/auth/password/reset",
+    tag = "auth",
+    request_body = ResetPasswordRequest,
+    responses(
+        (status = 204, description = "Password set; every session ended"),
+        (status = 422, description = "`validation`: invalid, used or expired link, or weak password"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn reset_password(
+    State(service): State<IdentityService>,
+    ClientIp(ip): ClientIp,
+    JsonBody(body): JsonBody<ResetPasswordRequest>,
+) -> Result<StatusCode, AppError> {
+    service
+        .reset_password(&body.token, body.new_password, ip)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }

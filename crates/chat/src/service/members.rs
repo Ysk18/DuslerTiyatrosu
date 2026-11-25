@@ -1,0 +1,269 @@
+//! Members, room roles, removals and invite codes (FR-11.3–FR-11.6).
+
+use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
+use serde_json::json;
+
+use super::{ChatService, parse_kind, parse_role};
+use crate::domain::{
+    self, INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, Member, Membership, RoomKind, RoomRole,
+};
+use crate::store;
+
+impl ChatService {
+    /// The members of `room` with their roles, longest-standing first, for a member's member
+    /// list (FR-11.16).
+    pub async fn member_list(&self, actor: &Actor, room: RoomId) -> Result<Vec<Member>, AppError> {
+        self.ensure_member(actor.id, room).await?;
+        store::members_with_roles(&self.db, room.0)
+            .await?
+            .into_iter()
+            .map(|(user, role)| {
+                Ok(Member {
+                    user: UserId(user),
+                    role: parse_role(&role)?,
+                })
+            })
+            .collect()
+    }
+
+    /// The owner or a room moderator removes `target` from `room` (FR-11.5). The owner cannot be
+    /// removed, and a room moderator cannot remove another room moderator. The removed user
+    /// cannot join again until the removal is lifted, and stops receiving the room at once.
+    pub async fn remove_member(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        target: UserId,
+    ) -> Result<(), AppError> {
+        if target == actor.id {
+            return Err(AppError::Validation(
+                "Leave the room instead of removing yourself.".into(),
+            ));
+        }
+        let mut tx = self.db.begin().await?;
+        let actor_role = self.locked_role(&mut tx, room, actor.id).await?;
+        if !actor_role.can_moderate() {
+            return Err(AppError::Forbidden);
+        }
+        let target_role = match store::role_of(&mut *tx, room.0, target.0).await? {
+            Some(role) => parse_role(&role)?,
+            None => return Err(AppError::NotFound),
+        };
+        // The owner cannot be removed; a room moderator cannot remove another one (FR-11.5).
+        let allowed = !matches!(
+            (actor_role, target_role),
+            (_, RoomRole::Owner) | (RoomRole::Moderator, RoomRole::Moderator)
+        );
+        if !allowed {
+            return Err(AppError::Forbidden);
+        }
+        store::delete_member(&mut *tx, room.0, target.0).await?;
+        store::insert_removal(&mut *tx, room.0, target.0, actor.id.0).await?;
+        tx.commit().await?;
+
+        self.hub.leave_room(target, room);
+        self.push(
+            room,
+            "chat.member_left",
+            &json!({ "room": room, "user": target }),
+        );
+        self.events
+            .publish(DomainEvent::RoomMemberRemoved { room, user: target });
+        Ok(())
+    }
+
+    /// The users removed from `room`, for the owner and the room moderators.
+    pub async fn removed_users(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+    ) -> Result<Vec<UserId>, AppError> {
+        self.require_moderator(actor, room).await?;
+        let users = store::removals(&self.db, room.0).await?;
+        Ok(users.into_iter().map(UserId).collect())
+    }
+
+    /// The owner or a room moderator lets `target` join `room` again (FR-11.5). Lifting a
+    /// removal that does not exist is `Ok`.
+    pub async fn lift_removal(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        target: UserId,
+    ) -> Result<(), AppError> {
+        self.require_moderator(actor, room).await?;
+        store::delete_removal(&self.db, room.0, target.0).await?;
+        Ok(())
+    }
+
+    /// The owner appoints `target` as a room moderator or dismisses them (FR-11.6). Ownership
+    /// is not given away this way: it passes only when the owner leaves (FR-11.7).
+    pub async fn set_room_role(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        target: UserId,
+        role: RoomRole,
+    ) -> Result<(), AppError> {
+        if role == RoomRole::Owner {
+            return Err(AppError::Validation(
+                "The owner role passes only when the owner leaves.".into(),
+            ));
+        }
+        let mut tx = self.db.begin().await?;
+        if self.locked_role(&mut tx, room, actor.id).await? != RoomRole::Owner {
+            return Err(AppError::Forbidden);
+        }
+        if target == actor.id {
+            return Err(AppError::Validation(
+                "The owner keeps the owner role.".into(),
+            ));
+        }
+        let current = match store::role_of(&mut *tx, room.0, target.0).await? {
+            Some(current) => parse_role(&current)?,
+            None => return Err(AppError::NotFound),
+        };
+        if current == role {
+            return Ok(());
+        }
+        store::set_role(&mut *tx, room.0, target.0, role.as_str()).await?;
+        tx.commit().await?;
+
+        if role == RoomRole::Moderator {
+            self.events
+                .publish(DomainEvent::RoomModeratorAppointed { room, user: target });
+        }
+        Ok(())
+    }
+
+    /// The owner or a room moderator of a private room creates an invite code, valid for 7
+    /// days (FR-11.3).
+    pub async fn create_invite(&self, actor: &Actor, room: RoomId) -> Result<Invite, AppError> {
+        let membership = self.require_moderator(actor, room).await?;
+        if membership.kind != RoomKind::Private {
+            return Err(AppError::Validation(
+                "Only private rooms have invite codes.".into(),
+            ));
+        }
+        // 40 random bits: a collision is rare, a second one practically impossible.
+        for _ in 0..3 {
+            let code = domain::invite_code(random_bytes()?);
+            if let Some(expires_at) =
+                store::insert_invite(&self.db, &code, room.0, actor.id.0, INVITE_VALID_DAYS).await?
+            {
+                return Ok(Invite {
+                    code,
+                    room,
+                    expires_at,
+                });
+            }
+        }
+        Err(AppError::internal("could not find a free invite code"))
+    }
+
+    /// The valid invite codes of `room`, for the owner and the room moderators.
+    pub async fn invites(&self, actor: &Actor, room: RoomId) -> Result<Vec<Invite>, AppError> {
+        self.require_moderator(actor, room).await?;
+        Ok(store::active_invites(&self.db, room.0)
+            .await?
+            .into_iter()
+            .map(|(code, expires_at)| Invite {
+                code,
+                room,
+                expires_at,
+            })
+            .collect())
+    }
+
+    /// The owner or a room moderator revokes a code before it expires (FR-11.3). Revoking an
+    /// unknown or already revoked code is `Ok`.
+    pub async fn revoke_invite(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        code: &str,
+    ) -> Result<(), AppError> {
+        self.require_moderator(actor, room).await?;
+        if let Some(code) = domain::normalize_invite_code(code) {
+            store::revoke_invite(&self.db, room.0, &code).await?;
+        }
+        Ok(())
+    }
+
+    /// `actor` joins a private room with an invite code (FR-11.3). A wrong, expired or revoked
+    /// code, and a code used by a user removed from the room, all answer "invalid invite code"
+    /// (design D3). A member who uses a code again gets the membership. `Conflict` when the
+    /// room is full (FR-11.4).
+    pub async fn join_with_code(&self, actor: &Actor, code: &str) -> Result<Membership, AppError> {
+        let code = domain::normalize_invite_code(code).ok_or_else(invalid_code)?;
+        let room = store::invite_room(&self.db, &code)
+            .await?
+            .map(RoomId)
+            .ok_or_else(invalid_code)?;
+
+        let mut tx = self.db.begin().await?;
+        match store::lock_room(&mut *tx, room.0).await? {
+            Some((_, true)) => {}
+            _ => return Err(invalid_code()),
+        }
+        if let Some(role) = store::role_of(&mut *tx, room.0, actor.id.0).await? {
+            return Ok(Membership {
+                room,
+                kind: RoomKind::Private,
+                role: parse_role(&role)?,
+            });
+        }
+        if store::is_removed(&mut *tx, room.0, actor.id.0).await? {
+            return Err(invalid_code());
+        }
+        self.add_member(&mut tx, room, actor.id).await?;
+        tx.commit().await?;
+
+        self.hub.join_room(actor.id, room);
+        Ok(Membership {
+            room,
+            kind: RoomKind::Private,
+            role: RoomRole::Member,
+        })
+    }
+
+    /// The membership of `actor`, if they are the owner or a room moderator. `NotFound` for a
+    /// non-member, `Forbidden` for a plain member.
+    async fn require_moderator(&self, actor: &Actor, room: RoomId) -> Result<Membership, AppError> {
+        let membership = self.ensure_member(actor.id, room).await?;
+        if membership.role.can_moderate() {
+            Ok(membership)
+        } else {
+            Err(AppError::Forbidden)
+        }
+    }
+
+    /// Locks the open room and returns the role of `user` in it; `NotFound` if either is
+    /// missing.
+    async fn locked_role(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        room: RoomId,
+        user: UserId,
+    ) -> Result<RoomRole, AppError> {
+        match store::lock_room(&mut **tx, room.0).await? {
+            Some((kind, true)) => parse_kind(&kind)?,
+            _ => return Err(AppError::NotFound),
+        };
+        match store::role_of(&mut **tx, room.0, user.0).await? {
+            Some(role) => parse_role(&role),
+            None => Err(AppError::NotFound),
+        }
+    }
+}
+
+fn invalid_code() -> AppError {
+    AppError::Validation("Invalid invite code.".into())
+}
+
+/// Random bytes from the operating system (design D4).
+fn random_bytes() -> Result<[u8; INVITE_CODE_LEN], AppError> {
+    let mut bytes = [0; INVITE_CODE_LEN];
+    getrandom::fill(&mut bytes).map_err(|error| AppError::internal(error.to_string()))?;
+    Ok(bytes)
+}

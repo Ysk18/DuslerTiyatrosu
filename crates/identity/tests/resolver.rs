@@ -101,8 +101,15 @@ async fn suspended_user_is_account_suspended(db: PgPool) {
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn lifted_or_ended_suspension_no_longer_blocks(db: PgPool) {
-    let (svc, tokens, _) = logged_in(&db).await;
+    let (svc, tokens, clock) = logged_in(&db).await;
     suspend(&db, tokens.user.id).await;
+    // The fixture uses the database clock; move the service clock past it, so the suspension is
+    // really active before it is lifted.
+    clock.advance(5);
+    assert!(matches!(
+        svc.resolve(&tokens.access_token).await,
+        Err(AppError::AccountSuspended)
+    ));
     sqlx::query("UPDATE identity.suspensions SET lifted_at = now()")
         .execute(&db)
         .await
@@ -136,8 +143,23 @@ async fn role_change_takes_effect_on_the_next_request(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn garbage_token_is_unauthorized_without_a_query(db: PgPool) {
     let (svc, _, _) = logged_in(&db).await;
+    // With the pool closed, any query would fail as an internal error instead.
+    db.close().await;
     assert!(matches!(
         svc.resolve("garbage").await,
+        Err(AppError::Unauthorized)
+    ));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unverified_user_is_unauthorized(db: PgPool) {
+    let (svc, tokens, _) = logged_in(&db).await;
+    sqlx::query("UPDATE identity.users SET email_verified_at = NULL")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(matches!(
+        svc.resolve(&tokens.access_token).await,
         Err(AppError::Unauthorized)
     ));
 }
