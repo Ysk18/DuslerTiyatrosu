@@ -1,15 +1,22 @@
-//! Account deletion (identity auth spec §6.1, FR-01.19, ADR 0020; SEC-ID-02, SEC-ID-03,
-//! SEC-ID-04, SEC-ID-09).
+//! Account deletion (identity auth spec §6.1, FR-01.19, ADR 0020, ADR 0023; SEC-ID-02,
+//! SEC-ID-03, SEC-ID-04, SEC-ID-09, SEC-ID-14).
 
 mod common;
 
 use common::*;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+
+use async_trait::async_trait;
+use axum::response::IntoResponse;
 use identity::{
-    DeleteAccountInput,
+    AccountDeletionStep, AfterCommit, DeleteAccountInput,
     testing::{log_in, register_and_verify, subscribe, test_service},
 };
 use kernel::{AppError, DomainEvent, UserId};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 fn with_password(password: &str) -> DeleteAccountInput {
     DeleteAccountInput {
@@ -365,4 +372,225 @@ async fn login_racing_deletion_is_unauthorized(db: PgPool) {
         "{:?}",
         result.map(|tokens| tokens.session)
     );
+}
+
+// Deletion steps of other areas (ADR 0023): run inside the deletion's transaction, before the
+// `users` row goes; their after-commit work runs only once the deletion committed.
+
+/// What the fake steps saw, in order.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<String>>>);
+
+impl Log {
+    fn push(&self, entry: String) {
+        self.0.lock().unwrap().push(entry);
+    }
+
+    fn entries(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+/// A step that records the username it sees inside the transaction, can rename the user (a
+/// write that must roll back), can fail, and records after commit how many rows the user has
+/// left, read through another connection of the pool.
+struct FakeStep {
+    name: &'static str,
+    log: Log,
+    db: PgPool,
+    rename: bool,
+    fail: Arc<AtomicBool>,
+}
+
+impl FakeStep {
+    fn new(name: &'static str, log: &Log, db: &PgPool) -> Self {
+        Self {
+            name,
+            log: log.clone(),
+            db: db.clone(),
+            rename: false,
+            fail: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
+#[async_trait]
+impl AccountDeletionStep for FakeStep {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    async fn before_delete(
+        &self,
+        conn: &mut PgConnection,
+        user: UserId,
+    ) -> Result<AfterCommit, AppError> {
+        let username: Option<String> =
+            sqlx::query_scalar("SELECT username::text FROM identity.users WHERE id = $1")
+                .bind(user.0)
+                .fetch_optional(&mut *conn)
+                .await?;
+        self.log.push(format!(
+            "{}: sees {}",
+            self.name,
+            username.as_deref().unwrap_or("nobody")
+        ));
+        if self.rename {
+            sqlx::query("UPDATE identity.users SET username = 'renamed' WHERE id = $1")
+                .bind(user.0)
+                .execute(&mut *conn)
+                .await?;
+        }
+        if self.fail.load(Ordering::SeqCst) {
+            // Personal data in a step's error must not reach the log.
+            return Err(AppError::internal(format!(
+                "step failed for ada@solaris.test ({})",
+                user.0
+            )));
+        }
+        let (name, log, db) = (self.name, self.log.clone(), self.db.clone());
+        Ok(AfterCommit::new(async move {
+            let left: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.users WHERE id = $1")
+                .bind(user.0)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+            log.push(format!("{name}: after commit, rows left {left}"));
+        }))
+    }
+}
+
+async fn ada_with_steps(
+    db: &PgPool,
+    steps: Vec<FakeStep>,
+) -> (identity::IdentityService, kernel::Actor) {
+    let (mut svc, mailer) = test_service(db.clone());
+    for step in steps {
+        svc = svc.with_deletion_step(Arc::new(step));
+    }
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let actor = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    (svc, actor)
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_step_runs_before_the_row_goes_and_sees_the_user(db: PgPool) {
+    let log = Log::default();
+    let (svc, actor) = ada_with_steps(&db, vec![FakeStep::new("chat", &log, &db)]).await;
+
+    svc.delete_account(&actor, with_password(PASSWORD))
+        .await
+        .unwrap();
+
+    assert_eq!(log.entries()[0], "chat: sees ada");
+    assert_eq!(user_count(&db).await, 0);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+#[tracing_test::traced_test]
+async fn a_failing_step_deletes_nothing_answers_500_and_logs_nothing_personal(db: PgPool) {
+    let log = Log::default();
+    let step = FakeStep::new("chat", &log, &db);
+    step.fail.store(true, Ordering::SeqCst);
+    let fail = step.fail.clone();
+    let (svc, actor) = ada_with_steps(&db, vec![step]).await;
+    let mut events = subscribe(&svc);
+
+    let error = svc
+        .delete_account(&actor, with_password(PASSWORD))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, AppError::Internal(_)), "{error:?}");
+    assert_eq!(error.into_response().status(), 500);
+    assert_eq!(user_count(&db).await, 1);
+    assert!(events.try_recv().is_err(), "no SessionsRevoked");
+    kernel::ActorResolver::resolve(
+        &svc,
+        &svc.login(login_input("ada@solaris.test", PASSWORD))
+            .await
+            .unwrap()
+            .access_token,
+    )
+    .await
+    .expect("the account and its sessions still work");
+    assert!(logs_contain("account deletion step failed"));
+    assert!(logs_contain("chat"), "the step is named");
+    assert!(!logs_contain("ada@solaris.test"));
+    assert!(!logs_contain(&actor.id.0.to_string()));
+
+    // The user can try again once the step works.
+    fail.store(false, Ordering::SeqCst);
+    svc.delete_account(&actor, with_password(PASSWORD))
+        .await
+        .unwrap();
+    assert_eq!(user_count(&db).await, 0);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failing_step_rolls_back_the_writes_of_earlier_steps(db: PgPool) {
+    let log = Log::default();
+    let mut first = FakeStep::new("first", &log, &db);
+    first.rename = true;
+    let second = FakeStep::new("second", &log, &db);
+    second.fail.store(true, Ordering::SeqCst);
+    let (svc, actor) = ada_with_steps(&db, vec![first, second]).await;
+
+    let result = svc.delete_account(&actor, with_password(PASSWORD)).await;
+
+    assert!(matches!(result, Err(AppError::Internal(_))));
+    assert_eq!(
+        log.entries(),
+        ["first: sees ada", "second: sees renamed"],
+        "both ran in one transaction; no after-commit work ran"
+    );
+    assert_eq!(svc.me(&actor).await.unwrap().username, "ada");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn after_commit_work_runs_only_once_the_deletion_committed(db: PgPool) {
+    let log = Log::default();
+    let steps = vec![
+        FakeStep::new("first", &log, &db),
+        FakeStep::new("second", &log, &db),
+    ];
+    let (svc, actor) = ada_with_steps(&db, steps).await;
+    let mut events = subscribe(&svc);
+
+    svc.delete_account(&actor, with_password(PASSWORD))
+        .await
+        .unwrap();
+
+    // Another connection already sees the row gone: the work ran after the commit, once, in
+    // the order the steps were registered.
+    assert_eq!(
+        log.entries(),
+        [
+            "first: sees ada",
+            "second: sees ada",
+            "first: after commit, rows left 0",
+            "second: after commit, rows left 0",
+        ]
+    );
+    assert!(matches!(
+        events.try_recv(),
+        Ok(DomainEvent::SessionsRevoked { .. })
+    ));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn steps_do_not_run_when_the_deletion_is_refused(db: PgPool) {
+    let log = Log::default();
+    let (svc, actor) = ada_with_steps(&db, vec![FakeStep::new("chat", &log, &db)]).await;
+
+    let wrong = svc
+        .delete_account(&actor, with_password("wrong horse battery staple"))
+        .await;
+    assert!(matches!(wrong, Err(AppError::Validation(_))));
+    identity::testing::set_role(&db, actor.id, kernel::Role::Admin).await;
+    let admin = svc.delete_account(&actor, with_password(PASSWORD)).await;
+    assert!(matches!(admin, Err(AppError::Conflict(_))));
+
+    assert!(log.entries().is_empty(), "{:?}", log.entries());
+    assert_eq!(user_count(&db).await, 1);
 }
