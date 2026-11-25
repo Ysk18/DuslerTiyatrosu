@@ -4,7 +4,7 @@ use std::{
     time::Instant,
 };
 
-use kernel::{AppError, FilmId, PersonId};
+use kernel::{AppError, DomainEvent, EventBus, FilmId, PersonId};
 use sqlx::PgPool;
 
 use crate::{
@@ -25,6 +25,8 @@ pub struct CatalogService {
     on_demand: OnDemandFetch,
     /// Window of [`domain::take_fetch`], shared by every clone.
     fetches: Arc<Mutex<(Instant, u32)>>,
+    /// Where `ReleaseUpcoming` goes; `services/api` passes the shared bus ([`Self::with_events`]).
+    events: EventBus,
 }
 
 impl CatalogService {
@@ -34,7 +36,35 @@ impl CatalogService {
             tmdb: None,
             on_demand: OnDemandFetch::default(),
             fetches: Arc::new(Mutex::new((Instant::now(), 0))),
+            events: EventBus::default(),
         }
+    }
+
+    /// Publishes catalog's events (`ReleaseUpcoming`) on `events`, the bus other areas listen
+    /// to. Without it they go to a bus nobody listens to.
+    pub fn with_events(mut self, events: EventBus) -> Self {
+        self.events = events;
+        self
+    }
+
+    /// Release reminders (FR-06.7, FR-06.8; design §6): records and announces, with one
+    /// `ReleaseUpcoming` each, the films released on `today` (Turkish date, else primary date)
+    /// that were not announced before, and returns them. Run every hour; a second run the same
+    /// day announces nothing. Who has the film on a watchlist and the reminder itself belong to
+    /// profile and notification. The events go out after the reminders are stored; one lost
+    /// with the in-memory bus is not sent again (SEC-CAT-05).
+    pub async fn publish_release_reminders(
+        &self,
+        today: time::Date,
+    ) -> Result<Vec<FilmId>, AppError> {
+        let mut films = store::claim_release_reminders(&self.db, today).await?;
+        films.sort_unstable();
+        for film in &films {
+            self.events.publish(DomainEvent::ReleaseUpcoming {
+                film: FilmId(*film),
+            });
+        }
+        Ok(films.into_iter().map(FilmId).collect())
     }
 
     /// Lets the film and person pages fetch missing details from TMDB when they are opened

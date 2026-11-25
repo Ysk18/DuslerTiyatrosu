@@ -14,8 +14,8 @@ pub fn spawn(state: &AppState) {
     sync_upcoming(state);
 }
 
-/// "Coming Soon" (WBS-6.1): checked every hour, runs once a day, and only when the catalog has
-/// a TMDB client (`TMDB_ACCESS_TOKEN`). The first check is at startup.
+/// "Coming Soon" (WBS-6.1), every hour from startup: the upcoming sync (runs once a day, only
+/// with `TMDB_ACCESS_TOKEN`), then the release reminders of the day (FR-06.7).
 fn sync_upcoming(state: &AppState) {
     let catalog = state.catalog.clone();
     tokio::spawn(async move {
@@ -23,11 +23,19 @@ fn sync_upcoming(state: &AppState) {
         ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             ticks.tick().await;
-            if let Err(error) = catalog
-                .sync_upcoming_if_due(catalog::today_in_istanbul())
-                .await
-            {
+            let today = catalog::today_in_istanbul();
+            if let Err(error) = catalog.sync_upcoming_if_due(today).await {
                 tracing::error!(%error, "upcoming sync failed; retrying within the hour");
+            }
+            // After the sync, so a date it moved to today is announced the same day.
+            match catalog.publish_release_reminders(today).await {
+                Ok(films) if !films.is_empty() => {
+                    tracing::info!(films = films.len(), "release reminders published")
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::error!(%error, "release reminders failed; retrying within the hour")
+                }
             }
         }
     });

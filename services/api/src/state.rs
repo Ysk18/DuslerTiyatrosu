@@ -55,7 +55,7 @@ impl AppState {
         Self {
             identity: IdentityService::new(db.clone(), identity, mailer, events.clone()),
             verification: VerificationService::new(db.clone()),
-            catalog: CatalogService::new(db.clone()),
+            catalog: CatalogService::new(db.clone()).with_events(events.clone()),
             profile: ProfileService::new(db.clone()),
             // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
             // adapter over `profile` replaces this empty source.

@@ -26,7 +26,8 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   hour by `services/api`): tonight's "Coming Soon" list (the 50 most popular Turkish theatrical
   releases and the world's 50 most popular films of the next 30 days) and a refresh of every
   tracked film (design `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md`);
-  release reminders (daily → `ReleaseUpcoming`, planned); general nightly TMDB sync (planned)
+  release reminders (`publish_release_reminders`, every hour → one `ReleaseUpcoming` per film
+  on its release day, `catalog.release_reminders`); general nightly TMDB sync (planned)
 - Events: publishes `ReleaseUpcoming`
 
 ## Public API
@@ -52,6 +53,9 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   `GET /api/releases/upcoming?genre=&page=`: tonight's list from today (Istanbul,
   `today_in_istanbul()`) on, by the Turkish date when known (`turkish_date`), else the primary
   date, nearest first, 20 per page. Reads only the database (NFR-21).
+- `CatalogService::with_events(bus)`: `services/api` passes the shared `EventBus`, so other
+  areas receive `ReleaseUpcoming`; catalog decides only when a reminder is due (FR-06.7), the
+  watchlist (profile) and the notification (notification) are not catalog's.
 - `CatalogService::with_tmdb(client, OnDemandFetch)` turns on the on-demand fetches;
   `services/api/src/main.rs` does it when `TMDB_ACCESS_TOKEN` is set.
 
