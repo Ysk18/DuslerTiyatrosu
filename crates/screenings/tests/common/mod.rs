@@ -284,3 +284,10 @@ pub async fn describe_film(db: &PgPool, film: FilmId, released: &str, poster: &s
 pub fn ids(users: &[ScreeningUser]) -> Vec<UserId> {
     users.iter().map(|user| user.id).collect()
 }
+
+pub fn assert_validation<T: std::fmt::Debug>(result: Result<T, AppError>) {
+    assert!(
+        matches!(result, Err(AppError::Validation(_))),
+        "expected Validation, got {result:?}"
+    );
+}
