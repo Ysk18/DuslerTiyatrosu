@@ -13,6 +13,7 @@ use crate::{
 pub(crate) mod accounts;
 mod codes;
 mod delete;
+mod lookup;
 mod recovery;
 pub(crate) mod resolver;
 pub(crate) mod sessions;

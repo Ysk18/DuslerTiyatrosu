@@ -89,7 +89,7 @@ impl World {
     pub async fn new(db: PgPool) -> Self {
         let (identity, _) = test_service(db.clone());
         let chat = chat::testing::service(db.clone());
-        let moderation = ModerationService::new(db.clone());
+        let moderation = ModerationService::new(db.clone(), identity.clone());
         let clock = FixedClock::new(NOW);
         let films = Arc::new(FakeFilms::default());
         let screenings = ScreeningsService::new(

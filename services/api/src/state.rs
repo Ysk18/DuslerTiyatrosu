@@ -43,7 +43,7 @@ impl AppState {
         let events = EventBus::default();
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
-        let moderation = ModerationService::new(db.clone());
+        let moderation = ModerationService::new(db.clone(), identity.clone());
         let chat = ChatService::new(
             db.clone(),
             events.clone(),
