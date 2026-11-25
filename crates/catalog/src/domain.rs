@@ -66,6 +66,44 @@ pub const UPCOMING_WORLD_TOP: usize = 50;
 pub const UPCOMING_WINDOW_DAYS: i64 = 30;
 /// The upcoming sync runs when its last successful run is at least this old (§8).
 pub const UPCOMING_SYNC_EVERY_HOURS: i32 = 24;
+/// An unreleased film the sync added is deleted after this many days off the list (§5).
+pub const UPCOMING_DROP_DAYS: i64 = 7;
+/// A released film the sync added is decided on this many days after its release (§5).
+pub const UPCOMING_KEEP_AFTER_RELEASE_DAYS: i64 = 30;
+
+/// What the clean-up does with a film the upcoming sync added that is off tonight's list
+/// (design §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CleanupAction {
+    /// Not yet decided.
+    Wait,
+    /// Delete the film, unless another area uses it.
+    Delete,
+    /// It has [`MIN_VOTES`] votes: a normal catalogue film now; stop tracking it.
+    KeepAsCatalogue,
+}
+
+/// `release` is the Turkish date, else the primary date; `None` counts as not released.
+pub fn upcoming_cleanup_action(
+    today: time::Date,
+    release: Option<time::Date>,
+    last_listed: time::Date,
+    votes: i32,
+) -> CleanupAction {
+    match release {
+        Some(release) if release < today => {
+            if (today - release).whole_days() <= UPCOMING_KEEP_AFTER_RELEASE_DAYS {
+                CleanupAction::Wait
+            } else if votes >= MIN_VOTES as i32 {
+                CleanupAction::KeepAsCatalogue
+            } else {
+                CleanupAction::Delete
+            }
+        }
+        _ if (today - last_listed).whole_days() >= UPCOMING_DROP_DAYS => CleanupAction::Delete,
+        _ => CleanupAction::Wait,
+    }
+}
 
 /// The number of popular films to return: at least 1, at most [`POPULAR_MAX_LIMIT`].
 pub fn popular_limit(requested: u32) -> i64 {

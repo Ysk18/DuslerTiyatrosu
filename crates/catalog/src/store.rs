@@ -627,6 +627,74 @@ pub async fn claim_release_reminders(db: &PgPool, today: time::Date) -> sqlx::Re
     .await
 }
 
+/// `(film_id, date (Turkish, else primary), last_listed_on, vote_count)` of the films the
+/// upcoming sync added that are off tonight's list: the clean-up's candidates (design §5).
+pub async fn unlisted_added_films(
+    db: &PgPool,
+) -> sqlx::Result<Vec<(i64, Option<time::Date>, time::Date, i32)>> {
+    sqlx::query_as(
+        "SELECT u.film_id, coalesce(r.release_date, f.release_date), u.last_listed_on,
+                f.vote_count
+         FROM catalog.upcoming_films u
+         JOIN catalog.films f ON f.id = u.film_id
+         LEFT JOIN catalog.releases_tr r ON r.film_id = f.id
+         WHERE NOT u.listed AND u.added_by_sync
+         ORDER BY u.film_id",
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// Stops tracking a film; it stays in the catalogue.
+pub async fn stop_tracking(db: &PgPool, film: i64) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM catalog.upcoming_films WHERE film_id = $1")
+        .bind(film)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Deletes a film the upcoming sync added, with its details, credits, providers, Turkish date
+/// and tracking row (`CASCADE`), and the people left without credits, in one transaction.
+/// Returns `false` and changes nothing when another area uses the film: every key from another
+/// area to `catalog.films` is `ON DELETE RESTRICT` (SEC-CAT-04).
+pub async fn delete_unused_film(db: &PgPool, film: i64) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let people: Vec<i64> =
+        sqlx::query_scalar("SELECT DISTINCT person_id FROM catalog.credits WHERE film_id = $1")
+            .bind(film)
+            .fetch_all(&mut *tx)
+            .await?;
+
+    let deleted = sqlx::query("DELETE FROM catalog.films WHERE id = $1")
+        .bind(film)
+        .execute(&mut *tx)
+        .await;
+    match deleted {
+        Ok(_) => {}
+        Err(error)
+            if error
+                .as_database_error()
+                .is_some_and(|e| e.is_foreign_key_violation()) =>
+        {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        Err(error) => return Err(error),
+    }
+
+    sqlx::query(
+        "DELETE FROM catalog.people p
+         WHERE p.id = ANY($1)
+           AND NOT EXISTS (SELECT 1 FROM catalog.credits c WHERE c.person_id = p.id)",
+    )
+    .bind(&people)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
 /// `(film_id, added_by_sync)` of every film the upcoming sync refreshes.
 pub async fn tracked_upcoming_films(db: &PgPool) -> sqlx::Result<Vec<(i64, bool)>> {
     sqlx::query_as("SELECT film_id, added_by_sync FROM catalog.upcoming_films ORDER BY film_id")
