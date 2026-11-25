@@ -2,7 +2,7 @@
 
 class ChangeCountryRequest {
   const ChangeCountryRequest({
-    /// An ISO 3166-1 alpha-2 code; case and surrounding spaces do not matter.
+    /// One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.
     required this.country,
     this.additionalProperties = const {},
   });
@@ -15,7 +15,7 @@ class ChangeCountryRequest {
     },
   );
 
-  /// An ISO 3166-1 alpha-2 code; case and surrounding spaces do not matter.
+  /// One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.
   final String country;
 
   static const _knownKeys = <String>{"country"};

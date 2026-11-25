@@ -121,7 +121,7 @@ pub fn check_password(password: &str, email: &Email, username: &Username) -> Res
     }
 }
 
-/// A country of "Where to watch" (FR-05.10): an assigned ISO 3166-1 alpha-2 code, upper case.
+/// A country of "Where to watch" (FR-05.10): one of [`SUPPORTED_COUNTRIES`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Country(String);
 
@@ -131,37 +131,15 @@ impl Country {
     }
 }
 
-/// The 249 officially assigned ISO 3166-1 alpha-2 codes, sorted. User-assigned codes (`AA`,
-/// `QM`–`QZ`, `XA`–`XZ`, `ZZ`, so also `XK`) and reserved ones (`UK`, `EU`) are not countries
-/// that providers report, so catalog would show nothing for them (#75).
-pub const ISO_3166_ALPHA2: [&str; 249] = [
-    "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AT", "AU", "AW", "AX", "AZ",
-    "BA", "BB", "BD", "BE", "BF", "BG", "BH", "BI", "BJ", "BL", "BM", "BN", "BO", "BQ", "BR", "BS",
-    "BT", "BV", "BW", "BY", "BZ", "CA", "CC", "CD", "CF", "CG", "CH", "CI", "CK", "CL", "CM", "CN",
-    "CO", "CR", "CU", "CV", "CW", "CX", "CY", "CZ", "DE", "DJ", "DK", "DM", "DO", "DZ", "EC", "EE",
-    "EG", "EH", "ER", "ES", "ET", "FI", "FJ", "FK", "FM", "FO", "FR", "GA", "GB", "GD", "GE", "GF",
-    "GG", "GH", "GI", "GL", "GM", "GN", "GP", "GQ", "GR", "GS", "GT", "GU", "GW", "GY", "HK", "HM",
-    "HN", "HR", "HT", "HU", "ID", "IE", "IL", "IM", "IN", "IO", "IQ", "IR", "IS", "IT", "JE", "JM",
-    "JO", "JP", "KE", "KG", "KH", "KI", "KM", "KN", "KP", "KR", "KW", "KY", "KZ", "LA", "LB", "LC",
-    "LI", "LK", "LR", "LS", "LT", "LU", "LV", "LY", "MA", "MC", "MD", "ME", "MF", "MG", "MH", "MK",
-    "ML", "MM", "MN", "MO", "MP", "MQ", "MR", "MS", "MT", "MU", "MV", "MW", "MX", "MY", "MZ", "NA",
-    "NC", "NE", "NF", "NG", "NI", "NL", "NO", "NP", "NR", "NU", "NZ", "OM", "PA", "PE", "PF", "PG",
-    "PH", "PK", "PL", "PM", "PN", "PR", "PS", "PT", "PW", "PY", "QA", "RE", "RO", "RS", "RU", "RW",
-    "SA", "SB", "SC", "SD", "SE", "SG", "SH", "SI", "SJ", "SK", "SL", "SM", "SN", "SO", "SR", "SS",
-    "ST", "SV", "SX", "SY", "SZ", "TC", "TD", "TF", "TG", "TH", "TJ", "TK", "TL", "TM", "TN", "TO",
-    "TR", "TT", "TV", "TW", "TZ", "UA", "UG", "UM", "US", "UY", "UZ", "VA", "VC", "VE", "VG", "VI",
-    "VN", "VU", "WF", "WS", "YE", "YT", "ZA", "ZM", "ZW",
-];
+/// The countries a user can choose (ISO 3166-1 alpha-2, sorted). A short list to start with
+/// (decided on #86); add a code here to offer another country.
+pub const SUPPORTED_COUNTRIES: [&str; 8] = ["DE", "ES", "FR", "GB", "IT", "NL", "TR", "US"];
 
-/// Trims and upper-cases, then requires two ASCII letters that form an assigned code. A
-/// well-formed but unassigned code (`XX`) is refused too: catalog would silently show nothing.
+/// Trims and upper-cases, then requires one of [`SUPPORTED_COUNTRIES`].
 pub fn parse_country(raw: &str) -> Result<Country, AppError> {
     let code = raw.trim().to_ascii_uppercase();
-    if code.len() != 2 || !code.bytes().all(|b| b.is_ascii_uppercase()) {
-        return Err(invalid("use a two-letter ISO 3166-1 country code"));
-    }
-    if ISO_3166_ALPHA2.binary_search(&code.as_str()).is_err() {
-        return Err(invalid("unknown country code"));
+    if !SUPPORTED_COUNTRIES.contains(&code.as_str()) {
+        return Err(invalid("choose one of the supported countries"));
     }
     Ok(Country(code))
 }

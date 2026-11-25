@@ -340,7 +340,7 @@ export interface components {
   schemas: {
     ChangeCountryRequest: {
       /**
-       * @description An ISO 3166-1 alpha-2 code; case and surrounding spaces do not matter.
+       * @description One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.
        * @example DE
        */
       country: string;
@@ -1118,15 +1118,8 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: not an assigned ISO 3166-1 alpha-2 code */
+      /** @description `validation`: not a supported country */
       422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description `rate_limited`, with `Retry-After` */
-      429: {
         headers: {
           [name: string]: unknown;
         };
