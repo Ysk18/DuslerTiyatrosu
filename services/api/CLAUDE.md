@@ -16,6 +16,10 @@ types and forward the call, with no rules of their own.
   dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`). This is the
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
+  It also builds the one `realtime::Hub` (`state.realtime`), shares it with `chat`, and
+  registers chat's `MessageSource` and `RoomSource` with moderation. A port or source
+  registered after construction must not hold a service that holds the registry (a cycle
+  keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
   same layer (ADR 0017). Today: `ModerationTextScreen` (`profile::TextScreen` over
   `ModerationService`). Each adapter has a test in `tests/adapters.rs`.
@@ -40,7 +44,8 @@ types and forward the call, with no rules of their own.
   (from `TRUSTED_PROXIES`) as an extension (ADR 0015).
 - The request log (`TraceLayer`) records method and **path only**, never the query string
   (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
-- `main.rs` runs `identity::jobs::cleanup` and `screenings::jobs::hourly` every hour.
+- `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly` and
+  `screenings::jobs::hourly` every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
 - `/ws` lives here (wired by the realtime follow-up after #58): redeem the ticket through
