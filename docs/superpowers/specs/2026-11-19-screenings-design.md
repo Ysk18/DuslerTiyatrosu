@@ -329,6 +329,11 @@ title, original title, year, poster path and runtime, from `catalog`'s `summarie
 per answer. The overview is not in `FilmSummary`; the swipe card reads it from the film page
 (`GET /api/films/{id}`, #76) until catalog offers it in bulk.
 
+Every person in an answer (the creator, a participant, someone going, who added a candidate) is
+a `ScreeningUser`: id, current username and `verified`, the blue tick shown wherever a name is
+(FR-03.4, #82). One `usernames` and one `is_verified` lookup per answer. `created_by_name` and
+`added_by_name` stay as the snapshot for a deleted account (ADR 0020).
+
 `403` is used only where the caller can already see the night or event (a member who is not
 the creator or a room moderator, or not a participant); everything hidden is `404`. Every write use case counts against one limit, 60 writes a minute per user (`identity::KeyedLimit`, ADR 0015/0021), as `SEC-SCR-01`; `jobs::hourly` forgets idle keys.
 

@@ -63,10 +63,12 @@ impl AppState {
         )
         // Popular films for the fallback of every recommendation list (FR-10.4).
         .with_popular(Arc::new(catalog.clone()));
+        let verification = VerificationService::new(db.clone());
         Self {
             screenings: ScreeningsService::new(
                 db.clone(),
                 identity.clone(),
+                verification.clone(),
                 catalog.clone(),
                 chat.clone(),
                 moderation.clone(),
@@ -74,7 +76,7 @@ impl AppState {
                 Arc::new(screenings::RecommendedFilms::new(recommender.clone())),
             ),
             identity,
-            verification: VerificationService::new(db.clone()),
+            verification,
             profile: ProfileService::new(db.clone()),
             moderation,
             recommender,

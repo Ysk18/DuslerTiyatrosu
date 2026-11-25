@@ -2,12 +2,11 @@
 
 import 'candidate_source.dart';
 import 'screening_film.dart';
+import 'screening_user.dart';
 
 /// One candidate film. Votes stay private: only the caller's own vote is shown (V2).
 class Candidate {
   const Candidate({
-    /// Who added it; `None` for a suggestion, a deleted account, or a user the caller may not
-    /// see (A2).
     this.addedBy,
     this.addedByName,
 
@@ -23,7 +22,11 @@ class Candidate {
   });
 
   factory Candidate.fromJson(Map<String, Object?> json) => Candidate(
-    addedBy: json.containsKey("added_by") ? json["added_by"] as String? : null,
+    addedBy: json.containsKey("added_by")
+        ? json["added_by"] == null
+              ? null
+              : ScreeningUser.fromJson(json["added_by"] as Map<String, Object?>)
+        : null,
     addedByName: json.containsKey("added_by_name") ? json["added_by_name"] as String? : null,
     film: ScreeningFilm.fromJson(json["film"] as Map<String, Object?>),
     myVote: json.containsKey("my_vote") ? json["my_vote"] as bool? : null,
@@ -34,9 +37,7 @@ class Candidate {
     },
   );
 
-  /// Who added it; `None` for a suggestion, a deleted account, or a user the caller may not
-  /// see (A2).
-  final String? addedBy;
+  final ScreeningUser? addedBy;
 
   final String? addedByName;
 
@@ -57,7 +58,7 @@ class Candidate {
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-    if (this.addedBy != null) "added_by": this.addedBy,
+    if (this.addedBy != null) "added_by": this.addedBy?.toJson(),
     if (this.addedByName != null) "added_by_name": this.addedByName,
     "film": this.film.toJson(),
     if (this.myVote != null) "my_vote": this.myVote,

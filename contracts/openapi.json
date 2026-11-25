@@ -1648,9 +1648,15 @@
         "required": ["film", "source"],
         "properties": {
           "added_by": {
-            "type": ["string", "null"],
-            "format": "uuid",
-            "description": "Who added it; `None` for a suggestion, a deleted account, or a user the caller may not\nsee (A2)."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningUser",
+                "description": "Who added it; `None` for a suggestion, a deleted account, or a user the caller may not\nsee (A2)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "added_by_name": {
             "type": ["string", "null"]
@@ -1777,9 +1783,15 @@
             "description": "Shown as \"changed\" on the card and the ticket card (FR-14.6)."
           },
           "created_by": {
-            "type": ["string", "null"],
-            "format": "uuid",
-            "description": "`None` after the creator deleted their account; `created_by_name` stays (ADR 0020)."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningUser",
+                "description": "`None` after the creator deleted their account; `created_by_name` stays (ADR 0020)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_by_name": {
             "type": "string"
@@ -1793,8 +1805,7 @@
           "going": {
             "type": "array",
             "items": {
-              "type": "string",
-              "format": "uuid"
+              "$ref": "#/components/schemas/ScreeningUser"
             },
             "description": "Who is going, in the order they joined, without users blocked with the caller or\nsuspended (FR-14.7)."
           },
@@ -1977,9 +1988,15 @@
             "description": "Added first first (FR-13.7)."
           },
           "created_by": {
-            "type": ["string", "null"],
-            "format": "uuid",
-            "description": "`None` after the creator deleted their account; `created_by_name` stays (ADR 0020)."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningUser",
+                "description": "`None` after the creator deleted their account; `created_by_name` stays (ADR 0020)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_by_name": {
             "type": "string"
@@ -2008,8 +2025,7 @@
           "participants": {
             "type": "array",
             "items": {
-              "type": "string",
-              "format": "uuid"
+              "$ref": "#/components/schemas/ScreeningUser"
             },
             "description": "Participants in the order they joined, without users blocked with the caller or\nsuspended (FR-13.11)."
           },
@@ -2458,6 +2474,23 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "ScreeningUser": {
+        "type": "object",
+        "description": "A user as a night or event shows them: a creator, a participant, someone going or who added\na candidate. The blue tick shows wherever the name does (FR-03.4).",
+        "required": ["id", "username", "verified"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
           }
         }
       },
