@@ -301,10 +301,13 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   architecture table is updated. Recipients: on creation, the other room members (or the other
   user of the conversation); otherwise the participants. Events are published after commit.
 
-- **J3. Live updates.** After a join, leave, candidate, vote count or state change, `screenings`
-  calls `chat.broadcast(room, "screenings.night_updated" | "screenings.event_updated",
-{ id })`. The frame carries only the id; clients reload the night, so no per-user data
-  (own votes, block-filtered lists) is sent to the whole room.
+- **J3. Live updates.** After a change, `screenings` calls
+  `chat.broadcast(room, "screenings.night_updated" | "screenings.event_updated", { id })`. The
+  frame carries only the id; clients reload the night, so no per-user data (own votes,
+  block-filtered lists) is sent to the whole room. Built: sent after a create, join, leave,
+  candidate, vote, time change, cancel, pick, a minute-job step and a room member leaving; not
+  for a ticket mark, which only its owner sees, nor for a closed room or a moderation removal,
+  which the members can no longer open.
 
 ## 12. Routes
 

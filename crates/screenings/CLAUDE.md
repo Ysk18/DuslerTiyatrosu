@@ -58,7 +58,10 @@ jobs, routes).
 - Moderation (`service/sources.rs`): `MovieNightSource::new(db, chat::RoomAccess)` and
   `FilmEventSource`, moderation's `ContentSource` for the two kinds (design M2). They hold no
   service (reference cycle, dev log 2026-11-22).
-- Planned: notices and live updates (`--service`, J2, J3).
+- Live updates (design J3): after every change, `chat.broadcast` sends
+  `screenings.night_updated` / `screenings.event_updated` with `{ id }` to the room; tests watch
+  them on the `World`'s hub (`world.watch`, `frames`).
+- Planned: the notices (`ScreeningNotice`, design J2) and the reminders (J1 steps 1 and 5).
 
 ## Rules for this area
 

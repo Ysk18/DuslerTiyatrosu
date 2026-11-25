@@ -190,6 +190,7 @@ impl ScreeningsService {
         {
             tracing::error!(%error, night = %id, "the Movie Night card could not be posted");
         }
+        self.night_updated(input.room, id);
         self.movie_night(actor, id).await
     }
 
@@ -217,12 +218,13 @@ impl ScreeningsService {
     /// N3: a room member joins while voting is open. Joining twice changes nothing.
     pub async fn join_night(&self, actor: &Actor, id: MovieNightId) -> Result<(), AppError> {
         self.count_write(actor)?;
-        self.visible_night(actor, id).await?;
+        let room = RoomId(self.visible_night(actor, id).await?.0.room_id);
         let mut tx = self.db.begin().await?;
         self.lock_voting(&mut tx, id).await?;
         store::nights::join(&mut tx, id.0, actor.id.0).await?;
         tx.commit().await?;
         self.refresh(id).await;
+        self.night_updated(room, id);
         Ok(())
     }
 
@@ -230,7 +232,7 @@ impl ScreeningsService {
     /// leaves, the night is cancelled. Leaving twice changes nothing.
     pub async fn leave_night(&self, actor: &Actor, id: MovieNightId) -> Result<(), AppError> {
         self.count_write(actor)?;
-        self.visible_night(actor, id).await?;
+        let room = RoomId(self.visible_night(actor, id).await?.0.room_id);
         let mut tx = self.db.begin().await?;
         self.lock_voting(&mut tx, id).await?;
         let mut cancelled = false;
@@ -247,6 +249,7 @@ impl ScreeningsService {
         if !cancelled {
             self.refresh(id).await;
         }
+        self.night_updated(room, id);
         Ok(())
     }
 
@@ -258,7 +261,7 @@ impl ScreeningsService {
         film: FilmId,
     ) -> Result<(), AppError> {
         self.count_write(actor)?;
-        self.visible_night(actor, id).await?;
+        let room = RoomId(self.visible_night(actor, id).await?.0.room_id);
         let name = self.username(actor).await?;
         let mut tx = self.db.begin().await?;
         self.lock_voting(&mut tx, id).await?;
@@ -286,6 +289,7 @@ impl ScreeningsService {
                 }
             })?;
         tx.commit().await?;
+        self.night_updated(room, id);
         Ok(())
     }
 
@@ -299,7 +303,7 @@ impl ScreeningsService {
         yes: bool,
     ) -> Result<(), AppError> {
         self.count_write(actor)?;
-        self.visible_night(actor, id).await?;
+        let room = RoomId(self.visible_night(actor, id).await?.0.room_id);
         let mut tx = self.db.begin().await?;
         self.lock_voting(&mut tx, id).await?;
         self.ensure_participant(&mut tx, actor, id).await?;
@@ -314,6 +318,7 @@ impl ScreeningsService {
         }
         store::nights::vote(&mut tx, id.0, film.0, actor.id.0, yes).await?;
         tx.commit().await?;
+        self.night_updated(room, id);
         Ok(())
     }
 
@@ -345,6 +350,7 @@ impl ScreeningsService {
             .map(|end| end + (change.starts_at - row.starts_at));
         store::nights::set_times(&mut tx, id.0, change.starts_at, deadline, ends_at, now).await?;
         tx.commit().await?;
+        self.night_updated(RoomId(row.room_id), id);
         self.movie_night(actor, id).await
     }
 
@@ -372,6 +378,7 @@ impl ScreeningsService {
             ));
         }
         tx.commit().await?;
+        self.night_updated(RoomId(row.room_id), id);
         self.movie_night(actor, id).await
     }
 
@@ -479,6 +486,7 @@ impl ScreeningsService {
             ));
         }
         tx.commit().await?;
+        self.night_updated(RoomId(row.room_id), id);
         Ok(())
     }
 
