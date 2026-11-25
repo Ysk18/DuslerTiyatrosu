@@ -1,3 +1,4 @@
+import type { Schemas } from '@solaris/api-types';
 import { useSyncExternalStore } from 'react';
 import { ApiError, errorFromResponse, networkError } from './errors.ts';
 
@@ -49,11 +50,8 @@ export function useSession(): Session {
   return useSyncExternalStore(subscribe, getSession);
 }
 
-// TODO(auth-core): replace with `Schemas['TokenResponse']` once identity's routes are in the
-// generated contract; until then only the field the client reads is described here.
-interface RefreshAnswer {
-  access_token: string;
-}
+/** The answer of `POST /api/auth/refresh` (the web gets no `refresh_token`: it is the cookie). */
+type TokenResponse = Schemas['TokenResponse'];
 
 let refreshInFlight: Promise<ApiError | null> | null = null;
 
@@ -86,7 +84,7 @@ async function refreshOnce(): Promise<ApiError | null> {
     return keepSessionAfter(networkError());
   }
   if (response.ok) {
-    const answer = (await response.json()) as RefreshAnswer;
+    const answer = (await response.json()) as TokenResponse;
     signIn(answer.access_token);
     return null;
   }
@@ -96,7 +94,7 @@ async function refreshOnce(): Promise<ApiError | null> {
   } else if (error.status === 429) {
     return keepSessionAfter(error);
   } else {
-    // 401: no valid refresh cookie. Also 404 until identity's routes exist.
+    // 401: no valid refresh cookie.
     signOutLocally();
   }
   return error;
