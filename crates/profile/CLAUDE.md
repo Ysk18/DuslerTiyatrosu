@@ -22,7 +22,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT|DELETE /api/diary/{entry_id}/review`,
   `PUT /api/profiles/me/favorites`,
   `GET /api/profiles/me/films/{film_id}`; visiting, login optional:
-  `GET /api/profiles/{username}`, `/diary`, `/watchlist`. Planned: `/api/lists/*`.
+  `GET /api/profiles/{username}`, `/diary`, `/shelves`, `/watchlist`. Planned: `/api/lists/*`.
 - Jobs: `ProfileService::retain_recent` (forget idle write-limit keys), run hourly by `services/api`
 - Events: publishes `RatingLogged` (after commit) whenever a user's rating of a film is set, replaced or removed; nothing is published when nothing changed
 
@@ -41,6 +41,10 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `visible_watchlist(viewer, username, page)`: visiting (FR-07.8, FR-08.5), privacy checked with
   `Scope::Profile` / `Diary` / `Watchlist`; `NotFound` for unknown and hidden alike; pages of 30,
   pages 1–100, with `FilmCard`s.
+- `ProfileService::visible_shelves(viewer, username, ShelfSort, year, page)` (FR-07.6): each
+  logged film once with its latest watch date and current rating; `Diary` privacy. `Watched`
+  and `Rating` sort in SQL; `Release` sorts the owner's watched films in memory with catalog's
+  years.
 - `ProfileService::film_state(user, film)`: the caller's rating and watchlist mark.
 - `ProfileService::check_write_limit(user)`: every write route calls it first (SEC-PROF-01).
 - `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
@@ -54,7 +58,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 Planned:
 
 - The film page's reviews and average rating (FR-08.7)
-- Shelves (FR-07.6) and lists (FR-07.7); display name, bio and photo in the lobby
+- Lists (FR-07.7); display name, bio and photo in the lobby
 - `stats(user, year)`: top genre, favourite director, total watch time
 - `PhotoStore` trait: S3 API, Supabase Storage in production
 

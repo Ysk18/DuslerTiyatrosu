@@ -76,6 +76,16 @@ pub struct DiaryItem {
     pub film: FilmCard,
 }
 
+/// A film on the shelves (FR-07.6): watched at least once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShelfFilm {
+    pub film: FilmCard,
+    /// The latest watch date (`YYYY-MM-DD`) in the chosen year, or ever.
+    pub last_watched: String,
+    /// The owner's current rating in stars.
+    pub rating: Option<f32>,
+}
+
 /// The cinema lobby (FR-07.1): what this part can show of it so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lobby {
@@ -515,6 +525,93 @@ impl ProfileService {
             .filter_map(|entry| {
                 let film = cards.get(&entry.film)?.clone();
                 Some(DiaryItem { entry, film })
+            })
+            .collect();
+        Ok(Page {
+            items,
+            page,
+            has_more,
+        })
+    }
+
+    /// One page of the shelves of `username` (FR-07.6): every film they logged once, sorted
+    /// by `sort`, optionally only films watched in `year`. The shelves show the diary, so they
+    /// follow its privacy section.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their diary.
+    /// - `Validation`: a bad year or page.
+    pub async fn visible_shelves(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        sort: domain::ShelfSort,
+        year: Option<i32>,
+        page: u32,
+    ) -> Result<Page<ShelfFilm>, AppError> {
+        domain::check_period(year, None)?;
+        domain::check_page(page)?;
+        let owner = self.visible_owner(viewer, username, Scope::Diary).await?;
+        let (rows, has_more) = match sort {
+            domain::ShelfSort::Watched | domain::ShelfSort::Rating => {
+                let rows = store::shelves(
+                    &self.db,
+                    owner,
+                    year,
+                    sort == domain::ShelfSort::Rating,
+                    Some(domain::PAGE_SIZE + 1),
+                    domain::offset(page),
+                )
+                .await
+                .map_err(AppError::internal)?;
+                domain::split_page(rows)
+            }
+            // The release year is catalog's: read every watched film (bounded by the owner's
+            // own diary), sort by it here, then cut the page.
+            domain::ShelfSort::Release => {
+                let rows = store::shelves(&self.db, owner, year, false, None, 0)
+                    .await
+                    .map_err(AppError::internal)?;
+                let films: Vec<FilmId> = rows.iter().map(|(film, _, _)| *film).collect();
+                let years: HashMap<FilmId, Option<i32>> = self
+                    .cards(&films)
+                    .await?
+                    .into_iter()
+                    .map(|card| (card.id, card.release_year))
+                    .collect();
+                let mut rows = rows;
+                rows.sort_by_key(|(film, last_watched, _)| {
+                    let year = years.get(film).copied().flatten();
+                    (
+                        std::cmp::Reverse(year.is_some()),
+                        std::cmp::Reverse(year),
+                        std::cmp::Reverse(last_watched.clone()),
+                        std::cmp::Reverse(film.0),
+                    )
+                });
+                let skip = usize::try_from(domain::offset(page)).unwrap_or(usize::MAX);
+                domain::split_page(
+                    rows.into_iter()
+                        .skip(skip)
+                        .take(domain::PAGE_SIZE as usize + 1)
+                        .collect(),
+                )
+            }
+        };
+        let films: Vec<FilmId> = rows.iter().map(|(film, _, _)| *film).collect();
+        let mut cards: HashMap<FilmId, FilmCard> = self
+            .cards(&films)
+            .await?
+            .into_iter()
+            .map(|card| (card.id, card))
+            .collect();
+        let items = rows
+            .into_iter()
+            .filter_map(|(film, last_watched, half_stars)| {
+                Some(ShelfFilm {
+                    film: cards.remove(&film)?,
+                    last_watched,
+                    rating: half_stars.map(domain::stars_from_half),
+                })
             })
             .collect();
         Ok(Page {

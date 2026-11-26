@@ -1271,6 +1271,75 @@
         }
       }
     },
+    "/api/profiles/{username}/shelves": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The shelves of a cinema (FR-07.6): each watched film once. They show the diary, so they\nfollow the diary's privacy. Login is optional.",
+        "operationId": "shelves",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`watched` (default, latest watch first), `rating` (highest first, unrated last) or\n`release` (newest first, unknown last).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "Only films watched in this year.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 films per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the shelves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShelvesPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the diary is hidden"
+          },
+          "422": {
+            "description": "`validation`: bad sort, year or page"
+          }
+        }
+      }
+    },
     "/api/profiles/{username}/watchlist": {
       "get": {
         "tags": ["profile"],
@@ -2554,6 +2623,46 @@
           "text": {
             "type": "string",
             "description": "1 to 5000 characters after trimming; it passes the content filter."
+          }
+        }
+      },
+      "ShelfFilmDto": {
+        "type": "object",
+        "description": "A film on the shelves: watched at least once.",
+        "required": ["film", "last_watched"],
+        "properties": {
+          "film": {
+            "$ref": "#/components/schemas/ProfileFilmCard"
+          },
+          "last_watched": {
+            "type": "string",
+            "format": "date",
+            "description": "The latest watch date in the chosen year, or ever."
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The owner's current rating in stars."
+          }
+        }
+      },
+      "ShelvesPageDto": {
+        "type": "object",
+        "required": ["films", "page", "has_more"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShelfFilmDto"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },

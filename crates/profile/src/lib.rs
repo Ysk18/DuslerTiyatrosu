@@ -8,9 +8,10 @@ mod screen;
 mod service;
 mod store;
 
+pub use domain::ShelfSort;
 pub use http::{ApiDoc, router};
 pub use screen::{ProfileText, TextScreen};
 pub use service::{
     DiaryEntry, DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, ProfileService,
-    Review, ReviewSource,
+    Review, ReviewSource, ShelfFilm,
 };

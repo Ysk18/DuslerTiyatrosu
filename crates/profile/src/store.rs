@@ -398,3 +398,44 @@ pub async fn remove_review(db: &PgPool, id: Uuid) -> Result<(), sqlx::Error> {
     .await?;
     Ok(())
 }
+
+/// A film on the shelves: `(film, last watch date as YYYY-MM-DD, current rating in half stars)`.
+pub type ShelfRow = (FilmId, String, Option<i16>);
+
+/// Each film the user logged once (FR-07.6), with its latest watch date in `year` (any year
+/// when `None`) and its current rating, sorted by watch date or rating; `limit` rows after
+/// `offset` (`None`: all). Sorting by release year happens in the service, with catalog's data.
+pub async fn shelves(
+    db: &PgPool,
+    user: UserId,
+    year: Option<i32>,
+    by_rating: bool,
+    limit: Option<i64>,
+    offset: i64,
+) -> Result<Vec<ShelfRow>, sqlx::Error> {
+    // Two fixed statements: the sort is chosen here, never built from client text.
+    let sql = if by_rating {
+        "SELECT e.film_id, max(e.watched_on)::text, r.half_stars
+         FROM profile.diary_entries e
+         LEFT JOIN profile.ratings r ON r.user_id = e.user_id AND r.film_id = e.film_id
+         WHERE e.user_id = $1 AND ($2::int IS NULL OR EXTRACT(YEAR FROM e.watched_on) = $2)
+         GROUP BY e.film_id, r.half_stars
+         ORDER BY r.half_stars DESC NULLS LAST, max(e.watched_on) DESC, e.film_id DESC
+         LIMIT $3 OFFSET $4"
+    } else {
+        "SELECT e.film_id, max(e.watched_on)::text, r.half_stars
+         FROM profile.diary_entries e
+         LEFT JOIN profile.ratings r ON r.user_id = e.user_id AND r.film_id = e.film_id
+         WHERE e.user_id = $1 AND ($2::int IS NULL OR EXTRACT(YEAR FROM e.watched_on) = $2)
+         GROUP BY e.film_id, r.half_stars
+         ORDER BY max(e.watched_on) DESC, e.film_id DESC
+         LIMIT $3 OFFSET $4"
+    };
+    sqlx::query_as(sql)
+        .bind(user)
+        .bind(year)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(db)
+        .await
+}
