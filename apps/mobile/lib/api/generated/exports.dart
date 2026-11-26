@@ -52,6 +52,8 @@ export 'profile/models/profile_film_card.dart';
 export 'profile/models/rate_request.dart';
 export 'profile/models/review_dto.dart';
 export 'profile/models/review_request.dart';
+export 'profile/models/shelf_film_dto.dart';
+export 'profile/models/shelves_page_dto.dart';
 export 'profile/models/watchlist_page_dto.dart';
 export 'profile/profile_client.dart';
 export 'recommendations/models/also_liked_films.dart';

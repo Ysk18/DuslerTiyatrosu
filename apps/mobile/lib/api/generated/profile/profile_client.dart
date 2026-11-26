@@ -13,6 +13,7 @@ import 'models/log_film_request.dart' as models show LogFilmRequest;
 import 'models/logged_entry.dart' as models show LoggedEntry;
 import 'models/rate_request.dart' as models show RateRequest;
 import 'models/review_request.dart' as models show ReviewRequest;
+import 'models/shelves_page_dto.dart' as models show ShelvesPageDto;
 import 'models/watchlist_page_dto.dart' as models show WatchlistPageDto;
 
 class ProfileClient {
@@ -370,6 +371,49 @@ class ProfileClient {
       cancelToken: cancelToken,
     );
     return models.DiaryPageDto.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// The shelves of a cinema (FR-07.6): each watched film once. They show the diary, so they
+  /// follow the diary's privacy. Login is optional.
+  Future<models.ShelvesPageDto> shelves({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Any case
+    required String username,
+
+    /// `watched` (default, latest watch first), `rating` (highest first, unrated last) or
+    /// `release` (newest first, unknown last).
+    String? sort,
+
+    /// Only films watched in this year.
+    int? year,
+
+    /// 1–100, default 1; 30 films per page.
+    int? page,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(username))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/profiles/" + Uri.encodeComponent(username) + "/shelves",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (sort != null) "sort": sort,
+        if (year != null) "year": year,
+        if (page != null) "page": page,
+      },
+      cancelToken: cancelToken,
+    );
+    return models.ShelvesPageDto.fromJson(response.data as Map<String, Object?>);
   }
 
   /// The watchlist of a cinema (FR-07.5, FR-08.6), most recently added first. Login is optional.

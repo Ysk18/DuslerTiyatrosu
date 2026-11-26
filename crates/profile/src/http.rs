@@ -23,7 +23,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::{DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, ProfileService};
+use crate::{
+    DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, ProfileService, ShelfFilm,
+    ShelfSort,
+};
 
 /// OpenAPI description of the profile routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
@@ -43,6 +46,7 @@ use crate::{DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, P
         film_state,
         lobby,
         diary,
+        shelves,
         watchlist,
     ),
     components(schemas(
@@ -59,6 +63,8 @@ use crate::{DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, P
         DiaryEntryDto,
         DiaryPageDto,
         WatchlistPageDto,
+        ShelfFilmDto,
+        ShelvesPageDto,
     ))
 )]
 pub struct ApiDoc;
@@ -81,6 +87,7 @@ pub fn router(service: ProfileService) -> Router {
         .route("/profiles/me/films/{film_id}", get(film_state))
         .route("/profiles/{username}", get(lobby))
         .route("/profiles/{username}/diary", get(diary))
+        .route("/profiles/{username}/shelves", get(shelves))
         .route("/profiles/{username}/watchlist", get(watchlist))
         .with_state(service)
 }
@@ -635,6 +642,84 @@ pub(crate) async fn diary(
         )
         .await?;
     Ok(Json(page.into()))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ShelvesQuery {
+    /// `watched` (default, latest watch first), `rating` (highest first, unrated last) or
+    /// `release` (newest first, unknown last).
+    sort: Option<String>,
+    /// Only films watched in this year.
+    year: Option<i32>,
+    /// 1–100, default 1; 30 films per page.
+    page: Option<u32>,
+}
+
+/// A film on the shelves: watched at least once.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShelfFilmDto {
+    film: ProfileFilmCard,
+    /// The latest watch date in the chosen year, or ever.
+    #[schema(format = Date)]
+    last_watched: String,
+    /// The owner's current rating in stars.
+    rating: Option<f32>,
+}
+
+impl From<ShelfFilm> for ShelfFilmDto {
+    fn from(item: ShelfFilm) -> Self {
+        Self {
+            film: item.film.into(),
+            last_watched: item.last_watched,
+            rating: item.rating,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShelvesPageDto {
+    films: Vec<ShelfFilmDto>,
+    page: u32,
+    has_more: bool,
+}
+
+/// The shelves of a cinema (FR-07.6): each watched film once. They show the diary, so they
+/// follow the diary's privacy. Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}/shelves",
+    tag = "profile",
+    params(("username" = String, Path, description = "Any case"), ShelvesQuery),
+    responses(
+        (status = 200, description = "One page of the shelves", body = ShelvesPageDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, or the diary is hidden"),
+        (status = 422, description = "`validation`: bad sort, year or page"),
+    )
+)]
+pub(crate) async fn shelves(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+    query: Result<Query<ShelvesQuery>, QueryRejection>,
+) -> Result<Json<ShelvesPageDto>, AppError> {
+    let Query(query) = query.map_err(bad_query)?;
+    let sort = ShelfSort::parse(query.sort.as_deref())?;
+    let page = service
+        .visible_shelves(
+            actor.as_ref(),
+            &username,
+            sort,
+            query.year,
+            query.page.unwrap_or(1),
+        )
+        .await?;
+    Ok(Json(ShelvesPageDto {
+        films: page.items.into_iter().map(Into::into).collect(),
+        page: page.page,
+        has_more: page.has_more,
+    }))
 }
 
 #[derive(Debug, Serialize, ToSchema)]

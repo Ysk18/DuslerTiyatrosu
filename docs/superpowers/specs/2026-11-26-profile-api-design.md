@@ -83,3 +83,13 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
   only the database and identity, not `ProfileService`, so no reference cycle forms
   (`tests/state_drop.rs`).
 - **Later:** the film page's reviews and average (FR-08.7).
+
+## 7. Shelves (FR-07.6)
+
+- `GET /api/profiles/{username}/shelves?sort=watched|rating|release&year=&page=`: each film the
+  owner logged once, with its latest watch date (in `year` when given) and the current rating.
+- The shelves show the diary, so they follow `Scope::Diary`.
+- `watched` (default) and `rating` (unrated last) sort and page in SQL. The release year is
+  catalog's, so `release` reads the owner's watched films, sorts them by catalog's year (unknown
+  last) and cuts the page in memory. The read is bounded by the owner's own diary, which the
+  write limit (SEC-PROF-01) keeps from growing fast.

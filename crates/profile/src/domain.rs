@@ -146,9 +146,50 @@ pub fn review_text(text: &str) -> Result<&str, AppError> {
     }
 }
 
+/// How the shelves are sorted (FR-07.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShelfSort {
+    /// Most recently watched first.
+    #[default]
+    Watched,
+    /// Highest current rating first; unrated films last.
+    Rating,
+    /// Newest release first; films without a release year last.
+    Release,
+}
+
+impl ShelfSort {
+    /// `watched`, `rating` or `release`; nothing means `watched`.
+    pub fn parse(value: Option<&str>) -> Result<Self, AppError> {
+        match value.map(str::trim) {
+            None | Some("") | Some("watched") => Ok(Self::Watched),
+            Some("rating") => Ok(Self::Rating),
+            Some("release") => Ok(Self::Release),
+            Some(_) => Err(AppError::Validation(
+                "Sort the shelves by `watched`, `rating` or `release`.".to_owned(),
+            )),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shelves_sort_by_watch_date_unless_told_otherwise() {
+        assert_eq!(ShelfSort::parse(None).unwrap(), ShelfSort::Watched);
+        assert_eq!(ShelfSort::parse(Some("")).unwrap(), ShelfSort::Watched);
+        assert_eq!(ShelfSort::parse(Some("rating")).unwrap(), ShelfSort::Rating);
+        assert_eq!(
+            ShelfSort::parse(Some(" release ")).unwrap(),
+            ShelfSort::Release
+        );
+        assert!(matches!(
+            ShelfSort::parse(Some("title")),
+            Err(AppError::Validation(_))
+        ));
+    }
 
     #[test]
     fn a_review_is_trimmed_and_holds_1_to_5000_characters() {

@@ -543,6 +543,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/profiles/{username}/shelves': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The shelves of a cinema (FR-07.6): each watched film once. They show the diary, so they
+     *     follow the diary's privacy. Login is optional.
+     */
+    get: operations['shelves'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/profiles/{username}/watchlist': {
     parameters: {
       query?: never;
@@ -1063,6 +1083,26 @@ export interface components {
       spoiler?: boolean;
       /** @description 1 to 5000 characters after trimming; it passes the content filter. */
       text: string;
+    };
+    /** @description A film on the shelves: watched at least once. */
+    ShelfFilmDto: {
+      film: components['schemas']['ProfileFilmCard'];
+      /**
+       * Format: date
+       * @description The latest watch date in the chosen year, or ever.
+       */
+      last_watched: string;
+      /**
+       * Format: float
+       * @description The owner's current rating in stars.
+       */
+      rating?: number | null;
+    };
+    ShelvesPageDto: {
+      films: components['schemas']['ShelfFilmDto'][];
+      has_more: boolean;
+      /** Format: int32 */
+      page: number;
     };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
@@ -2388,6 +2428,60 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: bad year, month or page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  shelves: {
+    parameters: {
+      query?: {
+        /**
+         * @description `watched` (default, latest watch first), `rating` (highest first, unrated last) or
+         *     `release` (newest first, unknown last).
+         */
+        sort?: string;
+        /** @description Only films watched in this year. */
+        year?: number;
+        /** @description 1–100, default 1; 30 films per page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Any case */
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the shelves */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShelvesPageDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or the diary is hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad sort, year or page */
       422: {
         headers: {
           [name: string]: unknown;

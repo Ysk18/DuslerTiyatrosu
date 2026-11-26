@@ -479,3 +479,48 @@ async fn a_review_passes_the_filter_and_shows_with_its_spoiler_mark(db: PgPool) 
     let (_, diary) = app.get("/api/profiles/ada/diary", None).await;
     assert_eq!(diary["entries"][0]["review"], Value::Null);
 }
+
+/// FR-07.6 over HTTP: each watched film once, sorted as asked; a bad sort is `422`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_shelves_list_each_watched_film_once(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    for (film, day, rating) in [
+        (ARRIVAL, "2026-01-01", json!(5)),
+        (DUNE, "2026-02-01", json!(3)),
+        (ARRIVAL, "2026-03-01", Value::Null),
+    ] {
+        let (status, body) = app
+            .call(
+                Method::POST,
+                "/api/diary",
+                Some(&ada),
+                Some(json!({"film_id": film, "watched_on": day, "rating": rating})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    let (status, shelves) = app.get("/api/profiles/ada/shelves", None).await;
+    assert_eq!(status, StatusCode::OK, "{shelves}");
+    let films: Vec<&Value> = shelves["films"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| &item["film"]["id"])
+        .collect();
+    assert_eq!(films, vec![&json!(ARRIVAL), &json!(DUNE)]);
+    assert_eq!(shelves["films"][0]["last_watched"], "2026-03-01");
+    assert_eq!(shelves["films"][0]["rating"], 5.0);
+
+    let (_, by_release) = app
+        .get("/api/profiles/ada/shelves?sort=release&year=2026", None)
+        .await;
+    assert_eq!(by_release["films"][0]["film"]["id"], DUNE);
+
+    assert_error(
+        &app.get("/api/profiles/ada/shelves?sort=title", None).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation",
+    );
+}
