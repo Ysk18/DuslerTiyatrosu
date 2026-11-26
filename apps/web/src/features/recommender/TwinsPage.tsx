@@ -1,31 +1,25 @@
 import type { Schemas } from '@solaris/api-types';
-import { useEffect, useState } from 'react';
-import { useParams } from 'react-router';
-import { api } from '../../api/client.ts';
+import { useParams, useSearchParams } from 'react-router';
 import { useSession } from '../../api/session.ts';
+import MatchesTab from './MatchesTab.tsx';
+import RelationButton from './RelationButton.tsx';
+import RequestsTab from './RequestsTab.tsx';
 import TwinCard from './TwinCard.tsx';
 import TwinDetailPanel from './TwinDetailPanel.tsx';
+import { useApiData } from './useApiData.ts';
 
 type TwinList = Schemas['TwinList'];
-type State = { status: 'loading' } | { status: 'ready'; list: TwinList } | { status: 'failed' };
+type Tab = 'twins' | 'requests' | 'matches';
 
-/** The twin list of the signed-in user, loaded once per visit. */
-function useTwinList(enabled: boolean): State {
-  const [state, setState] = useState<State>({ status: 'loading' });
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    api<TwinList>('/api/matches/twins', { signal: controller.signal })
-      .then((list) => setState({ status: 'ready', list }))
-      .catch(() => {
-        if (!controller.signal.aborted) setState({ status: 'failed' });
-      });
-    return () => controller.abort();
-  }, [enabled]);
-  return state;
-}
-
-function TwinsTab({ list, selected }: { list: TwinList; selected: string | undefined }) {
+function TwinsTab({
+  list,
+  selected,
+  onChange,
+}: {
+  list: TwinList;
+  selected: string | undefined;
+  onChange: () => void;
+}) {
   if (list.twins.length === 0) {
     return <p className="text-neutral-300">No film twins yet.</p>;
   }
@@ -33,22 +27,98 @@ function TwinsTab({ list, selected }: { list: TwinList; selected: string | undef
     <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
       <ul aria-label="Your film twins" className="grid gap-4 sm:grid-cols-2">
         {list.twins.map((twin) => (
-          <TwinCard key={twin.user.id} twin={twin} selected={twin.user.id === selected} />
+          <TwinCard
+            key={twin.user.id}
+            twin={twin}
+            selected={twin.user.id === selected}
+            action={
+              <RelationButton user={twin.user} relation={twin.relation} onChange={onChange} />
+            }
+          />
         ))}
       </ul>
-      {selected && <TwinDetailPanel key={selected} userId={selected} />}
+      {selected && (
+        <TwinDetailPanel
+          key={selected}
+          userId={selected}
+          action={(detail) => (
+            <RelationButton user={detail.user} relation={detail.relation} onChange={onChange} />
+          )}
+        />
+      )}
+    </div>
+  );
+}
+
+function Tabs({
+  current,
+  waiting,
+  onSelect,
+}: {
+  current: Tab;
+  waiting: number;
+  onSelect: (tab: Tab) => void;
+}) {
+  const tabs: { tab: Tab; label: string; name: string }[] = [
+    { tab: 'twins', label: 'Twins', name: 'Twins' },
+    {
+      tab: 'requests',
+      label: 'Requests',
+      name: waiting > 0 ? `Requests, ${waiting} waiting` : 'Requests',
+    },
+    { tab: 'matches', label: 'Matches', name: 'Matches' },
+  ];
+  return (
+    <div role="tablist" aria-label="Film twins" className="flex gap-1 border-b border-neutral-800">
+      {tabs.map(({ tab, label, name }) => (
+        <button
+          key={tab}
+          type="button"
+          role="tab"
+          aria-selected={tab === current}
+          aria-label={name}
+          onClick={() => onSelect(tab)}
+          className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-2 font-semibold ${
+            tab === current
+              ? 'border-rose-600 text-neutral-100'
+              : 'border-transparent text-neutral-400 hover:text-neutral-200'
+          }`}
+        >
+          {label}
+          {tab === 'requests' && waiting > 0 && (
+            <span className="rounded-full bg-rose-700 px-2 text-xs text-white">{waiting}</span>
+          )}
+        </button>
+      ))}
     </div>
   );
 }
 
 /**
- * "Find your film twin" (W-TWINS-02, FR-09.2): the people with the closest film taste, best
- * match first. `/twins/{id}` opens a twin's detail next to the list.
+ * "Find your film twin" (W-TWINS-02, FR-09.2–FR-09.4): the people with the closest film taste,
+ * the match requests and the matches, as tabs (`?tab=requests`, `?tab=matches`). `/twins/{id}`
+ * opens a twin's detail next to the list.
  */
 export default function TwinsPage() {
   const session = useSession();
+  const signedIn = session.status === 'authenticated';
   const { userId } = useParams();
-  const state = useTwinList(session.status === 'authenticated');
+  const [search, setSearch] = useSearchParams();
+  const asked = search.get('tab');
+  const tab: Tab = asked === 'requests' || asked === 'matches' ? asked : 'twins';
+
+  const [twins, reloadTwins] = useApiData<TwinList>('/api/matches/twins', signedIn);
+  const [requests, reloadRequests] = useApiData<Schemas['MatchRequests']>(
+    '/api/matches/requests',
+    signedIn,
+  );
+  const changed = () => {
+    reloadTwins();
+    reloadRequests();
+  };
+  const waiting = requests.status === 'ready' ? requests.data.received.length : 0;
+
+  const select = (next: Tab) => setSearch(next === 'twins' ? {} : { tab: next });
 
   return (
     <div className="flex flex-col gap-6 py-6">
@@ -57,14 +127,31 @@ export default function TwinsPage() {
         <p className="text-neutral-400">Your closest matches by taste.</p>
       </header>
       {session.status === 'anonymous' && <p>Log in to find your film twins.</p>}
-      {session.status === 'authenticated' && state.status === 'loading' && (
-        <p className="text-neutral-400">Loading…</p>
-      )}
-      {session.status === 'authenticated' && state.status === 'failed' && (
-        <p role="alert">Something went wrong. Please try again in a moment.</p>
-      )}
-      {session.status === 'authenticated' && state.status === 'ready' && (
-        <TwinsTab list={state.list} selected={userId} />
+      {signedIn && (
+        <>
+          <Tabs current={tab} waiting={waiting} onSelect={select} />
+          <div role="tabpanel" aria-label={tab}>
+            {tab === 'twins' && twins.status === 'loading' && (
+              <p className="text-neutral-400">Loading…</p>
+            )}
+            {tab === 'twins' && twins.status === 'failed' && (
+              <p role="alert">Something went wrong. Please try again in a moment.</p>
+            )}
+            {tab === 'twins' && twins.status === 'ready' && (
+              <TwinsTab list={twins.data} selected={userId} onChange={changed} />
+            )}
+            {tab === 'requests' && requests.status === 'loading' && (
+              <p className="text-neutral-400">Loading…</p>
+            )}
+            {tab === 'requests' && requests.status === 'failed' && (
+              <p role="alert">Something went wrong. Please try again in a moment.</p>
+            )}
+            {tab === 'requests' && requests.status === 'ready' && (
+              <RequestsTab requests={requests.data} onChange={changed} />
+            )}
+            {tab === 'matches' && <MatchesTab />}
+          </div>
+        </>
       )}
     </div>
   );
