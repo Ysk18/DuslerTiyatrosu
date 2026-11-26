@@ -20,8 +20,31 @@ function TwinsTab({
   selected: string | undefined;
   onChange: () => void;
 }) {
+  if (list.status === 'too_few_ratings') {
+    // W-TWINS-02.not-enough-ratings-desktop. Rating from here needs profile's rating route.
+    const films = list.ratings_needed === 1 ? 'film' : 'films';
+    return (
+      <p className="rounded-lg bg-neutral-900 p-6 text-lg">
+        Rate {list.ratings_needed} more {films} to find your film twins
+      </p>
+    );
+  }
+  if (list.status === 'unavailable') {
+    return (
+      <p className="text-neutral-300">
+        Film twins are being worked out. Check back in a little while.
+      </p>
+    );
+  }
   if (list.twins.length === 0) {
-    return <p className="text-neutral-300">No film twins yet.</p>;
+    return (
+      <div className="flex flex-col gap-1 rounded-lg bg-neutral-900 p-6">
+        <p className="text-lg font-semibold">No film twins yet</p>
+        <p className="text-neutral-400">
+          Keep rating films; new twins show up as the community grows.
+        </p>
+      </div>
+    );
   }
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
