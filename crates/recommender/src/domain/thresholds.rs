@@ -18,6 +18,13 @@ pub const MIN_RATINGS: usize = 10;
 /// Provisional — to be reconsidered later.
 pub const TWIN_LIST_LEN: usize = 20;
 
+/// Lowest twin score that is listed: the smallest that clients show as at least 1 %
+/// (`round(score × 100)`). Scores in [−1, 1] below it mean no shared taste or opposite taste,
+/// which is no twin (design hand-off #56, question 4: the match % is a whole number 1–100).
+///
+/// Decided: it follows from the display, not from tuning.
+pub const MIN_TWIN_SCORE: f32 = 0.005;
+
 /// Lowest rating (0.5–5 stars) that counts as "rated highly" (FR-09.3).
 ///
 /// Provisional — to be reconsidered later.

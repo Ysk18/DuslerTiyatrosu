@@ -55,9 +55,18 @@ impl AppState {
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
         Self {
+            screenings: ScreeningsService::new(
+                db.clone(),
+                identity.clone(),
+                chat.clone(),
+                moderation.clone(),
+                // Until recommender has group suggestions (NFR-22 fallback, screenings C3).
+                Arc::new(screenings::PopularFilms::new(catalog.clone())),
+            ),
             identity,
             verification: VerificationService::new(db.clone()),
             profile: ProfileService::new(db.clone()),
+            moderation,
             // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
             // adapter over `profile` replaces this empty source.
             recommender: RecommenderService::new(
@@ -68,9 +77,7 @@ impl AppState {
             // Popular films for the fallback of every recommendation list (FR-10.4).
             .with_popular(Arc::new(catalog.clone())),
             notification: NotificationService::new(db.clone()),
-            screenings: ScreeningsService::new(db.clone()),
             catalog,
-            moderation,
             chat,
             realtime,
             events,

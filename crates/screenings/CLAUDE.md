@@ -16,20 +16,39 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `screenings` (planned tables: movie_nights, candidates, votes, film_events, participants, tickets). Migrations: `db/migrations/*_screenings_*.sql`.
-- Routes: `/api/movie-nights/*`, `/api/film-events/*`
-- Jobs: Movie Night start and countdown (every minute)
-- Events: publishes `MovieNightCreated` (and later `VoteCast`, `MovieNightStarting`)
+Design: `docs/superpowers/specs/2026-11-19-screenings-design.md` (tables, rules N/C/V/E/A/M,
+jobs, routes).
 
-## Public API (planned)
+- Schema `screenings`: `movie_nights`, `night_participants`, `night_candidates`, `night_votes`,
+  `film_events`, `event_participants`. Migrations: `db/migrations/*_screenings_*.sql`; what the
+  schema guarantees is tested in `tests/schema.rs`. `build.rs` reruns the build when a migration
+  is added.
+- Routes: `/api/movie-nights/*`, `/api/film-events/*`, `/api/rooms/{room}/movie-nights`,
+  `/api/rooms/{room}/film-events`
+- Jobs: `run_due(now)` every minute (voting reminder, closing, live, end, event reminder)
+- Events: publishes `ScreeningNotice` with its recipients (spec J2); listens to
+  `RoomMemberLeft`, `RoomMemberRemoved`, `RoomClosed`
 
-- `MovieNightService::create`, `vote`, `start`
-- `FilmEventService::create`, `join`
+## Public API
+
+- `ScreeningsService::new(db, identity, chat, moderation, films)`, `.with_clock(clock)`
+  (tests: `identity::testing::FixedClock`). `films: Arc<dyn GroupFilms>` gives the group
+  suggestions: `PopularFilms` (catalog) until recommender has `group_suggestions`; tests use
+  `FakeFilms` from `tests/common`.
+- Movie Nights (`service/nights.rs`): `create_night`, `movie_night`, `room_nights`,
+  `join_night`, `leave_night`, `add_candidate`, `vote`, `change_night_time`, `cancel_night`;
+  DTOs `NewMovieNight`, `NightTimeChange`, `MovieNight`, `Candidate`, `CandidateSource`,
+  `NightState`, `NightCancelReason`, `MyNightPart`.
+- Film Events (`service/events.rs`): `create_event`, `film_event`, `room_events`,
+  `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets`; DTOs
+  `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
+- Planned: closing the vote and the pick (V3–V6), `run_due`, and `MovieNightSource` / `FilmEventSource`
+  (moderation's `ContentSource` for the two kinds).
 
 ## Rules for this area
 
 - Movie Nights live inside chat rooms: use `chat`'s room contract, never `chat` tables.
-- Candidates come from `recommender::group_suggestions`; film data from `catalog`.
+- Candidates come from `recommender`'s `group_suggestions`; film data from `catalog`'s `summaries`.
 - Creating a night checks membership, blocks and suggestions in one transaction; publish events only after commit.
 - This crate is on the critical path (R-07): until the chat backend is ready, build against the room contract.
 
@@ -41,7 +60,8 @@ available once identity's auth-core is on `develop`.
 - Handlers take `actor: kernel::Actor` (login required; add `security(("bearer" = []))` to the
   `#[utoipa::path]`) or `actor: Option<Actor>` (anonymous allowed). Never parse tokens.
 - Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
-- Tests: create users with `identity::testing::register_and_verify` (dev-dependency
-  `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
+- Tests: `tests/common/mod.rs` builds a `World` (real users through
+  `identity::testing::register_and_verify`, catalogue films, `chat::testing` rooms, a fixed
+  clock). Blocks are tested with `#[ignore]` until identity's authz-policy can block.
 - Creating or joining: `policy.ensure_not_blocked` against the host and members where it
   applies; room membership comes from `chat`'s room contract.

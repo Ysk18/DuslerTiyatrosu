@@ -1,0 +1,230 @@
+//! Film Events and their going lists (design section 8).
+
+use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+/// The foreign key that refuses a film outside the catalogue.
+pub const FILM_KEY: &str = "film_events_film_id_fkey";
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct EventRow {
+    pub id: Uuid,
+    pub room_id: Uuid,
+    pub created_by: Option<Uuid>,
+    pub created_by_name: String,
+    pub film_id: i64,
+    pub starts_at: OffsetDateTime,
+    pub venue_name: String,
+    pub venue_address: String,
+    pub festival_url: Option<String>,
+    pub ticket_url: Option<String>,
+    pub note: Option<String>,
+    pub changed_at: Option<OffsetDateTime>,
+    pub cancelled_at: Option<OffsetDateTime>,
+    pub cancel_reason: Option<String>,
+}
+
+const COLUMNS: &str = "e.id, e.room_id, e.created_by, e.created_by_name, e.film_id, e.starts_at, \
+     e.venue_name, e.venue_address, e.festival_url, e.ticket_url, e.note, e.changed_at, \
+     e.cancelled_at, e.cancel_reason";
+
+/// The editable fields of an event, as checked by the service (E1, E4).
+pub struct EventFields<'a> {
+    pub starts_at: OffsetDateTime,
+    pub venue_name: &'a str,
+    pub venue_address: &'a str,
+    pub festival_url: Option<&'a str>,
+    pub ticket_url: Option<&'a str>,
+    pub note: Option<&'a str>,
+}
+
+pub struct NewEventRow<'a> {
+    pub id: Uuid,
+    pub room_id: Uuid,
+    pub created_by: Uuid,
+    pub created_by_name: &'a str,
+    pub film_id: i64,
+    pub fields: EventFields<'a>,
+}
+
+pub async fn insert(conn: &mut PgConnection, row: &NewEventRow<'_>) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO screenings.film_events
+             (id, room_id, created_by, created_by_name, film_id, starts_at, venue_name,
+              venue_address, festival_url, ticket_url, note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+    )
+    .bind(row.id)
+    .bind(row.room_id)
+    .bind(row.created_by)
+    .bind(row.created_by_name)
+    .bind(row.film_id)
+    .bind(row.fields.starts_at)
+    .bind(row.fields.venue_name)
+    .bind(row.fields.venue_address)
+    .bind(row.fields.festival_url)
+    .bind(row.fields.ticket_url)
+    .bind(row.fields.note)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// An event that moderation has not removed.
+pub async fn find(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM screenings.film_events e WHERE e.id = $1 AND e.removed_at IS NULL"
+    )))
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Like [`find`], locking the row until the transaction ends.
+pub async fn lock(conn: &mut PgConnection, id: Uuid) -> sqlx::Result<Option<EventRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM screenings.film_events e
+          WHERE e.id = $1 AND e.removed_at IS NULL FOR UPDATE"
+    )))
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+}
+
+/// The room's events, latest date first.
+pub async fn of_room(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<EventRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM screenings.film_events e
+          WHERE e.room_id = $1 AND e.removed_at IS NULL
+          ORDER BY e.starts_at DESC, e.id DESC"
+    )))
+    .bind(room)
+    .fetch_all(db)
+    .await
+}
+
+/// The events `user` marked a ticket for, not cancelled and starting after `since`, soonest
+/// first (E3).
+pub async fn with_ticket(
+    db: &PgPool,
+    user: Uuid,
+    since: OffsetDateTime,
+) -> sqlx::Result<Vec<EventRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM screenings.film_events e
+           JOIN screenings.event_participants p ON p.event_id = e.id
+          WHERE p.user_id = $1 AND p.has_ticket
+            AND e.cancelled_at IS NULL AND e.removed_at IS NULL AND e.starts_at > $2
+          ORDER BY e.starts_at, e.id"
+    )))
+    .bind(user)
+    .bind(since)
+    .fetch_all(db)
+    .await
+}
+
+pub async fn update(
+    conn: &mut PgConnection,
+    id: Uuid,
+    fields: &EventFields<'_>,
+    at: OffsetDateTime,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE screenings.film_events
+            SET starts_at = $2, venue_name = $3, venue_address = $4, festival_url = $5,
+                ticket_url = $6, note = $7, changed_at = $8
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(fields.starts_at)
+    .bind(fields.venue_name)
+    .bind(fields.venue_address)
+    .bind(fields.festival_url)
+    .bind(fields.ticket_url)
+    .bind(fields.note)
+    .bind(at)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+pub async fn cancel(
+    conn: &mut PgConnection,
+    id: Uuid,
+    reason: &str,
+    at: OffsetDateTime,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE screenings.film_events SET cancelled_at = $2, cancel_reason = $3
+          WHERE id = $1 AND cancelled_at IS NULL",
+    )
+    .bind(id)
+    .bind(at)
+    .bind(reason)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// One person going: their id and ticket mark.
+#[derive(Debug, Clone, Copy, sqlx::FromRow)]
+pub struct Going {
+    pub event_id: Uuid,
+    pub user_id: Uuid,
+    pub has_ticket: bool,
+}
+
+/// Who is going to each of `events`, in the order they joined.
+pub async fn going(db: &PgPool, events: &[Uuid]) -> sqlx::Result<Vec<Going>> {
+    sqlx::query_as(
+        "SELECT event_id, user_id, has_ticket FROM screenings.event_participants
+          WHERE event_id = ANY($1)
+          ORDER BY joined_at, user_id",
+    )
+    .bind(events)
+    .fetch_all(db)
+    .await
+}
+
+/// Adds `user` to the going list; joining twice changes nothing.
+pub async fn join(conn: &mut PgConnection, event: Uuid, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO screenings.event_participants (event_id, user_id) VALUES ($1, $2)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(event)
+    .bind(user)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// Takes `user` off the going list, with their ticket mark.
+pub async fn leave(conn: &mut PgConnection, event: Uuid, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM screenings.event_participants WHERE event_id = $1 AND user_id = $2")
+        .bind(event)
+        .bind(user)
+        .execute(conn)
+        .await
+        .map(|_| ())
+}
+
+/// Sets the ticket mark of `user`. False when `user` is not going.
+pub async fn set_ticket(
+    db: &PgPool,
+    event: Uuid,
+    user: Uuid,
+    has_ticket: bool,
+) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "UPDATE screenings.event_participants SET has_ticket = $3
+          WHERE event_id = $1 AND user_id = $2",
+    )
+    .bind(event)
+    .bind(user)
+    .bind(has_ticket)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
