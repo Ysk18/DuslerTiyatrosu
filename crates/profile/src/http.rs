@@ -1,14 +1,590 @@
-use axum::Router;
+//! HTTP routes of the profile area (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`).
+//! `services/api` mounts them under `/api`. Handlers only translate HTTP to use cases.
+//!
+//! - Own data (`Actor`): ratings, watchlist, diary entries and favorites. Every write counts
+//!   against the per-user write limit first (SEC-PROF-01).
+//! - Visiting (`Option<Actor>`): the lobby, diary and watchlist of a username, behind identity's
+//!   privacy check; hidden or unknown is `404`.
+//!
+//! Axum's `Path` and `Query` rejections are plain text, so they are mapped to `AppError` here:
+//! a bad id is `404`, a bad query `422`.
 
-use crate::ProfileService;
+use axum::{
+    Json, Router,
+    extract::{
+        Path, Query, State,
+        rejection::{PathRejection, QueryRejection},
+    },
+    http::StatusCode,
+    routing::{get, put},
+};
+use kernel::{Actor, AppError, FilmId, JsonBody};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::{DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, ProfileService};
 
 /// OpenAPI description of the profile routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
 #[derive(utoipa::OpenApi)]
-#[openapi()]
+#[openapi(
+    paths(
+        rate,
+        remove_rating,
+        add_to_watchlist,
+        remove_from_watchlist,
+        log_film,
+        edit_entry,
+        delete_entry,
+        set_favorites,
+        film_state,
+        lobby,
+        diary,
+        watchlist,
+    ),
+    components(schemas(
+        RateRequest,
+        LogFilmRequest,
+        EditEntryRequest,
+        FavoritesRequest,
+        LoggedEntry,
+        FilmStateDto,
+        ProfileFilmCard,
+        LobbyDto,
+        DiaryEntryDto,
+        DiaryPageDto,
+        WatchlistPageDto,
+    ))
+)]
 pub struct ApiDoc;
 
 /// Routes of the profile area. `services/api` mounts them under `/api`.
 pub fn router(service: ProfileService) -> Router {
-    Router::<ProfileService>::new().with_state(service)
+    Router::new()
+        .route("/ratings/{film_id}", put(rate).delete(remove_rating))
+        .route(
+            "/watchlist/{film_id}",
+            put(add_to_watchlist).delete(remove_from_watchlist),
+        )
+        .route("/diary", axum::routing::post(log_film))
+        .route("/diary/{entry_id}", put(edit_entry).delete(delete_entry))
+        .route("/profiles/me/favorites", put(set_favorites))
+        .route("/profiles/me/films/{film_id}", get(film_state))
+        .route("/profiles/{username}", get(lobby))
+        .route("/profiles/{username}/diary", get(diary))
+        .route("/profiles/{username}/watchlist", get(watchlist))
+        .with_state(service)
+}
+
+type FilmPath = Result<Path<i64>, PathRejection>;
+type EntryPath = Result<Path<Uuid>, PathRejection>;
+
+/// A film id from the path; anything else is an unknown film.
+fn film(path: FilmPath) -> Result<FilmId, AppError> {
+    let Path(id) = path.map_err(|_| AppError::NotFound)?;
+    Ok(FilmId(id))
+}
+
+fn entry(path: EntryPath) -> Result<Uuid, AppError> {
+    let Path(id) = path.map_err(|_| AppError::NotFound)?;
+    Ok(id)
+}
+
+fn bad_query(_: QueryRejection) -> AppError {
+    AppError::Validation(
+        "Use whole numbers for `year`, `month` (1–12) and `page` (1–100).".to_owned(),
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Own data
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RateRequest {
+    /// 0.5 to 5 in half-star steps.
+    #[schema(example = 4.5)]
+    stars: f32,
+}
+
+/// Sets the caller's current rating of a film (FR-08.2).
+#[utoipa::path(
+    put,
+    path = "/api/ratings/{film_id}",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("film_id" = i64, Path, description = "TMDB movie id")),
+    request_body = RateRequest,
+    responses(
+        (status = 204, description = "Rated"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not a film in the catalogue"),
+        (status = 422, description = "`validation`: not 0.5–5 stars in half-star steps"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn rate(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    film_id: FilmPath,
+    JsonBody(body): JsonBody<RateRequest>,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service.rate(actor.id, film(film_id)?, body.stars).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes the caller's rating of a film; removing none is fine (FR-08.4).
+#[utoipa::path(
+    delete,
+    path = "/api/ratings/{film_id}",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("film_id" = i64, Path, description = "TMDB movie id")),
+    responses(
+        (status = 204, description = "No rating now"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not a film id"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn remove_rating(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    film_id: FilmPath,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service.remove_rating(actor.id, film(film_id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Adds a film to the caller's watchlist; adding it again is fine (FR-08.6).
+#[utoipa::path(
+    put,
+    path = "/api/watchlist/{film_id}",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("film_id" = i64, Path, description = "TMDB movie id")),
+    responses(
+        (status = 204, description = "On the watchlist"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not a film in the catalogue"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn add_to_watchlist(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    film_id: FilmPath,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service.add_to_watchlist(actor.id, film(film_id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes a film off the caller's watchlist; removing one that is not there is fine.
+#[utoipa::path(
+    delete,
+    path = "/api/watchlist/{film_id}",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("film_id" = i64, Path, description = "TMDB movie id")),
+    responses(
+        (status = 204, description = "Not on the watchlist now"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not a film id"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn remove_from_watchlist(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    film_id: FilmPath,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service
+        .remove_from_watchlist(actor.id, film(film_id)?)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LogFilmRequest {
+    film_id: i64,
+    /// `YYYY-MM-DD`: today by default in the app, never later than tomorrow in UTC.
+    #[schema(format = Date, example = "2026-11-26")]
+    watched_on: String,
+    /// 0.5 to 5 in half-star steps; it also becomes the current rating.
+    rating: Option<f32>,
+    #[serde(default)]
+    rewatch: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LoggedEntry {
+    id: Uuid,
+}
+
+/// Logs a viewing in the caller's diary (FR-08.1); the film leaves the watchlist (FR-08.6).
+#[utoipa::path(
+    post,
+    path = "/api/diary",
+    tag = "profile",
+    security(("bearer" = [])),
+    request_body = LogFilmRequest,
+    responses(
+        (status = 201, description = "Logged", body = LoggedEntry),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not a film in the catalogue"),
+        (status = 422, description = "`validation`: bad rating or watch date"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn log_film(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    JsonBody(body): JsonBody<LogFilmRequest>,
+) -> Result<(StatusCode, Json<LoggedEntry>), AppError> {
+    service.check_write_limit(actor.id)?;
+    let id = service
+        .log_film(
+            actor.id,
+            LogFilm {
+                film: FilmId(body.film_id),
+                watched_on: body.watched_on,
+                rating: body.rating,
+                rewatch: body.rewatch,
+            },
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(LoggedEntry { id })))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct EditEntryRequest {
+    #[schema(format = Date, example = "2026-11-26")]
+    watched_on: String,
+    rating: Option<f32>,
+    #[serde(default)]
+    rewatch: bool,
+}
+
+/// Changes one of the caller's diary entries (FR-08.4). The film of an entry does not change.
+#[utoipa::path(
+    put,
+    path = "/api/diary/{entry_id}",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("entry_id" = Uuid, Path, description = "Diary entry id")),
+    request_body = EditEntryRequest,
+    responses(
+        (status = 204, description = "Changed"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: no such entry of the caller"),
+        (status = 422, description = "`validation`: bad rating or watch date"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn edit_entry(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    entry_id: EntryPath,
+    JsonBody(body): JsonBody<EditEntryRequest>,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service
+        .edit_entry(
+            actor.id,
+            entry(entry_id)?,
+            EntryChange {
+                watched_on: body.watched_on,
+                rating: body.rating,
+                rewatch: body.rewatch,
+            },
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes one of the caller's diary entries (FR-08.4); the current rating stays.
+#[utoipa::path(
+    delete,
+    path = "/api/diary/{entry_id}",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("entry_id" = Uuid, Path, description = "Diary entry id")),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: no such entry of the caller"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn delete_entry(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    entry_id: EntryPath,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service.delete_entry(actor.id, entry(entry_id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct FavoritesRequest {
+    /// The whole new list in order: at most four films, none twice.
+    films: Vec<i64>,
+}
+
+/// Replaces the caller's favorite films (FR-07.2): add, reorder and remove all send the list.
+#[utoipa::path(
+    put,
+    path = "/api/profiles/me/favorites",
+    tag = "profile",
+    security(("bearer" = [])),
+    request_body = FavoritesRequest,
+    responses(
+        (status = 204, description = "Saved"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: a film is not in the catalogue"),
+        (status = 422, description = "`validation`: more than four films, or one twice"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn set_favorites(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    JsonBody(body): JsonBody<FavoritesRequest>,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    let films: Vec<FilmId> = body.films.into_iter().map(FilmId).collect();
+    service.set_favorites(actor.id, &films).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FilmStateDto {
+    /// The caller's current rating in stars.
+    rating: Option<f32>,
+    on_watchlist: bool,
+}
+
+impl From<FilmState> for FilmStateDto {
+    fn from(state: FilmState) -> Self {
+        Self {
+            rating: state.rating,
+            on_watchlist: state.on_watchlist,
+        }
+    }
+}
+
+/// The caller's rating of a film and whether it is on their watchlist, for a film page.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/me/films/{film_id}",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("film_id" = i64, Path, description = "TMDB movie id")),
+    responses(
+        (status = 200, description = "The caller's state of the film", body = FilmStateDto),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not a film id"),
+    )
+)]
+pub(crate) async fn film_state(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    film_id: FilmPath,
+) -> Result<Json<FilmStateDto>, AppError> {
+    let state = service.film_state(actor.id, film(film_id)?).await?;
+    Ok(Json(state.into()))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Visiting a cinema
+// ---------------------------------------------------------------------------------------------
+
+/// A film in a profile list: enough for a poster card.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProfileFilmCard {
+    id: i64,
+    title: String,
+    release_year: Option<i32>,
+    /// TMDB image path (`/abc.jpg`); clients build the image URL.
+    poster_path: Option<String>,
+}
+
+impl From<FilmCard> for ProfileFilmCard {
+    fn from(card: FilmCard) -> Self {
+        Self {
+            id: card.id.0,
+            title: card.title,
+            release_year: card.release_year,
+            poster_path: card.poster_path,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LobbyDto {
+    username: String,
+    /// At most four, in the owner's order.
+    favorites: Vec<ProfileFilmCard>,
+}
+
+impl From<Lobby> for LobbyDto {
+    fn from(lobby: Lobby) -> Self {
+        Self {
+            username: lobby.username,
+            favorites: lobby.favorites.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+/// The lobby of a cinema (FR-07.1, FR-07.8). Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}",
+    tag = "profile",
+    params(("username" = String, Path, description = "Any case")),
+    responses(
+        (status = 200, description = "The lobby", body = LobbyDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, or the profile is hidden"),
+    )
+)]
+pub(crate) async fn lobby(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+) -> Result<Json<LobbyDto>, AppError> {
+    Ok(Json(service.lobby(actor.as_ref(), &username).await?.into()))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DiaryQuery {
+    /// Only viewings of this year.
+    year: Option<i32>,
+    /// 1–12, only together with `year`.
+    month: Option<u32>,
+    /// 1–100, default 1; 30 entries per page.
+    page: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PageQuery {
+    /// 1–100, default 1; 30 films per page.
+    page: Option<u32>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiaryEntryDto {
+    id: Uuid,
+    film: ProfileFilmCard,
+    #[schema(format = Date)]
+    watched_on: String,
+    /// The rating given in this log, in stars.
+    rating: Option<f32>,
+    rewatch: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiaryPageDto {
+    /// Newest viewing first.
+    entries: Vec<DiaryEntryDto>,
+    page: u32,
+    has_more: bool,
+}
+
+impl From<Page<DiaryItem>> for DiaryPageDto {
+    fn from(page: Page<DiaryItem>) -> Self {
+        Self {
+            entries: page
+                .items
+                .into_iter()
+                .map(|item| DiaryEntryDto {
+                    id: item.entry.id,
+                    film: item.film.into(),
+                    watched_on: item.entry.watched_on,
+                    rating: item.entry.rating,
+                    rewatch: item.entry.rewatch,
+                })
+                .collect(),
+            page: page.page,
+            has_more: page.has_more,
+        }
+    }
+}
+
+/// The diary of a cinema (FR-08.5), newest viewing first. Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}/diary",
+    tag = "profile",
+    params(("username" = String, Path, description = "Any case"), DiaryQuery),
+    responses(
+        (status = 200, description = "One page of the diary", body = DiaryPageDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, or the diary is hidden"),
+        (status = 422, description = "`validation`: bad year, month or page"),
+    )
+)]
+pub(crate) async fn diary(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+    query: Result<Query<DiaryQuery>, QueryRejection>,
+) -> Result<Json<DiaryPageDto>, AppError> {
+    let Query(query) = query.map_err(bad_query)?;
+    let page = service
+        .visible_diary(
+            actor.as_ref(),
+            &username,
+            query.year,
+            query.month,
+            query.page.unwrap_or(1),
+        )
+        .await?;
+    Ok(Json(page.into()))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WatchlistPageDto {
+    /// Most recently added first.
+    films: Vec<ProfileFilmCard>,
+    page: u32,
+    has_more: bool,
+}
+
+/// The watchlist of a cinema (FR-07.5, FR-08.6), most recently added first. Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}/watchlist",
+    tag = "profile",
+    params(("username" = String, Path, description = "Any case"), PageQuery),
+    responses(
+        (status = 200, description = "One page of the watchlist", body = WatchlistPageDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, or the watchlist is hidden"),
+        (status = 422, description = "`validation`: bad page"),
+    )
+)]
+pub(crate) async fn watchlist(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+    query: Result<Query<PageQuery>, QueryRejection>,
+) -> Result<Json<WatchlistPageDto>, AppError> {
+    let Query(query) = query.map_err(bad_query)?;
+    let page = service
+        .visible_watchlist(actor.as_ref(), &username, query.page.unwrap_or(1))
+        .await?;
+    Ok(Json(WatchlistPageDto {
+        films: page.items.into_iter().map(Into::into).collect(),
+        page: page.page,
+        has_more: page.has_more,
+    }))
 }
