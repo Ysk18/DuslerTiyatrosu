@@ -634,6 +634,96 @@
         ]
       }
     },
+    "/api/diary/{entry_id}/review": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Writes or replaces the review of one of the caller's diary entries (FR-08.3).",
+        "operationId": "write_review",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "Diary entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such entry of the caller"
+          },
+          "409": {
+            "description": "`conflict`: a moderator removed this review"
+          },
+          "422": {
+            "description": "`validation`: empty, over 5000 characters, or blocked by the content filter"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Deletes the review of one of the caller's diary entries; an entry without one is fine.",
+        "operationId": "delete_review",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "Diary entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No review now"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such entry of the caller"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/films": {
       "get": {
         "tags": ["catalog"],
@@ -1661,6 +1751,17 @@
             "format": "float",
             "description": "The rating given in this log, in stars."
           },
+          "review": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReviewDto",
+                "description": "Missing when there is none, a moderator removed it, or the owner's reviews are hidden."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "rewatch": {
             "type": "boolean"
           },
@@ -2422,6 +2523,37 @@
           "token": {
             "type": "string",
             "description": "The token from the link's fragment (`#token=…`)."
+          }
+        }
+      },
+      "ReviewDto": {
+        "type": "object",
+        "description": "A review (FR-08.3). With `spoiler`, show the text only after the reader chooses to.",
+        "required": ["id", "text", "spoiler"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spoiler": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "ReviewRequest": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "spoiler": {
+            "type": "boolean",
+            "description": "Contains spoilers: readers see it only after choosing to show it."
+          },
+          "text": {
+            "type": "string",
+            "description": "1 to 5000 characters after trimming; it passes the content filter."
           }
         }
       },

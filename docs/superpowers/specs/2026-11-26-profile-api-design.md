@@ -64,3 +64,22 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
   prove that path (a suspended owner answers `404`), so the real levels need no profile change.
 - Client ids (film, entry, username) are checked on the server: unknown films are `404` through
   the film foreign key, entries are looked up with the caller's id.
+
+## 6. Reviews (FR-08.3)
+
+- **Storage:** `profile.reviews`, one per diary entry (`entry_id` unique, `ON DELETE CASCADE`):
+  body (1–5000 characters), spoiler mark, `removed_at`. Author and film come from the entry.
+- **Routes:** `PUT /api/diary/{entry_id}/review` `{text, spoiler}` → `204` writes or replaces the
+  caller's review (`404` not their entry, `422` empty, too long or blocked by the filter, `409`
+  removed by a moderator, `429`); `DELETE /api/diary/{entry_id}/review` → `204`.
+- **Filter:** every write passes `TextScreen` (moderation's filter through the adapter) with
+  `ProfileText::Review(id)` before it is stored; a block stores nothing.
+- **Reading:** a diary entry carries `review: {id, text, spoiler} | null`. A visitor gets the
+  review only when they may also see the owner's `Scope::Reviews`; a removed review is left out
+  for everyone. The spoiler text is sent with `spoiler: true`; the apps keep it hidden until the
+  reader chooses to show it (FR-08.3).
+- **Moderation (K5):** `profile::ReviewSource` gives a review's author and text and removes it;
+  `services/api` adapts it to moderation's `ContentSource` for `ContentKind::Review`. It holds
+  only the database and identity, not `ProfileService`, so no reference cycle forms
+  (`tests/state_drop.rs`).
+- **Later:** the film page's reviews and average (FR-08.7).

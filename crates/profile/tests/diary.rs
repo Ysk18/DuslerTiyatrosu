@@ -83,6 +83,7 @@ async fn a_logged_film_is_in_the_diary_with_its_details(db: PgPool) {
             watched_on: "2026-11-01".to_owned(),
             rating: Some(4.5),
             rewatch: true,
+            review: None,
         }]
     );
 }
@@ -432,6 +433,7 @@ async fn an_entry_can_be_edited_by_its_owner(db: PgPool) {
             watched_on: "2026-10-31".to_owned(),
             rating: Some(5.0),
             rewatch: true,
+            review: None,
         }]
     );
     assert_eq!(
