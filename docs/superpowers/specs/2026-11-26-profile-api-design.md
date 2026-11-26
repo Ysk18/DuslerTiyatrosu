@@ -1,0 +1,66 @@
+# Profile API: routes for ratings, watchlist, diary, favorites and visiting (design)
+
+- **Plan:** T-07 (WBS-7.1), T-08 (WBS-8.1)
+- **Requirements:** FR-07.1, FR-07.2, FR-07.8, FR-08.1, FR-08.2, FR-08.4, FR-08.5, FR-08.6
+- **Owner:** @cigdemahmet27
+- **Builds on:** #54 (ratings, watchlist, diary) and #55 (favorites), merged into this task branch
+- **Later parts of this task:** reviews (FR-08.3), shelves (FR-07.6), lists (FR-07.7), display
+  name and bio (FR-07.3), photo (FR-07.4), statistics (FR-08.8)
+
+## 1. Goal
+
+The use cases of #54 and #55 have no routes yet, so neither app can call them. This part adds the
+HTTP routes for a user's own data and the read routes for visiting another user's cinema, with
+the privacy checks of FR-07.8 and FR-08.5.
+
+## 2. Decisions
+
+| #   | Decision                                                                                                                                                                                                                                                                                                                                                       |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | **Visited cinemas are addressed by username** (`/api/profiles/{username}`), as the web and mobile links are. Identity gets `IdentityService::user_id_by_username` (verified accounts only, case-insensitive). This is a change to identity's public service: @eemreyazc reviews it. `me` is a reserved username, so `/api/profiles/me/...` cannot hide a user. |
+| D2  | **Own writes take `Actor`**; the user is always the caller, never an id from the body. Entries of another user answer `NotFound` (already the rule of `edit_entry` and `delete_entry`).                                                                                                                                                                        |
+| D3  | **Visitor reads take `Option<Actor>`** and call `AccessPolicy::ensure_can_view(viewer, owner, scope)` before reading: lobby `Scope::Profile`, diary `Scope::Diary`, watchlist `Scope::Watchlist`. Hidden or unknown → `404 not_found`, never `403`. The owner and staff always see everything (identity's rules 1 and 2).                                      |
+| D4  | **Lists carry film cards** (`id`, `title`, `release_year`, `poster_path`) read with `catalog::CatalogService::summaries`, so a screen needs one request, not one per film.                                                                                                                                                                                     |
+| D5  | **Every list is paged:** 30 items per page, pages 1–100 (`page` query, default 1), with `has_more`. Favorites are at most four, so they are not paged.                                                                                                                                                                                                         |
+| D6  | **Write rate limit** (SEC-PROF-01): one `KeyedLimit` `profile_write_per_user`, 60 writes per minute per user, shared by every profile write route; over it → `429 rate_limited`. Forgotten hourly like the other keyed limits.                                                                                                                                 |
+| D7  | Ratings are sent and answered in stars (`0.5`–`5`), as the domain keeps them; watch dates are `YYYY-MM-DD` strings (FR-08.1, checked as in #54).                                                                                                                                                                                                               |
+
+## 3. Routes
+
+All under `/api`. "Bearer" routes declare `security(("bearer" = []))`.
+
+| Method and path                      | Auth     | Body / query                              | Answer                                | Errors                    |
+| ------------------------------------ | -------- | ----------------------------------------- | ------------------------------------- | ------------------------- |
+| `PUT /ratings/{film_id}`             | Bearer   | `{stars}`                                 | `204`                                 | `404` film, `422`, `429`  |
+| `DELETE /ratings/{film_id}`          | Bearer   |                                           | `204`                                 | `429`                     |
+| `PUT /watchlist/{film_id}`           | Bearer   |                                           | `204`                                 | `404` film, `429`         |
+| `DELETE /watchlist/{film_id}`        | Bearer   |                                           | `204`                                 | `429`                     |
+| `POST /diary`                        | Bearer   | `{film_id, watched_on, rating?, rewatch}` | `201 {id}`                            | `404` film, `422`, `429`  |
+| `PUT /diary/{entry_id}`              | Bearer   | `{watched_on, rating?, rewatch}`          | `204`                                 | `404` entry, `422`, `429` |
+| `DELETE /diary/{entry_id}`           | Bearer   |                                           | `204`                                 | `404` entry, `429`        |
+| `PUT /profiles/me/favorites`         | Bearer   | `{films: [film_id]}`                      | `204`                                 | `404` film, `422`, `429`  |
+| `GET /profiles/me/films/{film_id}`   | Bearer   |                                           | `{rating, on_watchlist}`              |                           |
+| `GET /profiles/{username}`           | optional |                                           | `{username, favorites: [FilmCard]}`   | `404`                     |
+| `GET /profiles/{username}/diary`     | optional | `year?`, `month?`, `page?`                | `{entries, page, has_more}`           | `404`, `422`              |
+| `GET /profiles/{username}/watchlist` | optional | `page?`                                   | `{films: [FilmCard], page, has_more}` | `404`, `422`              |
+
+A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
+`GET /profiles/me/films/{film_id}` feeds the rating stars and the watchlist button of a film page.
+
+## 4. Tests
+
+- `crates/profile/tests/`: the visitor reads (paging, privacy through the policy, a suspended
+  owner is hidden), the film state, the write limit.
+- `services/api/tests/profile_http.rs`: every route's happy path, `401` without a token (also the
+  existing `protected_routes` sweep), `404` for an unknown username and another user's entry,
+  `422` for bad stars, dates and pages, `429` after the write limit.
+- Identity: `user_id_by_username` finds verified accounts in any case, not pending ones.
+
+## 5. Security
+
+- SEC-PROF-01 moves from `planned` to `done` (the write limit, tested with `429`).
+- Privacy (FR-07.8, FR-08.5) goes through `AccessPolicy` on every read; until authz-policy
+  stores privacy levels, every section is public and only suspension hides an owner. The tests
+  prove that path (a suspended owner answers `404`), so the real levels need no profile change.
+- Client ids (film, entry, username) are checked on the server: unknown films are `404` through
+  the film foreign key, entries are looked up with the caller's id.
