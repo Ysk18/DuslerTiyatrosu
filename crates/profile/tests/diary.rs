@@ -27,7 +27,7 @@ async fn setup(db: &PgPool) -> (ProfileService, EventBus) {
             .unwrap();
     }
     let events = EventBus::default();
-    (ProfileService::new(db.clone(), events.clone()), events)
+    (common::profile_service(db, events.clone()), events)
 }
 
 /// A date relative to today in UTC, as `YYYY-MM-DD`.
