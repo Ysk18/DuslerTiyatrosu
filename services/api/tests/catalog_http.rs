@@ -1,0 +1,115 @@
+//! The catalog routes over HTTP (WBS-5.2): anonymous, JSON answers, and `404` / `422` in the
+//! error contract.
+
+use std::sync::Arc;
+
+use api::AppState;
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+async fn get(db: &PgPool, uri: &str) -> (StatusCode, Value) {
+    let state = AppState::new(
+        db.clone(),
+        identity::testing::test_config(),
+        Arc::new(identity::mail::MemoryMailer::default()),
+    );
+    let response = api::app(state)
+        .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+async fn seed(db: &PgPool) {
+    sqlx::raw_sql(
+        "INSERT INTO catalog.genres (id, name) VALUES (878, 'Bilim-Kurgu');
+         INSERT INTO catalog.films (id, title, original_title, release_date, genre_ids, popularity)
+         VALUES (27205, 'Başlangıç', 'Inception', '2010-07-15', '{878}', 80);
+         INSERT INTO catalog.film_details (film_id, overview, permanent)
+         VALUES (27205, 'Rüya hırsızı Cobb...', true);
+         INSERT INTO catalog.people (id, name) VALUES (525, 'Christopher Nolan');
+         INSERT INTO catalog.credits (id, film_id, person_id, kind, department, job)
+         VALUES ('d1', 27205, 525, 'crew', 'Directing', 'Director');
+         INSERT INTO catalog.providers (id, name) VALUES (8, 'Netflix');
+         INSERT INTO catalog.film_providers (film_id, country, kind, provider_id)
+         VALUES (27205, 'TR', 'stream', 8);",
+    )
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_routes_answer_without_a_token(db: PgPool) {
+    seed(&db).await;
+
+    let (status, body) = get(&db, "/api/films?q=incep&genre=878&year_from=2010").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["films"][0]["id"], 27205);
+    assert_eq!(body["films"][0]["genres"][0], "Bilim-Kurgu");
+    assert_eq!(body["page"], 1);
+    assert_eq!(body["has_more"], false);
+
+    let (status, body) = get(&db, "/api/people?q=nolan").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body[0]["name"], "Christopher Nolan");
+
+    let (status, body) = get(&db, "/api/films/27205").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["film"]["directors"][0]["id"], 525);
+    assert_eq!(body["details"]["overview"], "Rüya hırsızı Cobb...");
+    assert_eq!(body["details"]["platforms"][0]["key"], "netflix");
+    assert_eq!(
+        body["details"]["platforms"][0]["search_url"],
+        "https://www.netflix.com/search?q=Ba%C5%9Flang%C4%B1%C3%A7"
+    );
+
+    let (status, body) = get(&db, "/api/films/27205?country=DE").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["details"]["platforms"], serde_json::json!([]));
+
+    let (status, body) = get(&db, "/api/people/525").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["directed"][0]["original_title"], "Inception");
+
+    let (status, body) = get(&db, "/api/genres").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body[0]["name"], "Bilim-Kurgu");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn bad_ids_are_not_found_and_bad_parameters_are_validation_errors(db: PgPool) {
+    seed(&db).await;
+
+    for uri in [
+        "/api/films/42",
+        "/api/films/abc",
+        "/api/films/-1",
+        "/api/people/42",
+    ] {
+        let (status, body) = get(&db, uri).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        assert_eq!(body["error"]["code"], "not_found", "{uri}");
+    }
+
+    for uri in [
+        "/api/films?page=0",
+        "/api/films?year_from=abc",
+        "/api/films?genre=x",
+        "/api/films/27205?country=tr",
+        "/api/people",
+        "/api/people?q=",
+    ] {
+        let (status, body) = get(&db, uri).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
+        assert_eq!(body["error"]["code"], "validation", "{uri}");
+    }
+}

@@ -30,6 +30,7 @@ reconsidered once real diary data exists.
 | ----------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `MIN_RATINGS`                 | 10      | Fewest ratings to get, and appear in, a twin list                                                                                   | Measured (raised from 5, see below). Changeable decision       |
 | `TWIN_LIST_LEN`               | 20      | Longest twin list returned (FR-09.2)                                                                                                | Chosen, not measured                                           |
+| `MIN_TWIN_SCORE`              | 0.005   | Lowest twin score listed: the smallest shown as 1 % (choice 66)                                                                     | Follows from the display (`round(score × 100)`), not tuned     |
 | `MIN_FILM_RATERS`             | 3       | Fewest raters (at the fit) a film needs to be recommended (T-10, D2)                                                                | Chosen, not measured. Provisional                              |
 | `FOR_YOU_LEN`                 | 20      | Longest "For you" list (FR-10.1)                                                                                                    | Chosen, not measured. Provisional                              |
 | `ALSO_LIKED_LEN`              | 20      | Longest "also liked" list (FR-10.2)                                                                                                 | Chosen, not measured. Provisional                              |
@@ -114,6 +115,7 @@ reconsidered once real diary data exists.
 | 63  | "Also liked" lists are kept with the model (D6)             | Counted at each refit from the ratings it already reads, stored in `recommender.also_liked` in the same transaction as the model, loaded into memory with it. A fold-in does not change them; a request reads memory only, the same list for every viewer                                                                                                                                                                                        | 1.1 s at 100 000 users and 1000 films, 5.1 s at 10 000 films, 3.2 MB in memory (scale check F); a restart needs no refit. Lists change hourly at most (choice 52)                                                                                                                                                                                                         | Decided                                              |
 | 64  | Group score (FR-10.3, D3)                                   | Mean of the counted participants' predicted ratings; a film predicted below `MISERY_FLOOR` (2.5) for any of them ranks after every film that passes (`GroupScore`: floor first, then mean, ties by film id). `group_suggestions` and `group_scores` use the same functions, so the FR-13.7 tie-break follows the suggestion order. Films the model does not know get no score                                                                    | A soft "least misery": a film that would bore one person is not suggested first, but the list never runs empty. The score is never shown to users                                                                                                                                                                                                                         | Decided; floor Provisional                           |
 | 65  | Who counts in a group (D4)                                  | Participants with at least `MIN_RATINGS` (10) ratings the model knows count for the score; every participant's watched films (and the night's films, `exclude`) are left out. Nobody counted → popular films with `too_few_ratings`; no model or a failed read → popular with `unavailable`, and `group_scores` answers `None`. At most 100 suggestions per call. No access check: `screenings` passes participants it has checked               | A newcomer's few ratings would make the group score noisy, but they must not be shown a film they have seen                                                                                                                                                                                                                                                               | Decided                                              |
+| 66  | No twin under 1 % (FR-09.2, #56 question 4)                 | A twin list leaves out every user whose score is under `MIN_TWIN_SCORE` (0.005), in `TwinIndex` and `TasteModel::twins` alike: clients show `round(score × 100)` %, so every listed twin shows 1–100 %. A list can be shorter than `TWIN_LIST_LEN`, or empty                                                                                                                                                                                     | The score is a cosine in [−1, 1]: 0 means no shared taste and a negative score opposite taste, neither of which is a twin, and a negative match % would confuse users. In a large community the top 20 are all positive anyway (MovieLens 100k: section C unchanged); in a small one (the demo) the opposite-taste users no longer fill the list                          | Decided                                              |
 
 ## Concurrency and consistency risks
 
@@ -290,13 +292,16 @@ Demo taste groups, on purpose: ada and deniz art-house; baran and cem action; ec
 crowd-pleasers of both; firat horror and no art-house.
 
 ```
-ada   → deniz 0.54, ece 0.40, firat -0.23, cem -0.62, baran -0.67
-baran → cem 0.75, firat 0.33, ece -0.06, deniz -0.58, ada -0.67
-cem   → baran 0.75, firat 0.40, ece 0.09, ada -0.62, deniz -0.80
-deniz → ada 0.54, ece -0.08, firat -0.26, baran -0.58, cem -0.80
-ece   → ada 0.40, firat 0.15, cem 0.09, baran -0.06, deniz -0.08
-firat → cem 0.40, baran 0.33, ece 0.15, ada -0.23, deniz -0.26
+ada   → deniz 0.56, ece 0.35
+baran → cem 0.75, firat 0.29
+cem   → baran 0.75, firat 0.47, ece 0.03
+deniz → ada 0.56
+ece   → ada 0.35, cem 0.03
+firat → cem 0.47, baran 0.29
 ```
+
+Since choice 66 the lists show only scores of at least 1 %: the negative scores (opposite
+taste, e.g. ada and firat at −0.32) are left out.
 
 ## Questions for the team
 
