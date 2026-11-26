@@ -16,13 +16,14 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Planned: lobby_items, lists, list_items, reviews, photos. Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Planned: lists, list_items, reviews, photos. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes: `/api/profiles/*`, `/api/diary/*`, `/api/lists/*`, `/api/watchlist/*`
 - Jobs: none
 - Events: publishes `RatingLogged` (after commit) whenever a user's rating of a film is set, replaced or removed; nothing is published when nothing changed
 
 ## Public API
 
+- `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
 - `ProfileService::rate(user, film, stars)`, `remove_rating`, `rating_of` (FR-08.2)
 - `ProfileService::all_ratings()`: every user's ratings in stars, the bulk read for the recommender's matrix
 - `ProfileService::ratings_of(&[user])`: the ratings of those users only, for the recommender's fold-in of changed users (an empty slice reads nothing)

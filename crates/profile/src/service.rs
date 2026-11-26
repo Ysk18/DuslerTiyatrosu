@@ -275,6 +275,27 @@ impl ProfileService {
             })
             .collect())
     }
+
+    /// Replaces `user`'s favorite films with `films`, in this order (FR-07.2). Adding,
+    /// reordering and removing favorites all send the whole new list; the change is all or
+    /// nothing.
+    ///
+    /// - `Validation`: more than four films, or the same film twice.
+    /// - `NotFound`: a film is not in the catalogue.
+    pub async fn set_favorites(&self, user: UserId, films: &[FilmId]) -> Result<(), AppError> {
+        domain::check_favorites(films)?;
+        store::replace_favorites(&self.db, user, films)
+            .await
+            .map_err(unknown_film_is_not_found)
+    }
+
+    /// `user`'s favorite films in the chosen order. This is the user's own data: a view of
+    /// another user's lobby must pass identity's privacy check first (FR-07.8).
+    pub async fn favorites(&self, user: UserId) -> Result<Vec<FilmId>, AppError> {
+        store::favorites(&self.db, user)
+            .await
+            .map_err(AppError::internal)
+    }
 }
 
 /// A watch date must be well formed, a real day, and at most tomorrow in UTC, so a user east of
