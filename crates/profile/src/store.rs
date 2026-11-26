@@ -1,2 +1,246 @@
 //! SQL of the profile area. Every query targets the `profile` schema only
 //! (`scripts/check-schema-boundaries.sh` enforces this in CI).
+
+use kernel::{FilmId, UserId};
+use sqlx::{PgExecutor, PgPool};
+use uuid::Uuid;
+
+/// Sets the user's current rating of the film, replacing an older one.
+pub async fn upsert_rating(
+    db: impl PgExecutor<'_>,
+    user: UserId,
+    film: FilmId,
+    half_stars: i16,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO profile.ratings (user_id, film_id, half_stars)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, film_id)
+         DO UPDATE SET half_stars = EXCLUDED.half_stars, rated_at = now()",
+    )
+    .bind(user)
+    .bind(film)
+    .bind(half_stars)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Deletes the user's rating of the film; returns whether there was one.
+pub async fn delete_rating(db: &PgPool, user: UserId, film: FilmId) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("DELETE FROM profile.ratings WHERE user_id = $1 AND film_id = $2")
+        .bind(user)
+        .bind(film)
+        .execute(db)
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// The user's current rating of the film in half stars, if any.
+pub async fn rating(db: &PgPool, user: UserId, film: FilmId) -> Result<Option<i16>, sqlx::Error> {
+    sqlx::query_scalar("SELECT half_stars FROM profile.ratings WHERE user_id = $1 AND film_id = $2")
+        .bind(user)
+        .bind(film)
+        .fetch_optional(db)
+        .await
+}
+
+/// Every rating as `(user, film, half stars)`.
+pub async fn all_ratings(db: &PgPool) -> Result<Vec<(UserId, FilmId, i16)>, sqlx::Error> {
+    sqlx::query_as("SELECT user_id, film_id, half_stars FROM profile.ratings")
+        .fetch_all(db)
+        .await
+}
+
+/// The ratings of `users` as `(user, film, half stars)`. The primary key starts with
+/// `user_id`, so this reads only those users' rows.
+pub async fn ratings_of(
+    db: &PgPool,
+    users: &[UserId],
+) -> Result<Vec<(UserId, FilmId, i16)>, sqlx::Error> {
+    let user_ids: Vec<Uuid> = users.iter().map(|user| user.0).collect();
+    sqlx::query_as(
+        "SELECT user_id, film_id, half_stars FROM profile.ratings WHERE user_id = ANY($1)",
+    )
+    .bind(&user_ids)
+    .fetch_all(db)
+    .await
+}
+
+/// Adds the film to the user's watchlist; a film already on it keeps its place.
+pub async fn add_to_watchlist(db: &PgPool, user: UserId, film: FilmId) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO profile.watchlist (user_id, film_id) VALUES ($1, $2)
+         ON CONFLICT (user_id, film_id) DO NOTHING",
+    )
+    .bind(user)
+    .bind(film)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Removes the film from the user's watchlist, if it is there.
+pub async fn remove_from_watchlist(
+    db: impl PgExecutor<'_>,
+    user: UserId,
+    film: FilmId,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM profile.watchlist WHERE user_id = $1 AND film_id = $2")
+        .bind(user)
+        .bind(film)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// The user's watchlist, most recently added first.
+pub async fn watchlist(db: &PgPool, user: UserId) -> Result<Vec<FilmId>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT film_id FROM profile.watchlist WHERE user_id = $1
+         ORDER BY added_at DESC, film_id DESC",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await
+}
+
+/// Whether the film is on the user's watchlist.
+pub async fn is_on_watchlist(db: &PgPool, user: UserId, film: FilmId) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM profile.watchlist WHERE user_id = $1 AND film_id = $2)",
+    )
+    .bind(user)
+    .bind(film)
+    .fetch_one(db)
+    .await
+}
+
+/// Every `(user, film)` pair where one of `films` is on the user's watchlist.
+pub async fn watchers(db: &PgPool, films: &[FilmId]) -> Result<Vec<(UserId, FilmId)>, sqlx::Error> {
+    let film_ids: Vec<i64> = films.iter().map(|film| film.0).collect();
+    sqlx::query_as("SELECT user_id, film_id FROM profile.watchlist WHERE film_id = ANY($1)")
+        .bind(&film_ids)
+        .fetch_all(db)
+        .await
+}
+
+/// Whether `date` (`YYYY-MM-DD`) is at most tomorrow in UTC. Fails with PostgreSQL's
+/// "invalid date" error codes (`22007`, `22008`) for a date that does not exist.
+pub async fn date_not_after_tomorrow(
+    db: impl PgExecutor<'_>,
+    date: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT $1::date <= (now() AT TIME ZONE 'UTC')::date + 1")
+        .bind(date)
+        .fetch_one(db)
+        .await
+}
+
+/// A diary entry as stored: `(id, film, watched_on as YYYY-MM-DD, half stars, rewatch)`.
+pub type EntryRow = (Uuid, FilmId, String, Option<i16>, bool);
+
+/// Adds a diary entry.
+pub async fn insert_entry(
+    db: impl PgExecutor<'_>,
+    id: Uuid,
+    user: UserId,
+    film: FilmId,
+    watched_on: &str,
+    half_stars: Option<i16>,
+    rewatch: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO profile.diary_entries (id, user_id, film_id, watched_on, half_stars, rewatch)
+         VALUES ($1, $2, $3, $4::date, $5, $6)",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(film)
+    .bind(watched_on)
+    .bind(half_stars)
+    .bind(rewatch)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Changes the user's diary entry; returns its film, or `None` when the user has no such entry.
+pub async fn update_entry(
+    db: impl PgExecutor<'_>,
+    user: UserId,
+    id: Uuid,
+    watched_on: &str,
+    half_stars: Option<i16>,
+    rewatch: bool,
+) -> Result<Option<FilmId>, sqlx::Error> {
+    sqlx::query_scalar(
+        "UPDATE profile.diary_entries
+         SET watched_on = $3::date, half_stars = $4, rewatch = $5
+         WHERE id = $1 AND user_id = $2
+         RETURNING film_id",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(watched_on)
+    .bind(half_stars)
+    .bind(rewatch)
+    .fetch_optional(db)
+    .await
+}
+
+/// Whether the user has a newer viewing of the same film with a rating than the entry `id`.
+/// "Newer" is the diary order: a later watch date, or the same date logged later.
+pub async fn newer_rated_viewing_exists(
+    db: impl PgExecutor<'_>,
+    id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1
+             FROM profile.diary_entries entry
+             JOIN profile.diary_entries other
+               ON other.user_id = entry.user_id AND other.film_id = entry.film_id
+             WHERE entry.id = $1
+               AND other.id <> entry.id
+               AND other.half_stars IS NOT NULL
+               AND (other.watched_on, other.created_at) > (entry.watched_on, entry.created_at)
+         )",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
+}
+
+/// Deletes the user's diary entry; returns whether there was one.
+pub async fn delete_entry(db: &PgPool, user: UserId, id: Uuid) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("DELETE FROM profile.diary_entries WHERE id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user)
+        .execute(db)
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// The user's diary entries, newest viewing first (then the most recently logged), limited to
+/// a year and a month when they are given.
+pub async fn diary(
+    db: &PgPool,
+    user: UserId,
+    year: Option<i32>,
+    month: Option<i32>,
+) -> Result<Vec<EntryRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, film_id, watched_on::text, half_stars, rewatch
+         FROM profile.diary_entries
+         WHERE user_id = $1
+           AND ($2::int IS NULL OR EXTRACT(YEAR FROM watched_on) = $2)
+           AND ($3::int IS NULL OR EXTRACT(MONTH FROM watched_on) = $3)
+         ORDER BY watched_on DESC, created_at DESC, id DESC",
+    )
+    .bind(user)
+    .bind(year)
+    .bind(month)
+    .fetch_all(db)
+    .await
+}
