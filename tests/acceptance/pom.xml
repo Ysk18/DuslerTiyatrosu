@@ -15,6 +15,7 @@
     <modules>
         <module>framework-core</module>
         <!-- Each app under test is added here as projects/<name> (scripts/NewProject.java does it) -->
+        <module>projects/solaris</module>
     </modules>
 
     <properties>
