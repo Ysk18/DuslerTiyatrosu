@@ -16,13 +16,15 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Planned: lists, list_items, photos. Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`) and `list_films` (one row per film, ordered by `position`). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Planned: photos. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`): own data with a
   login: `PUT|DELETE /api/ratings/{film_id}`, `PUT|DELETE /api/watchlist/{film_id}`,
   `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT|DELETE /api/diary/{entry_id}/review`,
   `PUT /api/profiles/me/favorites`,
   `GET /api/profiles/me/films/{film_id}`; visiting, login optional:
-  `GET /api/profiles/{username}`, `/diary`, `/shelves`, `/watchlist`. Planned: `/api/lists/*`.
+  `GET /api/profiles/{username}`, `/diary`, `/shelves`, `/watchlist`, `/lists`. Lists:
+  `POST /api/lists`, `GET|PUT|DELETE /api/lists/{list_id}`, `POST /api/lists/{list_id}/films`,
+  `DELETE /api/lists/{list_id}/films/{film_id}`, `PUT /api/lists/{list_id}/order`.
 - Jobs: `ProfileService::retain_recent` (forget idle write-limit keys), run hourly by `services/api`
 - Events: publishes `RatingLogged` (after commit) whenever a user's rating of a film is set, replaced or removed; nothing is published when nothing changed
 
@@ -45,6 +47,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   logged film once with its latest watch date and current rating; `Diary` privacy. `Watched`
   and `Rating` sort in SQL; `Release` sorts the owner's watched films in memory with catalog's
   years.
+- Lists (FR-07.7): `create_list`, `change_list`, `delete_list`, `add_to_list` (a film twice is
+  `Conflict`), `remove_from_list`, `reorder_list` (exactly the list's films), `visible_lists`
+  and `visible_list` (`Scope::Lists`). At most 100 lists per user and 500 films per list; texts
+  pass `TextScreen` as `ProfileText::List(id)`. `list_source()` → `ListSource` for moderation,
+  like `review_source()`.
 - `ProfileService::film_state(user, film)`: the caller's rating and watchlist mark.
 - `ProfileService::check_write_limit(user)`: every write route calls it first (SEC-PROF-01).
 - `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
@@ -58,7 +65,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 Planned:
 
 - The film page's reviews and average rating (FR-08.7)
-- Lists (FR-07.7); display name, bio and photo in the lobby
+- Display name, bio and photo in the lobby (FR-07.1, FR-07.3, FR-07.4)
 - `stats(user, year)`: top genre, favourite director, total watch time
 - `PhotoStore` trait: S3 API, Supabase Storage in production
 

@@ -2,7 +2,7 @@
 //! (`scripts/check-schema-boundaries.sh` enforces this in CI).
 
 use kernel::{FilmId, UserId};
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 /// Sets the user's current rating of the film, replacing an older one.
@@ -438,4 +438,231 @@ pub async fn shelves(
         .bind(offset)
         .fetch_all(db)
         .await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Custom lists (FR-07.7)
+// ---------------------------------------------------------------------------------------------
+
+/// Serializes the list changes of one user (creating, adding films, reordering) until the
+/// transaction ends, so limits and positions are counted without races.
+pub async fn lock_user_lists(db: &mut PgConnection, user: UserId) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('profile.lists:' || $1::text, 0))")
+        .bind(user)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn count_lists(db: &mut PgConnection, user: UserId) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM profile.lists WHERE user_id = $1")
+        .bind(user)
+        .fetch_one(db)
+        .await
+}
+
+pub async fn insert_list(
+    db: &mut PgConnection,
+    id: Uuid,
+    user: UserId,
+    title: &str,
+    description: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO profile.lists (id, user_id, title, description) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(title)
+    .bind(description)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Whether the user's list `id` was removed by a moderator; `None` when the user has no such
+/// list.
+pub async fn own_list_removed(
+    db: impl PgExecutor<'_>,
+    user: UserId,
+    id: Uuid,
+) -> Result<Option<bool>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT removed_at IS NOT NULL FROM profile.lists WHERE id = $1 AND user_id = $2",
+    )
+    .bind(id)
+    .bind(user)
+    .fetch_optional(db)
+    .await
+}
+
+/// Changes the texts of a list that is not removed; returns whether it did.
+pub async fn update_list(
+    db: &PgPool,
+    id: Uuid,
+    title: &str,
+    description: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
+        "UPDATE profile.lists SET title = $2, description = $3, updated_at = now()
+         WHERE id = $1 AND removed_at IS NULL",
+    )
+    .bind(id)
+    .bind(title)
+    .bind(description)
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Deletes the user's list with its films; returns whether there was one.
+pub async fn delete_list(db: &PgPool, user: UserId, id: Uuid) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("DELETE FROM profile.lists WHERE id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user)
+        .execute(db)
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+pub async fn count_list_films(db: &mut PgConnection, list: Uuid) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM profile.list_films WHERE list_id = $1")
+        .bind(list)
+        .fetch_one(db)
+        .await
+}
+
+/// Adds the film after the last one. A film already on the list violates the primary key.
+pub async fn add_list_film(
+    db: &mut PgConnection,
+    list: Uuid,
+    film: FilmId,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO profile.list_films (list_id, film_id, position)
+         SELECT $1, $2, coalesce(max(position), 0) + 1
+         FROM profile.list_films WHERE list_id = $1",
+    )
+    .bind(list)
+    .bind(film)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn remove_list_film(db: &PgPool, list: Uuid, film: FilmId) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM profile.list_films WHERE list_id = $1 AND film_id = $2")
+        .bind(list)
+        .bind(film)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// The films of a list in order; `limit` rows after `offset` (`None`: all).
+pub async fn list_films(
+    db: impl PgExecutor<'_>,
+    list: Uuid,
+    limit: Option<i64>,
+    offset: i64,
+) -> Result<Vec<FilmId>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT film_id FROM profile.list_films WHERE list_id = $1
+         ORDER BY position, added_at, film_id
+         LIMIT $2 OFFSET $3",
+    )
+    .bind(list)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+}
+
+/// Writes positions 1, 2, … in the order of `films`.
+pub async fn set_list_order(
+    db: &mut PgConnection,
+    list: Uuid,
+    films: &[FilmId],
+) -> Result<(), sqlx::Error> {
+    let film_ids: Vec<i64> = films.iter().map(|film| film.0).collect();
+    sqlx::query(
+        "UPDATE profile.list_films f SET position = o.position
+         FROM UNNEST($2::bigint[]) WITH ORDINALITY AS o (film_id, position)
+         WHERE f.list_id = $1 AND f.film_id = o.film_id",
+    )
+    .bind(list)
+    .bind(&film_ids)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// A list as stored: `(id, title, description, number of films)`.
+pub type ListRow = (Uuid, String, Option<String>, i64);
+
+/// The user's lists that are not removed, newest first; `limit` rows after `offset`.
+pub async fn user_lists(
+    db: &PgPool,
+    user: UserId,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<ListRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT l.id, l.title, l.description,
+                (SELECT count(*) FROM profile.list_films f WHERE f.list_id = l.id)
+         FROM profile.lists l
+         WHERE l.user_id = $1 AND l.removed_at IS NULL
+         ORDER BY l.created_at DESC, l.id DESC
+         LIMIT $2 OFFSET $3",
+    )
+    .bind(user)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+}
+
+/// The first `per_list` films of each of `lists`, in order, for the poster previews.
+pub async fn first_list_films(
+    db: &PgPool,
+    lists: &[Uuid],
+    per_list: i64,
+) -> Result<Vec<(Uuid, FilmId)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT list_id, film_id FROM (
+             SELECT list_id, film_id,
+                    row_number() OVER (PARTITION BY list_id ORDER BY position, added_at, film_id)
+                        AS n
+             FROM profile.list_films WHERE list_id = ANY($1)
+         ) ranked
+         WHERE n <= $2
+         ORDER BY list_id, n",
+    )
+    .bind(lists)
+    .bind(per_list)
+    .fetch_all(db)
+    .await
+}
+
+/// A list that is not removed: `(owner, title, description)`.
+pub async fn list_info(
+    db: &PgPool,
+    id: Uuid,
+) -> Result<Option<(UserId, String, Option<String>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT user_id, title, description FROM profile.lists
+         WHERE id = $1 AND removed_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Marks a list removed by a moderator (FR-15.6); twice or an unknown id changes nothing.
+pub async fn remove_list(db: &PgPool, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE profile.lists SET removed_at = now() WHERE id = $1 AND removed_at IS NULL")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
 }

@@ -172,9 +172,94 @@ impl ShelfSort {
     }
 }
 
+/// Lists one user can have (abuse limit of FR-07.7).
+pub const MAX_LISTS: i64 = 100;
+
+/// Films one list can hold.
+pub const MAX_LIST_FILMS: i64 = 500;
+
+/// A list's title and optional description, trimmed: a title of 1–100 characters and a
+/// description of at most 1000 (empty means none).
+pub fn list_texts<'a>(
+    title: &'a str,
+    description: Option<&'a str>,
+) -> Result<(&'a str, Option<&'a str>), AppError> {
+    let title = title.trim();
+    if !(1..=100).contains(&title.chars().count()) {
+        return Err(AppError::Validation(
+            "A list title has 1 to 100 characters.".to_owned(),
+        ));
+    }
+    let description = description.map(str::trim).filter(|text| !text.is_empty());
+    if description.is_some_and(|text| text.chars().count() > 1000) {
+        return Err(AppError::Validation(
+            "A list description can be at most 1000 characters.".to_owned(),
+        ));
+    }
+    Ok((title, description))
+}
+
+/// A new order of a list is valid when it holds exactly the list's films, each once.
+pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), AppError> {
+    let current: HashSet<&FilmId> = current.iter().collect();
+    let mut seen = HashSet::new();
+    let same = new_order.len() == current.len()
+        && new_order
+            .iter()
+            .all(|film| current.contains(film) && seen.insert(film));
+    if same {
+        Ok(())
+    } else {
+        Err(AppError::Validation(
+            "Send every film of the list exactly once, in the new order.".to_owned(),
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_texts_are_trimmed_and_bounded() {
+        assert_eq!(
+            list_texts("  Rainy Sunday  ", Some("  ")).unwrap(),
+            ("Rainy Sunday", None)
+        );
+        assert_eq!(
+            list_texts("T", Some(" Calm films ")).unwrap(),
+            ("T", Some("Calm films"))
+        );
+        assert!(list_texts(&"ç".repeat(100), Some(&"ş".repeat(1000))).is_ok());
+        for (title, description) in [
+            ("  ".to_owned(), None),
+            ("a".repeat(101), None),
+            ("Fine".to_owned(), Some("d".repeat(1001))),
+        ] {
+            assert!(matches!(
+                list_texts(&title, description.as_deref()),
+                Err(AppError::Validation(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn a_reorder_holds_every_film_of_the_list_once() {
+        let list = [FilmId(1), FilmId(2), FilmId(3)];
+        assert!(check_reorder(&list, &[FilmId(3), FilmId(1), FilmId(2)]).is_ok());
+        assert!(check_reorder(&[], &[]).is_ok());
+        for order in [
+            vec![FilmId(1), FilmId(2)],
+            vec![FilmId(1), FilmId(2), FilmId(2)],
+            vec![FilmId(1), FilmId(2), FilmId(4)],
+            vec![FilmId(1), FilmId(2), FilmId(3), FilmId(3)],
+        ] {
+            assert!(
+                matches!(check_reorder(&list, &order), Err(AppError::Validation(_))),
+                "{order:?}"
+            );
+        }
+    }
 
     #[test]
     fn shelves_sort_by_watch_date_unless_told_otherwise() {
