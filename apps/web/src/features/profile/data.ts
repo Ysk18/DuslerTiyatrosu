@@ -2,6 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
+import { useSession } from '../../api/session.ts';
 
 export type FilmCard = Schemas['ProfileFilmCard'];
 
@@ -18,7 +19,50 @@ export const paths = {
   lists: (username: string, page: number) =>
     `/api/profiles/${encodeURIComponent(username)}/lists?page=${page}`,
   list: (id: string, page: number) => `/api/lists/${encodeURIComponent(id)}?page=${page}`,
+  me: '/api/auth/me',
+  filmSearch: (query: string) => `/api/films?q=${encodeURIComponent(query)}`,
+  log: '/api/diary',
+  entry: (id: string) => `/api/diary/${encodeURIComponent(id)}`,
+  review: (entry: string) => `/api/diary/${encodeURIComponent(entry)}/review`,
+  watchlistFilm: (film: number) => `/api/watchlist/${film}`,
 };
+
+/**
+ * The signed-in user (`GET /api/auth/me`), or `null` while signed out or not known yet. A
+ * cinema whose username is theirs gets the owner's actions.
+ */
+export function useMe(): Schemas['Me'] | null {
+  const session = useSession();
+  const signedIn = session.status === 'authenticated';
+  const [me, setMe] = useState<Schemas['Me'] | null>(null);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const controller = new AbortController();
+    api<Schemas['Me']>(paths.me, { signal: controller.signal })
+      .then(setMe)
+      .catch(() => {
+        // Without it the page stays read-only, as for a visitor.
+      });
+    return () => controller.abort();
+  }, [signedIn]);
+
+  return signedIn ? me : null;
+}
+
+/**
+ * What to show when a write failed: the server's reason for a refusal it explains (`422`,
+ * `409`), else the design's generic error (`copy.md`).
+ */
+export function failureText(error: unknown, generic: string): string {
+  if (error instanceof ApiError && (error.code === 'validation' || error.code === 'conflict')) {
+    return error.message;
+  }
+  if (error instanceof ApiError && error.code === 'rate_limited') {
+    return 'Too many changes at once. Wait a moment and try again.';
+  }
+  return generic;
+}
 
 /**
  * What a read gave. `hidden`: the API answered `404`, which means "does not exist" and "you may
@@ -151,4 +195,16 @@ export function usePaged<P extends { has_more: boolean }, T>(
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return { state: current ? current.loaded : loading, loadingMore, loadMore, retry };
+}
+
+const dateFormat = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** `YYYY-MM-DD` as "2 Nov 2026"; the date has no time zone, so it is read as UTC. */
+export function watchDate(day: string): string {
+  return dateFormat.format(new Date(`${day}T00:00:00Z`));
 }

@@ -1,7 +1,9 @@
 import type { Schemas } from '@solaris/api-types';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { paths, usePaged } from './data.ts';
+import { api } from '../../api/client.ts';
+import { failureText, paths, usePaged, watchDate } from './data.ts';
+import { DeleteEntryDialog, EntryDialog, ReviewDialog } from './OwnerDialogs.tsx';
 import {
   EmptyState,
   FilmCaption,
@@ -12,10 +14,18 @@ import {
   ReviewText,
   Stars,
 } from './parts.tsx';
+import { buttonStyles } from './styles.ts';
 
-interface TabProps {
+export interface TabProps {
   username: string;
+  /** The signed-in user owns this cinema: show the owner's actions. */
+  own: boolean;
+  /** After a change: shows `message` and reads the section again. */
+  changed: (message: string) => void;
 }
+
+type Entry = Schemas['DiaryEntryDto'];
+type OpenDialog = { kind: 'edit' | 'delete' | 'review'; entry: Entry } | null;
 
 const privateText = (username: string) => `${username} keeps this section private.`;
 
@@ -91,20 +101,9 @@ export function ShelvesTab({ username }: TabProps) {
   );
 }
 
-const dateFormat = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
-
-/** `YYYY-MM-DD` as "2 Nov 2026"; the date has no time zone, so it is read as UTC. */
-function watchDate(day: string): string {
-  return dateFormat.format(new Date(`${day}T00:00:00Z`));
-}
-
 /** W-DIARY-03: entries newest first (FR-08.5), with their reviews (FR-08.3). */
-export function DiaryTab({ username }: TabProps) {
+export function DiaryTab({ username, own, changed }: TabProps) {
+  const [dialog, setDialog] = useState<OpenDialog>(null);
   const list = usePaged(
     (page) => paths.diary(username, page),
     (answer: Schemas['DiaryPageDto']) => answer.entries,
@@ -140,11 +139,60 @@ export function DiaryTab({ username }: TabProps) {
                       )}
                     </p>
                     {entry.review && <ReviewText review={entry.review} />}
+                    {own && (
+                      <p className="flex flex-wrap gap-1 pt-1">
+                        <button
+                          type="button"
+                          aria-label={`${entry.review ? 'Edit review' : 'Write review'}: ${entry.film.title}`}
+                          onClick={() => setDialog({ kind: 'review', entry })}
+                          className={buttonStyles.quiet}
+                        >
+                          {entry.review ? 'Edit review' : 'Write review'}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Edit entry: ${entry.film.title}`}
+                          onClick={() => setDialog({ kind: 'edit', entry })}
+                          className={buttonStyles.quiet}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete entry: ${entry.film.title}`}
+                          onClick={() => setDialog({ kind: 'delete', entry })}
+                          className={buttonStyles.quiet}
+                        >
+                          Delete
+                        </button>
+                      </p>
+                    )}
                   </div>
                 </li>
               ))}
             </ol>
             {hasMore && <LoadMore onClick={list.loadMore} busy={list.loadingMore} />}
+            {dialog?.kind === 'edit' && (
+              <EntryDialog
+                entry={dialog.entry}
+                onClose={() => setDialog(null)}
+                onSaved={() => changed('Saved')}
+              />
+            )}
+            {dialog?.kind === 'delete' && (
+              <DeleteEntryDialog
+                entry={dialog.entry}
+                onClose={() => setDialog(null)}
+                onDeleted={() => changed('Entry deleted')}
+              />
+            )}
+            {dialog?.kind === 'review' && (
+              <ReviewDialog
+                entry={dialog.entry}
+                onClose={() => setDialog(null)}
+                onSaved={changed}
+              />
+            )}
           </>
         )
       }
@@ -153,7 +201,8 @@ export function DiaryTab({ username }: TabProps) {
 }
 
 /** W-DIARY-04: films the owner wants to watch, most recently added first. */
-export function WatchlistTab({ username }: TabProps) {
+export function WatchlistTab({ username, own, changed }: TabProps) {
+  const [error, setError] = useState<string | null>(null);
   const list = usePaged(
     (page) => paths.watchlist(username, page),
     (answer: Schemas['WatchlistPageDto']) => answer.films,
@@ -170,9 +219,31 @@ export function WatchlistTab({ username }: TabProps) {
                 <li key={film.id}>
                   <Poster film={film} />
                   <FilmCaption film={film} />
+                  {own && (
+                    <button
+                      type="button"
+                      aria-label={`Remove from watchlist: ${film.title}`}
+                      onClick={() => {
+                        setError(null);
+                        api(paths.watchlistFilm(film.id), { method: 'DELETE' })
+                          .then(() => changed('Removed from your watchlist'))
+                          .catch((failure: unknown) =>
+                            setError(failureText(failure, "Couldn't remove it. Try again.")),
+                          );
+                      }}
+                      className={`${buttonStyles.quiet} mt-1 w-full`}
+                    >
+                      Remove
+                    </button>
+                  )}
                 </li>
               ))}
             </PosterGrid>
+            {error && (
+              <p role="alert" className="text-sm text-red-300">
+                {error}
+              </p>
+            )}
             {hasMore && <LoadMore onClick={list.loadMore} busy={list.loadingMore} />}
           </>
         )
