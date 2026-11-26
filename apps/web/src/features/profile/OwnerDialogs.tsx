@@ -1,7 +1,8 @@
 import type { Schemas } from '@solaris/api-types';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { api } from '../../api/client.ts';
 import { failureText, paths, watchDate } from './data.ts';
+import { FilmSearch, type FilmResult } from './FilmSearch.tsx';
 import { Dialog } from './parts.tsx';
 import { buttonStyles, fieldStyle } from './styles.ts';
 
@@ -93,38 +94,14 @@ function ErrorLine({ text }: { text: string | null }) {
   ) : null;
 }
 
-type FilmResult = Schemas['FilmCardDto'];
-
 /** W-DIARY-01: find a film and log a viewing (FR-08.1, FR-08.2, FR-08.6). */
 export function LogDialog({ onClose, onLogged }: { onClose: () => void; onLogged: () => void }) {
-  const [query, setQuery] = useState('');
-  const [found, setFound] = useState<{ query: string; films: FilmResult[] } | null>(null);
   const [film, setFilm] = useState<FilmResult | null>(null);
   const [date, setDate] = useState(localToday);
   const [rating, setRating] = useState('');
   const [rewatch, setRewatch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Search once typing pauses; an answer for an older query is dropped.
-  useEffect(() => {
-    const text = query.trim();
-    if (!text || film) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      api<Schemas['FilmCardsDto']>(paths.filmSearch(text), { signal: controller.signal })
-        .then((answer) => setFound({ query: text, films: answer.films.slice(0, 8) }))
-        .catch(() => {
-          if (!controller.signal.aborted) setFound({ query: text, films: [] });
-        });
-    }, 250);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [query, film]);
-
-  const results = found && found.query === query.trim() ? found.films : [];
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -165,34 +142,7 @@ export function LogDialog({ onClose, onLogged }: { onClose: () => void; onLogged
             </button>
           </p>
         ) : (
-          <div className="space-y-2">
-            <label className="block space-y-1 text-sm">
-              <span>Film</span>
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search films"
-                className={fieldStyle}
-              />
-            </label>
-            {results.length > 0 && (
-              <ul className="max-h-56 overflow-y-auto rounded border border-neutral-800">
-                {results.map((result) => (
-                  <li key={result.id}>
-                    <button
-                      type="button"
-                      onClick={() => setFilm(result)}
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-neutral-800"
-                    >
-                      {result.title}
-                      {result.release_year != null && ` · ${result.release_year}`}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <FilmSearch onPick={setFilm} />
         )}
         <ViewingFields
           date={date}

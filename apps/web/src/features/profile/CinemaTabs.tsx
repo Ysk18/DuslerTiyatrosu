@@ -1,8 +1,9 @@
 import type { Schemas } from '@solaris/api-types';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
 import { failureText, paths, usePaged, watchDate } from './data.ts';
+import { ListTextsDialog } from './ListDialogs.tsx';
 import { DeleteEntryDialog, EntryDialog, ReviewDialog } from './OwnerDialogs.tsx';
 import {
   EmptyState,
@@ -253,45 +254,69 @@ export function WatchlistTab({ username, own, changed }: TabProps) {
 }
 
 /** W-LISTS-02: the owner's lists, newest first, each with its first posters. */
-export function ListsTab({ username }: TabProps) {
+export function ListsTab({ username, own }: TabProps) {
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
   const list = usePaged(
     (page) => paths.lists(username, page),
     (answer: Schemas['ListsPageDto']) => answer.lists,
   );
   return (
-    <LoadState loaded={list.state} hiddenText={privateText(username)} retry={list.retry}>
-      {({ items, hasMore }) =>
-        items.length === 0 ? (
-          <EmptyState title="No lists yet" text="Make lists for any mood, theme or friend." />
-        ) : (
-          <>
-            <ul className="grid gap-4 sm:grid-cols-2">
-              {items.map((summary) => (
-                <li key={summary.id}>
-                  <Link
-                    to={`/lists/${summary.id}`}
-                    className="block rounded-lg border border-neutral-800 p-4 hover:bg-neutral-900"
-                  >
-                    <div className="mb-3 grid grid-cols-4 gap-2" aria-hidden="true">
-                      {summary.preview.map((film) => (
-                        <Poster key={film.id} film={film} />
-                      ))}
-                    </div>
-                    <p className="font-semibold">{summary.title}</p>
-                    {summary.description && (
-                      <p className="line-clamp-2 text-sm text-neutral-400">{summary.description}</p>
-                    )}
-                    <p className="mt-1 text-sm text-neutral-400">
-                      {summary.film_count === 1 ? '1 film' : `${summary.film_count} films`}
-                    </p>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            {hasMore && <LoadMore onClick={list.loadMore} busy={list.loadingMore} />}
-          </>
-        )
-      }
-    </LoadState>
+    <div className="space-y-4">
+      {own && (
+        <button type="button" onClick={() => setCreating(true)} className={buttonStyles.primary}>
+          New list
+        </button>
+      )}
+      {creating && (
+        <ListTextsDialog
+          heading="New list"
+          onClose={() => setCreating(false)}
+          save={async (texts) => {
+            const created = await api<Schemas['CreatedList']>(paths.newList, {
+              method: 'POST',
+              body: texts,
+            });
+            navigate(`/lists/${created.id}`);
+          }}
+        />
+      )}
+      <LoadState loaded={list.state} hiddenText={privateText(username)} retry={list.retry}>
+        {({ items, hasMore }) =>
+          items.length === 0 ? (
+            <EmptyState title="No lists yet" text="Make lists for any mood, theme or friend." />
+          ) : (
+            <>
+              <ul className="grid gap-4 sm:grid-cols-2">
+                {items.map((summary) => (
+                  <li key={summary.id}>
+                    <Link
+                      to={`/lists/${summary.id}`}
+                      className="block rounded-lg border border-neutral-800 p-4 hover:bg-neutral-900"
+                    >
+                      <div className="mb-3 grid grid-cols-4 gap-2" aria-hidden="true">
+                        {summary.preview.map((film) => (
+                          <Poster key={film.id} film={film} />
+                        ))}
+                      </div>
+                      <p className="font-semibold">{summary.title}</p>
+                      {summary.description && (
+                        <p className="line-clamp-2 text-sm text-neutral-400">
+                          {summary.description}
+                        </p>
+                      )}
+                      <p className="mt-1 text-sm text-neutral-400">
+                        {summary.film_count === 1 ? '1 film' : `${summary.film_count} films`}
+                      </p>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {hasMore && <LoadMore onClick={list.loadMore} busy={list.loadingMore} />}
+            </>
+          )
+        }
+      </LoadState>
+    </div>
   );
 }

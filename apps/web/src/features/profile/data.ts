@@ -25,6 +25,11 @@ export const paths = {
   entry: (id: string) => `/api/diary/${encodeURIComponent(id)}`,
   review: (entry: string) => `/api/diary/${encodeURIComponent(entry)}/review`,
   watchlistFilm: (film: number) => `/api/watchlist/${film}`,
+  favorites: '/api/profiles/me/favorites',
+  newList: '/api/lists',
+  listEdit: (id: string) => `/api/lists/${encodeURIComponent(id)}`,
+  listFilm: (id: string, film: number) => `/api/lists/${encodeURIComponent(id)}/films/${film}`,
+  listOrder: (id: string) => `/api/lists/${encodeURIComponent(id)}/order`,
 };
 
 /**
@@ -88,26 +93,42 @@ export function posterUrl(path: string | null | undefined): string | null {
 const loading: Loaded<never> = { status: 'loading' };
 
 /**
+ * The answer to show for request `key`: its own answer, or, while the same `path` is read
+ * again after a change, the content shown so far (no flicker, nothing unmounts).
+ */
+function current<R extends { key: string; path: string; loaded: Loaded<unknown> }>(
+  result: R | null,
+  key: string,
+  path: string,
+): R['loaded'] | null {
+  if (!result) return null;
+  if (result.key === key) return result.loaded;
+  return result.path === path && result.loaded.status === 'ready' ? result.loaded : null;
+}
+
+/**
  * GETs `path`, again when it changes or after `retry()`. Each answer is kept with the request it
  * belongs to, so a newer request shows "loading" without resetting state inside the effect.
  */
 export function useResource<T>(path: string): [Loaded<T>, () => void] {
   const [attempt, setAttempt] = useState(0);
   const key = `${path}#${attempt}`;
-  const [result, setResult] = useState<{ key: string; loaded: Loaded<T> } | null>(null);
+  const [result, setResult] = useState<{ key: string; path: string; loaded: Loaded<T> } | null>(
+    null,
+  );
 
   useEffect(() => {
     const controller = new AbortController();
     api<T>(path, { signal: controller.signal })
-      .then((data) => setResult({ key, loaded: { status: 'ready', data } }))
+      .then((data) => setResult({ key, path, loaded: { status: 'ready', data } }))
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setResult({ key, loaded: failure(error) });
+        if (!controller.signal.aborted) setResult({ key, path, loaded: failure(error) });
       });
     return () => controller.abort();
   }, [path, key]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return [result?.key === key ? result.loaded : loading, retry];
+  return [current(result, key, path) ?? loading, retry];
 }
 
 export interface Paged<T> {
@@ -119,6 +140,7 @@ export interface Paged<T> {
 
 interface PagedResult<T> {
   key: string;
+  path: string;
   loaded: Loaded<{ items: T[]; hasMore: boolean }>;
   /** The last page read. */
   page: number;
@@ -149,6 +171,7 @@ export function usePaged<P extends { has_more: boolean }, T>(
       .then((answer) =>
         setResult({
           key,
+          path: firstPath,
           page: 1,
           loaded: {
             status: 'ready',
@@ -157,17 +180,19 @@ export function usePaged<P extends { has_more: boolean }, T>(
         }),
       )
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setResult({ key, page: 1, loaded: failure(error) });
+        if (!controller.signal.aborted)
+          setResult({ key, path: firstPath, page: 1, loaded: failure(error) });
       });
     return () => controller.abort();
   }, [firstPath, key]);
 
-  const current = result?.key === key ? result : null;
+  const shown = current(result, key, firstPath);
+  const latestPage = result?.key === key ? result : null;
 
   const loadMore = useCallback(() => {
-    if (!current || current.loaded.status !== 'ready' || !current.loaded.data.hasMore) return;
-    if (loadingMore) return;
-    const next = current.page + 1;
+    if (!latestPage || latestPage.loaded.status !== 'ready') return;
+    if (!latestPage.loaded.data.hasMore || loadingMore) return;
+    const next = latestPage.page + 1;
     setLoadingMore(true);
     api<P>(latest.current.pathFor(next))
       .then((answer) =>
@@ -175,6 +200,7 @@ export function usePaged<P extends { has_more: boolean }, T>(
           previous?.key === key && previous.loaded.status === 'ready'
             ? {
                 key,
+                path: firstPath,
                 page: next,
                 loaded: {
                   status: 'ready',
@@ -191,10 +217,10 @@ export function usePaged<P extends { has_more: boolean }, T>(
         // The loaded pages stay; the button stays too, so the user can try again.
       })
       .finally(() => setLoadingMore(false));
-  }, [current, key, loadingMore]);
+  }, [latestPage, key, firstPath, loadingMore]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return { state: current ? current.loaded : loading, loadingMore, loadMore, retry };
+  return { state: shown ?? loading, loadingMore, loadMore, retry };
 }
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
@@ -207,4 +233,30 @@ const dateFormat = new Intl.DateTimeFormat('en-GB', {
 /** `YYYY-MM-DD` as "2 Nov 2026"; the date has no time zone, so it is read as UTC. */
 export function watchDate(day: string): string {
   return dateFormat.format(new Date(`${day}T00:00:00Z`));
+}
+
+export interface ToastMessage {
+  text: string;
+  id: number;
+}
+
+/** A short confirmation (`C-TOAST`) that hides itself after four seconds. */
+export function useToast(): [ToastMessage | null, (text: string) => void] {
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  const show = useCallback((text: string) => setToast({ text, id: Date.now() }), []);
+  return [toast, show];
+}
+
+/** Moves the item at `index` by `step` (-1 up, +1 down) and returns the new array. */
+export function moved<T>(items: T[], index: number, step: -1 | 1): T[] {
+  const target = index + step;
+  if (target < 0 || target >= items.length) return items;
+  const next = [...items];
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
 }

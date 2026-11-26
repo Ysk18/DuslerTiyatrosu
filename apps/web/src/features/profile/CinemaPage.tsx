@@ -1,10 +1,11 @@
 import type { Schemas } from '@solaris/api-types';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { DiaryTab, ListsTab, ShelvesTab, WatchlistTab } from './CinemaTabs.tsx';
-import { paths, useMe, useResource } from './data.ts';
+import { paths, useMe, useResource, useToast } from './data.ts';
+import { FavoritesDialog } from './ListDialogs.tsx';
 import { LogDialog } from './OwnerDialogs.tsx';
-import { FilmCaption, LoadState, Poster } from './parts.tsx';
+import { FilmCaption, LoadState, Poster, Toast } from './parts.tsx';
 import { buttonStyles } from './styles.ts';
 
 const TABS = [
@@ -24,6 +25,8 @@ const FAVORITE_FRAMES = 4;
 export default function CinemaPage() {
   const { username = '' } = useParams();
   const [lobby, retry] = useResource<Schemas['LobbyDto']>(paths.lobby(username));
+  // Kept here, above the reload, so a confirmation outlives the reloaded lobby.
+  const [toast, showToast] = useToast();
 
   if (lobby.status === 'hidden') {
     return (
@@ -40,31 +43,36 @@ export default function CinemaPage() {
   }
 
   return (
-    <LoadState loaded={lobby} hiddenText="" retry={retry}>
-      {(data) => <Cinema lobby={data} />}
-    </LoadState>
+    <>
+      <LoadState loaded={lobby} hiddenText="" retry={retry}>
+        {(data) => <Cinema lobby={data} reloadLobby={retry} showToast={showToast} />}
+      </LoadState>
+      <Toast toast={toast} />
+    </>
   );
 }
 
-function Cinema({ lobby }: { lobby: Schemas['LobbyDto'] }) {
+function Cinema({
+  lobby,
+  reloadLobby,
+  showToast,
+}: {
+  lobby: Schemas['LobbyDto'];
+  reloadLobby: () => void;
+  showToast: (text: string) => void;
+}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const selected = TABS.find((tab) => tab.id === searchParams.get('tab')) ?? TABS[0];
   const frames = Array.from({ length: FAVORITE_FRAMES }, (_, n) => lobby.favorites[n]);
   const me = useMe();
   const own = me !== null && me.username.toLowerCase() === lobby.username.toLowerCase();
   const [logging, setLogging] = useState(false);
-  const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
+  const [editingFavorites, setEditingFavorites] = useState(false);
   // Bumped after a change, so the open section is read again.
   const [version, setVersion] = useState(0);
 
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(timer);
-  }, [toast]);
-
   function changed(text: string) {
-    setToast({ text, id: Date.now() });
+    showToast(text);
     setVersion((n) => n + 1);
   }
 
@@ -92,23 +100,36 @@ function Cinema({ lobby }: { lobby: Schemas['LobbyDto'] }) {
           }}
         />
       )}
-      {toast && (
-        <p
-          role="status"
-          key={toast.id}
-          className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-sm rounded-lg bg-neutral-100 px-4 py-2 text-center text-sm text-neutral-950 shadow-lg"
-        >
-          {toast.text}
-        </p>
+      {editingFavorites && (
+        <FavoritesDialog
+          initial={lobby.favorites}
+          onClose={() => setEditingFavorites(false)}
+          onSaved={() => {
+            setEditingFavorites(false);
+            showToast('Your lobby is saved');
+            reloadLobby();
+          }}
+        />
       )}
 
       <section aria-labelledby="favorites-heading">
-        <h2
-          id="favorites-heading"
-          className="mb-3 font-mono text-xs tracking-widest text-neutral-400 uppercase"
-        >
-          Now showing · Favorites
-        </h2>
+        <div className="mb-3 flex items-center gap-3">
+          <h2
+            id="favorites-heading"
+            className="font-mono text-xs tracking-widest text-neutral-400 uppercase"
+          >
+            Now showing · Favorites
+          </h2>
+          {own && (
+            <button
+              type="button"
+              onClick={() => setEditingFavorites(true)}
+              className={buttonStyles.quiet}
+            >
+              Edit favorites
+            </button>
+          )}
+        </div>
         <ol className="grid grid-cols-4 gap-3 sm:max-w-2xl">
           {frames.map((film, n) =>
             film ? (
