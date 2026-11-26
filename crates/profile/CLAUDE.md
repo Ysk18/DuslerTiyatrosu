@@ -17,12 +17,24 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 ## Owns
 
 - Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Planned: lists, list_items, reviews, photos. Migrations: `db/migrations/*_profile_*.sql`.
-- Routes: `/api/profiles/*`, `/api/diary/*`, `/api/lists/*`, `/api/watchlist/*`
-- Jobs: none
+- Routes (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`): own data with a
+  login: `PUT|DELETE /api/ratings/{film_id}`, `PUT|DELETE /api/watchlist/{film_id}`,
+  `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT /api/profiles/me/favorites`,
+  `GET /api/profiles/me/films/{film_id}`; visiting, login optional:
+  `GET /api/profiles/{username}`, `/diary`, `/watchlist`. Planned: `/api/lists/*`.
+- Jobs: `ProfileService::retain_recent` (forget idle write-limit keys), run hourly by `services/api`
 - Events: publishes `RatingLogged` (after commit) whenever a user's rating of a film is set, replaced or removed; nothing is published when nothing changed
 
 ## Public API
 
+- `ProfileService::new(db, events, identity, catalog)`: identity resolves usernames and gives
+  `AccessPolicy`; catalog gives the film cards (`summaries`). Tests: `tests/common::profile_service`.
+- `ProfileService::lobby(viewer, username)`, `visible_diary(viewer, username, year, month, page)`,
+  `visible_watchlist(viewer, username, page)`: visiting (FR-07.8, FR-08.5), privacy checked with
+  `Scope::Profile` / `Diary` / `Watchlist`; `NotFound` for unknown and hidden alike; pages of 30,
+  pages 1–100, with `FilmCard`s.
+- `ProfileService::film_state(user, film)`: the caller's rating and watchlist mark.
+- `ProfileService::check_write_limit(user)`: every write route calls it first (SEC-PROF-01).
 - `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
 - `ProfileService::rate(user, film, stars)`, `remove_rating`, `rating_of` (FR-08.2)
 - `ProfileService::all_ratings()`: every user's ratings in stars, the bulk read for the recommender's matrix
@@ -34,7 +46,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 Planned:
 
 - Reviews on diary entries (5000 characters, spoiler mark, through `TextScreen`)
-- `ProfileService::lobby(viewer, owner)`, shelves and lists
+- Shelves (FR-07.6) and lists (FR-07.7); display name, bio and photo in the lobby
 - `stats(user, year)`: top genre, favourite director, total watch time
 - `PhotoStore` trait: S3 API, Supabase Storage in production
 
