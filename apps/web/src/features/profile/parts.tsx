@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { Schemas } from '@solaris/api-types';
-import { posterUrl, type FilmCard, type Loaded } from './data.ts';
+import { posterUrl, type FilmCard, type Loaded, type ToastMessage } from './data.ts';
 
 /** A film poster (`C-POSTER`): the image, or the title on a frame when there is none. */
 export function Poster({ film, className = '' }: { film: FilmCard; className?: string }) {
@@ -179,5 +179,19 @@ export function Dialog({
         {children}
       </div>
     </div>
+  );
+}
+
+/** Shows the current toast, read out politely by screen readers. */
+export function Toast({ toast }: { toast: ToastMessage | null }) {
+  if (!toast) return null;
+  return (
+    <p
+      role="status"
+      key={toast.id}
+      className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-sm rounded-lg bg-neutral-100 px-4 py-2 text-center text-sm text-neutral-950 shadow-lg"
+    >
+      {toast.text}
+    </p>
   );
 }
