@@ -12,7 +12,7 @@ export function Poster({ film, className = '' }: { film: FilmCard; className?: s
     <div
       role="img"
       aria-label={film.title}
-      className={`${frame} flex items-center justify-center p-2 text-center text-sm text-neutral-300`}
+      className={`${frame} flex items-center justify-center overflow-hidden p-1 text-center text-xs [overflow-wrap:anywhere] text-neutral-300 sm:p-2`}
     >
       {film.title}
     </div>
