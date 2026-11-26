@@ -68,14 +68,21 @@ impl AppState {
         .with_people(identity.clone(), verification.clone())
         .with_film_summaries(catalog.clone());
         Self {
+            screenings: ScreeningsService::new(
+                db.clone(),
+                identity.clone(),
+                chat.clone(),
+                moderation.clone(),
+                // Until recommender has group suggestions (NFR-22 fallback, screenings C3).
+                Arc::new(screenings::PopularFilms::new(catalog.clone())),
+            ),
             identity,
             verification,
             profile: ProfileService::new(db.clone()),
+            moderation,
             recommender,
             notification: NotificationService::new(db.clone()),
-            screenings: ScreeningsService::new(db.clone()),
             catalog,
-            moderation,
             chat,
             realtime,
             events,
