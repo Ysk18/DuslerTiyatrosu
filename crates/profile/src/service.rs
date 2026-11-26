@@ -86,6 +86,38 @@ pub struct ShelfFilm {
     pub rating: Option<f32>,
 }
 
+/// The texts of a new or changed list (FR-07.7).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListTexts {
+    /// 1–100 characters.
+    pub title: String,
+    /// At most 1000 characters; empty means none.
+    pub description: Option<String>,
+}
+
+/// A list in a cinema's list of lists.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListSummary {
+    pub id: Uuid,
+    pub title: String,
+    pub description: Option<String>,
+    pub film_count: i64,
+    /// The first four films, for the poster preview.
+    pub preview: Vec<FilmCard>,
+}
+
+/// One list with a page of its films.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListView {
+    pub id: Uuid,
+    pub owner: UserId,
+    pub username: String,
+    pub title: String,
+    pub description: Option<String>,
+    /// In the owner's order.
+    pub films: Page<FilmCard>,
+}
+
 /// The cinema lobby (FR-07.1): what this part can show of it so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lobby {
@@ -446,6 +478,292 @@ impl ProfileService {
         }
     }
 
+    /// Creates a custom list for `user` (FR-07.7) and returns its id. The texts pass the content
+    /// filter first.
+    ///
+    /// - `Validation`: a bad title or description, one blocked by the filter, or already
+    ///   [`domain::MAX_LISTS`] lists.
+    pub async fn create_list(&self, user: UserId, texts: ListTexts) -> Result<Uuid, AppError> {
+        let (title, description) = domain::list_texts(&texts.title, texts.description.as_deref())?;
+        let id = Uuid::now_v7();
+        self.screen_list(user, id, title, description).await?;
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        store::lock_user_lists(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        if store::count_lists(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?
+            >= domain::MAX_LISTS
+        {
+            return Err(AppError::Validation(format!(
+                "You can have at most {} lists.",
+                domain::MAX_LISTS
+            )));
+        }
+        store::insert_list(&mut tx, id, user, title, description)
+            .await
+            .map_err(AppError::internal)?;
+        tx.commit().await.map_err(AppError::internal)?;
+        Ok(id)
+    }
+
+    /// Changes the title and description of one of `user`'s lists.
+    ///
+    /// - `NotFound`: not their list. `Conflict`: a moderator removed it.
+    /// - `Validation`: bad texts, or blocked by the filter.
+    pub async fn change_list(
+        &self,
+        user: UserId,
+        list: Uuid,
+        texts: ListTexts,
+    ) -> Result<(), AppError> {
+        let (title, description) = domain::list_texts(&texts.title, texts.description.as_deref())?;
+        self.own_list(user, list).await?;
+        self.screen_list(user, list, title, description).await?;
+        if store::update_list(&self.db, list, title, description)
+            .await
+            .map_err(AppError::internal)?
+        {
+            Ok(())
+        } else {
+            Err(removed_list())
+        }
+    }
+
+    /// Deletes one of `user`'s lists with its films (a removed one too).
+    ///
+    /// - `NotFound`: not their list.
+    pub async fn delete_list(&self, user: UserId, list: Uuid) -> Result<(), AppError> {
+        if store::delete_list(&self.db, user, list)
+            .await
+            .map_err(AppError::internal)?
+        {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
+    }
+
+    /// Adds `film` after the last film of one of `user`'s lists.
+    ///
+    /// - `NotFound`: not their list, or not a film in the catalogue.
+    /// - `Conflict`: the film is already on the list (FR-07.7), or a moderator removed the list.
+    /// - `Validation`: the list already holds [`domain::MAX_LIST_FILMS`] films.
+    pub async fn add_to_list(
+        &self,
+        user: UserId,
+        list: Uuid,
+        film: FilmId,
+    ) -> Result<(), AppError> {
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        store::lock_user_lists(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        self.own_list_in(&mut tx, user, list).await?;
+        if store::count_list_films(&mut tx, list)
+            .await
+            .map_err(AppError::internal)?
+            >= domain::MAX_LIST_FILMS
+        {
+            return Err(AppError::Validation(format!(
+                "A list can hold at most {} films.",
+                domain::MAX_LIST_FILMS
+            )));
+        }
+        store::add_list_film(&mut tx, list, film)
+            .await
+            .map_err(|error| match &error {
+                sqlx::Error::Database(db_error) if db_error.is_unique_violation() => {
+                    AppError::Conflict("This film is already on the list.".to_owned())
+                }
+                _ => unknown_film_is_not_found(error),
+            })?;
+        tx.commit().await.map_err(AppError::internal)
+    }
+
+    /// Takes `film` off one of `user`'s lists; a film that is not on it is fine.
+    ///
+    /// - `NotFound`: not their list. `Conflict`: a moderator removed it.
+    pub async fn remove_from_list(
+        &self,
+        user: UserId,
+        list: Uuid,
+        film: FilmId,
+    ) -> Result<(), AppError> {
+        self.own_list(user, list).await?;
+        store::remove_list_film(&self.db, list, film)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// Puts the films of one of `user`'s lists in a new order.
+    ///
+    /// - `NotFound`: not their list. `Conflict`: a moderator removed it.
+    /// - `Validation`: `films` is not exactly the list's films, each once.
+    pub async fn reorder_list(
+        &self,
+        user: UserId,
+        list: Uuid,
+        films: &[FilmId],
+    ) -> Result<(), AppError> {
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        store::lock_user_lists(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        self.own_list_in(&mut tx, user, list).await?;
+        let current = store::list_films(&mut *tx, list, None, 0)
+            .await
+            .map_err(AppError::internal)?;
+        domain::check_reorder(&current, films)?;
+        store::set_list_order(&mut tx, list, films)
+            .await
+            .map_err(AppError::internal)?;
+        tx.commit().await.map_err(AppError::internal)
+    }
+
+    /// One page of the lists of `username`, newest first, each with its first four films
+    /// (FR-07.7, FR-07.8). Removed lists are left out.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their lists.
+    pub async fn visible_lists(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        page: u32,
+    ) -> Result<Page<ListSummary>, AppError> {
+        domain::check_page(page)?;
+        let owner = self.visible_owner(viewer, username, Scope::Lists).await?;
+        let rows = store::user_lists(&self.db, owner, domain::PAGE_SIZE + 1, domain::offset(page))
+            .await
+            .map_err(AppError::internal)?;
+        let (rows, has_more) = domain::split_page(rows);
+        let ids: Vec<Uuid> = rows.iter().map(|(id, _, _, _)| *id).collect();
+        let firsts = store::first_list_films(&self.db, &ids, 4)
+            .await
+            .map_err(AppError::internal)?;
+        let films: Vec<FilmId> = firsts.iter().map(|(_, film)| *film).collect();
+        let cards: HashMap<FilmId, FilmCard> = self
+            .cards(&films)
+            .await?
+            .into_iter()
+            .map(|card| (card.id, card))
+            .collect();
+        let items = rows
+            .into_iter()
+            .map(|(id, title, description, film_count)| ListSummary {
+                id,
+                title,
+                description,
+                film_count,
+                preview: firsts
+                    .iter()
+                    .filter(|(list, _)| *list == id)
+                    .filter_map(|(_, film)| cards.get(film).cloned())
+                    .collect(),
+            })
+            .collect();
+        Ok(Page {
+            items,
+            page,
+            has_more,
+        })
+    }
+
+    /// A list with one page of its films (FR-07.7, FR-07.8).
+    ///
+    /// - `NotFound`: no such list, a removed one, or `viewer` may not see its owner's lists.
+    pub async fn visible_list(
+        &self,
+        viewer: Option<&Actor>,
+        list: Uuid,
+        page: u32,
+    ) -> Result<ListView, AppError> {
+        domain::check_page(page)?;
+        let (owner, title, description) = store::list_info(&self.db, list)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?;
+        self.identity
+            .policy()
+            .ensure_can_view(viewer, owner, Scope::Lists)
+            .await?;
+        let username = self
+            .identity
+            .usernames(&[owner])
+            .await?
+            .remove(&owner)
+            .ok_or(AppError::NotFound)?;
+        let films = store::list_films(
+            &self.db,
+            list,
+            Some(domain::PAGE_SIZE + 1),
+            domain::offset(page),
+        )
+        .await
+        .map_err(AppError::internal)?;
+        let (films, has_more) = domain::split_page(films);
+        Ok(ListView {
+            id: list,
+            owner,
+            username,
+            title,
+            description,
+            films: Page {
+                items: self.cards(&films).await?,
+                page,
+                has_more,
+            },
+        })
+    }
+
+    /// How moderation reads and removes lists (K5); adapted like [`Self::review_source`].
+    pub fn list_source(&self) -> ListSource {
+        ListSource {
+            db: self.db.clone(),
+            policy: self.identity.policy(),
+        }
+    }
+
+    /// `NotFound` unless `list` is `user`'s; `Conflict` when a moderator removed it.
+    async fn own_list(&self, user: UserId, list: Uuid) -> Result<(), AppError> {
+        list_state(
+            store::own_list_removed(&self.db, user, list)
+                .await
+                .map_err(AppError::internal)?,
+        )
+    }
+
+    async fn own_list_in(
+        &self,
+        db: &mut PgConnection,
+        user: UserId,
+        list: Uuid,
+    ) -> Result<(), AppError> {
+        list_state(
+            store::own_list_removed(db, user, list)
+                .await
+                .map_err(AppError::internal)?,
+        )
+    }
+
+    /// A list's title and description pass the filter as one text.
+    async fn screen_list(
+        &self,
+        user: UserId,
+        list: Uuid,
+        title: &str,
+        description: Option<&str>,
+    ) -> Result<(), AppError> {
+        let text = match description {
+            Some(description) => format!("{title}\n\n{description}"),
+            None => title.to_owned(),
+        };
+        self.screen
+            .screen(user, ProfileText::List(list), &text)
+            .await
+    }
+
     /// How moderation reads and removes reviews (K5); `services/api` adapts it to moderation's
     /// `ContentSource`.
     pub fn review_source(&self) -> ReviewSource {
@@ -724,6 +1042,52 @@ fn entry(
             text,
             spoiler: spoiler.unwrap_or(false),
         }),
+    }
+}
+
+fn list_state(removed: Option<bool>) -> Result<(), AppError> {
+    match removed {
+        None => Err(AppError::NotFound),
+        Some(true) => Err(removed_list()),
+        Some(false) => Ok(()),
+    }
+}
+
+fn removed_list() -> AppError {
+    AppError::Conflict("A moderator removed this list, so it cannot be changed.".to_owned())
+}
+
+/// How moderation reads and removes lists (moderation contract K5, FR-15.6). Like
+/// [`ReviewSource`], it holds no `ProfileService`.
+#[derive(Clone)]
+pub struct ListSource {
+    db: PgPool,
+    policy: AccessPolicy,
+}
+
+impl ListSource {
+    /// The owner and texts (title, a blank line, the description) of a list, as `viewer` may
+    /// see it: `NotFound` when it does not exist, was removed, or is hidden from `viewer`.
+    pub async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<(UserId, String), AppError> {
+        let (owner, title, description) = store::list_info(&self.db, id)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?;
+        self.policy
+            .ensure_can_view(Some(viewer), owner, Scope::Lists)
+            .await?;
+        let text = match description {
+            Some(description) => format!("{title}\n\n{description}"),
+            None => title,
+        };
+        Ok((owner, text))
+    }
+
+    /// Hides the list from everyone (FR-15.6); twice, or an unknown id, is fine.
+    pub async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        store::remove_list(&self.db, id)
+            .await
+            .map_err(AppError::internal)
     }
 }
 

@@ -914,6 +914,347 @@
         }
       }
     },
+    "/api/lists": {
+      "post": {
+        "tags": ["profile"],
+        "summary": "Creates a custom list (FR-07.7); at most 100 per user.",
+        "operationId": "create_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: bad or blocked texts, or 100 lists already"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/lists/{list_id}": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "A list with one page of its films (FR-07.7, FR-07.8). Login is optional.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 films per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such list, or it is hidden"
+          },
+          "422": {
+            "description": "`validation`: bad page"
+          }
+        }
+      },
+      "put": {
+        "tags": ["profile"],
+        "summary": "Changes the title and description of one of the caller's lists.",
+        "operationId": "change_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list"
+          },
+          "409": {
+            "description": "`conflict`: a moderator removed the list"
+          },
+          "422": {
+            "description": "`validation`: bad or blocked texts"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Deletes one of the caller's lists with its films.",
+        "operationId": "delete_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/lists/{list_id}/films": {
+      "post": {
+        "tags": ["profile"],
+        "summary": "Adds a film at the end of one of the caller's lists; a film already on it is refused.",
+        "operationId": "add_to_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddFilmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Added"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list, or not a film"
+          },
+          "409": {
+            "description": "`conflict`: already on the list, or the list was removed"
+          },
+          "422": {
+            "description": "`validation`: the list holds 500 films"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/lists/{list_id}/films/{film_id}": {
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Takes a film off one of the caller's lists; one that is not on it is fine.",
+        "operationId": "remove_from_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB movie id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not on the list now"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list"
+          },
+          "409": {
+            "description": "`conflict`: the list was removed"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/lists/{list_id}/order": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Puts the films of one of the caller's lists in a new order.",
+        "operationId": "reorder_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Reordered"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list"
+          },
+          "409": {
+            "description": "`conflict`: the list was removed"
+          },
+          "422": {
+            "description": "`validation`: not exactly the list's films"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/moderation/queue": {
       "get": {
         "tags": ["moderation"],
@@ -1267,6 +1608,56 @@
           },
           "422": {
             "description": "`validation`: bad year, month or page"
+          }
+        }
+      }
+    },
+    "/api/profiles/{username}/lists": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The lists of a cinema (FR-07.7, FR-07.8), newest first. Login is optional.",
+        "operationId": "lists",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 films per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of lists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListsPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the lists are hidden"
+          },
+          "422": {
+            "description": "`validation`: bad page"
           }
         }
       }
@@ -1718,6 +2109,16 @@
           }
         }
       },
+      "AddFilmRequest": {
+        "type": "object",
+        "required": ["film_id"],
+        "properties": {
+          "film_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AlsoLikedFilms": {
         "type": "object",
         "description": "\"People who liked this also liked\" (FR-10.2): film ids only, best first.",
@@ -1788,6 +2189,16 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ContentKind"
+          }
+        }
+      },
+      "CreatedList": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -2099,6 +2510,117 @@
       "HealthStatus": {
         "type": "string",
         "enum": ["ok", "unavailable"]
+      },
+      "ListDto": {
+        "type": "object",
+        "required": ["id", "username", "title", "films", "page", "has_more"],
+        "properties": {
+          "description": {
+            "type": ["string", "null"]
+          },
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileFilmCard"
+            },
+            "description": "One page of the films, in the owner's order."
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string",
+            "description": "The owner."
+          }
+        }
+      },
+      "ListOrderRequest": {
+        "type": "object",
+        "required": ["films"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Every film of the list exactly once, in the new order."
+          }
+        }
+      },
+      "ListRequest": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "description": {
+            "type": ["string", "null"],
+            "description": "At most 1000 characters; empty or missing means none."
+          },
+          "title": {
+            "type": "string",
+            "description": "1–100 characters; passes the content filter with the description."
+          }
+        }
+      },
+      "ListSummaryDto": {
+        "type": "object",
+        "required": ["id", "title", "film_count", "preview"],
+        "properties": {
+          "description": {
+            "type": ["string", "null"]
+          },
+          "film_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "preview": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileFilmCard"
+            },
+            "description": "The first four films, for the poster preview."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ListsPageDto": {
+        "type": "object",
+        "required": ["lists", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListSummaryDto"
+            },
+            "description": "Newest first."
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
       },
       "LobbyDto": {
         "type": "object",

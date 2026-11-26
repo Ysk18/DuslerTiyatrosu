@@ -404,6 +404,93 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/lists': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Creates a custom list (FR-07.7); at most 100 per user. */
+    post: operations['create_list'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/lists/{list_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A list with one page of its films (FR-07.7, FR-07.8). Login is optional. */
+    get: operations['list'];
+    /** Changes the title and description of one of the caller's lists. */
+    put: operations['change_list'];
+    post?: never;
+    /** Deletes one of the caller's lists with its films. */
+    delete: operations['delete_list'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/lists/{list_id}/films': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Adds a film at the end of one of the caller's lists; a film already on it is refused. */
+    post: operations['add_to_list'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/lists/{list_id}/films/{film_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Takes a film off one of the caller's lists; one that is not on it is fine. */
+    delete: operations['remove_from_list'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/lists/{list_id}/order': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Puts the films of one of the caller's lists in a new order. */
+    put: operations['reorder_list'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/moderation/queue': {
     parameters: {
       query?: never;
@@ -535,6 +622,23 @@ export interface paths {
     };
     /** The diary of a cinema (FR-08.5), newest viewing first. Login is optional. */
     get: operations['diary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/profiles/{username}/lists': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The lists of a cinema (FR-07.7, FR-07.8), newest first. Login is optional. */
+    get: operations['lists'];
     put?: never;
     post?: never;
     delete?: never;
@@ -700,6 +804,10 @@ export interface components {
       character?: string | null;
       film: components['schemas']['FilmCardDto'];
     };
+    AddFilmRequest: {
+      /** Format: int64 */
+      film_id: number;
+    };
     /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
     AlsoLikedFilms: {
       films: number[];
@@ -728,6 +836,10 @@ export interface components {
       /** Format: uuid */
       id: string;
       kind: components['schemas']['ContentKind'];
+    };
+    CreatedList: {
+      /** Format: uuid */
+      id: string;
     };
     DeleteAccountRequest: {
       /** @description The current password (accounts with a password). */
@@ -852,6 +964,46 @@ export interface components {
     };
     /** @enum {string} */
     HealthStatus: 'ok' | 'unavailable';
+    ListDto: {
+      description?: string | null;
+      /** @description One page of the films, in the owner's order. */
+      films: components['schemas']['ProfileFilmCard'][];
+      has_more: boolean;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      page: number;
+      title: string;
+      /** @description The owner. */
+      username: string;
+    };
+    ListOrderRequest: {
+      /** @description Every film of the list exactly once, in the new order. */
+      films: number[];
+    };
+    ListRequest: {
+      /** @description At most 1000 characters; empty or missing means none. */
+      description?: string | null;
+      /** @description 1–100 characters; passes the content filter with the description. */
+      title: string;
+    };
+    ListSummaryDto: {
+      description?: string | null;
+      /** Format: int64 */
+      film_count: number;
+      /** Format: uuid */
+      id: string;
+      /** @description The first four films, for the poster preview. */
+      preview: components['schemas']['ProfileFilmCard'][];
+      title: string;
+    };
+    ListsPageDto: {
+      has_more: boolean;
+      /** @description Newest first. */
+      lists: components['schemas']['ListSummaryDto'][];
+      /** Format: int32 */
+      page: number;
+    };
     LobbyDto: {
       /** @description At most four, in the owner's order. */
       favorites: components['schemas']['ProfileFilmCard'][];
@@ -2111,6 +2263,371 @@ export interface operations {
       };
     };
   };
+  create_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ListRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreatedList'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad or blocked texts, or 100 lists already */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list: {
+    parameters: {
+      query?: {
+        /** @description 1–100, default 1; 30 films per page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ListDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such list, or it is hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ListRequest'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: a moderator removed the list */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad or blocked texts */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  delete_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  add_to_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AddFilmRequest'];
+      };
+    };
+    responses: {
+      /** @description Added */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list, or not a film */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already on the list, or the list was removed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the list holds 500 films */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  remove_from_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+        /** @description TMDB movie id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Not on the list now */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the list was removed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  reorder_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ListOrderRequest'];
+      };
+    };
+    responses: {
+      /** @description Reordered */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the list was removed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not exactly the list's films */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   queue: {
     parameters: {
       query?: {
@@ -2428,6 +2945,53 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: bad year, month or page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  lists: {
+    parameters: {
+      query?: {
+        /** @description 1–100, default 1; 30 films per page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Any case */
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of lists */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ListsPageDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or the lists are hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad page */
       422: {
         headers: {
           [name: string]: unknown;

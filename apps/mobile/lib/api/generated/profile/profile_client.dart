@@ -4,10 +4,16 @@ import 'dart:convert' as convert;
 
 import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 
+import 'models/add_film_request.dart' as models show AddFilmRequest;
+import 'models/created_list.dart' as models show CreatedList;
 import 'models/diary_page_dto.dart' as models show DiaryPageDto;
 import 'models/edit_entry_request.dart' as models show EditEntryRequest;
 import 'models/favorites_request.dart' as models show FavoritesRequest;
 import 'models/film_state_dto.dart' as models show FilmStateDto;
+import 'models/list_dto.dart' as models show ListDto;
+import 'models/list_order_request.dart' as models show ListOrderRequest;
+import 'models/list_request.dart' as models show ListRequest;
+import 'models/lists_page_dto.dart' as models show ListsPageDto;
 import 'models/lobby_dto.dart' as models show LobbyDto;
 import 'models/log_film_request.dart' as models show LogFilmRequest;
 import 'models/logged_entry.dart' as models show LoggedEntry;
@@ -227,6 +233,297 @@ class ProfileClient {
     );
   }
 
+  /// Creates a custom list (FR-07.7); at most 100 per user.
+  Future<models.CreatedList> createList({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required models.ListRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 201),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/lists",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.CreatedList.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// A list with one page of its films (FR-07.7, FR-07.8). Login is optional.
+  Future<models.ListDto> list({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// List id
+    required String listId,
+
+    /// 1–100, default 1; 30 films per page.
+    int? page,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(listId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/lists/" + Uri.encodeComponent(listId),
+      options: _options,
+      queryParameters: <String, Object?>{if (page != null) "page": page},
+      cancelToken: cancelToken,
+    );
+    return models.ListDto.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Changes the title and description of one of the caller's lists.
+  Future<void> changeList({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// List id
+    required String listId,
+    required models.ListRequest body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(listId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/lists/" + Uri.encodeComponent(listId),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Deletes one of the caller's lists with its films.
+  Future<void> deleteList({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// List id
+    required String listId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(listId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/lists/" + Uri.encodeComponent(listId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Adds a film at the end of one of the caller's lists; a film already on it is refused.
+  Future<void> addToList({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// List id
+    required String listId,
+    required models.AddFilmRequest body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(listId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/lists/" + Uri.encodeComponent(listId) + "/films",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Takes a film off one of the caller's lists; one that is not on it is fine.
+  Future<void> removeFromList({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// List id
+    required String listId,
+
+    /// TMDB movie id
+    required int filmId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(listId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(filmId.toString()))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/lists/" +
+          Uri.encodeComponent(listId) +
+          "/films/" +
+          Uri.encodeComponent(filmId.toString()),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Puts the films of one of the caller's lists in a new order.
+  Future<void> reorderList({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// List id
+    required String listId,
+    required models.ListOrderRequest body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(listId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/lists/" + Uri.encodeComponent(listId) + "/order",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
   /// Replaces the caller's favorite films (FR-07.2): add, reorder and remove all send the list.
   Future<void> setFavorites({
     Map<String, Object?> extra = const {
@@ -371,6 +668,37 @@ class ProfileClient {
       cancelToken: cancelToken,
     );
     return models.DiaryPageDto.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// The lists of a cinema (FR-07.7, FR-07.8), newest first. Login is optional.
+  Future<models.ListsPageDto> lists({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Any case
+    required String username,
+
+    /// 1–100, default 1; 30 films per page.
+    int? page,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(username))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/profiles/" + Uri.encodeComponent(username) + "/lists",
+      options: _options,
+      queryParameters: <String, Object?>{if (page != null) "page": page},
+      cancelToken: cancelToken,
+    );
+    return models.ListsPageDto.fromJson(response.data as Map<String, Object?>);
   }
 
   /// The shelves of a cinema (FR-07.6): each watched film once. They show the diary, so they

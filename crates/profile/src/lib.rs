@@ -12,6 +12,6 @@ pub use domain::ShelfSort;
 pub use http::{ApiDoc, router};
 pub use screen::{ProfileText, TextScreen};
 pub use service::{
-    DiaryEntry, DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, ProfileService,
-    Review, ReviewSource, ShelfFilm,
+    DiaryEntry, DiaryItem, EntryChange, FilmCard, FilmState, ListSource, ListSummary, ListTexts,
+    ListView, Lobby, LogFilm, Page, ProfileService, Review, ReviewSource, ShelfFilm,
 };
