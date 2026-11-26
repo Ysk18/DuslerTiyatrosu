@@ -23,7 +23,8 @@ types and forward the call, with no rules of their own.
   keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
   same layer (ADR 0017). Today: `ModerationTextScreen` (`profile::TextScreen` over
-  `ModerationService`). Each adapter has a test in `tests/adapters.rs`.
+  `ModerationService`) and `ProfileReviewSource` (moderation's `ContentSource` for reviews over
+  `profile::ReviewSource`). Each adapter has a test in `tests/adapters.rs`.
 - `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
   area crate's `router()` under `/api`; `MIGRATOR` embeds `db/migrations`.
 - `src/jobs.rs`: background tasks, started once from `main.rs` (`jobs::spawn`): forwards

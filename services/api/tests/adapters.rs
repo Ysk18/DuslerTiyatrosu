@@ -1,9 +1,15 @@
 //! Adapters in `services/api` that connect same-layer areas (moderation contract, K1).
 
-use api::adapters::ModerationTextScreen;
-use kernel::{AppError, UserId};
-use moderation::ModerationService;
-use profile::{ProfileText, TextScreen};
+use std::sync::Arc;
+
+use api::{
+    AppState,
+    adapters::{ModerationTextScreen, ProfileReviewSource},
+};
+use identity::mail::MemoryMailer;
+use kernel::{Actor, AppError, FilmId, Role, SessionId, UserId};
+use moderation::{ContentSnapshot, ContentSource, ModerationService};
+use profile::{LogFilm, ProfileText, TextScreen};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -35,4 +41,65 @@ async fn profile_texts_go_through_the_moderation_screen(db: PgPool) {
         )
         .await;
     assert!(list.is_ok(), "{list:?}");
+}
+
+/// Moderation reads and removes reviews through profile (K5, FR-15.6).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn moderation_reads_and_removes_reviews_through_profile(db: PgPool) {
+    sqlx::query("INSERT INTO catalog.films (id, title, original_title) VALUES (1, 'A', 'A')")
+        .execute(&db)
+        .await
+        .unwrap();
+    let mailer = Arc::new(MemoryMailer::default());
+    let state = AppState::new(db, identity::testing::test_config(), mailer.clone());
+    let user = identity::testing::register_and_verify(
+        &state.identity,
+        &mailer,
+        "ada@solaris.test",
+        "ada",
+        "correct horse battery staple",
+    )
+    .await;
+    let entry = state
+        .profile
+        .log_film(
+            user,
+            LogFilm {
+                film: FilmId(1),
+                watched_on: "2026-11-01".to_owned(),
+                rating: None,
+                rewatch: false,
+            },
+        )
+        .await
+        .unwrap();
+    state
+        .profile
+        .write_review(user, entry, "Reported.", false)
+        .await
+        .unwrap();
+    let id = state.profile.diary(user, None, None).await.unwrap()[0]
+        .review
+        .clone()
+        .unwrap()
+        .id;
+    let source = ProfileReviewSource::new(state.profile.review_source());
+    let moderator = Actor {
+        id: UserId(Uuid::now_v7()),
+        role: Role::Moderator,
+        session: SessionId(Uuid::now_v7()),
+    };
+
+    assert_eq!(
+        source.snapshot(&moderator, id).await.unwrap(),
+        ContentSnapshot {
+            author: user,
+            text: "Reported.".to_owned()
+        }
+    );
+    source.remove(id).await.unwrap();
+    assert!(matches!(
+        source.snapshot(&moderator, id).await,
+        Err(AppError::NotFound)
+    ));
 }

@@ -1,12 +1,12 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use catalog::CatalogService;
-use identity::{IdentityService, KeyedLimit, Quota, Scope};
+use identity::{AccessPolicy, IdentityService, KeyedLimit, Quota, Scope};
 use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, UserId};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{domain, domain::Stars, store};
+use crate::{ProfileText, TextScreen, domain, domain::Stars, store};
 
 /// A film to log in the diary (FR-08.1).
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +37,18 @@ pub struct DiaryEntry {
     /// The rating given in this log, if any.
     pub rating: Option<f32>,
     pub rewatch: bool,
+    /// The review of this viewing (FR-08.3), unless there is none, a moderator removed it, or
+    /// the viewer may not see the owner's reviews.
+    pub review: Option<Review>,
+}
+
+/// A review of a diary entry (FR-08.3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Review {
+    pub id: Uuid,
+    pub text: String,
+    /// The apps keep the text hidden until the reader chooses to show it.
+    pub spoiler: bool,
 }
 
 /// A film as profile lists show it (D4 of the profile API design): enough for a poster card.
@@ -88,6 +100,8 @@ pub struct ProfileService {
     events: EventBus,
     identity: IdentityService,
     catalog: CatalogService,
+    /// Moderation's filter for reviews, names, bios and list texts (FR-15.1).
+    screen: Arc<dyn TextScreen>,
     /// SEC-PROF-01: every profile write route counts here first.
     write_limit: KeyedLimit,
 }
@@ -98,12 +112,14 @@ impl ProfileService {
         events: EventBus,
         identity: IdentityService,
         catalog: CatalogService,
+        screen: Arc<dyn TextScreen>,
     ) -> Self {
         Self {
             db,
             events,
             identity,
             catalog,
+            screen,
             write_limit: KeyedLimit::new(
                 "profile_write_per_user",
                 Quota::per_minute(domain::WRITES_PER_MINUTE),
@@ -369,6 +385,66 @@ impl ProfileService {
         })
     }
 
+    /// Writes the review of one of `user`'s diary entries, or replaces its text and spoiler mark
+    /// (FR-08.3). The text passes the content filter first; a blocked text stores nothing.
+    ///
+    /// - `NotFound`: `user` has no entry with this id.
+    /// - `Validation`: empty, longer than 5000 characters, or blocked by the filter.
+    /// - `Conflict`: a moderator removed the review of this entry.
+    pub async fn write_review(
+        &self,
+        user: UserId,
+        entry: Uuid,
+        text: &str,
+        spoiler: bool,
+    ) -> Result<(), AppError> {
+        let text = domain::review_text(text)?;
+        let id = match store::review_of_entry(&self.db, user, entry)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?
+        {
+            Some((_, true)) => return Err(removed_review()),
+            Some((id, false)) => id,
+            None => Uuid::now_v7(),
+        };
+        self.screen
+            .screen(user, ProfileText::Review(id), text)
+            .await?;
+        // The entry can be deleted meanwhile: its key is gone, so the entry is not found.
+        let written = store::upsert_review(&self.db, id, entry, text, spoiler)
+            .await
+            .map_err(unknown_film_is_not_found)?;
+        if written {
+            Ok(())
+        } else {
+            Err(removed_review())
+        }
+    }
+
+    /// Deletes the review of one of `user`'s entries; an entry without a review is fine.
+    ///
+    /// - `NotFound`: `user` has no entry with this id.
+    pub async fn delete_review(&self, user: UserId, entry: Uuid) -> Result<(), AppError> {
+        if store::delete_review(&self.db, user, entry)
+            .await
+            .map_err(AppError::internal)?
+        {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
+    }
+
+    /// How moderation reads and removes reviews (K5); `services/api` adapts it to moderation's
+    /// `ContentSource`.
+    pub fn review_source(&self) -> ReviewSource {
+        ReviewSource {
+            db: self.db.clone(),
+            policy: self.identity.policy(),
+        }
+    }
+
     /// The lobby of the cinema named `username` (FR-07.1, FR-07.8).
     ///
     /// - `NotFound`: no such user, or `viewer` may not see their profile.
@@ -414,7 +490,18 @@ impl ProfileService {
         )
         .await
         .map_err(AppError::internal)?;
-        let (entries, has_more) = domain::split_page(rows.into_iter().map(entry).collect());
+        let (mut entries, has_more): (Vec<DiaryEntry>, bool) =
+            domain::split_page(rows.into_iter().map(entry).collect());
+        // Reviews are their own privacy section (FR-02.3): a visible diary can hide them.
+        let reviews_visible = self
+            .identity
+            .policy()
+            .visible_owners(viewer, &[owner], Scope::Reviews)
+            .await?
+            .contains(&owner);
+        if !reviews_visible {
+            entries.iter_mut().for_each(|entry| entry.review = None);
+        }
         let films: Vec<FilmId> = entries.iter().map(|entry| entry.film).collect();
         // A rewatched film appears more than once, so the cards are looked up, not taken.
         let cards: HashMap<FilmId, FilmCard> = self
@@ -526,13 +613,55 @@ async fn rate_if_newest(
     Ok(true)
 }
 
-fn entry((id, film, watched_on, half_stars, rewatch): store::EntryRow) -> DiaryEntry {
+fn entry(
+    (id, film, watched_on, half_stars, rewatch, review_id, body, spoiler): store::EntryRow,
+) -> DiaryEntry {
     DiaryEntry {
         id,
         film,
         watched_on,
         rating: half_stars.map(domain::stars_from_half),
         rewatch,
+        review: review_id.zip(body).map(|(id, text)| Review {
+            id,
+            text,
+            spoiler: spoiler.unwrap_or(false),
+        }),
+    }
+}
+
+fn removed_review() -> AppError {
+    AppError::Conflict("A moderator removed this review, so it cannot be changed.".to_owned())
+}
+
+/// How moderation reads and removes reviews (moderation contract K5, FR-15.6). It holds only
+/// the database and the access policy, not a `ProfileService`: that holds moderation's filter,
+/// and moderation holds its sources, so the cycle would keep the whole state alive.
+#[derive(Clone)]
+pub struct ReviewSource {
+    db: PgPool,
+    policy: AccessPolicy,
+}
+
+impl ReviewSource {
+    /// The author and text of a review, as `viewer` may see it: `NotFound` when it does not
+    /// exist, was removed, or the author's reviews are hidden from `viewer`.
+    pub async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<(UserId, String), AppError> {
+        let (author, text) = store::review_snapshot(&self.db, id)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?;
+        self.policy
+            .ensure_can_view(Some(viewer), author, Scope::Reviews)
+            .await?;
+        Ok((author, text))
+    }
+
+    /// Hides the review from everyone (FR-15.6); twice, or an unknown id, is fine.
+    pub async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        store::remove_review(&self.db, id)
+            .await
+            .map_err(AppError::internal)
     }
 }
 

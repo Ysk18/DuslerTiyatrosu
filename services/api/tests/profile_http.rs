@@ -409,3 +409,73 @@ async fn profile_writes_are_rate_limited(db: PgPool) {
     let other = app.call(Method::PUT, &uri, Some(&bob), None).await;
     assert_eq!(other.0, StatusCode::NO_CONTENT, "{}", other.1);
 }
+
+/// FR-08.3 over HTTP: a review is written, replaced and read with its spoiler mark; one that is
+/// too long or blocked by moderation's filter is not saved; only the author changes it.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_review_passes_the_filter_and_shows_with_its_spoiler_mark(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    let (_, logged) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&ada),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+        )
+        .await;
+    let review_uri = format!("/api/diary/{}/review", logged["id"].as_str().unwrap());
+
+    let blocked = app
+        .call(
+            Method::PUT,
+            &review_uri,
+            Some(&ada),
+            Some(json!({"text": "watch it free at http://site.example"})),
+        )
+        .await;
+    assert_error(&blocked, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    let too_long = app
+        .call(
+            Method::PUT,
+            &review_uri,
+            Some(&ada),
+            Some(json!({"text": "a".repeat(5001)})),
+        )
+        .await;
+    assert_error(&too_long, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    let (_, diary) = app.get("/api/profiles/ada/diary", None).await;
+    assert_eq!(diary["entries"][0]["review"], Value::Null);
+
+    let written = app
+        .call(
+            Method::PUT,
+            &review_uri,
+            Some(&ada),
+            Some(json!({"text": "The ending!", "spoiler": true})),
+        )
+        .await;
+    assert_eq!(written.0, StatusCode::NO_CONTENT, "{}", written.1);
+    let not_bobs = app
+        .call(
+            Method::PUT,
+            &review_uri,
+            Some(&bob),
+            Some(json!({"text": "Hijacked."})),
+        )
+        .await;
+    assert_error(&not_bobs, StatusCode::NOT_FOUND, "not_found");
+
+    let (_, diary) = app.get("/api/profiles/ada/diary", None).await;
+    let review = &diary["entries"][0]["review"];
+    assert_eq!(review["text"], "The ending!");
+    assert_eq!(review["spoiler"], true);
+
+    let deleted = app
+        .call(Method::DELETE, &review_uri, Some(&ada), None)
+        .await;
+    assert_eq!(deleted.0, StatusCode::NO_CONTENT, "{}", deleted.1);
+    let (_, diary) = app.get("/api/profiles/ada/diary", None).await;
+    assert_eq!(diary["entries"][0]["review"], Value::Null);
+}

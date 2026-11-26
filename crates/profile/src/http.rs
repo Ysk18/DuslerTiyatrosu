@@ -1,7 +1,7 @@
 //! HTTP routes of the profile area (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`).
 //! `services/api` mounts them under `/api`. Handlers only translate HTTP to use cases.
 //!
-//! - Own data (`Actor`): ratings, watchlist, diary entries and favorites. Every write counts
+//! - Own data (`Actor`): ratings, watchlist, diary entries, reviews and favorites. Every write counts
 //!   against the per-user write limit first (SEC-PROF-01).
 //! - Visiting (`Option<Actor>`): the lobby, diary and watchlist of a username, behind identity's
 //!   privacy check; hidden or unknown is `404`.
@@ -37,6 +37,8 @@ use crate::{DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, P
         log_film,
         edit_entry,
         delete_entry,
+        write_review,
+        delete_review,
         set_favorites,
         film_state,
         lobby,
@@ -49,6 +51,8 @@ use crate::{DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, P
         EditEntryRequest,
         FavoritesRequest,
         LoggedEntry,
+        ReviewRequest,
+        ReviewDto,
         FilmStateDto,
         ProfileFilmCard,
         LobbyDto,
@@ -69,6 +73,10 @@ pub fn router(service: ProfileService) -> Router {
         )
         .route("/diary", axum::routing::post(log_film))
         .route("/diary/{entry_id}", put(edit_entry).delete(delete_entry))
+        .route(
+            "/diary/{entry_id}/review",
+            put(write_review).delete(delete_review),
+        )
         .route("/profiles/me/favorites", put(set_favorites))
         .route("/profiles/me/films/{film_id}", get(film_state))
         .route("/profiles/{username}", get(lobby))
@@ -332,6 +340,69 @@ pub(crate) async fn delete_entry(
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+pub struct ReviewRequest {
+    /// 1 to 5000 characters after trimming; it passes the content filter.
+    text: String,
+    /// Contains spoilers: readers see it only after choosing to show it.
+    #[serde(default)]
+    spoiler: bool,
+}
+
+/// Writes or replaces the review of one of the caller's diary entries (FR-08.3).
+#[utoipa::path(
+    put,
+    path = "/api/diary/{entry_id}/review",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("entry_id" = Uuid, Path, description = "Diary entry id")),
+    request_body = ReviewRequest,
+    responses(
+        (status = 204, description = "Saved"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: no such entry of the caller"),
+        (status = 409, description = "`conflict`: a moderator removed this review"),
+        (status = 422, description = "`validation`: empty, over 5000 characters, or blocked by the content filter"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn write_review(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    entry_id: EntryPath,
+    JsonBody(body): JsonBody<ReviewRequest>,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service
+        .write_review(actor.id, entry(entry_id)?, &body.text, body.spoiler)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes the review of one of the caller's diary entries; an entry without one is fine.
+#[utoipa::path(
+    delete,
+    path = "/api/diary/{entry_id}/review",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("entry_id" = Uuid, Path, description = "Diary entry id")),
+    responses(
+        (status = 204, description = "No review now"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: no such entry of the caller"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn delete_review(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    entry_id: EntryPath,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service.delete_review(actor.id, entry(entry_id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct FavoritesRequest {
     /// The whole new list in order: at most four films, none twice.
     films: Vec<i64>,
@@ -489,6 +560,16 @@ pub struct DiaryEntryDto {
     /// The rating given in this log, in stars.
     rating: Option<f32>,
     rewatch: bool,
+    /// Missing when there is none, a moderator removed it, or the owner's reviews are hidden.
+    review: Option<ReviewDto>,
+}
+
+/// A review (FR-08.3). With `spoiler`, show the text only after the reader chooses to.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReviewDto {
+    id: Uuid,
+    text: String,
+    spoiler: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -511,6 +592,11 @@ impl From<Page<DiaryItem>> for DiaryPageDto {
                     watched_on: item.entry.watched_on,
                     rating: item.entry.rating,
                     rewatch: item.entry.rewatch,
+                    review: item.entry.review.map(|review| ReviewDto {
+                        id: review.id,
+                        text: review.text,
+                        spoiler: review.spoiler,
+                    }),
                 })
                 .collect(),
             page: page.page,

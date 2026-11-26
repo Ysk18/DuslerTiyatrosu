@@ -318,6 +318,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/diary/{entry_id}/review': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Writes or replaces the review of one of the caller's diary entries (FR-08.3). */
+    put: operations['write_review'];
+    post?: never;
+    /** Deletes the review of one of the caller's diary entries; an entry without one is fine. */
+    delete: operations['delete_review'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/films': {
     parameters: {
       query?: never;
@@ -706,6 +724,7 @@ export interface components {
        * @description The rating given in this log, in stars.
        */
       rating?: number | null;
+      review?: components['schemas']['ReviewDto'] | null;
       rewatch: boolean;
       /** Format: date */
       watched_on: string;
@@ -1031,6 +1050,19 @@ export interface components {
       new_password: string;
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
+    };
+    /** @description A review (FR-08.3). With `spoiler`, show the text only after the reader chooses to. */
+    ReviewDto: {
+      /** Format: uuid */
+      id: string;
+      spoiler: boolean;
+      text: string;
+    };
+    ReviewRequest: {
+      /** @description Contains spoilers: readers see it only after choosing to show it. */
+      spoiler?: boolean;
+      /** @description 1 to 5000 characters after trimming; it passes the content filter. */
+      text: string;
     };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
@@ -1777,6 +1809,108 @@ export interface operations {
     requestBody?: never;
     responses: {
       /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such entry of the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  write_review: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Diary entry id */
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReviewRequest'];
+      };
+    };
+    responses: {
+      /** @description Saved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such entry of the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: a moderator removed this review */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: empty, over 5000 characters, or blocked by the content filter */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  delete_review: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Diary entry id */
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No review now */
       204: {
         headers: {
           [name: string]: unknown;

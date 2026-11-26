@@ -16,10 +16,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Planned: lists, list_items, reviews, photos. Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Planned: lists, list_items, photos. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`): own data with a
   login: `PUT|DELETE /api/ratings/{film_id}`, `PUT|DELETE /api/watchlist/{film_id}`,
-  `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT /api/profiles/me/favorites`,
+  `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT|DELETE /api/diary/{entry_id}/review`,
+  `PUT /api/profiles/me/favorites`,
   `GET /api/profiles/me/films/{film_id}`; visiting, login optional:
   `GET /api/profiles/{username}`, `/diary`, `/watchlist`. Planned: `/api/lists/*`.
 - Jobs: `ProfileService::retain_recent` (forget idle write-limit keys), run hourly by `services/api`
@@ -27,8 +28,15 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Public API
 
-- `ProfileService::new(db, events, identity, catalog)`: identity resolves usernames and gives
-  `AccessPolicy`; catalog gives the film cards (`summaries`). Tests: `tests/common::profile_service`.
+- `ProfileService::new(db, events, identity, catalog, screen)`: identity resolves usernames and
+  gives `AccessPolicy`; catalog gives the film cards (`summaries`); `screen` is the `TextScreen`
+  port. Tests: `tests/common::profile_service` (with `FakeScreen`, which blocks `BLOCKED_WORD`).
+- `ProfileService::write_review(user, entry, text, spoiler)`, `delete_review` (FR-08.3): own
+  entries only; the text is screened first; a review removed by a moderator is `Conflict`.
+  Diary entries carry `review`; visitors get it only with `Scope::Reviews`.
+- `ProfileService::review_source()` → `ReviewSource` (`snapshot`, `remove`): moderation's K5 for
+  reviews, adapted in `services/api` (`ProfileReviewSource`). It holds no `ProfileService`, so
+  registering it with moderation forms no cycle.
 - `ProfileService::lobby(viewer, username)`, `visible_diary(viewer, username, year, month, page)`,
   `visible_watchlist(viewer, username, page)`: visiting (FR-07.8, FR-08.5), privacy checked with
   `Scope::Profile` / `Diary` / `Watchlist`; `NotFound` for unknown and hidden alike; pages of 30,
@@ -45,7 +53,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 Planned:
 
-- Reviews on diary entries (5000 characters, spoiler mark, through `TextScreen`)
+- The film page's reviews and average rating (FR-08.7)
 - Shelves (FR-07.6) and lists (FR-07.7); display name, bio and photo in the lobby
 - `stats(user, year)`: top genre, favourite director, total watch time
 - `PhotoStore` trait: S3 API, Supabase Storage in production

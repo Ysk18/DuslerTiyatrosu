@@ -126,9 +126,43 @@ pub fn split_page<T>(mut rows: Vec<T>) -> (Vec<T>, bool) {
     (rows, has_more)
 }
 
+/// The longest review (FR-08.3), in characters.
+pub const MAX_REVIEW_CHARS: usize = 5000;
+
+/// A review without surrounding spaces: 1 to [`MAX_REVIEW_CHARS`] characters.
+pub fn review_text(text: &str) -> Result<&str, AppError> {
+    let text = text.trim();
+    let chars = text.chars().count();
+    if chars == 0 {
+        Err(AppError::Validation(
+            "Write the review, or delete it instead.".to_owned(),
+        ))
+    } else if chars > MAX_REVIEW_CHARS {
+        Err(AppError::Validation(format!(
+            "A review can be at most {MAX_REVIEW_CHARS} characters."
+        )))
+    } else {
+        Ok(text)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_review_is_trimmed_and_holds_1_to_5000_characters() {
+        assert_eq!(review_text("  Great.  ").unwrap(), "Great.");
+        // Characters, not bytes: 5000 Turkish letters of two bytes each are fine.
+        assert!(review_text(&"ğ".repeat(MAX_REVIEW_CHARS)).is_ok());
+        for text in ["", "   ", &"a".repeat(MAX_REVIEW_CHARS + 1)] {
+            assert!(
+                matches!(review_text(text), Err(AppError::Validation(_))),
+                "{} characters",
+                text.len()
+            );
+        }
+    }
 
     #[test]
     fn pages_run_from_one_to_the_last_page() {
