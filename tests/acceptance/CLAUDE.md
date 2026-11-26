@@ -1,35 +1,45 @@
-# CLAUDE.md
+# `tests/acceptance` (acceptance tests)
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+The Solaris acceptance tests (WBS-17.2, ADR 0024): Cucumber scenarios on the UI automation framework
+(Java 17, Selenium for web, Appium for Android and iOS, Maven). Owner: @cigdemahmet27 (quality owner);
+each feature owner writes the scenarios of their own screens. Team guide: `README.md`, part 1.
+In this file, paths are relative to `tests/acceptance/` (the framework root).
 
 ## Ground rules
 
-- **Do not create app-specific projects or commit them.** `framework-core` must stay app-agnostic, and
-  `projects/` contains only `_project-template` (not a Maven module). The user creates their own projects with
-  `java scripts/NewProject.java <name>`, which copies the template, renames the package and registers the
-  module in the root `pom.xml`. To verify end-to-end, create a throwaway project the same way and delete it
-  (folder + `<module>` line) afterwards.
-- **Never hardcode absolute paths**: the repo runs on different machines. User-facing docs live in `README.md`;
-  keep them in sync with behavior changes.
+- **`framework-core` stays app-agnostic**: nothing Solaris-specific in it. Solaris pages, features, test data
+  and project-only steps or hooks live in `projects/solaris/`. `projects/_project-template` is not a Maven
+  module; `java scripts/NewProject.java <name>` copies it, renames the package and registers the module in
+  `pom.xml`. To verify the template end to end, create a throwaway project that way and delete it (folder +
+  `<module>` line) afterwards.
+- **Never hardcode absolute paths**: teammates run this on Linux, macOS and Windows. User-facing docs live in
+  `README.md`; keep them in sync with behavior changes.
+- **Test ids are the design IDs**: `Locator.testId("M-…")` with `.web(Locator.testId("W-…"))`, matching
+  `TestId` in `apps/mobile` and `data-testid` in `apps/web` (their `CLAUDE.md`). Never locate Solaris
+  elements by text or XPath when a test id can be added to the screen.
+- **Platform tags**: a scenario tagged `@web`, `@android` or `@ios` runs only there
+  (`projects/solaris/.../hooks/PlatformTagHook`); untagged runs everywhere.
+- **Runs on the host, not in the dev container**: it drives a real browser and devices; the app under test is
+  `yarn dev` in the container (http://localhost:8080; the Android emulator reaches it at 10.0.2.2:8080).
 
 ## Commands
 
 ```bash
-mvn test -pl framework-core                                   # framework unit tests (no device needed)
-mvn test -pl framework-core -Dtest=FrameworkConfigTest        # one unit test class
-mvn test -pl projects/<name> -am                              # run a project; -am is REQUIRED (core is not installed)
-mvn test -pl projects/<name> -am -Dcucumber.filter.tags="@smoke"
-mvn test -pl projects/<name> -am -Dcucumber.execution.dry-run=true   # check all steps have definitions, no device
-mvn test -pl projects/<name> -am -Dappium.autoStart=true      # framework starts/stops Appium itself
-mvn test -pl projects/<name> -am -Dplatform=web -Dweb.headless=true   # web: headless Chrome, no Appium
+./mvnw test -pl framework-core                                # framework unit tests (no device needed)
+./mvnw test -pl framework-core -Dtest=FrameworkConfigTest     # one unit test class
+./mvnw test -pl projects/solaris -am                          # run a project; -am is REQUIRED (core is not installed)
+./mvnw test -pl projects/solaris -am -Dcucumber.filter.tags="@smoke"
+./mvnw test -pl projects/solaris -am -Dcucumber.execution.dry-run=true   # all steps defined, no device (CI)
+./mvnw test -pl projects/solaris -am -Dplatform=android -Dappium.autoStart=true   # framework starts/stops Appium
+./mvnw test -pl projects/solaris -am -Dplatform=web -Dweb.headless=true          # web: headless Chrome, no Appium
 ```
 
-Live runs need an Appium server (or `appium.autoStart=true`) and a device: on this Linux machine, Android
-emulator `Medium_Phone_API_37.0` (`$ANDROID_HOME/emulator/emulator -avd Medium_Phone_API_37.0 -no-window`).
-Inspect a screen with `adb shell uiautomator dump`. iOS needs macOS + Xcode, but the code must keep supporting it.
-Web runs need no device: Google Chrome is installed here and Selenium Manager downloads the driver into
-`~/.cache/selenium`. Never make `--no-sandbox` a committed default (only a Chrome for Testing download needs it on
-Ubuntu, where AppArmor blocks its sandbox). Firefox here is the snap: run it with
+Live mobile runs need an Appium server (or `appium.autoStart=true`) and a device: an Android emulator
+(`$ANDROID_HOME/emulator/emulator -list-avds`, then `-avd <name> -no-window`) or a phone, and the debug build of
+`apps/mobile` (`flutter build apk --debug`). Inspect a screen with `adb shell uiautomator dump`. iOS needs macOS +
+Xcode, but the code must keep supporting it. Web runs need no device: with Chrome installed, Selenium Manager
+downloads the driver into `~/.cache/selenium`. Never make `--no-sandbox` a committed default (only a Chrome for
+Testing download needs it on Ubuntu, where AppArmor blocks its sandbox). Snap Firefox on Ubuntu needs
 `SE_BROWSER_PATH=/snap/firefox/current/usr/lib/firefox/firefox TMPDIR=$HOME/snap/firefox/common/tmp`.
 
 ## Architecture
@@ -67,9 +77,9 @@ Ubuntu, where AppArmor blocks its sandbox). Firefox here is the snap: run it wit
 
 `ConfigManager.get()` returns the shared immutable `FrameworkConfig`. Layers, later overrides earlier:
 
-1. `config/framework.properties` → 2. `config/devices/<device>.properties` →
-2. `projects/<project>/project.properties` → 4. `config/local.properties` (git-ignored) →
-3. environment variables (`appium.url` → `APPIUM_URL`) → 6. `-D` system properties.
+`config/framework.properties` → `config/devices/<device>.properties` → `projects/<project>/project.properties`
+→ `config/local.properties` (git-ignored) → environment variables (`appium.url` → `APPIUM_URL`) → `-D` system
+properties.
 
 Non-obvious rules (covered by `FrameworkConfigTest`):
 
@@ -101,5 +111,9 @@ Non-obvious rules (covered by `FrameworkConfigTest`):
 - Selenium stores `platformName` as its `Platform` enum in `asMap()`; compare case-insensitively.
 - With `noReset=true` the app resumes its previous screen; `forceAppLaunch` + `shouldTerminateApp` restart it.
   Activities from other packages on top of the app's task (e.g. Settings search) survive even that.
-- Flutter apps are untested: README documents `Semantics(identifier:)` → `Locator.testId` as an expectation,
-  not a verified fact. appium-flutter-driver is not supported.
+- Flutter apps are untested: `Semantics(identifier:)` (Solaris `TestId`) → Android `resource-id` →
+  `Locator.testId` is an expectation, not a verified fact, until the first live Android run of
+  `projects/solaris`. appium-flutter-driver is not supported.
+- `${key}` reads environment variables before `testdata.properties`: `${user}` became `$USER`. Solaris test
+  data keys are always prefixed (`login.email`).
+- A Gherkin description line starting with `@` is parsed as a tag and breaks the whole feature file.

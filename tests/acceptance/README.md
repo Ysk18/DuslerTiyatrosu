@@ -1,4 +1,141 @@
-# UI Automation Framework
+# Acceptance tests (Solaris)
+
+The acceptance tests of Solaris (WBS-17.2, ADR 0024): Gherkin scenarios that drive the real web app
+in a browser and the real mobile app on an emulator or phone. They are written by each feature's
+owner, before the screens, from the acceptance criteria in the Requirements Specification.
+
+**Part 1 (this section)** is everything a Solaris teammate needs. **Part 2** (sections 1–7 below) is
+the reference of the framework underneath; there, "the repository root" means this folder,
+`tests/acceptance/`.
+
+## Solaris quick start
+
+### What is where
+
+```
+tests/acceptance/
+├── mvnw, mvnw.cmd                 ← Maven wrapper: no Maven install needed
+├── config/                        ← framework defaults, device profiles (chrome, android-emulator, ...)
+│   └── local.properties           ← YOUR machine's settings (git-ignored; copy local.properties.example)
+├── framework-core/                ← the engine and its generic steps: do not change it for one feature
+└── projects/solaris/
+    ├── project.properties         ← web address, app files
+    ├── testdata.properties        ← values for ${...} placeholders
+    └── src/test/
+        ├── java/.../solaris/pages/<area>/   ← one class per screen, one constant per element
+        ├── java/.../solaris/hooks/          ← platform tags (@web, @android, @ios)
+        └── resources/features/<area>/       ← .feature files
+```
+
+### One-time setup on your computer
+
+Acceptance tests run on your own computer, **not in the dev container**: they drive a real browser
+and real devices. The app they test still runs in the dev container (`yarn dev`).
+
+| For        | Install                                                                                                                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Everything | **Java 17 or newer** (`java -version`; for example Eclipse Temurin). Maven is not needed: `./mvnw` downloads it on the first run.                                                                                  |
+| Web        | **Google Chrome**. Selenium Manager downloads the matching driver on the first run (needs internet once).                                                                                                          |
+| Android    | **Android Studio** (SDK + an emulator, `ANDROID_HOME` set), **Node.js 20+**, `npm i -g appium`, `appium driver install uiautomator2`, and **Flutter** on your computer to build the app (`apps/mobile/README.md`). |
+| iOS        | macOS only: Xcode, `appium driver install xcuitest`, Flutter.                                                                                                                                                      |
+
+On Windows use `mvnw.cmd` instead of `./mvnw` in every command below.
+
+### Run the web tests
+
+1. Start Solaris in the dev container: `yarn dev`, then check http://localhost:8080.
+2. On your computer, in a terminal:
+
+   ```bash
+   cd tests/acceptance
+   ./mvnw test -pl projects/solaris -am -Dplatform=web                       # Chrome opens
+   ./mvnw test -pl projects/solaris -am -Dplatform=web -Dweb.headless=true   # no window
+   ```
+
+Scenarios tagged only for other platforms are skipped (shown as skipped, not failed).
+
+### Run the Android tests
+
+1. Start an emulator (Android Studio → Device Manager), and Solaris with `yarn dev`: the debug app
+   calls the API at `10.0.2.2:8080`, which is your computer as the emulator sees it.
+2. Build the debug app once per change: `cd apps/mobile && flutter build apk --debug`.
+   `project.properties` points at `apps/mobile/build/app/outputs/flutter-apk/app-debug.apk`.
+3. Run, letting the framework start and stop Appium:
+
+   ```bash
+   cd tests/acceptance
+   ./mvnw test -pl projects/solaris -am -Dplatform=android -Dappium.autoStart=true
+   ```
+
+The Solaris app is built with Flutter. Its test ids (`TestId` in `apps/mobile`) set the Flutter
+`Semantics(identifier:)`, which Android shows as the `resource-id` that `Locator.testId` looks for. The
+framework has not run a Flutter app before, so the first Android run is also the check of this: if an
+id is not found, see the screen XML that a failure saves in `target/failure-evidence/`.
+
+### Check without a browser or device
+
+```bash
+./mvnw test -pl projects/solaris -am -Dcucumber.execution.dry-run=true
+```
+
+It checks that every step of every scenario exists, in a few seconds. CI runs it, together with the
+framework's unit tests, on every pull request.
+
+Reports: `projects/solaris/target/cucumber-reports/report.html`, with a screenshot and the page or
+screen source of every failure.
+
+### Write the tests of your feature
+
+Write the scenario **before** the screen (test-first, WBS-17.1); it fails until the screen exists.
+
+1. **Test ids first.** Use the design IDs from `design/screen-map.md` (design hand-off, #56):
+   - web: `data-testid="W-AUTH-02"` on the page root, `data-testid="W-AUTH-02.log-in"` on a control
+     (`apps/web/CLAUDE.md`);
+   - mobile: `TestId('M-AUTH-04', ...)` and `TestId('M-AUTH-04.log-in', ...)` (`apps/mobile/CLAUDE.md`).
+
+   Same screen, same element name on both: only the `W-`/`M-` screen ID differs.
+
+2. **A page class per screen** in `pages/<area>/`, for example `pages/profile/MyCinemaPage.java`
+   (My cinema: `M-PROFILE-02` in the app, `W-PROFILE-05` on the web):
+
+   ```java
+   public class MyCinemaPage {
+       @PageAnchor
+       public static final Locator SCREEN = Locator.testId("M-PROFILE-02").web(Locator.testId("W-PROFILE-05"));
+       public static final Locator FAVORITES = Locator.testId("M-PROFILE-02.favorites")
+               .web(Locator.testId("W-PROFILE-05.favorites"));
+   }
+   ```
+
+   The constant name (`FAVORITES`) is what the scenario uses. A screen that exists on one platform
+   only needs only that locator.
+
+3. **A feature file** in `features/<area>/`, with tags:
+   - the platforms it runs on: `@web`, `@android`, `@ios` (none = all platforms);
+   - the requirement it proves, for example `@FR-08.1`;
+   - `@smoke` for the few scenarios that show the app works at all.
+
+   Use the generic steps (section 3): `I open`, `I use … page`, `I should be on … page`, `I tap on`,
+   `I send … to …`, `I verify page for following items`. A step only your feature needs goes in
+   `projects/solaris/src/test/java/.../solaris/steps/`.
+
+4. **Test data:** use the seeded demo accounts (`yarn db:reset`: `ada@solaris.test` and the others,
+   password `solaris-demo-2026`, root `README.md`). Put values in `testdata.properties` with a
+   **prefixed** key (`login.email`) and write `${login.email}` in the scenario: a bare key like
+   `${user}` is read from your environment variables first and silently becomes your `$USER`.
+5. Run the dry run, then the live run on each platform you tagged, and commit the scenario with your
+   feature's pull request.
+
+### Rules
+
+- Never commit `config/local.properties`, an `.apk`/`.app`, or `--no-sandbox` as a default browser
+  argument.
+- `framework-core` is shared: change it only for every project's sake, with its unit tests
+  (`./mvnw test -pl framework-core`).
+
+---
+
+# Part 2: framework reference
 
 A general-purpose UI automation framework for mobile apps and web apps:
 **Java + Appium (Android/iOS) + Selenium (web) + Cucumber (Gherkin) + Maven**.
