@@ -94,13 +94,21 @@ pub async fn remove_from_watchlist(
     Ok(())
 }
 
-/// The user's watchlist, most recently added first.
-pub async fn watchlist(db: &PgPool, user: UserId) -> Result<Vec<FilmId>, sqlx::Error> {
+/// The user's watchlist, most recently added first; `limit` rows after `offset` (`None`: all).
+pub async fn watchlist(
+    db: &PgPool,
+    user: UserId,
+    limit: Option<i64>,
+    offset: i64,
+) -> Result<Vec<FilmId>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT film_id FROM profile.watchlist WHERE user_id = $1
-         ORDER BY added_at DESC, film_id DESC",
+         ORDER BY added_at DESC, film_id DESC
+         LIMIT $2 OFFSET $3",
     )
     .bind(user)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(db)
     .await
 }
@@ -223,12 +231,14 @@ pub async fn delete_entry(db: &PgPool, user: UserId, id: Uuid) -> Result<bool, s
 }
 
 /// The user's diary entries, newest viewing first (then the most recently logged), limited to
-/// a year and a month when they are given.
+/// a year and a month when they are given; `limit` rows after `offset` (`None`: all).
 pub async fn diary(
     db: &PgPool,
     user: UserId,
     year: Option<i32>,
     month: Option<i32>,
+    limit: Option<i64>,
+    offset: i64,
 ) -> Result<Vec<EntryRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id, film_id, watched_on::text, half_stars, rewatch
@@ -236,11 +246,14 @@ pub async fn diary(
          WHERE user_id = $1
            AND ($2::int IS NULL OR EXTRACT(YEAR FROM watched_on) = $2)
            AND ($3::int IS NULL OR EXTRACT(MONTH FROM watched_on) = $3)
-         ORDER BY watched_on DESC, created_at DESC, id DESC",
+         ORDER BY watched_on DESC, created_at DESC, id DESC
+         LIMIT $4 OFFSET $5",
     )
     .bind(user)
     .bind(year)
     .bind(month)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(db)
     .await
 }

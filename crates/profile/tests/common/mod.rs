@@ -1,6 +1,8 @@
 //! Helpers shared by the profile tests.
 
-use kernel::UserId;
+use catalog::CatalogService;
+use kernel::{EventBus, UserId};
+use profile::ProfileService;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -23,4 +25,16 @@ pub async fn new_user(db: &PgPool) -> UserId {
     .await
     .expect("insert a test user");
     UserId(id)
+}
+
+/// A profile service over `db` with real identity and catalog services, as `services/api`
+/// wires it.
+pub fn profile_service(db: &PgPool, events: EventBus) -> ProfileService {
+    let (identity, _) = identity::testing::test_service(db.clone());
+    ProfileService::new(
+        db.clone(),
+        events,
+        identity,
+        CatalogService::new(db.clone()),
+    )
 }

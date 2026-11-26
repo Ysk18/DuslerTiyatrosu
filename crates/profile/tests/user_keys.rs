@@ -21,7 +21,7 @@ async fn setup(db: &PgPool) -> ProfileService {
     .execute(db)
     .await
     .unwrap();
-    ProfileService::new(db.clone(), EventBus::default())
+    common::profile_service(db, EventBus::default())
 }
 
 /// A rated diary entry for Dune (which also sets the current rating) and Arrival on the watchlist.

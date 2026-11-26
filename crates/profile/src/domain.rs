@@ -92,9 +92,66 @@ pub fn check_favorites(films: &[FilmId]) -> Result<(), AppError> {
     Ok(())
 }
 
+/// SEC-PROF-01: profile writes per user per minute, all write routes together. A user logging a
+/// long watch history by hand stays far below it.
+pub const WRITES_PER_MINUTE: u32 = 60;
+
+/// Items per page of a profile list (diary, watchlist).
+pub const PAGE_SIZE: i64 = 30;
+
+/// The last page a list answers, so a request cannot ask the database to skip without end.
+pub const MAX_PAGE: u32 = 100;
+
+/// A page number from 1 to [`MAX_PAGE`].
+pub fn check_page(page: u32) -> Result<(), AppError> {
+    if (1..=MAX_PAGE).contains(&page) {
+        Ok(())
+    } else {
+        Err(AppError::Validation(format!(
+            "The page must be from 1 to {MAX_PAGE}."
+        )))
+    }
+}
+
+/// Rows to skip before `page` (1-based).
+pub fn offset(page: u32) -> i64 {
+    i64::from(page.saturating_sub(1)) * PAGE_SIZE
+}
+
+/// Splits rows read with one more than [`PAGE_SIZE`] into the page and whether another page
+/// follows.
+pub fn split_page<T>(mut rows: Vec<T>) -> (Vec<T>, bool) {
+    let has_more = rows.len() as i64 > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE as usize);
+    (rows, has_more)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages_run_from_one_to_the_last_page() {
+        assert!(check_page(1).is_ok());
+        assert!(check_page(MAX_PAGE).is_ok());
+        for page in [0, MAX_PAGE + 1] {
+            assert!(
+                matches!(check_page(page), Err(AppError::Validation(_))),
+                "{page}"
+            );
+        }
+        assert_eq!(offset(1), 0);
+        assert_eq!(offset(3), 2 * PAGE_SIZE);
+    }
+
+    #[test]
+    fn one_row_more_than_a_page_means_another_page_follows() {
+        let full: Vec<i64> = (0..PAGE_SIZE).collect();
+        assert_eq!(split_page(full.clone()), (full.clone(), false));
+        let mut more = full.clone();
+        more.push(PAGE_SIZE);
+        assert_eq!(split_page(more), (full, true));
+    }
 
     const A: FilmId = FilmId(1);
     const B: FilmId = FilmId(2);

@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
-use kernel::{AppError, DomainEvent, EventBus, FilmId, UserId};
+use catalog::CatalogService;
+use identity::{IdentityService, KeyedLimit, Quota, Scope};
+use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, UserId};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -37,16 +39,87 @@ pub struct DiaryEntry {
     pub rewatch: bool,
 }
 
+/// A film as profile lists show it (D4 of the profile API design): enough for a poster card.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilmCard {
+    pub id: FilmId,
+    pub title: String,
+    pub release_year: Option<i32>,
+    /// TMDB image path (`/abc.jpg`); clients build the image URL.
+    pub poster_path: Option<String>,
+}
+
+/// One page of a list, [`domain::PAGE_SIZE`] items at most.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub page: u32,
+    pub has_more: bool,
+}
+
+/// A diary entry with its film, as a visitor's diary shows it (FR-08.5).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiaryItem {
+    pub entry: DiaryEntry,
+    pub film: FilmCard,
+}
+
+/// The cinema lobby (FR-07.1): what this part can show of it so far.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lobby {
+    pub user: UserId,
+    pub username: String,
+    /// In the owner's order, at most four.
+    pub favorites: Vec<FilmCard>,
+}
+
+/// The caller's own state of one film, for the buttons of a film page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FilmState {
+    /// The current rating in stars.
+    pub rating: Option<f32>,
+    pub on_watchlist: bool,
+}
+
 /// Use cases of the profile area. Other crates reach profile data only through this type.
 #[derive(Clone)]
 pub struct ProfileService {
     db: PgPool,
     events: EventBus,
+    identity: IdentityService,
+    catalog: CatalogService,
+    /// SEC-PROF-01: every profile write route counts here first.
+    write_limit: KeyedLimit,
 }
 
 impl ProfileService {
-    pub fn new(db: PgPool, events: EventBus) -> Self {
-        Self { db, events }
+    pub fn new(
+        db: PgPool,
+        events: EventBus,
+        identity: IdentityService,
+        catalog: CatalogService,
+    ) -> Self {
+        Self {
+            db,
+            events,
+            identity,
+            catalog,
+            write_limit: KeyedLimit::new(
+                "profile_write_per_user",
+                Quota::per_minute(domain::WRITES_PER_MINUTE),
+            ),
+        }
+    }
+
+    /// Counts one write of `user` (SEC-PROF-01): every profile write route calls it before the
+    /// use case. `RateLimited` over [`domain::WRITES_PER_MINUTE`] writes a minute.
+    pub fn check_write_limit(&self, user: UserId) -> Result<(), AppError> {
+        self.write_limit.check(&user.0.to_string())
+    }
+
+    /// Every hour: forget idle rate-limit keys (identity's `KeyedLimit` rule).
+    pub fn retain_recent(&self) {
+        self.write_limit.retain_recent();
     }
 
     /// Sets `user`'s current rating of `film`, replacing an older one (FR-08.2), and publishes
@@ -134,7 +207,7 @@ impl ProfileService {
     /// is the user's own data: a view of another user's watchlist must pass identity's privacy
     /// check (the watchlist section) first.
     pub async fn watchlist(&self, user: UserId) -> Result<Vec<FilmId>, AppError> {
-        store::watchlist(&self.db, user)
+        store::watchlist(&self.db, user, None, 0)
             .await
             .map_err(AppError::internal)
     }
@@ -261,19 +334,10 @@ impl ProfileService {
     ) -> Result<Vec<DiaryEntry>, AppError> {
         domain::check_period(year, month)?;
         let month = month.map(|month| month as i32);
-        let rows = store::diary(&self.db, user, year, month)
+        let rows = store::diary(&self.db, user, year, month, None, 0)
             .await
             .map_err(AppError::internal)?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, film, watched_on, half_stars, rewatch)| DiaryEntry {
-                id,
-                film,
-                watched_on,
-                rating: half_stars.map(domain::stars_from_half),
-                rewatch,
-            })
-            .collect())
+        Ok(rows.into_iter().map(entry).collect())
     }
 
     /// Replaces `user`'s favorite films with `films`, in this order (FR-07.2). Adding,
@@ -295,6 +359,144 @@ impl ProfileService {
         store::favorites(&self.db, user)
             .await
             .map_err(AppError::internal)
+    }
+
+    /// `user`'s own rating of `film` and whether it is on their watchlist.
+    pub async fn film_state(&self, user: UserId, film: FilmId) -> Result<FilmState, AppError> {
+        Ok(FilmState {
+            rating: self.rating_of(user, film).await?,
+            on_watchlist: self.is_on_watchlist(user, film).await?,
+        })
+    }
+
+    /// The lobby of the cinema named `username` (FR-07.1, FR-07.8).
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their profile.
+    pub async fn lobby(&self, viewer: Option<&Actor>, username: &str) -> Result<Lobby, AppError> {
+        let owner = self.visible_owner(viewer, username, Scope::Profile).await?;
+        let username = self
+            .identity
+            .usernames(&[owner])
+            .await?
+            .remove(&owner)
+            .ok_or(AppError::NotFound)?;
+        let favorites = self.favorites(owner).await?;
+        Ok(Lobby {
+            user: owner,
+            username,
+            favorites: self.cards(&favorites).await?,
+        })
+    }
+
+    /// One page of the diary of `username` (FR-08.5), newest viewing first, optionally of a year
+    /// or a month of a year.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their diary.
+    /// - `Validation`: a bad period or page.
+    pub async fn visible_diary(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        year: Option<i32>,
+        month: Option<u32>,
+        page: u32,
+    ) -> Result<Page<DiaryItem>, AppError> {
+        domain::check_period(year, month)?;
+        domain::check_page(page)?;
+        let owner = self.visible_owner(viewer, username, Scope::Diary).await?;
+        let rows = store::diary(
+            &self.db,
+            owner,
+            year,
+            month.map(|month| month as i32),
+            Some(domain::PAGE_SIZE + 1),
+            domain::offset(page),
+        )
+        .await
+        .map_err(AppError::internal)?;
+        let (entries, has_more) = domain::split_page(rows.into_iter().map(entry).collect());
+        let films: Vec<FilmId> = entries.iter().map(|entry| entry.film).collect();
+        // A rewatched film appears more than once, so the cards are looked up, not taken.
+        let cards: HashMap<FilmId, FilmCard> = self
+            .cards(&films)
+            .await?
+            .into_iter()
+            .map(|card| (card.id, card))
+            .collect();
+        let items = entries
+            .into_iter()
+            .filter_map(|entry| {
+                let film = cards.get(&entry.film)?.clone();
+                Some(DiaryItem { entry, film })
+            })
+            .collect();
+        Ok(Page {
+            items,
+            page,
+            has_more,
+        })
+    }
+
+    /// One page of the watchlist of `username` (FR-07.5, FR-08.6), most recently added first.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their watchlist.
+    /// - `Validation`: a bad page.
+    pub async fn visible_watchlist(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        page: u32,
+    ) -> Result<Page<FilmCard>, AppError> {
+        domain::check_page(page)?;
+        let owner = self
+            .visible_owner(viewer, username, Scope::Watchlist)
+            .await?;
+        let films = store::watchlist(
+            &self.db,
+            owner,
+            Some(domain::PAGE_SIZE + 1),
+            domain::offset(page),
+        )
+        .await
+        .map_err(AppError::internal)?;
+        let (films, has_more) = domain::split_page(films);
+        Ok(Page {
+            items: self.cards(&films).await?,
+            page,
+            has_more,
+        })
+    }
+
+    /// The user named `username` when `viewer` may see their `scope` (FR-07.8); `NotFound` for
+    /// an unknown name and for hidden content alike.
+    async fn visible_owner(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        scope: Scope,
+    ) -> Result<UserId, AppError> {
+        let owner = self.identity.user_id_by_username(username).await?;
+        self.identity
+            .policy()
+            .ensure_can_view(viewer, owner, scope)
+            .await?;
+        Ok(owner)
+    }
+
+    /// Cards of `films` in the same order. A film missing from the catalogue is left out (the
+    /// film keys are `RESTRICT`, so it cannot happen).
+    async fn cards(&self, films: &[FilmId]) -> Result<Vec<FilmCard>, AppError> {
+        let mut summaries = self.catalog.summaries(films).await?;
+        Ok(films
+            .iter()
+            .filter_map(|film| summaries.remove(film))
+            .map(|summary| FilmCard {
+                id: summary.id,
+                title: summary.title,
+                release_year: summary.release_year,
+                poster_path: summary.poster_path,
+            })
+            .collect())
     }
 }
 
@@ -322,6 +524,16 @@ async fn rate_if_newest(
         .await
         .map_err(AppError::internal)?;
     Ok(true)
+}
+
+fn entry((id, film, watched_on, half_stars, rewatch): store::EntryRow) -> DiaryEntry {
+    DiaryEntry {
+        id,
+        film,
+        watched_on,
+        rating: half_stars.map(domain::stars_from_half),
+        rewatch,
+    }
 }
 
 /// Groups `(user, film, half stars)` rows into each user's ratings in stars.
