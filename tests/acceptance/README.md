@@ -72,6 +72,31 @@ The Solaris app is built with Flutter. Its test ids (`TestId` in `apps/mobile`) 
 framework has not run a Flutter app before, so the first Android run is also the check of this: if an
 id is not found, see the screen XML that a failure saves in `target/failure-evidence/`.
 
+### Run the iOS tests (Mac only)
+
+iOS needs macOS: the iOS Simulator and Xcode exist only there.
+
+1. Once: install **Xcode** from the App Store, run `xcode-select --install`, open Xcode once to
+   finish its setup, then `appium driver install xcuitest`. Java, Node.js, Appium and Flutter as
+   in the table above.
+2. Start Solaris with `yarn dev`: on the simulator the debug app calls the API at `localhost:8080`.
+3. Build the app for the simulator once per change:
+   `cd apps/mobile && flutter build ios --simulator --debug`. `project.properties` points at
+   `apps/mobile/build/ios/iphonesimulator/Runner.app`.
+4. The simulator is **iPhone 16** by default (`config/devices/ios-simulator.properties`). If your
+   Xcode has another one (`xcrun simctl list devices`), set it for your Mac only in
+   `config/local.properties`: `capability.deviceName=iPhone 17`.
+5. Run:
+
+   ```bash
+   cd tests/acceptance
+   ./mvnw test -pl projects/solaris -am -Dplatform=ios -Dappium.autoStart=true
+   ```
+
+The first run takes several minutes: Appium builds its helper app (WebDriverAgent) on the
+simulator. A real iPhone also works (`-Ddevice=ios-real`), but needs Apple code signing
+(`config/devices/ios-real.properties`); the simulator is enough for the acceptance tests.
+
 ### Check without a browser or device
 
 ```bash
