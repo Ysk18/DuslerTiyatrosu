@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { Schemas } from '@solaris/api-types';
 import { posterUrl, type FilmCard, type Loaded } from './data.ts';
 
@@ -129,6 +129,55 @@ export function LoadMore({ onClick, busy }: { onClick: () => void; busy: boolean
       >
         {busy ? 'Loading…' : 'Load more'}
       </button>
+    </div>
+  );
+}
+
+/**
+ * A modal dialog (`C-DIALOG`): a sheet on phones, centred on wider screens. Escape or the
+ * backdrop closes it; focus moves into it when it opens and back when it closes.
+ */
+export function Dialog({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const titleId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const first = box.current?.querySelector<HTMLElement>(
+      'input, textarea, select, button:not([data-close])',
+    );
+    first?.focus();
+    return () => previous?.focus();
+  }, []);
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') onClose();
+        }}
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-xl border border-neutral-800 bg-neutral-900 p-5 sm:rounded-xl"
+      >
+        <h2 id={titleId} className="mb-4 text-lg font-semibold">
+          {title}
+        </h2>
+        {children}
+      </div>
     </div>
   );
 }

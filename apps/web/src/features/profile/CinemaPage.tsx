@@ -1,8 +1,11 @@
 import type { Schemas } from '@solaris/api-types';
+import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { DiaryTab, ListsTab, ShelvesTab, WatchlistTab } from './CinemaTabs.tsx';
-import { paths, useResource } from './data.ts';
+import { paths, useMe, useResource } from './data.ts';
+import { LogDialog } from './OwnerDialogs.tsx';
 import { FilmCaption, LoadState, Poster } from './parts.tsx';
+import { buttonStyles } from './styles.ts';
 
 const TABS = [
   { id: 'watched', label: 'Watched', Panel: ShelvesTab },
@@ -47,12 +50,57 @@ function Cinema({ lobby }: { lobby: Schemas['LobbyDto'] }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const selected = TABS.find((tab) => tab.id === searchParams.get('tab')) ?? TABS[0];
   const frames = Array.from({ length: FAVORITE_FRAMES }, (_, n) => lobby.favorites[n]);
+  const me = useMe();
+  const own = me !== null && me.username.toLowerCase() === lobby.username.toLowerCase();
+  const [logging, setLogging] = useState(false);
+  const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
+  // Bumped after a change, so the open section is read again.
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  function changed(text: string) {
+    setToast({ text, id: Date.now() });
+    setVersion((n) => n + 1);
+  }
 
   return (
     <article className="space-y-8 py-8">
-      <header>
-        <h1 className="text-3xl font-bold">{lobby.username}’s cinema</h1>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          {own && (
+            <p className="font-mono text-xs tracking-widest text-rose-300 uppercase">My cinema</p>
+          )}
+          <h1 className="text-3xl font-bold">{lobby.username}’s cinema</h1>
+        </div>
+        {own && (
+          <button type="button" onClick={() => setLogging(true)} className={buttonStyles.primary}>
+            Log a film
+          </button>
+        )}
       </header>
+      {logging && (
+        <LogDialog
+          onClose={() => setLogging(false)}
+          onLogged={() => {
+            setLogging(false);
+            changed('Logged.');
+          }}
+        />
+      )}
+      {toast && (
+        <p
+          role="status"
+          key={toast.id}
+          className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-sm rounded-lg bg-neutral-100 px-4 py-2 text-center text-sm text-neutral-950 shadow-lg"
+        >
+          {toast.text}
+        </p>
+      )}
 
       <section aria-labelledby="favorites-heading">
         <h2
@@ -111,7 +159,12 @@ function Cinema({ lobby }: { lobby: Schemas['LobbyDto'] }) {
           aria-labelledby={`tab-${selected.id}`}
           className="pt-4"
         >
-          <selected.Panel key={`${lobby.username}-${selected.id}`} username={lobby.username} />
+          <selected.Panel
+            key={`${lobby.username}-${selected.id}-${version}`}
+            username={lobby.username}
+            own={own}
+            changed={changed}
+          />
         </div>
       </section>
     </article>
