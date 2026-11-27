@@ -644,3 +644,116 @@ async fn a_list_is_built_and_shown_over_http(db: PgPool) {
         .await;
     assert_error(&blocked, StatusCode::UNPROCESSABLE_ENTITY, "validation");
 }
+
+/// Sends `body` as raw bytes; returns the status, the headers and the body bytes.
+async fn raw(
+    app: &TestApp,
+    method: Method,
+    uri: &str,
+    bearer: Option<&str>,
+    body: Vec<u8>,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let mut request = Request::builder().method(method).uri(uri);
+    if let Some(token) = bearer {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let request = request
+        // The server judges the type by the bytes, so a wrong `Content-Type` changes nothing.
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(Body::from(body))
+        .unwrap();
+    let response = app.app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, bytes.to_vec())
+}
+
+fn json_error(answer: &(StatusCode, axum::http::HeaderMap, Vec<u8>)) -> (StatusCode, Value) {
+    (answer.0, serde_json::from_slice(&answer.2).unwrap())
+}
+
+/// FR-07.4 over HTTP: upload, the lobby's version, the served image with its safety headers,
+/// refusals with the design's texts, removal.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_profile_photo_is_uploaded_served_and_removed(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let token = Some(token.as_str());
+
+    let upload = profile::photo_samples::png(300, 300, "home address");
+    let saved = raw(&app, Method::PUT, "/api/profiles/me/photo", token, upload).await;
+    assert_eq!(saved.0, StatusCode::OK);
+    let saved: Value = serde_json::from_slice(&saved.2).unwrap();
+    let version = saved["photo_version"].as_str().unwrap().to_owned();
+
+    let (status, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(lobby["photo_version"], version.as_str());
+
+    // A guest gets it too (public profile), with headers that keep it an image.
+    let (status, headers, image) = raw(
+        &app,
+        Method::GET,
+        &format!("/api/profiles/ada/photo?v={version}"),
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+    assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    assert_eq!(headers[header::CACHE_CONTROL], "private, max-age=3600");
+    assert!(
+        headers[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("sandbox")
+    );
+    assert!(image.starts_with(b"\x89PNG"));
+    assert!(!image.windows(12).any(|w| w == b"home address"));
+
+    let removed = app
+        .call(Method::DELETE, "/api/profiles/me/photo", token, None)
+        .await;
+    assert_eq!(removed.0, StatusCode::NO_CONTENT);
+    let (_, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(lobby["photo_version"], Value::Null);
+    assert_error(
+        &app.get("/api/profiles/ada/photo", None).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_wrong_or_too_large_photo_is_refused_with_the_reason(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let token = Some(token.as_str());
+
+    let gif = raw(
+        &app,
+        Method::PUT,
+        "/api/profiles/me/photo",
+        token,
+        b"GIF89a\x01\x00\x01\x00".to_vec(),
+    )
+    .await;
+    let gif = json_error(&gif);
+    assert_error(&gif, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    assert_eq!(gif.1["error"]["message"], "Use a JPEG, PNG or WebP image.");
+
+    // Over the body limit: the usual error body, not the framework's plain text.
+    let mut huge = profile::photo_samples::png(10, 10, "x");
+    huge.resize(profile::PHOTO_MAX_BYTES + 1, 0);
+    let huge = json_error(&raw(&app, Method::PUT, "/api/profiles/me/photo", token, huge).await);
+    assert_error(&huge, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    assert_eq!(
+        huge.1["error"]["message"],
+        "This photo is over 5 MB. Choose a smaller one."
+    );
+
+    let (_, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(lobby["photo_version"], Value::Null);
+}

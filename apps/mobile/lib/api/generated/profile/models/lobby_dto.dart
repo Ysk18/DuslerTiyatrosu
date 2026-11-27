@@ -6,6 +6,11 @@ class LobbyDto {
   const LobbyDto({
     /// At most four, in the owner's order.
     required this.favorites,
+
+    /// `null`: no photo, show the default image. Otherwise the photo is at
+    /// `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
+    /// photo, so the URL can be cached.
+    this.photoVersion,
     required this.username,
     this.additionalProperties = const {},
   });
@@ -14,6 +19,7 @@ class LobbyDto {
     favorites: (json["favorites"] as List<Object?>)
         .map((item) => ProfileFilmCard.fromJson(item as Map<String, Object?>))
         .toList(),
+    photoVersion: json.containsKey("photo_version") ? json["photo_version"] as String? : null,
     username: json["username"] as String,
     additionalProperties: {
       for (final entry in json.entries)
@@ -24,9 +30,14 @@ class LobbyDto {
   /// At most four, in the owner's order.
   final List<ProfileFilmCard> favorites;
 
+  /// `null`: no photo, show the default image. Otherwise the photo is at
+  /// `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
+  /// photo, so the URL can be cached.
+  final String? photoVersion;
+
   final String username;
 
-  static const _knownKeys = <String>{"favorites", "username"};
+  static const _knownKeys = <String>{"favorites", "photo_version", "username"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -34,6 +45,7 @@ class LobbyDto {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     "favorites": this.favorites.map((item) => item.toJson()).toList(),
+    if (this.photoVersion != null) "photo_version": this.photoVersion,
     "username": this.username,
   };
 }
