@@ -6,6 +6,7 @@ import { paths, useMe, useResource, useToast } from './data.ts';
 import { FavoritesDialog } from './ListDialogs.tsx';
 import { LogDialog } from './OwnerDialogs.tsx';
 import { FilmCaption, LoadState, Poster, Toast } from './parts.tsx';
+import { PhotoEditor, ProfilePhoto } from './ProfilePhoto.tsx';
 import { buttonStyles } from './styles.ts';
 
 const TABS = [
@@ -79,11 +80,23 @@ function Cinema({
   return (
     <article className="space-y-8 py-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          {own && (
-            <p className="font-mono text-xs tracking-widest text-rose-300 uppercase">My cinema</p>
+        <div className="flex items-center gap-4">
+          {own ? (
+            <PhotoEditor
+              username={lobby.username}
+              version={lobby.photo_version}
+              onChanged={reloadLobby}
+              showToast={showToast}
+            />
+          ) : (
+            <ProfilePhoto username={lobby.username} version={lobby.photo_version} />
           )}
-          <h1 className="text-3xl font-bold">{lobby.username}’s cinema</h1>
+          <div>
+            {own && (
+              <p className="font-mono text-xs tracking-widest text-rose-300 uppercase">My cinema</p>
+            )}
+            <h1 className="text-3xl font-bold">{lobby.username}’s cinema</h1>
+          </div>
         </div>
         {own && (
           <button type="button" onClick={() => setLogging(true)} className={buttonStyles.primary}>
