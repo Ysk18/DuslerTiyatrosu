@@ -42,7 +42,7 @@ liked …"). Those would be new features and need the product owner's approval f
 | D7  | EASE is not measured in T-10; it stays an open idea in the design notes.                                                                                                                                                             | Decided                    |
 | D8  | Fallback (FR-10.4, NFR-22): too few ratings, no model yet or a failed read → popular films from `catalog`, without the user's watched films and without an error. The answer says which list it is (`source`).                       | Decided                    |
 | D9  | `FILM_BIAS_SHRINK` stays 50; with it a film with 150 ratings keeps 75% of its bias and can rank above a film with 10 000 ratings (§3.1).                                                                                             | Decided (unchanged)        |
-| D10 | "Watched" = rated or logged in the diary. Until profile offers the watched films (`watched_films`), rated films count as watched.                                                                                                    | Temporary (waits for #54)  |
+| D10 | "Watched" = rated or logged in the diary. Profile's `watched_films` answers it; a source without a diary counts the rated films.                                                                                                     | Decided                    |
 
 ## 3. The lists
 
@@ -134,14 +134,14 @@ rate more films") is the client's text when `source` is `popular` and `reason` i
 
 | Needed                               | From                | State                                 |
 | ------------------------------------ | ------------------- | ------------------------------------- |
-| `ratings_of(&[UserId])`              | `profile` (#54)     | requested on #54 (changes requested)  |
-| `watched_films(&[UserId])`           | `profile`           | to be asked; until then D10           |
+| `ratings_of(&[UserId])`              | `profile` (#54)     | done, wired (`ProfileRatingsSource`)  |
+| `watched_films(&[UserId])`           | `profile`           | done, wired (`ProfileRatingsSource`)  |
 | `popular(limit)`                     | `catalog` (#48)     | approved, not merged                  |
 | the engine, fold-in, model in memory | `recommender` (#44) | approved by three of four, not merged |
 
 `RatingsSource` gets a third method, `watched_films(users) -> HashMap<UserId, HashSet<FilmId>>`,
-with a default that returns the rated films (D10). The adapter over `ProfileService` in
-`services/api/src/state.rs` overrides it once profile has it. Popular films come through a
+with a default that returns the rated films (D10). The adapter over `ProfileService`
+(`ProfileRatingsSource` in `services/api/src/adapters.rs`) overrides it with the diary's films. Popular films come through a
 second port, `PopularFilms`, which `CatalogService` (layer 1, already a dependency) implements in
 `state.rs`; tests and the "engine off" case use a fixed list.
 

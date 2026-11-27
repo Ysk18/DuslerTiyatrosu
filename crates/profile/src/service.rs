@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use catalog::CatalogService;
 use identity::{AccessPolicy, IdentityService, KeyedLimit, Quota, Scope};
@@ -199,6 +202,27 @@ impl ProfileService {
             .await
             .map_err(AppError::internal)?;
         Ok(group_by_user(rows))
+    }
+
+    /// The films each of `users` watched: rated, or logged in the diary (recommender D10), so
+    /// recommendations leave them out. Users who watched nothing are left out. A bulk read for
+    /// a user's own recommendations, like [`ProfileService::ratings_of`], so no privacy check
+    /// applies.
+    pub async fn watched_films(
+        &self,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, HashSet<FilmId>>, AppError> {
+        if users.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = store::watched_films(&self.db, users)
+            .await
+            .map_err(AppError::internal)?;
+        let mut watched: HashMap<UserId, HashSet<FilmId>> = HashMap::new();
+        for (user, film) in rows {
+            watched.entry(user).or_default().insert(film);
+        }
+        Ok(watched)
     }
 
     /// Adds `film` to `user`'s watchlist (FR-08.6). A film that is already on it keeps its
