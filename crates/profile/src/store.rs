@@ -666,3 +666,64 @@ pub async fn remove_list(db: &PgPool, id: Uuid) -> Result<(), sqlx::Error> {
         .await?;
     Ok(())
 }
+
+/// The object key and content type of `user`'s photo, if they have one.
+pub async fn photo_of(db: &PgPool, user: UserId) -> Result<Option<(String, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT object_key, content_type FROM profile.photos WHERE user_id = $1")
+        .bind(user)
+        .fetch_optional(db)
+        .await
+}
+
+/// Makes `key` `user`'s photo and returns the key it replaced, so its object can be removed.
+pub async fn replace_photo(
+    db: &PgPool,
+    user: UserId,
+    key: &str,
+    content_type: &str,
+    byte_size: i32,
+) -> Result<Option<String>, sqlx::Error> {
+    let mut tx = db.begin().await?;
+    // Two uploads of one user at once would both read the same old key, and one new object would
+    // be left unnamed. Uploads of one user wait for each other; the lock ends with the transaction.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('profile.photos:' || $1::text, 0))")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    let old: Option<String> =
+        sqlx::query_scalar("SELECT object_key FROM profile.photos WHERE user_id = $1")
+            .bind(user)
+            .fetch_optional(&mut *tx)
+            .await?;
+    sqlx::query(
+        "INSERT INTO profile.photos (user_id, object_key, content_type, byte_size)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (user_id) DO UPDATE
+         SET object_key = EXCLUDED.object_key, content_type = EXCLUDED.content_type,
+             byte_size = EXCLUDED.byte_size, updated_at = now()",
+    )
+    .bind(user)
+    .bind(key)
+    .bind(content_type)
+    .bind(byte_size)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(old)
+}
+
+/// Removes `user`'s photo row and returns its object key; `None` when there was no photo.
+pub async fn remove_photo(db: &PgPool, user: UserId) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("DELETE FROM profile.photos WHERE user_id = $1 RETURNING object_key")
+        .bind(user)
+        .fetch_optional(db)
+        .await
+}
+
+/// The keys among `keys` that a photo row names.
+pub async fn named_photo_keys(db: &PgPool, keys: &[String]) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT object_key FROM profile.photos WHERE object_key = ANY($1)")
+        .bind(keys)
+        .fetch_all(db)
+        .await
+}

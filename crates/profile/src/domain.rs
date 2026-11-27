@@ -4,6 +4,8 @@ use std::collections::HashSet;
 
 use kernel::{AppError, FilmId};
 
+pub mod photo;
+
 /// A rating from 0.5 to 5 stars in half-star steps (FR-08.2), kept as a number of half stars
 /// (1–10) so that it is stored and compared without rounding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +97,12 @@ pub fn check_favorites(films: &[FilmId]) -> Result<(), AppError> {
 /// SEC-PROF-01: profile writes per user per minute, all write routes together. A user logging a
 /// long watch history by hand stays far below it.
 pub const WRITES_PER_MINUTE: u32 = 60;
+
+/// SEC-PROF-06: photo uploads per user per hour, on top of the write limit. An upload is up to
+/// 5 MB, so it gets its own, smaller budget.
+///
+/// Provisional — to be reconsidered later.
+pub const PHOTO_UPLOADS_PER_HOUR: u32 = 10;
 
 /// Items per page of a profile list (diary, watchlist).
 pub const PAGE_SIZE: i64 = 30;
