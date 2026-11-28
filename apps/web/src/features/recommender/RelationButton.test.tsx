@@ -142,3 +142,37 @@ test('a user who is gone or hidden says so', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent("This person isn't available.");
   expect(changed).not.toHaveBeenCalled();
 });
+
+test('a request that was already sent says so and asks the page to refresh', async () => {
+  // For example sent from another tab, or the two users are already matched.
+  fakeApi({ 'POST /api/matches/requests': error(409, 'conflict') });
+  const changed = renderButton('none');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Send match request to deniz' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    "You've already sent deniz a request, or you're already matched.",
+  );
+  // Called with the unchanged relation: the page reloads and shows where the users stand.
+  expect(changed).toHaveBeenCalledWith('none');
+});
+
+test('a dialog keeps the focus inside and gives it back when it closes', async () => {
+  fakeApi({});
+  renderButton('request_sent');
+  const opener = screen.getByRole('button', { name: 'Request sent to deniz. Withdraw' });
+
+  await userEvent.click(opener);
+  const keep = await screen.findByRole('button', { name: 'Keep request' });
+  expect(keep).toHaveFocus();
+  await userEvent.tab();
+  expect(screen.getByRole('button', { name: 'Withdraw' })).toHaveFocus();
+  await userEvent.tab();
+  expect(keep).toHaveFocus();
+  await userEvent.tab({ shift: true });
+  expect(screen.getByRole('button', { name: 'Withdraw' })).toHaveFocus();
+
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(opener).toHaveFocus();
+});
