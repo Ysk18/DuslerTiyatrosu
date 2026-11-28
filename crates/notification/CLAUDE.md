@@ -14,23 +14,50 @@ In-app notifications for matches, messages, invitations, votes and reminders, st
 `service.rs` use cases, the only door other crates use · `http.rs` routes + `ApiDoc`. Split a
 file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
+Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
+
 ## Owns
 
-- Schema `notification` (planned tables: notifications, read_marks). Migrations: `db/migrations/*_notification_*.sql`.
-- Routes: `/api/notifications/*`
-- Jobs: none
-- Events: listens to `MatchApproved`, `MessageSent`, `MovieNightCreated`, `ReleaseUpcoming`, …
+- Schema `notification`: `notifications`, one row per recipient (kind, actor, target, room,
+  counter, event key, read mark). Migrations: `db/migrations/*_notification_*.sql`.
+- Routes: `GET /api/notifications?page=`, `GET /api/notifications/unread`,
+  `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
+- Jobs: `delete_older_than(now)` (90 days, FR-12.8), called hourly from `services/api/src/main.rs`.
+- Events: listens to `MatchRequested`, `MatchApproved`, `DirectMessageSent`,
+  `RoomModeratorAppointed`, `RoomMemberRemoved`, `RoomMemberLeft`, `RoomClosed`,
+  `ContentRemoved` and `ScreeningNotice` (`services/api/src/jobs.rs`, `notify_from_events`).
+- Frames to `Topic::User`: `notification.created` and `notification.updated` (a combined
+  message) with `{ notification, unread }`; `notification.read` with `{ id | null, unread }`.
 
-## Public API (planned)
+## Public API
 
-- `NotificationService::notify(user, kind)`, `list(actor)`, `mark_read`
-- event handlers registered in `services/api`
+- `NotificationService::new(db, identity, verification, hub)`.
+- `handle_event(&DomainEvent)`: the only way notifications are created; other events are ignored.
+- `list(actor, page)`, `unread(actor)`, `mark_read(actor, id)`, `mark_all_read(actor)`,
+  `delete_older_than(now)`.
+- Types: `NotificationKind`, `NotificationView`, `NotificationUser`, `NotificationPage`,
+  `UnreadCount`.
+
+## Adding a notification
+
+1. The publishing area puts the recipients into the event (`notification` is below `chat` and
+   `screenings`, so it never asks them who is in a room).
+2. Add the kind to `NotificationKind`, its text to `domain::text`, a `match` arm in
+   `handle_event`, and the kind to the `CHECK` list in a new migration.
+3. A test in `tests/notifications.rs`: the expected users get one notice of the right kind,
+   nobody else does (FR-12.1).
 
 ## Rules for this area
 
 - Store the notification, then publish it to `realtime::Topic::User(id)`.
 - Check `identity` before sending: no notifications from a blocked or suspended user.
-- Handlers must be idempotent: the same event can arrive twice.
+- Handlers must be idempotent: the same event can arrive twice. One unread notice per
+  recipient and `event_key` (partial unique index); only `direct_message` combines.
+- Blocks are filtered on every read (`policy.blocked_with`); leaving or closing a room and
+  removed content delete the notices they hide (design B2). Block tests wait in
+  `tests/identity_pending.rs`.
+- The text is written when read (`domain::text`) from the current username; nothing but ids
+  and the removal reason is stored.
 
 ## Using identity
 
