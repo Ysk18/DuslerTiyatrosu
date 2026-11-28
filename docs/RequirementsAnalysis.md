@@ -379,23 +379,32 @@ Write a **short narrative for each scenario**. Describe the persona's situation,
 
 [At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
 
-#### SC-11.1 — [Scenario title] (T-11 Chat Rooms & Private Messages)
+#### SC-11.1 — The Kadraj Film Club opens a public room (T-11 Chat Rooms & Private Messages)
 
 <!-- Owner: Taha Çali -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-11.1, [FR-##]
+**Persona:** P-05 — Kadraj Film Club (with P-04 — Deniz)
+**Related requirements:** FR-11.1, FR-11.2, FR-11.4, FR-11.6, FR-11.8, FR-11.10, FR-11.11, FR-11.13, FR-11.16
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+The Kadraj Film Club has just received its blue tick (SC-03.1) and wants one place where its audience can talk about the club's screenings. In the web app the club officer chooses "New room", creates a public room called "Kadraj Screenings" with a short description, and the system makes the club the room owner. The room appears among the public rooms, with the blue tick next to the club's name. Deniz (P-04) searches for "Kadraj" in the mobile app, opens the room's preview and joins it; within a week 64 of its 100 places are filled. Because the officer cannot watch the room all day, the club makes two active members room moderators from the room information. After Thursday's screening, Deniz writes about the film's ending, tags the message as a spoiler and picks the film from the search. Members who have not seen the film yet see "Spoiler: Anatomy of a Fall" instead of the text, and each of them reveals it only when they choose. Later a member posts an advertisement that has nothing to do with films; a room moderator deletes it, and the other members see "Message deleted" in its place. The scenario ends when the club announces the next screening in the room and the members who are online see the message immediately.
 
-#### SC-12.1 — [Scenario title] (T-12 Notifications)
+#### SC-11.2 — Deniz starts a private room and writes to a film twin (T-11 Chat Rooms & Private Messages)
 
 <!-- Owner: Taha Çali -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-12.1, [FR-##]
+**Persona:** P-04 — Deniz
+**Related requirements:** FR-11.1, FR-11.3, FR-11.9, FR-11.12, FR-11.13, FR-11.14, FR-11.16
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Deniz wants a place where eight classmates can talk about films without strangers joining. On the phone Deniz creates a private room called "Friday Film Club", creates an invite code in the room information and copies it, with a short note on how to join, into the class's group outside Solaris. In two days all eight classmates join with the code, some typing it in lower case. Ten days later a stranger finds the old code and tries it, but the code has expired and the system answers "Invalid invite code"; for the stranger the room does not exist. On the way home Deniz's phone loses its connection for half an hour. When the connection comes back, the app reconnects, loads the missed messages, and the room shows 12 unread messages. In the evening Deniz chooses "Message" on the profile of Mert, a film twin whose match request Deniz approved the day before (SC-09.1); the first message opens their private conversation, and they talk about the films they both love. The scenario ends when they decide to watch a film together and Deniz plans a Movie Night in the Friday Film Club room (SC-13.1).
+
+#### SC-12.1 — Deniz catches up on the day's notifications (T-12 Notifications)
+
+<!-- Owner: Taha Çali -->
+
+**Persona:** P-04 — Deniz
+**Related requirements:** FR-12.1, FR-12.2, FR-12.3, FR-12.4, FR-12.5, FR-12.7, FR-12.9
+
+Deniz does not open Solaris during a long day of lectures. Meanwhile a film twin approves Deniz's match request, Mert sends three private messages, a Movie Night is planned in the Friday Film Club room, and Deniz is made a room moderator of the Kadraj room. A user whom Deniz blocked last week also tries to send a match request, but the request is refused and no notification is created. In the evening Deniz opens the app: the bell shows 4 unread notifications under "Today", and Mert's three messages appear as one notification, "3 new messages from Mert". Deniz opens the Movie Night notification; it is marked as read, the app shows the night in the room, Deniz joins the night and votes, and the counter drops to 3. Later Deniz is on the laptop when the film of the night is chosen; the bell in the web app shows the new notification without reloading the page. The scenario ends when Deniz chooses "Mark all as read" on the laptop and the counter shows 0 on both the web app and the phone.
 
 #### SC-13.1 — [Scenario title] (T-13 Movie Nights)
 
@@ -514,7 +523,17 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-11.1 | SC-11.1 | WBS-11.1 | As a [user type], [I want to ... so that ...]. | [FR-11.#] |
+| US-11.1 | SC-11.1 | WBS-11.1 | As a verified film club, I want to open a public room that anyone can find and join, so that our audience can discuss our screenings in one place. | FR-11.1, FR-11.2, FR-11.4 |
+| US-11.2 | SC-11.2 | WBS-11.1 | As a registered user, I want to create a private room and invite my friends with a code, so that only the people I choose can join. | FR-11.1, FR-11.3, FR-11.4 |
+| US-11.3 | SC-11.1 | WBS-11.1 | As a room owner, I want to appoint room moderators who can delete messages, remove members and let them back, so that the room stays friendly when I am not online. | FR-11.5, FR-11.6, FR-11.7, FR-11.10 |
+| US-11.4 | SC-11.1, SC-11.2 | WBS-11.1, WBS-16.6 | As a room member, I want my messages to reach the other members immediately and to find the messages I missed, so that I can follow the conversation on any device. | FR-11.8, FR-11.9, FR-11.13, FR-11.14 |
+| US-11.5 | SC-11.1 | WBS-11.1 | As a room member, I want to tag spoilers with their film and to reveal other members' spoilers only when I choose, so that nobody learns the ending of a film they have not watched. | FR-11.11 |
+| US-11.6 | SC-11.2 | WBS-11.1 | As a matched user, I want to send private messages to my match, so that we can get to know each other and plan a film together. | FR-11.12 |
+| US-11.7 | SC-13.1 | WBS-11.1 | As a room member, I want Movie Night and Film Event cards to appear in the room's timeline, so that our plans and our chat are in the same place. | FR-11.15 |
+| US-11.8 | SC-11.1 | WBS-11.2 | As a web user, I want the room list, the room screen with hidden spoilers, the room information and my private conversations in the browser, so that I can chat and manage my rooms from my computer. | FR-11.16 |
+| US-11.9 | SC-11.2 | WBS-11.3 | As a mobile user, I want the same chat screens in the app, so that I can chat from my phone. | FR-11.16 |
+| US-11.10 | SC-11.1 | WBS-11.1 | As a room moderator, I want to mark a message as a spoiler instead of deleting it, so that the conversation stays and the author learns the rule. | FR-11.17 |
+| US-11.11 | SC-13.1 | WBS-11.1 | As a participant of a live Movie Night, I want a spoiler from someone ahead of me to stay hidden until I reach that scene, so that I can chat while watching without learning what comes next. | FR-11.18 |
 
 ##### T-12 — Notifications
 
@@ -522,7 +541,10 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-12.1 | SC-12.1 | WBS-12.1 | As a [user type], [I want to ... so that ...]. | [FR-12.#] |
+| US-12.1 | SC-12.1 | WBS-12.1 | As a registered user, I want to be notified when something that concerns me happens (a match, a private message, a room role, a Movie Night, a release), so that I do not miss it. | FR-12.1, FR-12.2, FR-12.3, FR-12.6, FR-12.7, FR-12.8 |
+| US-12.2 | SC-12.1 | WBS-12.1 | As a registered user, I want no notifications caused by users I have blocked, so that a block really keeps them away from me. | FR-12.5 |
+| US-12.3 | SC-12.1 | WBS-12.2 | As a web user, I want a bell with the number of unread notifications and a notification list, so that I can open the target of each notification with one click. | FR-12.4, FR-12.9 |
+| US-12.4 | SC-12.1 | WBS-12.3 | As a mobile user, I want the same notification center in the app, so that I can catch up from my phone. | FR-12.4, FR-12.9 |
 
 ##### T-13 — Movie Nights
 
