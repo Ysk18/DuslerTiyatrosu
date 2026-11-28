@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useSession } from '../../api/session.ts';
 import RoomList, { type Tab } from './RoomList.tsx';
 import RoomPane from './RoomPane.tsx';
@@ -22,6 +22,7 @@ export default function RoomsPage() {
 
 function SignedInRooms() {
   const { roomId } = useParams();
+  const navigate = useNavigate();
   const [rooms, reloadRooms] = useApiData<MyRoom[]>('/api/rooms/mine');
   // Who "You" is in the timeline.
   const [me, reloadMe] = useApiData<Schemas['Me']>('/api/auth/me');
@@ -55,6 +56,10 @@ function SignedInRooms() {
               row={open}
               meId={me.data.id}
               onRead={reloadRooms}
+              onLeft={() => {
+                reloadRooms();
+                navigate('/rooms');
+              }}
             />
           )}
           {me.status === 'loading' && <Loading />}

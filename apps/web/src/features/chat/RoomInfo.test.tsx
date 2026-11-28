@@ -1,0 +1,360 @@
+import type { Schemas } from '@solaris/api-types';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { signIn, signOutLocally } from '../../api/session.ts';
+import { chatRoutes } from './routes.tsx';
+import {
+  ada,
+  cem,
+  clubDetails,
+  deniz,
+  fakeApi,
+  failure,
+  filmClub,
+  json,
+  me,
+  noContent,
+} from './testing.ts';
+
+type Member = Schemas['MemberView'];
+type Details = Schemas['RoomDetails'];
+
+const mert: Schemas['ChatUser'] = { id: 'u-mert', username: 'mert', verified: false };
+
+// Longest-standing first, as the API answers.
+const members: Member[] = [
+  { user: ada, role: 'owner' },
+  { user: deniz, role: 'moderator' },
+  { user: cem, role: 'member' },
+  { user: mert, role: 'member' },
+];
+
+const invite = (code: string): Schemas['Invite'] => ({
+  code,
+  room: 'r-club',
+  expires_at: '2026-12-05T20:00:00Z',
+});
+
+function renderAt(path: string) {
+  const router = createMemoryRouter(chatRoutes, { initialEntries: [path] });
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+/** The answers of an open room where the viewer has `details.role`. */
+function room(routes: Record<string, (body: unknown) => Response>, details: Details = clubDetails) {
+  return fakeApi({
+    'GET /api/auth/me': json(me),
+    'GET /api/rooms/mine': json([filmClub]),
+    'GET /api/rooms/r-club': json(details),
+    'POST /api/rooms/r-club/read': noContent(),
+    'GET /api/rooms/r-club/messages': json([]),
+    'GET /api/rooms/r-club/members': json(members),
+    'GET /api/rooms/r-club/removals?page=0': json([]),
+    'GET /api/rooms/r-club/invites': json([invite('ABCD2345')]),
+    ...routes,
+  });
+}
+
+const asModerator: Details = { ...clubDetails, role: 'moderator' };
+const asMember: Details = { ...clubDetails, role: 'member' };
+
+async function info() {
+  return screen.findByRole('complementary', { name: 'Room info' });
+}
+
+async function memberRow(name: string) {
+  const list = await screen.findByRole('list', { name: 'Members' });
+  const row = within(list)
+    .getAllByRole('listitem')
+    .find((item) => item.textContent?.includes(name));
+  if (!row) throw new Error(`no member ${name}`);
+  return row;
+}
+
+beforeEach(() => signIn('token'));
+afterEach(() => {
+  signOutLocally();
+  vi.unstubAllGlobals();
+});
+
+// Members (FR-11.5, FR-11.6, FR-11.16)
+
+test('a member sees the members with their roles and the tick, and no actions', async () => {
+  room({}, asMember);
+
+  renderAt('/rooms/r-club');
+
+  const list = await screen.findByRole('list', { name: 'Members' });
+  const rows = within(list).getAllByRole('listitem');
+  expect(rows.map((row) => row.textContent)).toEqual([
+    expect.stringMatching(/ada.*Owner/),
+    expect.stringMatching(/deniz.*Room moderator/),
+    expect.stringContaining('cem'),
+    expect.stringContaining('mert'),
+  ]);
+  expect(within(rows[1]).getByLabelText('Verified')).toBeInTheDocument();
+  expect(within(list).queryAllByRole('button')).toEqual([]);
+  expect(screen.queryByRole('heading', { name: 'Invite codes' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Removed users' })).not.toBeInTheDocument();
+});
+
+test('the owner makes a member a room moderator and takes the role back', async () => {
+  const api = room({
+    'PUT /api/rooms/r-club/members/u-cem/role': noContent(),
+    'PUT /api/rooms/r-club/members/u-deniz/role': noContent(),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+
+  await user.click(
+    within(await memberRow('cem')).getByRole('button', { name: 'Make cem a room moderator' }),
+  );
+  await user.click(
+    within(await memberRow('deniz')).getByRole('button', {
+      name: 'Take the room moderator role from deniz',
+    }),
+  );
+
+  expect(api.bodyOf('PUT /api/rooms/r-club/members/u-cem/role')).toEqual({ role: 'moderator' });
+  expect(api.bodyOf('PUT /api/rooms/r-club/members/u-deniz/role')).toEqual({ role: 'member' });
+  // The list is read again after each change.
+  expect(api.keys().filter((key) => key === 'GET /api/rooms/r-club/members').length).toBe(3);
+});
+
+test('removing a member asks first, then lists them under removed users', async () => {
+  let removed: Schemas['ChatUser'][] = [];
+  const api = room({
+    'DELETE /api/rooms/r-club/members/u-cem': () => {
+      removed = [cem];
+      return new Response(null, { status: 204 });
+    },
+    'GET /api/rooms/r-club/removals?page=0': () => Response.json(removed),
+    'DELETE /api/rooms/r-club/removals/u-cem': noContent(),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+
+  await user.click(within(await memberRow('cem')).getByRole('button', { name: 'Remove cem' }));
+  const dialog = screen.getByRole('dialog', { name: 'Remove cem from Slow Cinema Club?' });
+  expect(dialog).toHaveTextContent("They can't rejoin until a moderator allows it.");
+  await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+
+  const removals = await screen.findByRole('list', { name: 'Removed users' });
+  expect(within(removals).getByText('cem')).toBeInTheDocument();
+  expect(api.keys()).toContain('DELETE /api/rooms/r-club/members/u-cem');
+
+  await user.click(within(removals).getByRole('button', { name: 'Allow cem back' }));
+
+  await vi.waitFor(() => expect(api.keys()).toContain('DELETE /api/rooms/r-club/removals/u-cem'));
+});
+
+test('a room moderator removes members but not the owner or another moderator', async () => {
+  room({}, asModerator);
+  renderAt('/rooms/r-club');
+
+  expect(within(await memberRow('cem')).getByRole('button', { name: 'Remove cem' })).toBeVisible();
+  expect(within(await memberRow('ada')).queryByRole('button')).not.toBeInTheDocument();
+  // deniz is the viewer's fellow moderator here (FR-11.5).
+  expect(
+    within(await memberRow('deniz')).queryByRole('button', { name: 'Remove deniz' }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(await memberRow('cem')).queryByRole('button', { name: /room moderator/ }),
+  ).not.toBeInTheDocument();
+});
+
+test('the viewer is never offered an action on themselves', async () => {
+  room({});
+  renderAt('/rooms/r-club');
+
+  expect(within(await memberRow('ada')).queryByRole('button')).not.toBeInTheDocument();
+  expect(within(await memberRow('ada')).getByText('(you)')).toBeInTheDocument();
+});
+
+// Invite codes (FR-11.3)
+
+test('the owner creates, copies and revokes invite codes', async () => {
+  let codes = [invite('ABCD2345')];
+  const api = room({
+    'GET /api/rooms/r-club/invites': () => Response.json(codes),
+    'POST /api/rooms/r-club/invites': () => {
+      codes = [invite('WXYZ6789'), ...codes];
+      return Response.json(invite('WXYZ6789'), { status: 201 });
+    },
+    'DELETE /api/rooms/r-club/invites/ABCD2345': () => {
+      codes = codes.filter((code) => code.code !== 'ABCD2345');
+      return new Response(null, { status: 204 });
+    },
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+
+  const list = await screen.findByRole('list', { name: 'Invite codes' });
+  expect(within(list).getByText('ABCD2345')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'New code' }));
+  expect(await within(list).findByText('WXYZ6789')).toBeInTheDocument();
+
+  await user.click(within(list).getByRole('button', { name: 'Copy ABCD2345' }));
+  expect(await navigator.clipboard.readText()).toBe(
+    'Join "Slow Cinema Club" on Solaris: open Rooms, choose Join with code and enter ABCD2345.',
+  );
+  expect(screen.getByText('Code copied')).toBeInTheDocument();
+
+  await user.click(within(list).getByRole('button', { name: 'Revoke ABCD2345' }));
+  const dialog = screen.getByRole('dialog', { name: 'Revoke this code?' });
+  expect(dialog).toHaveTextContent(
+    'ABCD2345 will stop working at once. People already in the room stay.',
+  );
+  await user.click(within(dialog).getByRole('button', { name: 'Revoke' }));
+
+  await vi.waitFor(() => expect(within(list).queryByText('ABCD2345')).not.toBeInTheDocument());
+  expect(api.keys()).toContain('DELETE /api/rooms/r-club/invites/ABCD2345');
+});
+
+test('the tenth active code is the last one', async () => {
+  room({
+    'POST /api/rooms/r-club/invites': failure(
+      409,
+      'conflict',
+      'A room has at most 10 active invite codes. Revoke one first.',
+    ),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+
+  await user.click(await screen.findByRole('button', { name: 'New code' }));
+
+  expect(
+    await screen.findByText('A room has at most 10 active invite codes. Revoke one first.'),
+  ).toBeInTheDocument();
+});
+
+test('a public room has no invite codes', async () => {
+  room({}, { ...clubDetails, kind: 'public' });
+  renderAt('/rooms/r-club');
+
+  await screen.findByRole('list', { name: 'Members' });
+
+  expect(screen.queryByRole('heading', { name: 'Invite codes' })).not.toBeInTheDocument();
+});
+
+// Leaving (FR-11.5, FR-11.7)
+
+test('a member leaves after confirming and goes back to the list', async () => {
+  const api = room({ 'POST /api/rooms/r-club/leave': noContent() }, asMember);
+  const user = userEvent.setup();
+  const router = renderAt('/rooms/r-club');
+
+  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+  const dialog = screen.getByRole('dialog', { name: 'Leave Slow Cinema Club?' });
+  await user.click(within(dialog).getByRole('button', { name: 'Leave' }));
+
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe('/rooms'));
+  expect(api.keys()).toContain('POST /api/rooms/r-club/leave');
+});
+
+test('the owner is told who becomes the owner', async () => {
+  room({});
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  await screen.findByRole('list', { name: 'Members' });
+
+  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+
+  expect(screen.getByRole('dialog', { name: 'Leave Slow Cinema Club?' })).toHaveTextContent(
+    'deniz will become the owner, as the longest-standing room moderator.',
+  );
+});
+
+test('without a room moderator the longest-standing member becomes the owner', async () => {
+  room({
+    'GET /api/rooms/r-club/members': json([
+      { user: ada, role: 'owner' },
+      { user: cem, role: 'member' },
+      { user: mert, role: 'member' },
+    ]),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  await screen.findByRole('list', { name: 'Members' });
+
+  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+
+  expect(screen.getByRole('dialog')).toHaveTextContent(
+    'cem will become the owner, as the longest-standing member.',
+  );
+});
+
+test('the last member is told the room will be closed', async () => {
+  room({
+    'GET /api/rooms/r-club': json({ ...clubDetails, members: 1 }),
+    'GET /api/rooms/r-club/members': json([{ user: ada, role: 'owner' }]),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  await screen.findByRole('list', { name: 'Members' });
+
+  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+
+  expect(screen.getByRole('dialog')).toHaveTextContent('The room will be closed.');
+});
+
+test('a private conversation has no members list and cannot be left', async () => {
+  fakeApi({
+    'GET /api/auth/me': json(me),
+    'GET /api/rooms/mine': json([]),
+    'GET /api/rooms/r-deniz': json({
+      id: 'r-deniz',
+      kind: 'direct',
+      name: null,
+      role: 'member',
+      members: 2,
+    }),
+    'POST /api/rooms/r-deniz/read': noContent(),
+    'GET /api/rooms/r-deniz/messages': json([]),
+  });
+  renderAt('/rooms/r-deniz');
+
+  const pane = await info();
+
+  expect(within(pane).queryByRole('button', { name: 'Leave room' })).not.toBeInTheDocument();
+  expect(within(pane).queryByRole('list', { name: 'Members' })).not.toBeInTheDocument();
+});
+
+// Editing (FR-11.6)
+
+test('the owner renames the room', async () => {
+  const api = room({
+    'PATCH /api/rooms/r-club': json({ ...clubDetails, name: 'Slower Cinema Club' }),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+
+  await user.click(within(await info()).getByRole('button', { name: 'Edit room' }));
+  const name = screen.getByRole('textbox', { name: 'Name' });
+  await user.clear(name);
+  await user.type(name, 'Slower Cinema Club');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(
+    await within(await info()).findByRole('heading', { name: 'Slower Cinema Club' }),
+  ).toBeInTheDocument();
+  expect(api.bodyOf('PATCH /api/rooms/r-club')).toEqual({
+    name: 'Slower Cinema Club',
+    description: 'Long takes, Fridays at nine',
+  });
+});
+
+test('only the owner can edit the room', async () => {
+  room({}, asModerator);
+  renderAt('/rooms/r-club');
+
+  await screen.findByRole('list', { name: 'Members' });
+
+  expect(screen.queryByRole('button', { name: 'Edit room' })).not.toBeInTheDocument();
+});
