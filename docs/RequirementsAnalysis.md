@@ -807,17 +807,57 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-02 Registered user<br/>(room member or match)"]
+    V["UT-03 Verified user"]
+    O["UT-02 Registered user<br/>(room owner or room moderator)"]
 
     subgraph System["Chat Rooms & Private Messages / system boundary"]
-        UC1(["UC-11.1: Main user goal"])
+        UC111(["UC-11.1: Chat in a room"])
+        UC112(["UC-11.2: Create a chat room"])
+        UC113(["UC-11.3: Join a chat room"])
+        UC114(["UC-11.4: Manage room members and moderators"])
+        UC115(["UC-11.5: Send a private message to a match"])
+        Live(["Deliver in real time"])
+        Spoiler(["Tag or reveal a spoiler"])
+        Preview(["Preview a public room"])
+        Code(["Enter an invite code"])
+        Invites(["Manage invite codes"])
+        Mark(["Mark a message as a spoiler"])
     end
 
-    Actor1 --> UC1
+    Filter(["Check the content<br/>(T-15 Content Moderation)"])
+    Access(["Central access check<br/>(T-02 Authorization & Security)"])
+    Match(["Check the match<br/>(T-09 Taste Matching)"])
+    Notify(["Send a notification<br/>(T-12 Notifications)"])
+    Report(["Report a message or room<br/>(T-02 Authorization & Security)"])
+
+    U --> UC111
+    U --> UC112
+    U --> UC113
+    U --> UC115
+    V --> UC112
+    O --> UC114
+
+    UC111 -.->|«include»| Filter
+    UC111 -.->|«include»| Live
+    UC115 -.->|«include»| Filter
+    UC115 -.->|«include»| Live
+    UC115 -.->|«include»| Match
+    UC115 -.->|«include»| Notify
+    UC112 -.->|«include»| Filter
+    UC113 -.->|«include»| Access
+    UC114 -.->|«include»| Notify
+    Spoiler -.->|«extend»| UC111
+    Spoiler -.->|«extend»| UC115
+    Preview -.->|«extend»| UC113
+    Code -.->|«extend»| UC113
+    Invites -.->|«extend»| UC114
+    Mark -.->|«extend»| UC114
+    Report -.->|«extend»| UC111
 ```
 
-**Functionality covered:** T-11 / FR-11.1 / UC-11.1
-**Diagram notes:** [Explain what is shown.]
+**Functionality covered:** T-11 / FR-11.1–FR-11.18 / UC-11.1–UC-11.5
+**Diagram notes:** Every registered user can create a private room, join rooms, chat in them and write to their matches. A verified user is a registered user with a blue tick, so they reach every use case of a registered user; their own link to UC-11.2 stands for creating public rooms (FR-03.6). This is stated here instead of being drawn as an arrow between the two actors. The owner and the room moderators are registered users with a role inside one room; only they manage members, removals, room moderators and invite codes (UC-11.4, «extend» for the codes). Every message passes the content filter of T-15 before it is stored, and is then delivered in real time over the WebSocket connection (FR-11.8, FR-11.13). Joining a room always runs the central access check of T-02 (blocks, suspensions, private-room access); a public room can be previewed first, and a private room is joined with an invite code (both «extend»). A private message is possible only after the match check of T-09 and creates a notification (T-12). Tagging and revealing spoilers and reporting a message are optional steps («extend»). Showing Movie Night and Film Event cards in the timeline (FR-11.15) is part of UC-11.1; planning them belongs to T-13 and T-14. Instead of deleting a message, the owner or a room moderator can mark it as a spoiler (FR-11.17); the mark is counted for the author by T-15 (FR-15.12).
 
 #### 3.3.13 Functionality-Specific Use Case Diagram — T-12 Notifications
 
@@ -825,17 +865,32 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-02 Registered user"]
 
     subgraph System["Notifications / system boundary"]
-        UC1(["UC-12.1: Main user goal"])
+        UC121(["UC-12.1: Receive a notification"])
+        UC122(["UC-12.2: Read and manage notifications"])
+        Live(["Deliver in real time"])
+        Combine(["Combine message notifications"])
+        Open(["Open the target"])
+        MarkAll(["Mark all as read"])
     end
 
-    Actor1 --> UC1
+    Access(["Block and suspension check<br/>(T-02 Authorization & Security)"])
+
+    U --> UC121
+    U --> UC122
+
+    UC121 -.->|«include»| Access
+    UC121 -.->|«include»| Live
+    Combine -.->|«extend»| UC121
+    UC122 -.->|«include»| Open
+    UC122 -.->|«include»| Live
+    MarkAll -.->|«extend»| UC122
 ```
 
-**Functionality covered:** T-12 / FR-12.1 / UC-12.1
-**Diagram notes:** [Explain what is shown.]
+**Functionality covered:** T-12 / FR-12.1–FR-12.9 / UC-12.1, UC-12.2
+**Diagram notes:** A notification is never started by its recipient. It is triggered by an event in another feature (a match, a private message, a room change, a Movie Night or Film Event change, a release reminder or a content removal; FR-12.1: T-06, T-09, T-11, T-13, T-14 and T-15). These features are outside this boundary, and the diagram draws no arrow from them, because that link is not a UML relationship. Before a notification is created, the block and suspension check of T-02 runs (FR-12.5); the notification is then stored and delivered in real time to every open connection of the user (FR-12.3, FR-11.13). Message notifications from the same conversation are combined while they are unread (FR-12.7, «extend»). In UC-12.2 the user reads the list; opening a notification always opens its target and marks it as read, and the new unread count is sent in real time to the user's other devices. Marking all notifications as read is optional («extend»). The 90-day clean-up (FR-12.8) is a scheduled job inside the system and is not shown.
 
 #### 3.3.14 Functionality-Specific Use Case Diagram — T-13 Movie Nights
 
