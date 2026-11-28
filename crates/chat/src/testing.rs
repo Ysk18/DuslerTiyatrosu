@@ -17,11 +17,14 @@ use crate::store;
 /// A chat service on `db` with its own event bus, an empty content filter and a new hub.
 /// Build the service with [`ChatService::new`] instead to watch its events or frames.
 pub fn service(db: PgPool) -> ChatService {
+    let identity = identity::testing::test_service(db.clone()).0;
     ChatService::new(
         db.clone(),
         EventBus::default(),
-        ModerationService::new(db.clone(), identity::testing::test_service(db).0),
+        ModerationService::new(db.clone(), identity.clone()),
         Hub::new(),
+        identity,
+        identity::VerificationService::new(db),
     )
 }
 

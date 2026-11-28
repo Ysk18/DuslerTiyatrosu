@@ -7,7 +7,8 @@ use serde_json::json;
 
 use super::{ChatService, parse_kind, parse_role};
 use crate::domain::{
-    self, INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, Member, Membership, RoomKind, RoomRole,
+    self, ACTIVE_INVITES_PER_ROOM, INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, Member, Membership,
+    REMOVALS_PAGE, RoomKind, RoomRole,
 };
 use crate::store;
 
@@ -74,14 +75,22 @@ impl ChatService {
         Ok(())
     }
 
-    /// The users removed from `room`, for the owner and the room moderators.
+    /// The users removed from `room`, for the owner and the room moderators, newest first in
+    /// pages of 50 (`page` 0 is the first; design D13).
     pub async fn removed_users(
         &self,
         actor: &Actor,
         room: RoomId,
+        page: u32,
     ) -> Result<Vec<UserId>, AppError> {
         self.require_moderator(actor, room).await?;
-        let users = store::removals(&self.db, room.0).await?;
+        let users = store::removals(
+            &self.db,
+            room.0,
+            REMOVALS_PAGE,
+            i64::from(page) * REMOVALS_PAGE,
+        )
+        .await?;
         Ok(users.into_iter().map(UserId).collect())
     }
 
@@ -149,11 +158,20 @@ impl ChatService {
             ));
         }
         // 40 random bits: a collision is rare, a second one practically impossible.
+        // The room lock makes the count and the insert one step (design D13).
+        let mut tx = self.db.begin().await?;
+        store::lock_room(&mut *tx, room.0).await?;
+        if store::active_invite_count(&mut *tx, room.0).await? >= ACTIVE_INVITES_PER_ROOM {
+            return Err(AppError::Conflict(format!(
+                "A room has at most {ACTIVE_INVITES_PER_ROOM} active invite codes. Revoke one first."
+            )));
+        }
         for _ in 0..3 {
             let code = domain::invite_code(random_bytes()?);
             if let Some(expires_at) =
-                store::insert_invite(&self.db, &code, room.0, actor.id.0, INVITE_VALID_DAYS).await?
+                store::insert_invite(&mut *tx, &code, room.0, actor.id.0, INVITE_VALID_DAYS).await?
             {
+                tx.commit().await?;
                 return Ok(Invite {
                     code,
                     room,

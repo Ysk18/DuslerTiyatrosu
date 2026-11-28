@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{ChatService, parse_kind, parse_role};
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
-    RoomDetails, RoomKind, RoomRole,
+    ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole,
 };
 use crate::store;
 
@@ -23,7 +23,12 @@ impl ChatService {
         self.limits.create_room.check(&actor.id.to_string())?;
         match new.kind {
             RoomKind::Private => {}
-            RoomKind::Public => return Err(AppError::Forbidden),
+            RoomKind::Public => {
+                let verified = self.verification.is_verified(&[actor.id]).await?;
+                if !verified.contains(&actor.id) {
+                    return Err(AppError::Forbidden);
+                }
+            }
             RoomKind::Direct => {
                 return Err(AppError::Validation(
                     "A private conversation is opened with a match, not created.".into(),
@@ -37,6 +42,7 @@ impl ChatService {
             .await?;
 
         let mut tx = self.db.begin().await?;
+        ensure_room_slot(&mut tx, actor.id).await?;
         store::insert_room(
             &mut *tx,
             id,
@@ -251,6 +257,7 @@ impl ChatService {
         if store::member_count(&mut **tx, room.0).await? >= ROOM_MEMBER_LIMIT {
             return Err(AppError::Conflict("room is full".into()));
         }
+        ensure_room_slot(tx, user).await?;
         store::insert_member(&mut **tx, room.0, user.0, RoomRole::Member.as_str()).await?;
         Ok(())
     }
@@ -273,4 +280,19 @@ impl ChatService {
         };
         self.moderation.screen(actor.id, target, &text).await
     }
+}
+
+/// Refuses a new room for `user` who is already in `ROOMS_PER_USER` open rooms (design D13).
+/// Holds `user`'s joins until the transaction ends, so two joins at once cannot both pass.
+async fn ensure_room_slot(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user: UserId,
+) -> Result<(), AppError> {
+    store::lock_rooms_of(&mut **tx, user.0).await?;
+    if store::open_room_count(&mut **tx, user.0).await? >= ROOMS_PER_USER {
+        return Err(AppError::Conflict(format!(
+            "You are in {ROOMS_PER_USER} rooms. Leave one first."
+        )));
+    }
+    Ok(())
 }

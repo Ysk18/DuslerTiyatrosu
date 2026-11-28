@@ -70,14 +70,22 @@ async fn a_room_name_with_an_insecure_link_is_refused_and_nothing_is_stored(db: 
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn public_rooms_are_refused_until_identity_can_tell_who_is_verified(db: PgPool) {
+async fn only_verified_users_create_public_rooms(db: PgPool) {
+    // FR-03.6: the blue tick (T-03) is what lets a user open a room to everyone.
     let h = harness(&db);
-    let public = NewRoom {
+    let (club, ada) = (user(&db).await, user(&db).await);
+    verify(&db, &club).await;
+    let public = || NewRoom {
         kind: RoomKind::Public,
         ..new_private_room("Kadraj Screenings")
     };
 
-    assert_forbidden(h.chat.create_room(&user(&db).await, public).await);
+    assert_forbidden(h.chat.create_room(&ada, public()).await);
+    let room = h.chat.create_room(&club, public()).await.unwrap();
+
+    let listed = h.chat.public_rooms(None, 0).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!((listed[0].id, listed[0].owner), (room, club.id));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
