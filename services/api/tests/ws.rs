@@ -1,5 +1,5 @@
 //! `/ws` over a real socket: the ticket handshake, the frames a user receives and the close
-//! codes (identity auth spec §8.4, §11.3; FR-11.5, FR-11.13; SEC-05, SEC-CHAT-06).
+//! codes (identity auth spec §8.4, §11.3; FR-11.5, FR-11.13; SEC-05, SEC-CHAT-06, SEC-RT-01).
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
@@ -266,7 +266,7 @@ async fn after_leaving_a_room_the_socket_no_longer_receives_it(db: PgPool) {
     );
 }
 
-// Closing (SEC-05, SEC-CHAT-06)
+// Closing (SEC-05, SEC-RT-01)
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn logging_out_everywhere_closes_the_socket_with_4001(db: PgPool) {
