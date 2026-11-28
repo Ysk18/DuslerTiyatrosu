@@ -4,9 +4,11 @@
 mod limits;
 mod members;
 mod messages;
+mod people;
 mod rooms;
 mod sources;
 
+pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};
 
 use identity::{IdentityService, VerificationService};
@@ -29,7 +31,6 @@ pub struct ChatService {
     moderation: ModerationService,
     hub: Hub,
     /// Usernames for the answers of the routes (FR-03.4).
-    #[allow(dead_code, reason = "the HTTP routes read it (feat/chat-routes--http)")]
     identity: IdentityService,
     /// The blue tick: public rooms (FR-03.6) and names (FR-03.4).
     verification: VerificationService,
