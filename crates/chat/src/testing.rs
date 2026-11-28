@@ -1,5 +1,5 @@
-//! Rooms and conversations for tests of other crates (feature `test-util`), until the chat
-//! routes exist. They write the rows directly: no moderation, verification, match or block
+//! Rooms and conversations for tests of other crates (feature `test-util`), written straight
+//! to the database. They do no moderation, verification, match or block
 //! check. Never compiled into the API binary. Each helper panics on failure, as a test should.
 //! Every user must be a row in `identity.users` (the chat keys of ADR 0020): create them with
 //! `identity::testing::user(db)`.
