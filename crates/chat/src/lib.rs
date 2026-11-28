@@ -10,10 +10,10 @@ mod store;
 pub mod testing;
 
 pub use domain::{
-    ACTIVE_INVITES_PER_ROOM, HISTORY_PAGE, INVITE_VALID_DAYS, Invite, ItemContent, MESSAGE_MAX,
-    Member, Membership, MyRoom, NewMessage, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, REMOVALS_PAGE,
-    ROOM_MEMBER_LIMIT, ROOMS_PER_USER, RoomCard, RoomDetails, RoomKind, RoomRole, Spoiler,
-    TimelineItem,
+    ACTIVE_INVITES_PER_ROOM, ChatUser, HISTORY_PAGE, INVITE_VALID_DAYS, Invite, ItemContent,
+    MESSAGE_MAX, Member, Membership, MyRoom, NewMessage, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom,
+    REMOVALS_PAGE, ROOM_MEMBER_LIMIT, ROOMS_PER_USER, RoomCard, RoomDetails, RoomKind, RoomRole,
+    Spoiler, TimelineItem,
 };
 pub use http::{ApiDoc, router};
 pub use service::{ChatService, MessageSource, RoomSource};
