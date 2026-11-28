@@ -1686,9 +1686,27 @@ UI-10 Moderator queue (W-MOD-01) - Ali Eren Çiftçi - T-15
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Embed the screen mock-up here: design frame `M-TWINS-02` (T-09, T-10, T-03), saved as `images/requirements-analysis/ui-07-<name>.png`.]
+![Mobile "Film twins" screen with the Twins, Requests and Matches tabs and a list of users, each with an avatar, name, shared favorites, a match percentage badge and a relation button: send request, request sent, message, or accept and decline](images/requirements-analysis/ui-07-film-twins.png)
 
-[Explain who uses the screen, what each visible element does, how users reach and leave the screen, and how its interactions support the linked user stories and components. Describe any important feedback or error states shown.]
+**Who uses it:** a registered user (UT-02) on the mobile app, like Deniz (P-04); the web app has the same screen with the list and the twin detail side by side (`W-TWINS-02`). The user reaches it from the "Film twins" entry of their cinema profile (Profile tab), and on the web from the "Film twins" link in the header. The back arrow returns to the profile; the bottom navigation leaves for Home, Search or Rooms.
+
+**Elements and interactions:**
+
+- **Tabs.** *Twins* lists the film twins; *Requests* lists the requests the user received (with the number waiting on the tab) and the ones they sent; *Matches* lists the user's matches, newest first (FR-09.4).
+- **Twin row** (`C-USER-CHIP`): the avatar, the name with the blue tick for a verified account such as the Kadıköy film club (FR-03.4), and how many favorite films the two users share. Tapping the row opens the twin detail (`M-TWINS-01`): all shared favorites and the films the twin loved that the user has not watched (FR-09.3, UC-09.1 step 4).
+- **Match badge** (`C-MATCH-BADGE`): the similarity score as a whole percentage, best first; at most 20 twins and none under 1 % (FR-09.2).
+- **Relation button** (`C-RELATION-BUTTON`) shows where the user stands with each twin and acts on it: *Send request* (person with a plus); *Request sent* (dashed outline), which offers to withdraw the request; *Accept* and *Decline* when the twin has already asked; *Message* once they are matched, which opens the private conversation (FR-09.4, FR-09.5).
+- The subtitle states that the list holds the closest matches by taste. The design text says "Updated daily"; the list in fact follows a new rating as soon as it is logged (FR-09.1), so the web app's text leaves the timing out and the mobile app will do the same.
+
+**Feedback and error states** (state frames of `M-TWINS-02` in the design):
+- Declining and withdrawing ask for confirmation first and say that the other user will not be told (UC-09.1 A2, A5).
+- Accepting a request, or sending one to a twin who had already asked, shows "You're matched with {name}" (UC-09.1 step 8, A4).
+- With fewer than 10 ratings the list is replaced by "Rate {n} more films to find your film twins" (UC-09.1 A1).
+- Empty tabs say what will appear there.
+- More than 30 requests in a day, or a user who is no longer available, gets a short message instead of a generic error (UC-09.1 E2, E3).
+- Blocked, opted-out and suspended users never appear in any tab (FR-09.6).
+
+**Linked stories and components:** the screen is the mobile part of T-09 (WBS-9.3); the web version is WBS-9.2, both on the matching engine and its routes (WBS-9.1). It serves US-09.2 and US-09.3 (see twins, send and answer requests) and shows the blue tick of US-03.3. Its components are `C-USER-CHIP`, `C-MATCH-BADGE` and `C-RELATION-BUTTON`.
 
 ### 4.8 UI-08 — Chat room
 
