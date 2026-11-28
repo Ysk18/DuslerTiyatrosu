@@ -1274,7 +1274,6 @@ flowchart LR
     Notify(["Send a notification<br/>(T-12 Notifications)"])
     Report(["Report a message or room<br/>(T-02 Authorization & Security)"])
 
-    V -->|is a| U
     U --> UC111
     U --> UC112
     U --> UC113
@@ -1299,7 +1298,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-11 / FR-11.1–FR-11.18 / UC-11.1–UC-11.5
-**Diagram notes:** Every registered user can create a private room, join rooms, chat in them and write to their matches. A verified user is a registered user with a blue tick ("is a"); the extra link to UC-11.2 stands for creating public rooms (FR-03.6). The owner and the room moderators are registered users with a role inside one room; only they manage members, room moderators and invite codes (UC-11.4). Every message passes the content filter of T-15 before it is stored, and is then delivered in real time over the WebSocket connection (FR-11.8, FR-11.13). Joining a room always runs the central access check of T-02 (blocks, suspensions, private-room access); a private room is joined with an invite code («extend»). A private message is possible only after the match check of T-09 and creates a notification (T-12). Tagging and revealing spoilers and reporting a message are optional steps («extend»). Showing Movie Night and Film Event cards in the timeline (FR-11.15) is part of UC-11.1; planning them belongs to T-13 and T-14. Instead of deleting a message, the owner or a room moderator can mark it as a spoiler (FR-11.17); the mark is counted for the author by T-15 (FR-15.12).
+**Diagram notes:** Every registered user can create a private room, join rooms, chat in them and write to their matches. A verified user is a registered user with a blue tick, so they reach every use case of a registered user; their own link to UC-11.2 stands for creating public rooms (FR-03.6). This is stated here instead of being drawn as an arrow between the two actors. The owner and the room moderators are registered users with a role inside one room; only they manage members, room moderators and invite codes (UC-11.4). Every message passes the content filter of T-15 before it is stored, and is then delivered in real time over the WebSocket connection (FR-11.8, FR-11.13). Joining a room always runs the central access check of T-02 (blocks, suspensions, private-room access); a private room is joined with an invite code («extend»). A private message is possible only after the match check of T-09 and creates a notification (T-12). Tagging and revealing spoilers and reporting a message are optional steps («extend»). Showing Movie Night and Film Event cards in the timeline (FR-11.15) is part of UC-11.1; planning them belongs to T-13 and T-14. Instead of deleting a message, the owner or a room moderator can mark it as a spoiler (FR-11.17); the mark is counted for the author by T-15 (FR-15.12).
 
 
 #### 3.3.13 Functionality-Specific Use Case Diagram — T-12 Notifications
@@ -1319,13 +1318,11 @@ flowchart LR
         MarkAll(["Mark all as read"])
     end
 
-    Events(["Event in another feature<br/>(T-06, T-09, T-11, T-13, T-14, T-15)"])
     Access(["Block and suspension check<br/>(T-02 Authorization & Security)"])
 
     U --> UC121
     U --> UC122
 
-    Events -.->|triggers| UC121
     UC121 -.->|«include»| Access
     UC121 -.->|«include»| Live
     Combine -.->|«extend»| UC121
@@ -1334,7 +1331,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-12 / FR-12.1–FR-12.9 / UC-12.1, UC-12.2
-**Diagram notes:** A notification is never started by its recipient. It is triggered by an event in another feature (a match, a private message, a room change, a Movie Night or Film Event change, a release reminder or a content removal; FR-12.1), and these features are outside this boundary. Before a notification is created, the block and suspension check of T-02 runs (FR-12.5); the notification is then stored and delivered in real time to every open connection of the user (FR-12.3, FR-11.13). Message notifications from the same sender are combined while they are unread (FR-12.7, «extend»). In UC-12.2 the user reads the list; opening a notification always opens its target and marks it as read, and marking all notifications as read is optional («extend»). The 90-day clean-up (FR-12.8) is a scheduled job inside the system and is not shown.
+**Diagram notes:** A notification is never started by its recipient. It is triggered by an event in another feature (a match, a private message, a room change, a Movie Night or Film Event change, a release reminder or a content removal; FR-12.1: T-06, T-09, T-11, T-13, T-14 and T-15). These features are outside this boundary, and the diagram draws no arrow from them, because that link is not a UML relationship. Before a notification is created, the block and suspension check of T-02 runs (FR-12.5); the notification is then stored and delivered in real time to every open connection of the user (FR-12.3, FR-11.13). Message notifications from the same sender are combined while they are unread (FR-12.7, «extend»). In UC-12.2 the user reads the list; opening a notification always opens its target and marks it as read, and marking all notifications as read is optional («extend»). The 90-day clean-up (FR-12.8) is a scheduled job inside the system and is not shown.
 
 
 #### 3.3.14 Functionality-Specific Use Case Diagram — T-13 Movie Nights
