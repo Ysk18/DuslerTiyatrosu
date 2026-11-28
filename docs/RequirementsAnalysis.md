@@ -81,11 +81,14 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Start from Section 2.1.3 of the Requirements Specification (`docs/RequirementsSpec.md`) and update it to the current decisions. List every change in your PR description; it goes into the Change Log.]
-
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-03.1 | T-03 | [D-##] | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
+| FR-03.1 | T-03 | D-01, D-02, D-03 | The system shall let a registered user submit a verification application with an account type (film club, independent cinema, festival or critic), a description of 20 to 1000 characters and an `https` supporting link, from the web or mobile app. A user may have only one pending application at a time and may submit at most 3 applications per day. | Must | An application submitted on web and on mobile is stored as pending and listed in the admin panel; API tests: a second application while one is pending is refused; an invalid type, description or link is refused with the field named; a fourth application on the same day is refused with "try again later" |
+| FR-03.2 | T-03 | D-01, D-02, D-03 | The system shall show the applicant the status of their latest application (pending, approved, rejected, or revoked after an approval was revoked), together with the admin's reason when a rejection gives one. | Should | The status shown to the user matches the admin's decision after an approval, a rejection with and without a reason, and a revocation |
+| FR-03.3 | T-03 | D-01, D-03 | The system shall let an admin approve or reject a pending verification application, optionally with a rejection reason of at most 500 characters. An admin cannot decide on their own application, and a decision on an application that is no longer pending changes nothing. | Must | API tests: approval makes the user verified; rejection leaves the user unverified; the same request from a non-admin is refused; an admin's decision on their own application is refused; a second decision on the same application answers with its current status |
+| FR-03.4 | T-03 | D-01, D-02, D-03 | The system shall display a blue tick next to a verified user's name wherever the web and mobile apps show it, for example on their profile, in chat rooms, private conversations and member lists, in film twin lists, match requests and matches, on reviews and in Movie Night and Film Event participant lists. | Must | After approval the blue tick appears on the profile, in a chat room, in a film twin list and on a review on web and mobile; API tests: the responses behind these screens carry each listed user's verified status |
+| FR-03.5 | T-03 | D-01, D-03 | The system shall let an admin revoke a user's blue tick. After a revocation, and after a rejection, the user may apply again. | Must | After revocation the blue tick disappears on web and mobile and the user can no longer create a public room; rooms that are already public stay public; a new application after a revocation or a rejection is accepted |
+| FR-03.6 | T-03 | D-03 | The system shall allow only verified users to create public chat rooms. | Must | API test: a public-room request from an unverified user is refused; the same request from a verified user succeeds |
 
 #### 2.1.4 T-04 — Admin Panel
 
@@ -141,21 +144,25 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Start from Section 2.1.9 of the Requirements Specification (`docs/RequirementsSpec.md`) and update it to the current decisions. List every change in your PR description; it goes into the Change Log.]
-
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-09.1 | T-09 | [D-##] | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
+| FR-09.1 | T-09 | D-03 | The system shall compute a similarity score between users from their film ratings, take a new rating into account for that user as soon as it is logged, and rebuild the taste model at most once an hour after ratings changed. | Must | Unit tests on known rating sets give the expected scores; after a user logs a rating, their scores change without waiting for the next rebuild |
+| FR-09.2 | T-09 | D-01, D-02, D-03 | The system shall show a user with at least 10 ratings a "Find your film twin" list of at most 20 users with the highest similarity scores, best first, each with their score as a whole percentage, their first shared favorite films and the number of shared favorites. Users scoring under 1 % are left out. A user with fewer than 10 ratings is told how many more films to rate. | Must | The list is ordered by score and matches the computed scores; no listed user is under 1 %; a user with 7 ratings sees "Rate 3 more films to find your film twins" |
+| FR-09.3 | T-09 | D-01, D-02, D-03 | The system shall show, for a user on the viewer's current film twin list, their shared favorite films and the films the twin rated highly that the viewer has not watched. These films follow the twin's diary privacy level; for anyone not on the list the detail is not available. | Must | With seeded data, the films shown match the two users' ratings and diaries; asking for a user who is not on the list answers "not found"; a twin with a private diary shows no films |
+| FR-09.4 | T-09 | D-01, D-02, D-03 | The system shall create a match between two users only after one user sends a match request and the other user approves it, or when both users have sent each other a request. The sender may withdraw a pending request. A declined request keeps showing as sent to its sender, who may send a new request only after 30 days. A user may send at most 30 new requests per day, and only to existing users they can see. | Must | A match exists after approval and after two mutual requests; no match exists while the request is pending, after it is withdrawn or after it is declined; the sender of a declined request still sees "Request sent"; a request to an unknown or hidden user is refused as "not found" and nothing is stored; the 31st request of a day is refused |
+| FR-09.5 | T-09 | D-03 | The system shall allow private messages only between matched users. | Must | API test: a private message to a user who is not a match is refused |
+| FR-09.6 | T-09 | D-01, D-02, D-03 | The system shall not show a user, in film twin lists, match requests or matches, anyone they have blocked or have been blocked by, anyone who turned off "Use my ratings for film twins" (FR-02.12) or any suspended user, and shall answer "not found" when such a user is named in a match request or a twin detail. | Must | With a block, an opt-out or a suspension in place, the user appears in none of these lists and a request to them answers "not found" |
 
 #### 2.1.10 T-10 — Recommendations
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Start from Section 2.1.10 of the Requirements Specification (`docs/RequirementsSpec.md`) and update it to the current decisions. List every change in your PR description; it goes into the Change Log.]
-
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-10.1 | T-10 | [D-##] | The system shall [perform an observable action] when [actor/condition]. | [Must/Should/Could] | [How successful behavior will be checked] |
+| FR-10.1 | T-10 | D-01, D-02, D-03 | The system shall show each user a "For you" list of at most 20 films they have not rated or logged in their diary, ranked by their predicted rating, computed from their own ratings and the ratings of users with a similar taste. A film rated by fewer than 3 users is not recommended. | Must | With seeded data, the list contains no rated or logged films, no film with fewer than 3 raters, and follows the predicted ratings |
+| FR-10.2 | T-10 | D-01, D-02, D-03 | The system shall show on each film page a "People who liked this also liked" list of at most 20 films, counted from the users who rated that film 4 or higher: the films they most often also rated 4 or higher, each liked by at least 3 of them. | Must | The list appears on web and mobile film pages; with seeded ratings it matches the counts; a film with too few such users shows no list |
+| FR-10.3 | T-10 | D-03 | The system shall produce, for a Movie Night, a ranked list of candidate films that suit all of its participants: films no participant has watched, ranked by the participants' mean predicted rating, with any film predicted below 2.5 for one of them placed after every film that suits everyone. Participants with fewer than 10 ratings do not count for the score. | Must | With seeded participants, the candidates are ranked by the group's predicted ratings, a film one participant would dislike ranks last, and no candidate has been watched by any participant |
+| FR-10.4 | T-10 | D-01, D-02, D-03 | The system shall show popular films instead of personalized recommendations when a user has fewer than 10 ratings or the recommendation engine is unavailable, and say which of the two applies. | Must | A new user, and a test with the engine turned off, both receive the popular-films list with the matching reason |
 
 #### 2.1.11 T-11 — Chat Rooms & Private Messages
 
