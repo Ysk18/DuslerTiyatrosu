@@ -240,14 +240,23 @@ Describe the **quality attributes** and system-wide constraints relevant to the 
 
 List every relevant **user profile or external actor** of the software.
 
-[Start from Section 3.1 of the Requirements Specification (`docs/RequirementsSpec.md`) and update it to the current decisions. List every change in your PR description; it goes into the Change Log.]
-
 | User type ID | User type / actor | Description and responsibilities | Goals / typical actions | Related requirement ID(s) |
 |---|---|---|---|---|
-| UT-01 | [User type 1] | [Who this user is and their role] | [Actions/goals] | FR-01.1, [FR-##] |
+| UT-01 | Guest | A visitor who is not logged in | Register or log in, browse and search films, see a film's "also liked" list, view upcoming releases and public cinema profiles | FR-01.1–FR-01.8, FR-01.12, FR-02.4, FR-05.x, FR-06.x, FR-07.x, FR-10.2 |
+| UT-02 | Registered user | A film enthusiast, student or member of a friend group with a Solaris account. Can be the owner or a moderator of the chat rooms they create or are appointed to | Log, rate and review films, build their cinema profile, find film twins and send or answer match requests, get film recommendations, chat, plan Movie Nights and Film Events, apply for a blue tick, report content | FR-01.x, FR-02.x, FR-03.1, FR-03.2, FR-05.x–FR-14.x, FR-15.1 |
+| UT-03 | Verified user | A registered user with a blue tick: a film club, independent cinema, festival or critic | Everything a registered user does, plus opening public chat rooms; their name carries the blue tick everywhere it is shown | FR-03.4–FR-03.6, FR-11.x |
+| UT-04 | Moderator | A user with the platform Moderator role | Review reported and flagged content in the moderator queue, remove content, suspend users for up to 30 days, manage the filter lists | FR-02.4, FR-15.x |
+| UT-05 | Admin | A user with the platform Admin role | Manage users and roles, suspend users, review verification applications, revoke blue ticks, view platform statistics, everything a Moderator does | FR-03.3, FR-03.5, FR-04.x, FR-15.x |
+| UT-06 | Google Sign-In | External identity provider | Authenticates users who choose to sign in with Google | FR-01.8, FR-01.15 |
+| UT-07 | E-mail service | External e-mail delivery (SMTP) | Delivers verification, password-reset and notice e-mails | FR-01.1, FR-01.4, FR-01.6, FR-01.12 |
+| UT-08 | TMDB API | External film data service | Supplies films, people, credits, release dates and watch providers | FR-05.x, FR-06.x |
 
 **Access or role distinctions:**
-[Explain differences in permissions, knowledge, frequency of use, or other role-specific needs, if relevant.]
+- User, Moderator and Admin are the platform roles (T-02). A verified user is a registered user with a blue tick, not a separate role; an admin cannot decide on their own verification application (FR-03.3).
+- Room owner and room moderator are roles inside a single chat room, held by registered users.
+- Admin and moderation screens are available on the web app only. Every other feature is available on web and mobile.
+- Profile privacy levels (public, matches only, private) and blocking limit what other users can see. Blocked users, users who turned off "Use my ratings for film twins" and suspended users do not appear in film twin lists, match requests or matches (FR-09.6).
+- Film twins, match requests and personal recommendations need an account; a registered user needs at least 10 ratings before the twin list and the "For you" list are personal (FR-09.2, FR-10.4).
 
 ### 3.2 User Scenarios
 
@@ -257,11 +266,13 @@ List every relevant **user profile or external actor** of the software.
 
 Create personas for the user types in Section 3.1. Describe each persona’s goals, context, and needs that affect how they interact with the system.
 
-[Start from the Personas table of the Requirements Specification (`docs/RequirementsSpec.md`) and update it to the current decisions. List every change in your PR description; it goes into the Change Log.] The columns are new: split the short description into goals and context, and needs or constraints.
-
 | Persona ID | Persona name | User type ID | Goals and context | Relevant needs or constraints |
 |---|---|---|---|---|
-| P-01 | [Persona name] | UT-01 | [What they need to accomplish and in what setting] | [What affects how they use the system] |
+| P-01 | Ada Yılmaz | UT-02 | A film student who logs every film she watches and organizes film nights with her classmates. She wants her diary to be complete and a quick way to agree on a film with a group. | Uses Solaris on her laptop and her phone, so both apps must show the same data. Keeps her diary for her matches only and needs privacy levels and blocking to be respected everywhere. |
+| P-02 | Selin Aksoy | UT-05 | The platform administrator. She manages users and roles, reviews blue tick applications and checks the platform statistics. | Works in the web admin panel only. Needs each application's type, description and link in one place, and a way to give a short reason when she rejects one. |
+| P-03 | Cem Demir | UT-04 | An active and fair member who became a volunteer moderator. He checks the moderator queue a few times a day. | Uses the web app. Needs the reported content with its context, and quick remove and suspend actions that are recorded. |
+| P-04 | Deniz | UT-02 | A university student who watches three or four films a week, logs every film and wants to meet people with a similar taste, then talk to them about films. | Uses the mobile app most of the time and decides in seconds, so the twin list must show the match percentage and shared favorites at a glance. Wants to decline a match request without the sender learning about it. |
+| P-05 | Kadraj Film Club | UT-03 | A student film club that organizes screenings and festival visits. A club officer manages the account and wants a public room for the club's audience. | Needs the blue tick so members recognize the real club and so it may open a public room. |
 
 #### Scenario Narratives
 
