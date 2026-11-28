@@ -81,3 +81,11 @@ export function errorText(error: unknown): string {
   }
   return error.message;
 }
+
+/** The text when joining a room fails with `409` (full room, 100-room limit) or else. */
+export function joinErrorText(error: ApiError): string {
+  if (error.status === 409 && error.message === 'room is full') {
+    return 'This room is full (100 / 100).';
+  }
+  return errorText(error);
+}
