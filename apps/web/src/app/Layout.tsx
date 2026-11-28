@@ -1,0 +1,26 @@
+import { Link, Outlet } from 'react-router';
+
+/** The frame around every page: a skip link, the header with the navigation, and the page. */
+export default function Layout() {
+  return (
+    <div className="flex min-h-screen flex-col bg-neutral-950 text-neutral-100">
+      <a
+        href="#content"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded focus:bg-neutral-100 focus:px-3 focus:py-2 focus:text-neutral-950"
+      >
+        Skip to content
+      </a>
+      <header className="border-b border-neutral-800">
+        <nav aria-label="Main" className="mx-auto flex max-w-6xl items-center gap-6 px-4 py-3">
+          <Link to="/" aria-label="Solaris home" className="text-lg font-bold tracking-tight">
+            Solaris
+          </Link>
+          {/* Feature owners add their top-level links here as their pages land. */}
+        </nav>
+      </header>
+      <main id="content" className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

@@ -17,6 +17,7 @@ mod store;
 #[cfg(feature = "test-util")]
 pub mod testing;
 mod tokens;
+mod verification;
 
 pub use http::{ApiDoc, router};
 pub use operator::{GrantAdmin, Operator};
@@ -26,4 +27,8 @@ pub use relationships::RelationshipLookup;
 pub use service::{
     DeleteAccountInput, IdentityService, IssuedTokens, LoginInput, Me, RegisterInput, UserRole,
     WebHandoff, WsTicket,
+};
+pub use verification::{
+    AccountType, Application, ApplicationForm, ApplicationId, PENDING_PAGE_SIZE,
+    VerificationService, VerificationStatus,
 };

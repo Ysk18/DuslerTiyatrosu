@@ -20,7 +20,7 @@ pub fn service(db: PgPool) -> ChatService {
     ChatService::new(
         db.clone(),
         EventBus::default(),
-        ModerationService::new(db),
+        ModerationService::new(db.clone(), identity::testing::test_service(db).0),
         Hub::new(),
     )
 }

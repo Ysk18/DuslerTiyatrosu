@@ -109,6 +109,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/auth/password/forgot': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set
+     *     its first password). Always `202`, also over the limit (nothing is sent then).
+     */
+    post: operations['forgot_password'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/password/reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sets a new password with the token from the reset link and ends every session; the user then
+     *     logs in.
+     */
+    post: operations['reset_password'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/refresh': {
     parameters: {
       query?: never;
@@ -243,6 +283,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/films': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Films matching a search and filters, one page of 20 (FR-05.5, FR-05.6). */
+    get: operations['search_films'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/films/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The film page with "Where to watch" for one country (FR-05.3, FR-05.7, FR-05.11). */
+    get: operations['film'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/genres': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every genre, by name (FR-05.6). */
+    get: operations['genres'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/health': {
     parameters: {
       query?: never;
@@ -254,6 +345,136 @@ export interface paths {
     get: operations['health'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/queue': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Open queue items, oldest first, 50 per page (FR-15.5). Moderators and Admins only; web only
+     *     (FR-15.10).
+     */
+    get: operations['queue'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/queue/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One queue item with its reports, reporters and flags. Moderators and Admins only. */
+    get: operations['queue_item'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/people': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** People whose name matches, at most 20 (FR-05.5). */
+    get: operations['search_people'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/people/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The person page with the filmography (FR-05.4). */
+    get: operations['person'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/recommendations/films/{film_id}/also-liked': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same
+     *     list for every viewer; login is optional. Empty before the first model and for a film
+     *     without enough raters.
+     */
+    get: operations['also_liked'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/recommendations/for-you': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The caller's "For you" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too
+     *     few ratings, or while the engine cannot answer, popular films the caller has not watched
+     *     (FR-10.4); `reason` says why.
+     */
+    get: operations['for_you'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/reports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reports a user or a content item (FR-02.8). Reporting the same target twice counts once. */
+    post: operations['report'];
     delete?: never;
     options?: never;
     head?: never;
@@ -281,6 +502,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    ActedFilmDto: {
+      character?: string | null;
+      film: components['schemas']['FilmCardDto'];
+    };
+    /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
+    AlsoLikedFilms: {
+      films: number[];
+    };
+    CastMemberDto: {
+      character?: string | null;
+      /** Format: int64 */
+      id: number;
+      name: string;
+      profile_path?: string | null;
+    };
     ChangePasswordRequest: {
       current_password: string;
       new_password: string;
@@ -304,6 +540,74 @@ export interface components {
       password?: string | null;
       /** @description The username, for accounts without a password (Google-only). */
       username?: string | null;
+    };
+    DirectorDto: {
+      /** Format: int64 */
+      id: number;
+      name: string;
+    };
+    /**
+     * @description Why popular films were returned instead of a personal list (D8).
+     * @enum {string}
+     */
+    FallbackReason: 'too_few_ratings' | 'unavailable';
+    /** @description A film in a list. Image paths are TMDB paths (`/abc.jpg`); clients build the CDN URL. */
+    FilmCardDto: {
+      genres: string[];
+      /** Format: int64 */
+      id: number;
+      original_title: string;
+      poster_path?: string | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      title: string;
+    };
+    FilmCardsDto: {
+      films: components['schemas']['FilmCardDto'][];
+      /** @description Another page follows. */
+      has_more: boolean;
+      /** Format: int32 */
+      page: number;
+    };
+    FilmDetailsDto: {
+      backdrop_path?: string | null;
+      /** @description Main cast in billing order, at most 15. */
+      cast: components['schemas']['CastMemberDto'][];
+      overview: string;
+      /**
+       * @description Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide
+       *     "Where to watch" (FR-05.11).
+       */
+      platforms: components['schemas']['PlatformDto'][];
+    };
+    FilmInfoDto: {
+      directors: components['schemas']['DirectorDto'][];
+      genres: string[];
+      /** Format: int64 */
+      id: number;
+      original_title: string;
+      poster_path?: string | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      /** Format: int32 */
+      runtime_minutes?: number | null;
+      title: string;
+    };
+    /**
+     * @description The film page. Show the TMDB attribution with it, and the JustWatch attribution under
+     *     "Where to watch" (NFR-28).
+     */
+    FilmPageDto: {
+      details?: components['schemas']['FilmDetailsDto'] | null;
+      film: components['schemas']['FilmInfoDto'];
+    };
+    ForgotPasswordRequest: {
+      email: string;
+    };
+    GenreDto: {
+      /** Format: int32 */
+      id: number;
+      name: string;
     };
     HealthResponse: {
       database: components['schemas']['HealthStatus'];
@@ -341,6 +645,126 @@ export interface components {
       reason: components['schemas']['ReportReason'];
       target: components['schemas']['ContentRef'];
     };
+    PersonCardDto: {
+      /** Format: int64 */
+      id: number;
+      /** @description TMDB's department, for example `Directing` or `Acting`. */
+      known_for_department?: string | null;
+      name: string;
+      profile_path?: string | null;
+    };
+    /** @description The person page. The filmography lists only films whose details are stored. */
+    PersonPageDto: {
+      /** @description Newest release first. */
+      acted: components['schemas']['ActedFilmDto'][];
+      /** @description Empty until fetched from TMDB, or when TMDB has none in Turkish. */
+      biography: string;
+      /** @description `YYYY-MM-DD` */
+      birthday?: string | null;
+      deathday?: string | null;
+      /** @description Newest release first. */
+      directed: components['schemas']['FilmCardDto'][];
+      /** Format: int64 */
+      id: number;
+      name: string;
+      profile_path?: string | null;
+    };
+    PlatformDto: {
+      /** @description `netflix`, `prime_video`, `disney_plus`, `apple_tv` or `hbo_max`: picks the icon. */
+      key: string;
+      name: string;
+      /**
+       * @description The platform's website on a search for the film (FR-05.8); the mobile app opens the
+       *     platform's app on it where it can (FR-05.9).
+       */
+      search_url: string;
+    };
+    QueueFlag: {
+      /** Format: date-time */
+      created_at: string;
+      reasons: components['schemas']['Reason'][];
+      /** @description The text that was flagged. */
+      text: string;
+    };
+    /** @description An open queue item: every report and flag on one target (FR-15.5). */
+    QueueItem: {
+      /**
+       * Format: uuid
+       * @description `null` after the author deleted the account; `author_name` stays.
+       */
+      author_id?: string | null;
+      author_name: string;
+      /** @description Distinct, in the order they first arrived. */
+      filter_reasons: components['schemas']['Reason'][];
+      /** Format: int64 */
+      flag_count: number;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      opened_at: string;
+      /** Format: int64 */
+      report_count: number;
+      /** @description Distinct, in the order they first arrived. */
+      report_reasons: components['schemas']['ReportReason'][];
+      target: components['schemas']['ContentRef'];
+      /** @description The newest copy of the content. */
+      text: string;
+      /**
+       * Format: date-time
+       * @description The newest report or flag.
+       */
+      updated_at: string;
+    };
+    /**
+     * @description A queue item with its reports and flags, oldest first. Reporters are shown only here, on a
+     *     staff route (FR-02.8).
+     */
+    QueueItemDetail: {
+      flags: components['schemas']['QueueFlag'][];
+      item: components['schemas']['QueueItem'];
+      reports: components['schemas']['QueueReport'][];
+    };
+    /** @description One page of open items, oldest first. */
+    QueuePage: {
+      items: components['schemas']['QueueItem'][];
+      /**
+       * Format: uuid
+       * @description Pass as `after` for the next page; `null` on the last page.
+       */
+      next?: string | null;
+    };
+    QueueReport: {
+      /** @description Plain text: show it without making links clickable. */
+      comment?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      reason: components['schemas']['ReportReason'];
+      /**
+       * Format: uuid
+       * @description `null` after the reporter deleted the account; `reporter_name` stays.
+       */
+      reporter_id?: string | null;
+      reporter_name: string;
+      /** @description The content as the reporter saw it. */
+      text: string;
+    };
+    /**
+     * @description Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,
+     *     `flagged_word`, `insecure_link`, `blocked_domain`.
+     * @enum {string}
+     */
+    Reason: 'blocked_word' | 'flagged_word' | 'insecure_link' | 'blocked_domain';
+    /**
+     * @description Which list a [`Recommendations`] answer is.
+     * @enum {string}
+     */
+    RecommendationSource: 'personal' | 'popular';
+    /** @description A list of recommended films, best first. Film details come from `catalog`. */
+    Recommendations: {
+      films: number[];
+      reason?: components['schemas']['FallbackReason'] | null;
+      source: components['schemas']['RecommendationSource'];
+    };
     RedeemHandoffRequest: {
       /** @description The code from the page's fragment (`#code=…`). */
       code: string;
@@ -361,6 +785,11 @@ export interface components {
     ReportReason: 'spam' | 'harassment' | 'hate_speech' | 'sexual_content' | 'spoiler' | 'other';
     ResendRequest: {
       email: string;
+    };
+    ResetPasswordRequest: {
+      new_password: string;
+      /** @description The token from the link's fragment (`#token=…`). */
+      token: string;
     };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
@@ -628,6 +1057,71 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: weak new password */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  forgot_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ForgotPasswordRequest'];
+      };
+    };
+    responses: {
+      /** @description Accepted; check the inbox */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: malformed e-mail */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  reset_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResetPasswordRequest'];
+      };
+    };
+    responses: {
+      /** @description Password set; every session ended */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: invalid, used or expired link, or weak password */
       422: {
         headers: {
           [name: string]: unknown;
@@ -917,6 +1411,108 @@ export interface operations {
       };
     };
   };
+  search_films: {
+    parameters: {
+      query?: {
+        /** @description Title search, at most 100 characters */
+        q?: string;
+        /** @description Genre id; repeat or comma-separate to require several */
+        genre?: string;
+        /** @description First release year */
+        year_from?: number;
+        /** @description Last release year */
+        year_to?: number;
+        /** @description Person id of a director */
+        director?: number;
+        /** @description Person id of an actor */
+        actor?: number;
+        /** @description 1 to 50, default 1 */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of films */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmCardsDto'];
+        };
+      };
+      /** @description `validation` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  film: {
+    parameters: {
+      query?: {
+        /** @description ISO 3166-1 code, default TR */
+        country?: string;
+      };
+      header?: never;
+      path: {
+        /** @description TMDB film id */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The film page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmPageDto'];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: invalid country */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  genres: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Genres */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GenreDto'][];
+        };
+      };
+    };
+  };
   health: {
     parameters: {
       query?: never;
@@ -943,6 +1539,277 @@ export interface operations {
         content: {
           'application/json': components['schemas']['HealthResponse'];
         };
+      };
+    };
+  };
+  queue: {
+    parameters: {
+      query?: {
+        /** @description Only items of this kind. */
+        kind?: components['schemas']['ContentKind'];
+        /** @description The id of the last item of the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of open items */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QueuePage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: unknown `kind` or an `after` that is not an id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  queue_item: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Queue item id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The item */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QueueItemDetail'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  search_people: {
+    parameters: {
+      query: {
+        /** @description Name search, 1 to 100 characters */
+        q: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Matching people */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PersonCardDto'][];
+        };
+      };
+      /** @description `validation` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  person: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description TMDB person id */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The person page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PersonPageDto'];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  also_liked: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description TMDB movie id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list; film details come from the catalog routes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AlsoLikedFilms'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not a film id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  for_you: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list; film details come from the catalog routes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Recommendations'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  report: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewReport'];
+      };
+    };
+    responses: {
+      /** @description Reported */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: the target does not exist or is hidden from the reporter */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: own content, comment over 500 characters or with an unsafe link */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`: more than 20 reports in an hour, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
