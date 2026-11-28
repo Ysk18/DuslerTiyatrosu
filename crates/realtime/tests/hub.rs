@@ -2,7 +2,7 @@
 //! are closed by suspension, ended sessions and slow clients (FR-11.5, FR-11.13).
 
 use kernel::{DomainEvent, RoomId, SessionId, UserId};
-use realtime::{CloseReason, Connection, Envelope, Hub, Outgoing, Topic};
+use realtime::{CloseReason, Connection, Envelope, Hub, MAX_CONNECTIONS_PER_USER, Outgoing, Topic};
 use uuid::Uuid;
 
 fn user() -> UserId {
@@ -255,6 +255,84 @@ fn a_dropped_connection_is_unregistered() {
     assert_eq!(hub.connections(), 0);
     assert_eq!(hub.publish(Topic::User(ada), frame(1)), 0);
     assert_eq!(hub.publish(Topic::Room(film_club), frame(2)), 0);
+}
+
+// At most five connections per user: the oldest one makes room (SEC-CHAT-06)
+
+#[test]
+fn a_sixth_connection_closes_the_oldest_one_of_that_user() {
+    let hub = Hub::new();
+    let (ada, bob) = (user(), user());
+    let film_club = room();
+    let mut ada_tabs: Vec<Connection> = (0..MAX_CONNECTIONS_PER_USER)
+        .map(|_| hub.connect(ada, session()))
+        .collect();
+    let mut bob_tabs: Vec<Connection> = (0..MAX_CONNECTIONS_PER_USER)
+        .map(|_| hub.connect(bob, session()))
+        .collect();
+    hub.join_room(ada, film_club);
+
+    let mut newest = hub.connect(ada, session());
+
+    assert_eq!(
+        drain(&mut ada_tabs[0]),
+        vec![Outgoing::Close(CloseReason::Replaced)]
+    );
+    assert!(ada_tabs[0].is_closed());
+    assert_eq!(hub.connections(), 2 * MAX_CONNECTIONS_PER_USER);
+    // The four kept tabs still get the room; the new one gets it once chat subscribes it.
+    assert_eq!(
+        hub.publish(Topic::Room(film_club), frame(1)),
+        MAX_CONNECTIONS_PER_USER - 1
+    );
+    assert_eq!(
+        hub.publish(Topic::User(ada), frame(2)),
+        MAX_CONNECTIONS_PER_USER
+    );
+    assert_eq!(frames(&mut newest), vec![frame(2)]);
+    for tab in &mut ada_tabs[1..] {
+        assert_eq!(frames(tab), vec![frame(1), frame(2)]);
+    }
+    for tab in &mut bob_tabs {
+        assert_eq!(drain(tab), vec![]);
+    }
+}
+
+#[test]
+fn a_closed_connection_frees_its_place() {
+    let hub = Hub::new();
+    let ada = user();
+    let mut tabs: Vec<Connection> = (0..MAX_CONNECTIONS_PER_USER)
+        .map(|_| hub.connect(ada, session()))
+        .collect();
+
+    drop(tabs.remove(2));
+    let _newest = hub.connect(ada, session());
+
+    for tab in &mut tabs {
+        assert_eq!(drain(tab), vec![]);
+    }
+    assert_eq!(hub.connections(), MAX_CONNECTIONS_PER_USER);
+}
+
+// Missed events: the hub cannot tell whom they closed, so every client reconnects
+
+#[test]
+fn dropping_every_connection_ends_each_stream_without_a_close_reason() {
+    let hub = Hub::new();
+    let film_club = room();
+    let mut phone = hub.connect(user(), session());
+    let mut laptop = hub.connect(user(), session());
+    hub.subscribe(laptop.id(), film_club);
+
+    assert_eq!(hub.drop_all(), 2);
+
+    for connection in [&mut phone, &mut laptop] {
+        assert_eq!(drain(connection), vec![]);
+        assert!(connection.is_closed());
+    }
+    assert_eq!(hub.connections(), 0);
+    assert_eq!(hub.publish(Topic::Room(film_club), frame(1)), 0);
 }
 
 // Slow clients: delivery is best effort and never blocks the publisher
