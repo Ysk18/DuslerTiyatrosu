@@ -1831,9 +1831,29 @@ UI-10 Moderator queue (W-MOD-01) - Ali Eren Çiftçi - T-15
 
 <!-- Owner: Taha Çali -->
 
-[Embed the screen mock-up here: design frame `M-CHAT-10` (T-11, T-12), saved as `images/requirements-analysis/ui-08-<name>.png`.]
+![Mobile room screen of the private room "Slow Cinema Club" with 48 of 100 members: messages with names, times and the Owner and Room mod badges, a hidden spoiler about Aftersun, the user's own message on the right, and a message being written with a spoiler tag for Anatomy of a Fall](images/requirements-analysis/ui-08-chat-room.png)
 
-[Explain who uses the screen, what each visible element does, how users reach and leave the screen, and how its interactions support the linked user stories and components. Describe any important feedback or error states shown.]
+**Who uses it:** a registered user (UT-02) who is a member of the room, like Deniz (P-04), on the mobile app (`M-CHAT-10`, state `.tagged-ready-to-send`). The web app has the same room in three columns, with the room list on the left and the room information on the right (`W-CHAT-07`, built in #106 and #108). The user reaches the room from the Rooms tab, from a room's preview after joining, or from a notification; the back arrow returns to the room list.
+
+**Elements and interactions:**
+
+- **Header:** the room's name, whether it is private or public, and its members out of 100 (FR-11.4). The (i) button opens the room information (`M-CHAT-07`): the member list with roles, and for the owner and room moderators the member actions, removed users and invite codes, and "Leave room" (UC-11.4, UC-11.3 A2).
+- **Timeline:** the newest 50 messages, oldest at the top; older pages load while scrolling up (FR-11.9). Each message shows the author's name with the blue tick of a verified account (FR-03.4), an "Owner" or "Room mod" badge, and the time. The user's own messages are on the right. Movie Night and Film Event cards sit in the timeline in time order (FR-11.15). Long-pressing a message offers "Copy text", "Delete" for one's own message or for the owner and room moderators, "Report message" and "Block" (FR-11.10, FR-02.8).
+- **Hidden spoiler:** the bubble shows only "Spoiler" and the film's title (here *Aftersun*); tapping it reveals the text for this reader only, and screen readers never read the hidden text (FR-11.11).
+- **Composer:** the input field with a spoiler switch (eye icon), the chip of the tagged film (*Anatomy of a Fall*) with a cross to remove the tag, and the send button. The + button opens "New Movie Night" and "New Film Event" (T-13, T-14).
+
+**Feedback and error states** (state frames of `M-CHAT-10` in the design):
+- A refused message keeps its text in the field with the reason (content filter, link, too long), and a message that could not be sent shows "Not sent" with "Retry" (UC-11.1 E1, E2, E5).
+- Offline, reconnecting and "back online · 12 new" banners show the state of the connection; missed messages load after the reconnection (UC-11.1 A5).
+- A deleted message keeps its place as "Message deleted" (FR-11.10). An empty room invites the first message.
+- A user removed while inside is told so, the composer is replaced, and the room leaves the list (UC-11.1 E3).
+- The design requires a film for every spoiler tag; FR-11.11 keeps the film optional, and the web app's film search says "(optional)".
+
+![Mobile notification center with "Mark all as read" and notifications grouped into Today, This week and Earlier: a match request, a new Movie Night, three combined messages from Selin Er, a release, an approved match, a room moderator appointment, a Movie Night reminder and a removed review](images/requirements-analysis/ui-08-notifications.png)
+
+**Notifications (T-12):** the notification center (`M-NOTIF-01`) is opened from the bell in the app bar of the main tabs, which reads "Notifications, 4 unread" for screen readers; on the web the bell is in the page header. The list is grouped into "Today", "This week" and "Earlier", newest first, 20 at a time (FR-12.4). Each row shows an avatar for a person, a poster for a film-related notification or an icon otherwise, the text with its key part in bold, the time, and a dot while it is unread. Private messages from one conversation are combined ("3 new messages from Selin Er", FR-12.7). Opening a row marks it as read and opens its target; "Mark all as read" clears the counter on every device (UC-12.2). A new notification arrives live as a banner (`M-NOTIF-02`) and raises the counter (FR-12.3). The design notes that nothing from blocked or suspended users is shown (FR-12.5) and that a removed review links to the community rules.
+
+**Linked stories and components:** the room is the mobile part of T-11 (WBS-11.3); the web screens are WBS-11.2 (#106, #108), both on the chat backend and its routes (WBS-11.1) and the real-time connection (WBS-16.6). It serves US-11.4, US-11.5, US-11.8 and US-11.9, and the room information serves US-11.3. The notification center serves US-12.3 and US-12.4 (WBS-12.2, WBS-12.3) on the notification backend (WBS-12.1).
 
 ### 4.9 UI-09 — Swipe voting
 
