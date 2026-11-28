@@ -37,8 +37,10 @@ impl RecommenderService {
         self.ensure_engine().await?;
         let hidden = self.hidden_from(actor.id).await?;
         let twins = self.twins_from_index(actor.id, |user| hidden.contains(&user));
+        // `hidden` already left out blocked and opted-out users: only suspension is left to
+        // check, so the policy's block and opt-out lists are read once per list.
         let shown = self
-            .visible_users(actor, &twins.iter().map(|t| t.user).collect::<Vec<_>>())
+            .not_suspended(actor, &twins.iter().map(|t| t.user).collect::<Vec<_>>())
             .await?;
         Ok(twins
             .into_iter()
@@ -68,9 +70,9 @@ impl RecommenderService {
         actor: &Actor,
         users: &[UserId],
     ) -> Result<HashSet<UserId>, AppError> {
-        let Some(people) = &self.people else {
+        if self.people.is_none() {
             return Ok(users.iter().copied().collect());
-        };
+        }
         if users.is_empty() {
             return Ok(HashSet::new());
         }
@@ -80,11 +82,26 @@ impl RecommenderService {
             .copied()
             .filter(|user| !hidden.contains(user))
             .collect();
-        // Suspended users are hidden (policy rule 4); an id without an account is missing.
+        self.not_suspended(actor, &candidates).await
+    }
+
+    /// The subset of `users` that have an account and are not suspended (policy rule 4), for
+    /// lists already filtered by [`Self::hidden_from`]. Every user without identity.
+    async fn not_suspended(
+        &self,
+        actor: &Actor,
+        users: &[UserId],
+    ) -> Result<HashSet<UserId>, AppError> {
+        let Some(people) = &self.people else {
+            return Ok(users.iter().copied().collect());
+        };
+        if users.is_empty() {
+            return Ok(HashSet::new());
+        }
         people
             .identity
             .policy()
-            .visible_owners(Some(actor), &candidates, Scope::Profile)
+            .visible_owners(Some(actor), users, Scope::Profile)
             .await
     }
 
