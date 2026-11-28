@@ -44,6 +44,7 @@ impl AppState {
         let catalog = CatalogService::new(db.clone());
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
+        let verification = VerificationService::new(db.clone());
         let moderation = ModerationService::new(db.clone(), identity.clone());
         let chat = ChatService::new(
             db.clone(),
@@ -63,8 +64,14 @@ impl AppState {
                 // Until recommender has group suggestions (NFR-22 fallback, screenings C3).
                 Arc::new(screenings::PopularFilms::new(catalog.clone())),
             ),
+            notification: NotificationService::new(
+                db.clone(),
+                identity.clone(),
+                verification.clone(),
+                realtime.clone(),
+            ),
             identity,
-            verification: VerificationService::new(db.clone()),
+            verification,
             profile: ProfileService::new(db.clone()),
             moderation,
             // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
@@ -76,7 +83,6 @@ impl AppState {
             )
             // Popular films for the fallback of every recommendation list (FR-10.4).
             .with_popular(Arc::new(catalog.clone())),
-            notification: NotificationService::new(db.clone()),
             catalog,
             chat,
             realtime,
