@@ -257,7 +257,7 @@ fn a_dropped_connection_is_unregistered() {
     assert_eq!(hub.publish(Topic::Room(film_club), frame(2)), 0);
 }
 
-// At most five connections per user: the oldest one makes room (SEC-CHAT-06)
+// At most five connections per user: the oldest one makes room (SEC-RT-01)
 
 #[test]
 fn a_sixth_connection_closes_the_oldest_one_of_that_user() {

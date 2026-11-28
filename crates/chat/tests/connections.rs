@@ -1,4 +1,4 @@
-//! A new `/ws` connection gets the open rooms of its user (FR-11.5, FR-11.13; realtime guide).
+//! A new `/ws` connection gets the open rooms of its user (FR-11.5, FR-11.13; SEC-CHAT-06).
 
 mod common;
 
