@@ -296,14 +296,14 @@ Write a **short narrative for each scenario**. Describe the persona's situation,
 
 [At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
 
-#### SC-03.1 — [Scenario title] (T-03 Verified Accounts)
+#### SC-03.1 — A film club gets the blue tick (T-03 Verified Accounts)
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-03.1, [FR-##]
+**Persona:** P-05 — Kadraj Film Club
+**Related requirements:** FR-03.1, FR-03.2, FR-03.3, FR-03.4, FR-03.6
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+The Kadraj Film Club wants to open a public room where anyone can join its screening discussions, but only verified users can open public rooms. The club officer opens the verification form in the web app, chooses "film club" as the account type, describes the club in a few sentences and adds the `https` link of the club's website. The system checks the fields, saves the application as pending and shows its status in the account settings; while it is pending, the form cannot be sent again. Selin (P-02) reviews the application in the admin panel and approves it. The next time the club officer opens the app, the application shows "approved", and a blue tick appears next to the club's name wherever it is shown: on its profile, in chat rooms and in other users' film twin lists. The scenario ends when the club creates its first public room.
 
 #### SC-04.1 — [Scenario title] (T-04 Admin Panel)
 
@@ -350,23 +350,23 @@ Write a **short narrative for each scenario**. Describe the persona's situation,
 
 [At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
 
-#### SC-09.1 — [Scenario title] (T-09 Taste Matching)
+#### SC-09.1 — Finding a film twin (T-09 Taste Matching)
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-09.1, [FR-##]
+**Persona:** P-04 — Deniz
+**Related requirements:** FR-09.1, FR-09.2, FR-09.3, FR-09.4, FR-09.5, FR-09.6
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+Deniz has rated about forty films and wants to find someone with a similar taste to talk about films with. Deniz opens the "Find your film twin" screen in the mobile app. The system lists the users with the highest similarity scores, best first; each card shows the user's name with a blue tick if they are verified, the match percentage, the posters of a few shared favorites and how many favorites they share. Users Deniz has blocked, and users who keep their ratings out of film twins, are not on the list. Deniz opens the first suggestion and sees the films they both put among their favorites, and a list of films the other user loved that Deniz has not seen yet. Deniz sends a match request, and the card now shows "Request sent". The other user finds the request under "Requests" and accepts it; both users see "You're matched" and find each other under "Matches". The scenario ends when Deniz sends the first private message to the new match.
 
-#### SC-10.1 — [Scenario title] (T-10 Recommendations)
+#### SC-10.1 — Picking a film for the evening (T-10 Recommendations)
 
 <!-- Owner: Yavuz Selim Kara -->
 
-**Persona:** [P-##] — [Persona name]
-**Related requirements:** FR-10.1, [FR-##]
+**Persona:** P-04 — Deniz
+**Related requirements:** FR-10.1, FR-10.2, FR-10.4
 
-[At the start of the situation, the persona is ... They want to ... They interact with the system by ... The system responds by ... The scenario ends when ...]
+On a Friday evening, Deniz wants to pick a film to watch. Deniz opens the "For you" shelf in the web app. The system lists films Deniz has neither rated nor logged in the diary, ranked by how much Deniz is predicted to like them, based on Deniz's ratings and the ratings of users with a similar taste. Deniz opens one of the films and scrolls to "People who liked this also liked", which shows the films most often liked by the users who liked this one. Deniz adds one of them to the watchlist. The scenario ends when Deniz chooses a film from the shelf for the evening. (A friend who has just joined and rated only a few films sees the popular films on the same shelf, with a note to rate more films.)
 
 #### SC-11.1 — [Scenario title] (T-11 Chat Rooms & Private Messages)
 
@@ -439,7 +439,9 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-03.1 | SC-03.1 | WBS-3.1 | As a [user type], [I want to ... so that ...]. | [FR-03.#] |
+| US-03.1 | SC-03.1 | WBS-3.1 | As an admin, I want to approve, reject (with an optional reason) and revoke verification applications so that only real film organizations and critics carry the blue tick. | FR-03.3, FR-03.5, FR-03.6 |
+| US-03.2 | SC-03.1 | WBS-3.2 | As a film club, I want to apply for a blue tick and follow my application in the web app so that I can open a public room for my audience. | FR-03.1, FR-03.2, FR-03.4 |
+| US-03.3 | SC-03.1 | WBS-3.3 | As a critic using the mobile app, I want to apply for a blue tick and see the blue tick on verified accounts so that users can recognize official accounts. | FR-03.1, FR-03.2, FR-03.4 |
 
 ##### T-04 — Admin Panel
 
@@ -487,7 +489,9 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-09.1 | SC-09.1 | WBS-9.1 | As a [user type], [I want to ... so that ...]. | [FR-09.#] |
+| US-09.1 | SC-09.1 | WBS-9.1 | As a registered user, I want the system to calculate how similar my film taste is to other users' taste, and to keep people I blocked or who opted out off my list, so that my match suggestions are meaningful and safe. | FR-09.1, FR-09.4, FR-09.5, FR-09.6 |
+| US-09.2 | SC-09.1 | WBS-9.2 | As a registered user, I want to see my film twins with our match percentage and shared favorites, and send, withdraw and answer match requests in the web app, so that I can meet people with a similar taste. | FR-09.2, FR-09.3, FR-09.4 |
+| US-09.3 | SC-09.1 | WBS-9.3 | As a registered user, I want to see my film twins and send and approve match requests in the mobile app so that I can match with people wherever I am. | FR-09.2, FR-09.3, FR-09.4 |
 
 ##### T-10 — Recommendations
 
@@ -495,7 +499,10 @@ The **Project Plan Section 2** notes that user stories for WBS subtasks belong i
 
 | User story ID | Scenario ID | Project Plan WBS activity ID | User story | Related requirement ID(s) |
 |---|---|---|---|---|
-| US-10.1 | SC-10.1 | WBS-10.1 | As a [user type], [I want to ... so that ...]. | [FR-10.#] |
+| US-10.1 | SC-10.1 | WBS-10.1 | As a registered user, I want recommendations based on my ratings and on users with a similar taste, and popular films until I have rated enough, so that I find films I am likely to enjoy. | FR-10.1, FR-10.2, FR-10.4 |
+| US-10.2 | SC-10.1 | WBS-10.2 | As a registered user, I want a "For you" shelf and an "also liked" list on film pages in the web app so that I can choose my next film quickly. | FR-10.1, FR-10.2, FR-10.4 |
+| US-10.3 | SC-10.1 | WBS-10.3 | As a registered user, I want the same recommendations in the mobile app so that I can choose a film on my phone. | FR-10.1, FR-10.2, FR-10.4 |
+| US-10.4 | SC-13.1 | WBS-10.1 | As a Movie Night participant, I want candidate films that suit the whole group so that we can agree on a film quickly. | FR-10.3 |
 
 ##### T-11 — Chat Rooms & Private Messages
 
