@@ -162,7 +162,7 @@ Link each requirement to the matching task(s); use multiple requirements for one
 | FR-10.1 | T-10 | D-01, D-02, D-03 | The system shall show each user a "For you" list of at most 20 films they have not rated or logged in their diary, ranked by their predicted rating, computed from their own ratings and the ratings of users with a similar taste. A film rated by fewer than 3 users is not recommended. | Must | With seeded data, the list contains no rated or logged films, no film with fewer than 3 raters, and follows the predicted ratings |
 | FR-10.2 | T-10 | D-01, D-02, D-03 | The system shall show on each film page a "People who liked this also liked" list of at most 20 films, counted from the users who rated that film 4 or higher: the films they most often also rated 4 or higher, each liked by at least 3 of them. | Must | The list appears on web and mobile film pages; with seeded ratings it matches the counts; a film with too few such users shows no list |
 | FR-10.3 | T-10 | D-03 | The system shall produce, for a Movie Night, a ranked list of candidate films that suit all of its participants: films no participant has watched, ranked by the participants' mean predicted rating, with any film predicted below 2.5 for one of them placed after every film that suits everyone. Participants with fewer than 10 ratings do not count for the score. | Must | With seeded participants, the candidates are ranked by the group's predicted ratings, a film one participant would dislike ranks last, and no candidate has been watched by any participant |
-| FR-10.4 | T-10 | D-01, D-02, D-03 | The system shall show popular films instead of personalized recommendations when a user has fewer than 10 ratings or the recommendation engine is unavailable, and say which of the two applies. | Must | A new user, and a test with the engine turned off, both receive the popular-films list with the matching reason |
+| FR-10.4 | T-10 | D-01, D-02, D-03 | The system shall show popular films instead of personalized recommendations when a user has fewer than 10 ratings or the recommendation engine is unavailable; a user with too few ratings is also asked to rate more films. | Must | A new user, and a test with the engine turned off, both receive the popular-films list; API test: the response names which of the two reasons applies |
 
 #### 2.1.11 T-11 — Chat Rooms & Private Messages
 
@@ -1048,39 +1048,88 @@ Write **at least one detailed use case for each feature/functional requirement f
 **Post-condition(s):**
 [Describe the observable conditions under which this use case is considered successfully implemented.]
 
-#### 3.4.4 UC-03.1 — [Use Case Name] (T-03 Verified Accounts)
+#### 3.4.4 UC-03.1 — Apply for a verified account (T-03 Verified Accounts)
 
 <!-- Owner: Yavuz Selim Kara -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-03.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Apply for a verified account |
+| **Goal / Purpose** | A film club, independent cinema, festival or critic gets the blue tick, so that users can recognize the account and it can open public chat rooms |
+| **Actor(s)** | UT-02 — Registered user |
 | **Related Project Plan task(s)** | T-03 |
-| **Related functional requirement(s)** | FR-03.1, [FR-##] |
+| **Related functional requirement(s)** | FR-03.1, FR-03.2 |
 
 **Pre-condition(s):**
-[Describe the conditions that must hold before the use case starts.]
+The user is logged in and is not verified.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
+1. **Actor:** Opens the verification form from the account settings on web or mobile.
+2. **System:** Shows the form with the account types (film club, independent cinema, festival, critic), a description field (20 to 1000 characters) and a supporting link field (`https` only).
+3. **Actor:** Fills in the form and submits it.
+4. **System:** Validates the fields, saves the application as pending and shows the status "pending" in the account settings.
+
+An admin decides on the application later, in the admin panel (UC-04.3). The user sees the decision ("approved", or "rejected" with the admin's reason when one is given) in the account settings (FR-03.2). After an approval the user gets the blue tick (FR-03.4) and can create public chat rooms (FR-03.6); after a rejection the user can apply again at once.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [State whether the flow returns to main step [N] or ends with a different outcome.]
+- **A1 — The user's last application was rejected (branches from step 1):**
+  1. The system shows the status "rejected" above the form, with the admin's reason if there is one.
+  2. The flow continues from step 2.
+- **A2 — The user already has a pending application (branches from step 1):**
+  1. The system shows the status of the pending application instead of the form.
+  2. The flow ends.
+- **A3 — The user's blue tick was revoked (branches from step 1):**
+  1. The system shows the status "revoked" above the form.
+  2. The flow continues from step 2.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Invalid input (occurs at step 4):** The account type is not one of the four, the description is shorter than 20 or longer than 1000 characters, or the link is not an `https` address with a host name of at most 500 characters. The system marks the field, saves nothing and returns to step 3.
+- **E2 — A pending application already exists (occurs at step 4):** The form was sent twice, for example from two devices. The system saves nothing, says that an application is already pending and shows its status (as in A2).
+- **E3 — Too many applications (occurs at step 4):** The user has already sent 3 applications today. The system saves nothing and asks the user to try again later.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The application is stored as pending and appears in the admin panel's verification requests (UC-04.3). The user sees its status in the account settings.
+
+#### UC-03.2 — Revoke a blue tick (T-03 Verified Accounts)
+
+<!-- Owner: Yavuz Selim Kara -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-03.2 |
+| **Use case name** | Revoke a blue tick |
+| **Goal / Purpose** | The admin removes the blue tick from an account that should no longer be verified |
+| **Actor(s)** | UT-05 — Admin |
+| **Related Project Plan task(s)** | T-03, T-04 |
+| **Related functional requirement(s)** | FR-03.2, FR-03.5 |
+
+**Pre-condition(s):**
+The admin is logged in to the web admin panel, and the target user is verified.
+
+**Main success flow:**
+
+1. **Actor:** Opens the target user in the admin panel.
+2. **System:** Shows the user's details, including the verified status.
+3. **Actor:** Selects "Revoke blue tick" and confirms.
+4. **System:** Removes the verified status and the blue tick on web and mobile.
+5. **System:** Shows the updated status of the user.
+
+**Alternative flows:**
+
+- **A1 — The admin cancels (branches from step 3):**
+  1. The admin cancels the confirmation.
+  2. Nothing changes, and the flow ends.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — The user is no longer verified (occurs at step 4):** Another admin revoked the blue tick a moment earlier. The system changes nothing, says that the user is not verified and shows the current status.
+
+**Post-condition(s):**
+The user has no blue tick and can no longer create public chat rooms; rooms that are already public stay public. The user's application status shows "revoked", and the user may apply again (UC-03.1 A3).
 
 #### 3.4.5 UC-04.1 — [Use Case Name] (T-04 Admin Panel)
 
@@ -1252,73 +1301,142 @@ Write **at least one detailed use case for each feature/functional requirement f
 **Post-condition(s):**
 [Describe the observable conditions under which this use case is considered successfully implemented.]
 
-#### 3.4.10 UC-09.1 — [Use Case Name] (T-09 Taste Matching)
+#### 3.4.10 UC-09.1 — Find a film twin (T-09 Taste Matching)
 
 <!-- Owner: Yavuz Selim Kara -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-09.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Find a film twin |
+| **Goal / Purpose** | The user finds people with a similar film taste and becomes a match with one of them, so that they can talk about films |
+| **Actor(s)** | UT-02 — Registered user (primary); UT-02 — Other registered user (secondary) |
 | **Related Project Plan task(s)** | T-09 |
-| **Related functional requirement(s)** | FR-09.1, [FR-##] |
+| **Related functional requirement(s)** | FR-09.1, FR-09.2, FR-09.3, FR-09.4, FR-09.5, FR-09.6 |
 
 **Pre-condition(s):**
-[Describe the conditions that must hold before the use case starts.]
+The user is logged in and has rated at least 10 films, and the taste model has taken the user's ratings into account.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
+1. **Actor:** Opens the "Find your film twin" screen.
+2. **System:** Lists at most 20 users with the highest similarity scores, best first. Each card shows the user's name with a blue tick if they are verified, the score as a whole percentage, the posters of up to 3 shared favorite films, the number of shared favorites and where the two users stand ("Send request", "Request sent", "Accept / Decline" or "Matched"). Users under 1 %, users blocked by or blocking the actor, users who turned off "Use my ratings for film twins" and suspended users are not listed.
+3. **Actor:** Selects a suggested user.
+4. **System:** Shows the match percentage, all shared favorite films and the films the suggested user rated highly that the actor has not watched. These films follow the suggested user's diary privacy level.
+5. **Actor:** Sends a match request.
+6. **System:** Saves the request as pending, shows "Request sent" on the card and in the detail, and notifies the other user.
+7. **Other user:** Opens the Requests tab and accepts the request.
+8. **System:** Creates the match, shows "You're matched" to the accepting user, lists each user in the other's matches and allows private messages between them.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [State whether the flow returns to main step [N] or ends with a different outcome.]
+- **A1 — Not enough ratings (branches from step 2):**
+  1. The actor has rated fewer than 10 films.
+  2. The system shows "Rate {n} more films to find your film twins" instead of the list.
+  3. The flow ends.
+- **A2 — The other user declines (branches from step 7):**
+  1. The other user selects "Decline" and confirms; the system says that the sender will not be told.
+  2. No match is created, and private messages stay disabled. The actor keeps seeing "Request sent" and may send a new request only after 30 days.
+  3. The flow ends.
+- **A3 — The users are already matched (branches from step 4):**
+  1. The system shows "Matched" and a "Message" action instead of "Send request".
+  2. The flow continues in the chat feature (T-11).
+- **A4 — The other user had already sent a request to the actor (branches from step 5):**
+  1. The system creates the match at once, without a second approval, and shows "You're matched".
+  2. The flow continues from step 8.
+- **A5 — The actor withdraws the request (branches from step 6):**
+  1. The actor selects "Request sent", then "Withdraw", and confirms; the system says that the other user will not be told.
+  2. The system deletes the request. The actor may send a new one at once, and the flow ends.
+- **A6 — The suggested user's diary is private (branches from step 4):**
+  1. The system shows the match percentage and a note that the user's films are not shown, instead of the film lists.
+  2. The flow continues from step 5.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — The other user blocks the actor (occurs at step 7):** No match is created, the pending request is no longer shown to either user, and each user disappears from the other's list.
+- **E2 — The suggested user is no longer available (occurs at step 4 or 5):** The user left the actor's twin list, was blocked, opted out or was suspended. The system answers as if the user did not exist, stores nothing and offers a way back to the list.
+- **E3 — Too many requests (occurs at step 6):** The actor has already sent 30 match requests today. The system stores nothing and asks the actor to try again later.
+- **E4 — The request was already sent (occurs at step 6):** The actor sent the same request from another device. The system stores nothing new, says that the request is already sent and shows "Request sent".
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The two users are a match and can send private messages to each other.
 
-#### 3.4.11 UC-10.1 — [Use Case Name] (T-10 Recommendations)
+#### 3.4.11 UC-10.1 — Get film recommendations (T-10 Recommendations)
 
 <!-- Owner: Yavuz Selim Kara -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-10.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
+| **Use case name** | Get film recommendations |
+| **Goal / Purpose** | The user discovers films they are likely to enjoy |
+| **Actor(s)** | UT-02 — Registered user; UT-01 — Guest (alternative flow A2 only) |
 | **Related Project Plan task(s)** | T-10 |
-| **Related functional requirement(s)** | FR-10.1, [FR-##] |
+| **Related functional requirement(s)** | FR-10.1, FR-10.2, FR-10.4 |
 
 **Pre-condition(s):**
-[Describe the conditions that must hold before the use case starts.]
+The user is logged in.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
+1. **Actor:** Opens the "For you" shelf on web or mobile.
+2. **System:** Finds films the actor has neither rated nor logged in the diary and that at least 3 users have rated, and ranks them by the actor's predicted rating.
+3. **System:** Shows at most 20 films as a shelf of posters.
+4. **Actor:** Opens one of the films.
+5. **System:** Shows the film page with a "People who liked this also liked" list.
+6. **Actor:** Adds a film to the watchlist or opens another recommended film.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [State whether the flow returns to main step [N] or ends with a different outcome.]
+- **A1 — Too few ratings (branches from step 2):**
+  1. The actor has fewer than 10 ratings.
+  2. The system selects popular films instead and asks the actor to rate more films.
+  3. The flow returns to step 3.
+- **A2 — Starting from a film page (branches from step 1):**
+  1. The actor, logged in or a guest, opens any film page.
+  2. The system shows the "People who liked this also liked" list: the films most often rated 4 or higher by the users who rated this film 4 or higher. When fewer than 3 such users liked any other film, the list is not shown.
+  3. The flow continues from step 6; a guest is asked to log in before adding a film to the watchlist.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — The recommendation engine is unavailable (occurs at step 2):** The system shows popular films instead, without an error message, and the flow continues from step 3.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The actor sees a list of recommended films and can open them or add them to the watchlist.
+
+#### UC-10.2 — Get group recommendations (T-10 Recommendations)
+
+<!-- Owner: Yavuz Selim Kara -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-10.2 |
+| **Use case name** | Get group recommendations |
+| **Goal / Purpose** | The participants of a Movie Night get candidate films that suit the whole group |
+| **Actor(s)** | UT-02 — Registered user (the Movie Night creator, or a participant who joins or leaves); the system starts this use case inside UC-13.1 |
+| **Related Project Plan task(s)** | T-10, T-13 |
+| **Related functional requirement(s)** | FR-10.3, FR-10.4, FR-13.4 |
+
+**Pre-condition(s):**
+A Movie Night is being created (UC-13.1, step 4), or a participant has just joined or left it (UC-13.1, step 7).
+
+**Main success flow:**
+
+1. **Actor:** Creates the Movie Night, joins it or leaves it (UC-13.1).
+2. **System:** Predicts the rating of each participant who has at least 10 ratings, for films that none of the participants has rated or logged in the diary and that are not already candidates of the night.
+3. **System:** Ranks the films by the mean of these predicted ratings; a film predicted below 2.5 for any of these participants ranks after every film that suits them all.
+4. **System:** Removes the suggestions that nobody has voted on yet, then adds the best-ranked films as suggestions, skipping films already on the list, until the list holds 5 suggestions in all (suggestions with votes count) or 10 candidates. Suggestions with votes and films added by participants stay (FR-13.4).
+5. **System:** Shows the updated candidate list; voting continues in UC-13.2.
+
+**Alternative flows:**
+
+- **A1 — The participants have too few ratings (branches from step 2):**
+  1. No participant has 10 ratings, or the recommendation engine is unavailable.
+  2. The system ranks popular films instead (NFR-22).
+  3. The flow continues from step 4.
+
+**Post-condition(s):**
+The candidate list holds up to 5 suggestions for the current participants and the films the participants added, at most 10 candidates in all.
 
 #### 3.4.12 UC-11.1 — [Use Case Name] (T-11 Chat Rooms & Private Messages)
 
