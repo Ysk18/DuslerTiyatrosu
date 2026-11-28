@@ -150,3 +150,50 @@ async fn thirty_first_refresh_in_a_minute_from_one_ip_is_rate_limited(db: PgPool
         Err(AppError::RateLimited { .. })
     ));
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn refresh_for_an_unverified_user_is_unauthorized(db: PgPool) {
+    // The same checks as the access-token resolver (spec §7.2: "still verified").
+    let (svc, first, _) = logged_in(&db).await;
+    sqlx::query("UPDATE identity.users SET email_verified_at = NULL")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(matches!(
+        svc.refresh(&first.refresh_token, ip(1)).await,
+        Err(AppError::Unauthorized)
+    ));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn refresh_racing_the_cleanup_never_fails_internally(db: PgPool) {
+    // Refresh locked the token, then the session; the clean-up deletes the session, then
+    // cascades to its tokens. Racing, they deadlocked.
+    let (svc, first, clock) = logged_in(&db).await;
+    clock.advance(91 * 24 * 60 * 60); // the session has ended: the clean-up deletes it
+    let mut holder = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM identity.sessions FOR UPDATE")
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let cleanup = tokio::spawn({
+        let svc = svc.clone();
+        async move { identity::jobs::cleanup(&svc).await }
+    });
+    wait_for_lock_waiters(&db, 1).await;
+    let refresh = tokio::spawn({
+        let svc = svc.clone();
+        async move { svc.refresh(&first.refresh_token, ip(1)).await }
+    });
+    wait_for_lock_waiters(&db, 2).await;
+    holder.commit().await.unwrap();
+
+    let cleaned = cleanup.await.unwrap();
+    assert!(cleaned.is_ok(), "{cleaned:?}");
+    let refreshed = refresh.await.unwrap();
+    assert!(
+        matches!(refreshed, Err(AppError::Unauthorized)),
+        "{:?}",
+        refreshed.map(|tokens| tokens.session)
+    );
+}

@@ -8,18 +8,27 @@ use demo::Demo;
 use kernel::FilmId;
 use recommender::favorites::{shared_favorites, their_loved_unseen};
 use recommender::taste::TasteModel;
+use recommender::thresholds::MIN_TWIN_SCORE;
 
 fn first_twin(demo: &Demo, model: &TasteModel, username: &str) -> String {
     let twins = model.twins(demo.user(username));
     demo.username(twins[0].user).to_owned()
 }
 
+/// Everyone has someone with a similar taste; nobody is listed with a score shown as 0 % or
+/// less (#56: match % is 1–100).
 #[test]
-fn every_demo_user_gets_a_full_list() {
+fn every_demo_user_gets_a_twin_and_no_score_under_one_percent() {
     let demo = Demo::load();
     let model = TasteModel::fit(demo.ratings());
     for user in demo.users() {
-        assert_eq!(model.twins(user).len(), 5, "{}", demo.username(user));
+        let twins = model.twins(user);
+        assert!(!twins.is_empty(), "{}", demo.username(user));
+        assert!(
+            twins.iter().all(|t| t.score >= MIN_TWIN_SCORE),
+            "{}",
+            demo.username(user)
+        );
     }
 }
 
@@ -39,21 +48,21 @@ fn action_fans_are_each_others_first_twin() {
     assert_eq!(first_twin(&demo, &model, "cem"), "baran");
 }
 
-/// firat dislikes art-house, so he is no twin of the art-house fans. (baran, who also loves the
-/// action films they dislike, is even further away, so firat is not necessarily last.)
+/// firat dislikes art-house: his score for the art-house fans is negative, so he is not on
+/// their lists (and neither are baran and cem, who love the action films they dislike).
 #[test]
-fn the_art_house_hater_scores_negative_for_the_art_house_fans() {
+fn the_art_house_hater_is_no_twin_of_the_art_house_fans() {
     let demo = Demo::load();
     let model = TasteModel::fit(demo.ratings());
-    let firat = demo.user("firat");
     for fan in ["ada", "deniz"] {
-        let twins = model.twins(demo.user(fan));
-        let score = twins
+        let listed: Vec<&str> = model
+            .twins(demo.user(fan))
             .iter()
-            .find(|t| t.user == firat)
-            .expect("listed")
-            .score;
-        assert!(score < 0.0, "{fan}: firat scores {score}");
+            .map(|t| demo.username(t.user))
+            .collect();
+        for other in ["firat", "baran", "cem"] {
+            assert!(!listed.contains(&other), "{fan}: {listed:?}");
+        }
     }
 }
 

@@ -498,3 +498,111 @@ async fn malformed_bodies_answer_with_the_error_contract(db: PgPool) {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["error"]["code"], "validation");
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn forgot_and_reset_over_http(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (_, cookie) = app.web_login().await;
+
+    for email in ["ada@solaris.test", "nobody@solaris.test"] {
+        let (status, _, body) = app
+            .post(
+                "/api/auth/password/forgot",
+                &[],
+                Some(json!({"email": email})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{email}");
+        assert_eq!(body, Value::Null, "same empty body either way");
+    }
+    let token = testing::link_token(&app.mailer.last_to("ada@solaris.test").unwrap());
+
+    let (status, _, body) = app
+        .post(
+            "/api/auth/password/reset",
+            &[],
+            Some(json!({"token": token, "new_password": "password123"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation");
+
+    let (status, _, body) = app
+        .post(
+            "/api/auth/password/reset",
+            &[],
+            Some(json!({"token": token, "new_password": "purple elephant dances quietly"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (status, _, body) = app
+        .post(
+            "/api/auth/password/reset",
+            &[],
+            Some(json!({"token": token, "new_password": "purple elephant dances quietly"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation");
+
+    // The web session from before the reset is over.
+    let (status, _, _) = app
+        .post(
+            "/api/auth/refresh",
+            &[("cookie", &cookie_value(&cookie)), ("origin", ORIGIN)],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn forgot_answers_422_only_for_a_malformed_email(db: PgPool) {
+    let app = TestApp::new(db);
+    let (status, _, body) = app
+        .post(
+            "/api/auth/password/forgot",
+            &[],
+            Some(json!({"email": "not-an-email"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn forgot_over_the_limit_still_answers_202(db: PgPool) {
+    let app = TestApp::new(db);
+    for _ in 0..12 {
+        let (status, headers, _) = app
+            .post(
+                "/api/auth/password/forgot",
+                &[],
+                Some(json!({"email": "nobody@solaris.test"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert!(headers.get("retry-after").is_none());
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reset_attempts_answer_429_with_retry_after(db: PgPool) {
+    let app = TestApp::new(db);
+    let attempt = json!({"token": "nope", "new_password": "purple elephant dances quietly"});
+    for _ in 0..30 {
+        let (status, _, _) = app
+            .post("/api/auth/password/reset", &[], Some(attempt.clone()))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let (status, headers, body) = app
+        .post("/api/auth/password/reset", &[], Some(attempt))
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["error"]["code"], "rate_limited");
+    let retry: u64 = headers["retry-after"].to_str().unwrap().parse().unwrap();
+    assert!((1..=60).contains(&retry), "{retry}");
+}

@@ -1,0 +1,142 @@
+//! Recommendation routes over HTTP (T-10): "For you" needs a login, "also liked" does not, and
+//! errors keep the usual body (SEC-01, SEC-REC-02).
+
+use std::sync::Arc;
+
+use api::AppState;
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use http_body_util::BodyExt;
+use identity::{mail::MemoryMailer, testing};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+struct TestApp {
+    app: Router,
+    state: AppState,
+    mailer: Arc<MemoryMailer>,
+}
+
+impl TestApp {
+    fn new(db: PgPool) -> Self {
+        let mailer = Arc::new(MemoryMailer::default());
+        let state = AppState::new(db, testing::test_config(), mailer.clone());
+        Self {
+            app: api::app(state.clone()),
+            state,
+            mailer,
+        }
+    }
+
+    async fn send(&self, request: Request<Body>) -> (StatusCode, Value) {
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        (status, body)
+    }
+
+    async fn get(&self, uri: &str, bearer: Option<&str>) -> (StatusCode, Value) {
+        let mut request = Request::get(uri);
+        if let Some(token) = bearer {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        self.send(request.body(Body::empty()).unwrap()).await
+    }
+
+    /// A verified user's access token.
+    async fn token(&self) -> String {
+        testing::register_and_verify(
+            &self.state.identity,
+            &self.mailer,
+            "ada@solaris.test",
+            "ada",
+            PASSWORD,
+        )
+        .await;
+        let login = Request::post("/api/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"email": "ada@solaris.test", "password": PASSWORD}).to_string(),
+            ))
+            .unwrap();
+        let (status, body) = self.send(login).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["access_token"].as_str().unwrap().to_owned()
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn for_you_needs_a_token(db: PgPool) {
+    let app = TestApp::new(db);
+    let (status, body) = app.get("/api/recommendations/for-you", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"]["code"], "unauthorized");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn for_you_without_a_model_answers_popular_films(db: PgPool) {
+    let app = TestApp::new(db);
+    let token = app.token().await;
+    let (status, body) = app.get("/api/recommendations/for-you", Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["source"], "popular");
+    assert_eq!(body["reason"], "unavailable");
+    assert!(body["films"].is_array());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn also_liked_works_without_a_token(db: PgPool) {
+    let app = TestApp::new(db);
+    let (status, body) = app
+        .get("/api/recommendations/films/603/also-liked", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Film ids only: no rating or user of anyone is in the answer (SEC-REC-02).
+    assert_eq!(body, json!({"films": []}));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn also_liked_with_a_login_gives_the_same_list(db: PgPool) {
+    let app = TestApp::new(db);
+    let token = app.token().await;
+    let (status, body) = app
+        .get("/api/recommendations/films/603/also-liked", Some(&token))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({"films": []}));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn also_liked_with_an_invalid_token_is_unauthorized(db: PgPool) {
+    let app = TestApp::new(db);
+    let (status, body) = app
+        .get(
+            "/api/recommendations/films/603/also-liked",
+            Some("not-a-token"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"]["code"], "unauthorized");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn also_liked_for_a_malformed_film_id_is_not_found(db: PgPool) {
+    let app = TestApp::new(db);
+    for film in ["abc", "0", "-5", "99999999999999999999"] {
+        let uri = format!("/api/recommendations/films/{film}/also-liked");
+        let (status, body) = app.get(&uri, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{film}");
+        assert_eq!(body["error"]["code"], "not_found", "{film}");
+    }
+}

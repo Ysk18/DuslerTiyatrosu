@@ -84,7 +84,7 @@ async fn staff_who_are_members_see_removed_messages_marked_in_the_history(db: Pg
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_report_reads_the_message_as_the_reporter(db: PgPool) {
     let h = harness(&db);
-    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let (ada, deniz) = (h.account("ada").await, h.account("deniz").await);
     let room = private_room(&h.chat, &ada, &[&deniz]).await;
     let sent = h.chat.send(&ada, room, text("rude words")).await.unwrap();
     h.moderation
@@ -99,7 +99,7 @@ async fn a_report_reads_the_message_as_the_reporter(db: PgPool) {
     };
 
     h.moderation.report(&deniz, report()).await.unwrap();
-    assert_not_found(h.moderation.report(&user(&db).await, report()).await);
+    assert_not_found(h.moderation.report(&h.account("cem").await, report()).await);
 }
 
 // Rooms

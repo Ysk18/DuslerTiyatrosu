@@ -59,6 +59,11 @@ jobs:
     env:
       DATABASE_URL: postgres://solaris:solaris@localhost:5432/solaris
       CARGO_TERM_COLOR: always
+      # Line numbers only, no full debug info: the test build needs about 4.7 GB instead of
+      # 10.8 GB, so it fits the runner's free disk (it ran out on #77). Panics still show the
+      # file and line. Local builds keep full debug info (dev log 2026-11-25).
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -86,7 +91,7 @@ jobs:
           fi
 
   js:
-    name: Web (lint, typecheck, build)
+    name: Web (lint, typecheck, test, build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -97,6 +102,7 @@ jobs:
       - run: yarn install --immutable
       - run: yarn lint
       - run: yarn typecheck
+      - run: yarn workspace @solaris/web test
       - run: yarn workspace @solaris/web build
 
   mobile:

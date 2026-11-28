@@ -15,6 +15,7 @@ use tower::ServiceExt;
 
 const PASSWORD: &str = "correct horse battery staple";
 const NEW_PASSWORD: &str = "purple elephant dances quietly";
+const RESET_PASSWORD: &str = "seven quiet lanterns drift north";
 const ORIGIN: &str = "http://localhost:8080";
 
 async fn call(app: &axum::Router, request: Request<Body>) -> (Value, Option<String>) {
@@ -45,7 +46,11 @@ fn post(uri: &str, body: Value) -> Request<Body> {
 async fn secrets_never_reach_the_logs(db: PgPool) {
     let mailer = Arc::new(MemoryMailer::default());
     let app = api::app(AppState::new(db, testing::test_config(), mailer.clone()));
-    let mut secrets = vec![PASSWORD.to_owned(), NEW_PASSWORD.to_owned()];
+    let mut secrets = vec![
+        PASSWORD.to_owned(),
+        NEW_PASSWORD.to_owned(),
+        RESET_PASSWORD.to_owned(),
+    ];
 
     call(
         &app,
@@ -143,6 +148,34 @@ async fn secrets_never_reach_the_logs(db: PgPool) {
         .headers_mut()
         .insert("authorization", bearer(&web_access).parse().unwrap());
     call(&app, change).await;
+
+    // Forgot / reset: the link's token and the new password stay out of the logs.
+    call(
+        &app,
+        post(
+            "/api/auth/password/forgot",
+            json!({"email": "ada@solaris.test"}),
+        ),
+    )
+    .await;
+    let reset = mailer.last_to("ada@solaris.test").unwrap();
+    assert_eq!(reset.template, "reset");
+    let reset_token = testing::link_token(&reset);
+    secrets.push(reset_token.clone());
+    secrets.push(format!("reset-password#token={reset_token}"));
+    call(
+        &app,
+        post(
+            "/api/auth/password/reset",
+            json!({"token": reset_token, "new_password": RESET_PASSWORD}),
+        ),
+    )
+    .await;
+    assert_eq!(
+        mailer.last_to("ada@solaris.test").unwrap().template,
+        "changed",
+        "the reset went through"
+    );
 
     assert!(
         logs_contain("refresh token reuse"),

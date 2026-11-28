@@ -37,6 +37,11 @@ fn uuid_bytes() -> [u8; 16] {
     sqlx::types::Uuid::now_v7().into_bytes()
 }
 
+/// Whether the dummy hash for unknown e-mails is computed (it should be once a service exists).
+pub fn dummy_hash_ready() -> bool {
+    crate::password::dummy_hash_ready()
+}
+
 /// A clock that only moves when told to.
 #[derive(Clone)]
 pub struct FixedClock(Arc<Mutex<OffsetDateTime>>);

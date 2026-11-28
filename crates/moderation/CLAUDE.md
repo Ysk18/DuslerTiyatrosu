@@ -16,23 +16,31 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `moderation` (planned tables: word_lists, blocked_domains, queue_items, flags, reports,
-  decisions, linked_content). Migrations: `db/migrations/*_moderation_*.sql`.
-- Routes: `/api/moderation/*` (moderator role, web only)
-- Jobs: shared-link check (every 5 minutes)
+- Schema `moderation`: `queue_items`, `reports`, `flags` (queue design); planned: word_lists,
+  blocked_domains, decisions, linked_content. Migrations: `db/migrations/*_moderation_*.sql`.
+- Routes: `POST /api/reports` (any logged-in user); `/api/moderation/*` (Moderator and Admin,
+  web only): `GET /api/moderation/queue`, `GET /api/moderation/queue/{id}`
+- Jobs: `jobs::hourly` (forget idle rate-limit keys, run by `services/api`); planned:
+  shared-link check (every 5 minutes)
 - Events: publishes `ContentRemoved`
 
 ## Public API
 
-Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`.
+Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Queue:
+`docs/superpowers/specs/2026-11-19-moderation-queue-design.md`.
 
+- `ModerationService::new(db, identity)`: identity gives the usernames stored next to user ids.
 - `ModerationService::screen(author, target, text)`: every user text, before it is stored.
   Block → `Validation`; flag → stored and queued.
 - `ModerationService::check_link(url)`: URL fields (Film Event links).
-- `ModerationService::report(reporter, NewReport)`: FR-02.8.
+- `ModerationService::report(reporter, NewReport)`: FR-02.8. Stored with a copy of the content;
+  20 per hour per reporter (SEC-MOD-01).
+- `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
+- `ModerationService::set_filter(Filter)`: replaces the filter in memory (tests; FR-15.9 later).
 - `ContentSource` (`snapshot`, `remove`): implemented by each area that owns content, registered
   with `set_source` in `services/api/src/state.rs`.
-- Planned (backend): queue, decisions, word-list routes for staff.
+- Planned (backend): decisions and history (FR-15.6–FR-15.8), word lists and blocked domains in
+  the database (FR-15.2, FR-15.9), linked content and its job (FR-15.4).
 
 ## Rules for this area
 
@@ -41,6 +49,11 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`.
 - If the filter misjudges too much, switch it to flag-only mode instead of blocking (R-04 contingency).
 - Only HTTPS links are allowed in shared content.
 - Suspension state belongs to `identity`: moderation asks `identity` to suspend, it does not store it.
+- Records about other people (reports, queue items, later decisions) keep the user id as
+  `ON DELETE SET NULL` with a `*_name` snapshot (ADR 0020), and a copy of the content as it was.
+- Staff routes check `actor.require(Role::Moderator)` before reading the query, so a non-staff
+  caller gets `403` and nothing else. Axum's `Query` and `Path` rejections are plain text: take
+  `Result<Query<_>, QueryRejection>` and map it to `AppError` to keep the error contract.
 
 ## Using identity
 

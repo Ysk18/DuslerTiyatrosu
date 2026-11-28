@@ -24,23 +24,46 @@ pub struct Harness {
     pub hub: Hub,
     pub events: broadcast::Receiver<DomainEvent>,
     pub moderation: ModerationService,
+    identity: identity::IdentityService,
+    mailer: std::sync::Arc<identity::mail::MemoryMailer>,
 }
 
 pub fn harness(db: &PgPool) -> Harness {
     let bus = EventBus::default();
     let events = bus.subscribe();
     let hub = Hub::new();
-    let moderation = ModerationService::new(db.clone());
+    let (identity, mailer) = identity::testing::test_service(db.clone());
+    let moderation = ModerationService::new(db.clone(), identity.clone());
     let chat = ChatService::new(db.clone(), bus, moderation.clone(), hub.clone());
     Harness {
         chat,
         hub,
         events,
         moderation,
+        identity,
+        mailer,
     }
 }
 
 impl Harness {
+    /// A verified account named `name`, for use cases that read the user from `identity`
+    /// (a report stores the reporter's name).
+    pub async fn account(&self, name: &str) -> Actor {
+        let id = identity::testing::register_and_verify(
+            &self.identity,
+            &self.mailer,
+            &format!("{name}@solaris.test"),
+            name,
+            "correct horse battery staple",
+        )
+        .await;
+        Actor {
+            id,
+            role: Role::User,
+            session: SessionId(Uuid::now_v7()),
+        }
+    }
+
     /// A WebSocket connection of `actor`, as `/ws` will open it.
     pub fn connect(&self, actor: &Actor) -> Connection {
         self.hub.connect(actor.id, SessionId(Uuid::now_v7()))
