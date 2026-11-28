@@ -1,8 +1,15 @@
-# Software Engineering — Requirements Specification
+# Software Engineering — Requirements Analysis
 
 > **Template instructions:** Replace all text in `[square brackets]` with your project's information. Add or remove rows and repeatable subsections as needed. Keep task (`T-##`), deliverable (`D-##`), and work-breakdown (`WBS-#.#`) IDs consistent with your **Project Plan**; assign unique functional requirement (`FR-##`), non-functional requirement (`NFR-##`), user type (`UT-##`), persona (`P-##`), scenario (`SC-##`), user story (`US-##`), and use case (`UC-##`) IDs in this document. **Cover every planned feature/task with at least one corresponding requirement and use case.** The diagram and table entries below are placeholders, not completed project content.
 >
 > **Course guideline note:** The supplied outline refers to requirements-writing rules in lecture notes, but those notes were not provided. Check the final wording and level of detail against your instructor's lecture guidelines before submission.
+
+<!--
+Team workflow (not rendered):
+- Create your own branch from docs/requirements-analysis (docs/requirements-analysis--<part>) and open a PR into docs/requirements-analysis.
+- Keep the IDs of the Requirements Specification (docs/RequirementsSpec.md): FR-07.1, FR-07.2 ... for T-07; SC-07.1; US-07.1; UC-07.1.
+  NFR-##, UT-## and P-## are shared.
+-->
 
 ## Cover Page
 
@@ -11,13 +18,13 @@ Only one person from each group should submit this report. Under each heading or
 | Field | Details |
 |---|---|
 | **Course** | BLG 411E Software Engineering |
-| **Report name** | Requirements Specification |
-| **Project title** | [Project title] |
-| **Group name / number** | [Group name] |
-| **Group members** | [Name — Student ID], [Name — Student ID], ... |
-| **Instructor** | [Instructor's name] |
+| **Report name** | Requirements Analysis |
+| **Project title** | Solaris |
+| **Group name / number** | Düşler Tiyatrosu |
+| **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
+| **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
 | **Submission date** | [YYYY-MM-DD] |
-| **Document version** | [e.g., 1.0] |
+| **Document version** | 1.0 |
 
 ---
 
