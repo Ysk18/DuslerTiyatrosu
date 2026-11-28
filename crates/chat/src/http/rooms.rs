@@ -92,7 +92,7 @@ pub(crate) async fn my_rooms(
     responses(
         (status = 200, description = "One page", body = [PublicRoomView]),
         (status = 401, description = "`unauthorized`"),
-        (status = 422, description = "`validation`: `page` is not a number from 0"),
+        (status = 422, description = "`validation`: `page` is not a number from 0, or `search` has over 100 characters"),
     )
 )]
 pub(crate) async fn public_rooms(

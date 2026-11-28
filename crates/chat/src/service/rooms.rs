@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{ChatService, parse_kind, parse_role};
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
-    ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole,
+    ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole, SEARCH_MAX,
 };
 use crate::store;
 
@@ -103,10 +103,13 @@ impl ChatService {
         search: Option<&str>,
         page: u32,
     ) -> Result<Vec<PublicRoom>, AppError> {
-        let pattern = search
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(domain::like_pattern);
+        let search = search.map(str::trim).filter(|s| !s.is_empty());
+        if search.is_some_and(|search| search.chars().count() > SEARCH_MAX) {
+            return Err(AppError::Validation(format!(
+                "A search has at most {SEARCH_MAX} characters."
+            )));
+        }
+        let pattern = search.map(domain::like_pattern);
         let rows = store::public_rooms(
             &self.db,
             pattern.as_deref(),

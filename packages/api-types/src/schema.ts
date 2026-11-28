@@ -2420,7 +2420,7 @@ export interface operations {
   public_rooms: {
     parameters: {
       query?: {
-        /** @description Part of the room name, ignoring case. */
+        /** @description Part of the room name, ignoring case; at most 100 characters. */
         search?: string;
         /** @description From 0; 20 rooms per page. */
         page?: number;
@@ -2447,7 +2447,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: `page` is not a number from 0 */
+      /** @description `validation`: `page` is not a number from 0, or `search` has over 100 characters */
       422: {
         headers: {
           [name: string]: unknown;

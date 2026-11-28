@@ -196,6 +196,19 @@ async fn the_public_room_list_has_pages_of_20(db: PgPool) {
     assert_eq!(h.chat.public_rooms(None, 1).await.unwrap().len(), 1);
 }
 
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_search_has_at_most_100_characters(db: PgPool) {
+    // As the catalogue's search (SEC-CAT-02): the text goes into an ILIKE pattern.
+    let h = harness(&db);
+    let long = "a".repeat(101);
+
+    assert_invalid(h.chat.public_rooms(Some(&long), 0).await, "100 characters");
+    h.chat
+        .public_rooms(Some(&"a".repeat(100)), 0)
+        .await
+        .unwrap();
+}
+
 // Joining (FR-11.2, FR-11.4)
 
 #[sqlx::test(migrations = "../../db/migrations")]

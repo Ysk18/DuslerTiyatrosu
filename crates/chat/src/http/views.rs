@@ -151,7 +151,7 @@ pub(crate) struct JoinWithCodeRequest {
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PublicRoomsQuery {
-    /// Part of the room name, ignoring case.
+    /// Part of the room name, ignoring case; at most 100 characters.
     pub(super) search: Option<String>,
     /// From 0; 20 rooms per page.
     pub(super) page: Option<u32>,
