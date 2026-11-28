@@ -63,6 +63,15 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
 Planned: `open_conversation(actor, other)` (FR-11.12), the spoiler mark (FR-11.17, moderation
 contract K6), `/ws`.
 
+## Web screens (`apps/web/src/features/chat/`)
+
+Design: `design/web/chat.dc.html` (#56). Built: the Rooms page (`/rooms`, `/rooms/:roomId`,
+W-CHAT-07) with the list, the timeline, the composer and the info pane; Discover with the
+preview (`/rooms/discover`, W-CHAT-02, W-CHAT-08); New room (`/rooms/new`, W-CHAT-01); Join
+with code (`/rooms/join`, W-CHAT-03). Next: members, removals, room moderators, leaving and
+invite codes (W-CHAT-04, W-CHAT-05), then live updates over `/ws`. `testing.ts` is the fake API
+the screen tests share; limits in `data.ts` mirror `domain.rs`.
+
 ## Rules for this area
 
 - On every send: membership, block check (`identity`), `moderation.screen` (see the moderation contract), then store, then publish to `realtime`. Stored before delivered (reliability NFR).
