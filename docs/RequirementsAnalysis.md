@@ -580,20 +580,73 @@ The diagrams use Mermaid flowcharts in UML use case notation: actors outside the
 
 ```mermaid
 flowchart LR
-    Actor1["User type 1"]
-    Actor2["User type 2"]
+    Guest["UT-01 Guest"]
+    U["UT-02 Registered user"]
+    V["UT-03 Verified user"]
+    Mod["UT-04 Moderator"]
+    Adm["UT-05 Admin"]
 
     subgraph System["Solaris / system boundary"]
-        UC011(["UC-01.1: Feature 1"])
-        UC021(["UC-02.1: Feature 2"])
+        UC01(["UC-01.1: Register and verify an account"])
+        UC02(["UC-02.1: Set privacy levels"])
+        UC03(["UC-03.1: Apply for a verified account"])
+        UC04(["UC-04.1: Change a user's role"])
+        UC05(["UC-05.1: Browse and search films"])
+        UC06(["UC-06.1: Follow upcoming releases"])
+        UC07(["UC-07.1: Build my cinema profile"])
+        UC072(["UC-07.2: Visit another user's cinema"])
+        UC08(["UC-08.1: Log and review a film"])
+        UC09(["UC-09.1: Find a film twin"])
+        UC10(["UC-10.1: Get film recommendations"])
+        UC11(["UC-11.1: Chat in a room"])
+        UC112(["UC-11.2: Create a chat room"])
+        UC12(["UC-12.1: Receive a notification"])
+        UC13(["UC-13.1: Plan a Movie Night"])
+        UC14(["UC-14.1: Organize a Film Event"])
+        UC15(["UC-15.1: Check content when it is posted"])
+        UC152(["UC-15.2: Review the moderator queue"])
     end
 
-    Actor1 --> UC011
-    Actor2 --> UC021
+    G["UT-06 Google Sign-In"]
+    Mail["UT-07 E-mail service"]
+    TMDB["UT-08 TMDB API"]
+
+    Guest --> UC01
+    Guest --> UC05
+    Guest --> UC06
+    Guest --> UC072
+    U --> UC02
+    U --> UC03
+    U --> UC05
+    U --> UC06
+    U --> UC07
+    U --> UC072
+    U --> UC08
+    U --> UC09
+    U --> UC10
+    U --> UC11
+    U --> UC112
+    U --> UC12
+    U --> UC13
+    U --> UC14
+    U --> UC15
+    V --> UC112
+    Mod --> UC152
+    Adm --> UC04
+    Adm --> UC152
+    UC01 --- G
+    UC01 --- Mail
+    UC05 --- TMDB
+    UC06 --- TMDB
 ```
 
 **Whole-system diagram notes:**
-[Explain the actors, major use cases, and any include/extend relationships, if they exist. Verify that every planned feature is represented.]
+- Every Project Plan feature task (T-01 to T-15) has its main use case in the diagram; the names are those of Section 3.4. T-07 also shows UC-07.2, because guests can visit public cinemas; T-11 shows UC-11.2, because creating a public room is reserved for verified users; T-15 shows UC-15.2, the moderators' and admins' side of moderation. The other use cases are in Section 3.4, and the feature diagrams in Sections 3.3.2–3.3.16 show their supporting use cases.
+- A guest becomes a registered user through UC-01.1 and can browse films, upcoming releases and public cinemas without an account (FR-02.4).
+- A verified user is a registered user with a blue tick and can do everything a registered user can (Section 3.1). The diagram links the verified user only to the use case it adds, UC-11.2, which stands for creating public chat rooms (FR-03.6); the shared use cases are not drawn twice.
+- Every text a registered user posts goes through UC-15.1; flagged content and reports reach the moderator queue (UC-15.2), which moderators and admins work on.
+- Taste matching (UC-09.1) and recommendations (UC-10.1) need an account. A guest still sees a film's "also liked" list on the film page, which is part of browsing films (UC-05.1, FR-10.2).
+- Google Sign-In, the e-mail service and TMDB are external systems. They take part in a use case but never start one.
 
 #### 3.3.2 Functionality-Specific Use Case Diagram — T-01 Authentication
 
@@ -637,17 +690,27 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-02 Registered user"]
+    V["UT-03 Verified user"]
+    Adm["UT-05 Admin"]
 
     subgraph System["Verified Accounts / system boundary"]
-        UC1(["UC-03.1: Main user goal"])
+        UC1(["UC-03.1: Apply for a verified account"])
+        Status(["View application status"])
+        Review(["UC-04.3: Review verification requests (T-04)"])
+        UC2(["UC-03.2: Revoke a blue tick"])
+        Public(["Open a public chat room (T-11)"])
     end
 
-    Actor1 --> UC1
+    U --> UC1
+    U --> Status
+    Adm --> Review
+    Adm --> UC2
+    V --> Public
 ```
 
-**Functionality covered:** T-03 / FR-03.1 / UC-03.1
-**Diagram notes:** [Explain what is shown.]
+**Functionality covered:** T-03 / FR-03.1–FR-03.6 / UC-03.1, UC-03.2
+**Diagram notes:** A registered user applies (UC-03.1) and can later check the status of the application, which shows pending, approved, rejected with the admin's reason, or revoked (FR-03.2). An admin approves or rejects the application later, in the admin panel (UC-04.3, T-04); an admin never decides on their own application. This is not an «include» of UC-03.1, because another actor does it at another time. After approval the user becomes a verified user, who can open public chat rooms; the room itself belongs to T-11. The admin can later revoke the blue tick (UC-03.2), after which the user may apply again. The blue tick shown next to names (FR-03.4) is part of every screen that shows a name, not a use case of its own.
 
 #### 3.3.5 Functionality-Specific Use Case Diagram — T-04 Admin Panel
 
@@ -745,17 +808,30 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    U["UT-02 Registered user"]
+    O["UT-02 Other registered user"]
 
     subgraph System["Taste Matching / system boundary"]
-        UC1(["UC-09.1: Main user goal"])
+        UC1(["UC-09.1: Find a film twin"])
+        Detail(["View a twin's shared favorites and unseen films"])
+        Request(["Send a match request"])
+        Withdraw(["Withdraw a match request"])
+        Approve(["Approve or decline a match request"])
+        Matches(["View my matches"])
+        Message(["Send a private message (T-11)"])
     end
 
-    Actor1 --> UC1
+    U --> UC1
+    Detail -.->|«extend»| UC1
+    Request -.->|«extend»| UC1
+    U --> Withdraw
+    O --> Approve
+    U --> Matches
+    U --> Message
 ```
 
-**Functionality covered:** T-09 / FR-09.1 / UC-09.1
-**Diagram notes:** [Explain what is shown.]
+**Functionality covered:** T-09 / FR-09.1–FR-09.6 / UC-09.1
+**Diagram notes:** The user opens the film twin list (UC-09.1). Each card already shows the match percentage and the first shared favorites; opening a twin's detail, with all shared favorites and the films the twin loved that the user has not seen, is optional, as is sending a match request, so both extend UC-09.1. The sender can withdraw a pending request. The other user approves or declines it on their Requests tab; the sender is never told about a decline. Both users then find each other under "View my matches", and private messages (T-11) are possible only after approval. The similarity scores come from the taste model inside the system, which takes a new rating into account at once and is rebuilt at most once an hour, so it is not shown as an actor. Blocked, opted-out and suspended users never appear in these use cases (FR-09.6).
 
 #### 3.3.11 Functionality-Specific Use Case Diagram — T-10 Recommendations
 
@@ -763,17 +839,27 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Actor1["Relevant user type"]
+    Guest["UT-01 Guest"]
+    U["UT-02 Registered user"]
 
     subgraph System["Recommendations / system boundary"]
-        UC1(["UC-10.1: Main user goal"])
+        UC1(["UC-10.1: Get film recommendations"])
+        Also(["View 'also liked' films"])
+        Popular(["Show popular films"])
+        Night(["Plan a Movie Night (UC-13.1)"])
+        UC2(["UC-10.2: Get group recommendations"])
     end
 
-    Actor1 --> UC1
+    U --> UC1
+    U --> Also
+    Guest --> Also
+    Popular -.->|«extend»| UC1
+    U --> Night
+    Night -.->|«include»| UC2
 ```
 
-**Functionality covered:** T-10 / FR-10.1 / UC-10.1
-**Diagram notes:** [Explain what is shown.]
+**Functionality covered:** T-10 / FR-10.1–FR-10.4 / UC-10.1, UC-10.2
+**Diagram notes:** The user gets a personalized "For you" list (UC-10.1). Anyone, guests included, sees the "also liked" films on a film page, because they are counted from all users' ratings and show no personal data. When the user has fewer than 10 ratings or the engine is unavailable, popular films are shown instead, with the reason. Planning a Movie Night (T-13) always includes group recommendations (UC-10.2).
 
 #### 3.3.12 Functionality-Specific Use Case Diagram — T-11 Chat Rooms & Private Messages
 
