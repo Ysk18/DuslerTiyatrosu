@@ -28,7 +28,7 @@ types and forward the call, with no rules of their own.
   area crate's `router()` under `/api`; `MIGRATOR` embeds `db/migrations`.
 - `src/jobs.rs`: background tasks, started once from `main.rs` (`jobs::spawn`): forwards
   `state.events` to the crates that handle them and runs the scheduled jobs (recommender twin
-  recompute every 15 minutes).
+  recompute every 15 minutes). `notify_from_events` is notification's own event subscription.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/bin/catalog_import.rs`: the one-off initial TMDB import, `yarn catalog:import` (needs
@@ -45,7 +45,8 @@ types and forward the call, with no rules of their own.
   (from `TRUSTED_PROXIES`) as an extension (ADR 0015).
 - The request log (`TraceLayer`) records method and **path only**, never the query string
   (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
-- `main.rs` runs `identity::jobs::cleanup` and `moderation::jobs::hourly` every hour.
+- `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly` and
+  `notification.delete_older_than` every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
 - `/ws` lives here (wired by the realtime follow-up after #58): redeem the ticket through

@@ -22,7 +22,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `db/migrations/*_chat_*.sql`.
 - Routes: `/api/rooms/*`, `/api/messages/*` (after auth-core)
 - Jobs: none
-- Events: publishes `MessageSent`, `RoomModeratorAppointed`, `RoomMemberRemoved`,
+- Events: publishes `MessageSent` (plus `DirectMessageSent` with the recipient in a private
+  conversation, for `notification`), `RoomModeratorAppointed`, `RoomMemberRemoved`,
   `RoomMemberLeft` and `RoomClosed` (the last two for `screenings`). Listens to nothing yet:
   blocks and suspensions are checked through identity on every request.
 - Frames to `Topic::Room`: `chat.message` (a `TimelineItem`), `chat.message_deleted`,
