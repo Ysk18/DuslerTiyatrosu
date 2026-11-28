@@ -7,6 +7,8 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 
+use identity::{AccountType, ApplicationForm, VerificationService};
+
 use chat::{ChatService, NewMessage, NewRoom, RoomKind, testing};
 use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, Role, RoomId, SessionId, UserId};
 use moderation::ModerationService;
@@ -34,7 +36,14 @@ pub fn harness(db: &PgPool) -> Harness {
     let hub = Hub::new();
     let (identity, mailer) = identity::testing::test_service(db.clone());
     let moderation = ModerationService::new(db.clone(), identity.clone());
-    let chat = ChatService::new(db.clone(), bus, moderation.clone(), hub.clone());
+    let chat = ChatService::new(
+        db.clone(),
+        bus,
+        moderation.clone(),
+        hub.clone(),
+        identity.clone(),
+        VerificationService::new(db.clone()),
+    );
     Harness {
         chat,
         hub,
@@ -86,6 +95,31 @@ pub async fn user(db: &PgPool) -> Actor {
         role: Role::User,
         session: SessionId(Uuid::now_v7()),
     }
+}
+
+/// Gives `who` the blue tick (FR-03.4): an application that an Admin approves (T-03).
+pub async fn verify(db: &PgPool, who: &Actor) {
+    let verification = VerificationService::new(db.clone());
+    let application = verification
+        .apply(
+            who,
+            ApplicationForm {
+                account_type: AccountType::FilmClub,
+                description: "A film club that meets every Friday night.".into(),
+                link: "https://example.org/club".into(),
+            },
+        )
+        .await
+        .expect("apply for the blue tick");
+    let admin = Actor {
+        role: Role::Admin,
+        ..user(db).await
+    };
+    identity::testing::set_role(db, admin.id, Role::Admin).await;
+    verification
+        .approve(&admin, application.id)
+        .await
+        .expect("approve the blue tick");
 }
 
 /// A platform moderator. Chat reads the role from the `Actor`, so the row keeps the default role.
