@@ -15,6 +15,10 @@ use crate::{Envelope, Topic};
 /// Frames a connection may have waiting before the hub drops it as too slow.
 pub const DEFAULT_BUFFER: usize = 256;
 
+/// Open connections one user may have: a phone, a laptop and a few browser tabs. A new
+/// connection beyond it closes the user's oldest one with [`CloseReason::Replaced`].
+pub const MAX_CONNECTIONS_PER_USER: usize = 5;
+
 /// Identifies one open connection inside the hub.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ConnectionId(u64);
@@ -33,6 +37,9 @@ pub enum CloseReason {
     Suspended,
     /// The session the socket was opened from ended (logout, password change, ...).
     SessionEnded,
+    /// The user opened more than [`MAX_CONNECTIONS_PER_USER`] connections; this was the oldest.
+    /// The client reconnects only when it is used again, so two tabs do not take turns.
+    Replaced,
 }
 
 /// One registered connection. Receive its frames with [`Connection::recv`]; dropping it
@@ -121,9 +128,18 @@ impl Hub {
 
     /// Registers a connection of `user` opened from `session`, subscribed to `Topic::User`.
     /// Call it only after the ticket was redeemed (identity auth spec, section 8.4). Rooms are
-    /// added with [`Hub::subscribe`] once `chat` has confirmed the memberships.
+    /// added with [`Hub::subscribe`] once `chat` has confirmed the memberships. When the user
+    /// already has [`MAX_CONNECTIONS_PER_USER`] connections, the oldest one is closed.
     pub fn connect(&self, user: UserId, session: SessionId) -> Connection {
         let mut state = self.lock();
+        let open = state.of_user(user);
+        if open.len() >= MAX_CONNECTIONS_PER_USER {
+            // Ids only grow, so the smallest is the oldest connection.
+            let mut oldest = open;
+            oldest.sort_unstable_by_key(|id| id.0);
+            oldest.truncate(oldest.len() + 1 - MAX_CONNECTIONS_PER_USER);
+            state.close(&oldest, CloseReason::Replaced);
+        }
         let id = ConnectionId(state.next_id);
         state.next_id += 1;
         let (sender, receiver) = mpsc::channel(state.buffer);
@@ -236,6 +252,18 @@ impl Hub {
             }
             _ => {}
         }
+    }
+
+    /// Lets go of every connection without a close reason and returns how many there were.
+    /// For an event handler that missed events: it cannot tell which connections they would
+    /// have closed, so every client reconnects with a new ticket, which checks the session again.
+    pub fn drop_all(&self) -> usize {
+        let mut state = self.lock();
+        let all: Vec<ConnectionId> = state.connections.keys().copied().collect();
+        for id in &all {
+            state.remove(*id);
+        }
+        all.len()
     }
 
     /// The number of open connections.
