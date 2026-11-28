@@ -1100,7 +1100,7 @@
           {
             "name": "search",
             "in": "query",
-            "description": "Part of the room name, ignoring case.",
+            "description": "Part of the room name, ignoring case; at most 100 characters.",
             "required": false,
             "schema": {
               "type": "string"
@@ -1136,7 +1136,7 @@
             "description": "`unauthorized`"
           },
           "422": {
-            "description": "`validation`: `page` is not a number from 0"
+            "description": "`validation`: `page` is not a number from 0, or `search` has over 100 characters"
           }
         },
         "security": [

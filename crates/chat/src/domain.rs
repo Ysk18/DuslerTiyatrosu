@@ -25,6 +25,8 @@ pub const MESSAGE_MAX: usize = 2_000;
 pub const HISTORY_PAGE: i64 = 50;
 /// One page of the public room list (FR-11.2).
 pub const PUBLIC_ROOMS_PAGE: i64 = 20;
+/// A public room search has at most this many characters, as the catalogue's (SEC-CAT-02).
+pub const SEARCH_MAX: usize = 100;
 /// Invite codes are valid for 7 days (FR-11.3).
 pub const INVITE_VALID_DAYS: i32 = 7;
 /// Invite codes have 8 characters from this alphabet: letters and digits without the look-alikes

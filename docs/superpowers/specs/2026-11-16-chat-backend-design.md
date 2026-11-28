@@ -138,6 +138,7 @@ one person with many accounts. `join_with_code` takes the caller's address
   closed room does not count.
 - A room has at most **10 active invite codes**; the 11th answers `409` ("revoke one first").
   The count and the insert run under the room lock.
+- A public room **search** has at most 100 characters, as the catalogue's (SEC-CAT-02).
 - **Removals** come in pages of 50, newest first. Members (100), public rooms (pages of 20) and
   the history (pages of 50) were bounded already.
 
