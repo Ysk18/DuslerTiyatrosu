@@ -52,6 +52,36 @@ async fn a_message_is_stored_then_announced_and_delivered(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_message_also_names_its_recipient_for_the_notification(db: PgPool) {
+    let mut h = harness(&db);
+    let (ada, deniz) = (user(), user());
+    let conversation = testing::conversation(&h.chat, ada.id, deniz.id).await;
+
+    let sent = h
+        .chat
+        .send(&ada, conversation, text("Did you see it?"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        h.published(),
+        vec![
+            DomainEvent::MessageSent {
+                room: conversation,
+                message: sent.id,
+                author: ada.id
+            },
+            DomainEvent::DirectMessageSent {
+                room: conversation,
+                message: sent.id,
+                author: ada.id,
+                recipient: deniz.id
+            },
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn empty_and_too_long_messages_are_refused(db: PgPool) {
     let h = harness(&db);
     let ada = user();
