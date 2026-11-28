@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router';
 import { useSession } from '../../api/session.ts';
 import RoomList, { type Tab } from './RoomList.tsx';
 import RoomPane from './RoomPane.tsx';
+import type { Schemas } from '@solaris/api-types';
 import { type MyRoom, useApiData } from './data.ts';
 import { LoadFailed, Loading } from './parts.tsx';
 
@@ -22,6 +23,8 @@ export default function RoomsPage() {
 function SignedInRooms() {
   const { roomId } = useParams();
   const [rooms, reloadRooms] = useApiData<MyRoom[]>('/api/rooms/mine');
+  // Who "You" is in the timeline.
+  const [me, reloadMe] = useApiData<Schemas['Me']>('/api/auth/me');
   const [chosenTab, setChosenTab] = useState<Tab | null>(null);
 
   const list = rooms.status === 'ready' ? rooms.data : [];
@@ -45,7 +48,17 @@ function SignedInRooms() {
           <Link to="/rooms" className="p-2 text-sm text-neutral-300 md:hidden">
             ← All rooms
           </Link>
-          <RoomPane key={roomId} roomId={roomId} row={open} onRead={reloadRooms} />
+          {me.status === 'ready' && (
+            <RoomPane
+              key={roomId}
+              roomId={roomId}
+              row={open}
+              meId={me.data.id}
+              onRead={reloadRooms}
+            />
+          )}
+          {me.status === 'loading' && <Loading />}
+          {me.status === 'failed' && <LoadFailed retry={reloadMe} />}
         </div>
       ) : (
         <div className="hidden items-center justify-center text-neutral-400 md:flex">

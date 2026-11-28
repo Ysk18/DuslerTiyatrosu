@@ -2,18 +2,20 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { type MyRoom, type RoomDetails, kindLabel, roomName, useApiData } from './data.ts';
 import { LoadFailed, Loading, NothingHere, Tick } from './parts.tsx';
+import Timeline from './Timeline.tsx';
 import { buttonStyles } from './styles.ts';
 
 interface Props {
   roomId: string;
   /** The room's row in the list, for the other user of a private conversation. */
   row: MyRoom | undefined;
+  meId: string;
   /** Called after the room was marked read, so the list's counters follow. */
   onRead: () => void;
 }
 
 /** The open room: its timeline and, beside it, its info pane (W-CHAT-07). */
-export default function RoomPane({ roomId, row, onRead }: Props) {
+export default function RoomPane({ roomId, row, meId, onRead }: Props) {
   const [details, reload] = useApiData<RoomDetails>(`/api/rooms/${roomId}`);
   const [infoOpen, setInfoOpen] = useState(false);
   const ready = details.status === 'ready';
@@ -51,6 +53,7 @@ export default function RoomPane({ roomId, row, onRead }: Props) {
             Room info
           </button>
         </header>
+        <Timeline roomId={roomId} role={room.role} meId={meId} />
       </section>
       <aside
         id="room-info"
