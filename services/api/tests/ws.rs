@@ -11,7 +11,11 @@ use kernel::{Actor, DomainEvent, FilmId};
 use realtime::{Envelope, MAX_CONNECTIONS_PER_USER, Topic};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tokio::{net::TcpListener, net::TcpStream, time::timeout};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    sync::{Semaphore, SemaphorePermit},
+    time::timeout,
+};
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async,
     tungstenite::{Error as WsError, Message},
@@ -22,8 +26,15 @@ const WAIT: Duration = Duration::from_secs(5);
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-/// The API on a free local port, with its background tasks running, as `main.rs` starts it.
+/// Tests that may run a server at once. Each test pool takes up to 5 of the 20 connections
+/// `#[sqlx::test]` shares between all tests; with every test of this file at once the pools
+/// starve each other and a test waits 30 s for a connection (dev log 2026-11-28).
+static SERVERS: Semaphore = Semaphore::const_new(3);
+
+/// The API on a free local port, as `main.rs` starts it, with the one background task `/ws`
+/// needs: the hub's event handler.
 struct Server {
+    _turn: SemaphorePermit<'static>,
     state: AppState,
     mailer: Arc<MemoryMailer>,
     address: SocketAddr,
@@ -31,9 +42,13 @@ struct Server {
 
 impl Server {
     async fn start(db: PgPool) -> Self {
+        let turn = SERVERS
+            .acquire()
+            .await
+            .expect("the semaphore is never closed");
         let mailer = Arc::new(MemoryMailer::default());
         let state = AppState::new(db, testing::test_config(), mailer.clone());
-        api::jobs::spawn(&state);
+        api::jobs::close_ended_connections(&state);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let app = api::app(state.clone());
@@ -46,6 +61,7 @@ impl Server {
             .unwrap();
         });
         Self {
+            _turn: turn,
             state,
             mailer,
             address,
