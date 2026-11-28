@@ -20,8 +20,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `messages` (text messages and Movie Night / Film Event cards), `removals`, `invites`,
   `read_marks`; `chat.rfc3339(timestamptz)` writes times as text. Migrations:
   `db/migrations/*_chat_*.sql`.
-- Routes: `/api/rooms/*`, `/api/messages/*` (after auth-core)
-- Jobs: none
+- Routes: `/api/rooms/*` and `/api/invites/join` (`http/`, list in the backend design, D14);
+  all need login
+- Jobs: the hourly job calls `retain_recent_limits` (rate-limit keys, D12)
 - Events: publishes `MessageSent`, `RoomModeratorAppointed`, `RoomMemberRemoved`,
   `RoomMemberLeft` and `RoomClosed` (the last two for `screenings`). Listens to nothing yet:
   blocks and suspensions are checked through identity on every request.
@@ -39,35 +40,42 @@ Room contract for `screenings` (design: `docs/superpowers/specs/2026-11-16-chat-
 - `post_card(author, room, RoomCard)`: a Movie Night / Film Event card in the timeline;
   idempotent, `Conflict` if the card is already in another room.
 - `chat::testing` (feature `test-util`): `room`, `conversation`, `set_role`, `remove`, `close`
-  for other crates' tests until the chat routes exist. The users must exist:
+  for other crates' tests (rows written directly, no checks). The users must exist:
   `identity::testing::user(db)`.
 - `TimelineItem.author` is `None` only for a card whose creator deleted their account.
 
 Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). Every one takes
-`actor: &Actor`, so the routes only add the extractor:
+`actor: &Actor`; the routes (`http/`) only map HTTP to them:
 
 - Rooms: `create_room`, `edit_room`, `room`, `public_rooms(search, page)`, `join_public_room`,
   `leave_room` (ownership transfer, closing), `my_rooms` (unread counters), `mark_read`.
-- Members: `member_list`, `remove_member`, `removed_users`, `lift_removal`, `set_room_role`,
-  `create_invite`, `invites`, `revoke_invite`, `join_with_code`.
+- Members: `member_list`, `remove_member`, `removed_users(page)`, `lift_removal`,
+  `set_room_role`, `create_invite`, `invites`, `revoke_invite`, `join_with_code(actor, ip, code)`.
 - Messages: `send`, `history(before)`, `delete_message`; `broadcast` for other areas' live
   updates (`screenings.night_updated`).
 - `MessageSource` and `RoomSource`: moderation's `ContentSource` for `Message` and `Room`,
   built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. They
   hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
   log 2026-11-22).
-- `chat::testing::service(db)` builds a service for other crates' tests.
+- `ChatService::new(db, events, moderation, hub, identity, verification)`;
+  `chat::testing::service(db)` builds one for other crates' tests.
 
-Planned: HTTP routes (after auth-core), `open_conversation(actor, other)` (after #44),
-the spoiler mark (#59).
+Planned: `open_conversation(actor, other)` (FR-11.12), the spoiler mark (FR-11.17, moderation
+contract K6), `/ws`.
 
 ## Rules for this area
 
 - On every send: membership, block check (`identity`), `moderation.screen` (see the moderation contract), then store, then publish to `realtime`. Stored before delivered (reliability NFR).
 - A private conversation is a room of kind `Direct` (two `Member`s, no owner, never listed), one
   per pair, opened only between users with an approved match (`recommender::are_matched`).
-- Public rooms can be created only by verified users; until identity can tell, `create_room`
-  refuses every public room (fail closed). Rooms have at most 100 members.
+- Public rooms can be created only by verified users (`VerificationService::is_verified`,
+  FR-03.6). Rooms have at most 100 members.
+- Everything a user creates again and again has a rate limit (`service/limits.rs`, D12), and
+  every list is bounded or paged (D13): at most 100 open rooms per user, 10 active invite codes
+  per room, removals in pages of 50. A new list or a new thing users create gets one too.
+- Answers that show a user name them with `ChatUser { id, username, verified }` (FR-03.4,
+  D15), read once per answer with `service.people(ids)`. Path ids answer `404` and query values
+  `422` through `http::params` (D14).
 - Membership changes lock the room row first (`store::lock_room`), so the member limit and the
   ownership transfer cannot race.
 - Rules that wait for identity are ignored tests in `tests/identity_pending.rs`: turn each on
