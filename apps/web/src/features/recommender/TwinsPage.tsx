@@ -65,7 +65,16 @@ function TwinsTab({
           key={selected}
           userId={selected}
           action={(detail) => (
-            <RelationButton user={detail.user} relation={detail.relation} onChange={onChange} />
+            // The detail is fetched once; the list is reloaded after every action, so its
+            // entry carries the current relation.
+            <RelationButton
+              user={detail.user}
+              relation={
+                list.twins.find((twin) => twin.user.id === detail.user.id)?.relation ??
+                detail.relation
+              }
+              onChange={onChange}
+            />
           )}
         />
       )}

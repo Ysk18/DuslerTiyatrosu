@@ -13,8 +13,14 @@ const primary =
 const secondary =
   'rounded-full border border-neutral-600 px-4 py-1.5 text-sm font-semibold text-neutral-100 hover:border-neutral-400 disabled:opacity-60';
 
+/** A `409`: the request exists already (another tab, a double click) or the users are matched. */
+function isConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'conflict';
+}
+
 /** What the user reads when a call fails. */
-function failureText(error: unknown): string {
+function failureText(error: unknown, name: string): string {
+  if (isConflict(error)) return `You've already sent ${name} a request, or you're already matched.`;
   if (error instanceof ApiError) {
     if (error.code === 'rate_limited') {
       return "You've sent a lot of match requests today. Try again later.";
@@ -27,7 +33,8 @@ function failureText(error: unknown): string {
 /**
  * Where the viewer stands with `user`, with the action for it (`C-RELATION-BUTTON`, FR-09.4):
  * Send request · Request sent (Withdraw) · Accept / Decline · Matched. Withdraw and Decline ask
- * first; the other user is never told. `onChange` gets the new relation after a call succeeded.
+ * first; the other user is never told. `onChange` gets the new relation after a call succeeded,
+ * and the unchanged one after a `409`, when the shown relation is out of date: the page reloads.
  */
 export default function RelationButton({
   user,
@@ -59,7 +66,8 @@ export default function RelationButton({
       }
     } catch (error) {
       setOpen('none');
-      setFailure(failureText(error));
+      setFailure(failureText(error, name));
+      if (isConflict(error)) onChange(relation);
     } finally {
       setBusy(false);
     }
