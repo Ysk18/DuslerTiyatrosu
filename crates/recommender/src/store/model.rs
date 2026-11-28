@@ -15,6 +15,7 @@ use std::fmt::Write as _;
 use kernel::{FilmId, UserId};
 use sqlx::{PgConnection, PgPool};
 
+use crate::recommend::AlsoLiked;
 use crate::taste::{SavedFilm, SavedModel, TasteVector};
 
 /// Version of a stored model; a newer save gets a higher one.
@@ -45,14 +46,14 @@ pub(crate) async fn save_model(db: &PgPool, model: &SavedModel) -> sqlx::Result<
 
     copy_rows(
         &mut tx,
-        "COPY recommender.film_vectors (model_version, position, film_id, bias, direction)
+        "COPY recommender.film_vectors (model_version, position, film_id, bias, raters, direction)
          FROM STDIN",
         model.films.iter().enumerate(),
         |line, (position, film)| {
             let _ = write!(
                 line,
-                "{version}\t{position}\t{}\t{}\t",
-                film.film.0, film.bias
+                "{version}\t{position}\t{}\t{}\t{}\t",
+                film.film.0, film.bias, film.raters
             );
             push_array(line, &film.direction);
         },
@@ -65,6 +66,27 @@ pub(crate) async fn save_model(db: &PgPool, model: &SavedModel) -> sqlx::Result<
         |line, user| {
             let _ = write!(line, "{}\t{version}\t{}\t", user.user.0, user.rating_count);
             push_array(line, &user.values);
+        },
+    )
+    .await?;
+    // Collected first: a borrowing iterator held across the `COPY` awaits makes the future not
+    // `Send` (spawned jobs need it).
+    let also_liked: Vec<(i64, usize, i64, u32)> = model
+        .also_liked
+        .iter()
+        .flat_map(|(film, list)| {
+            list.iter()
+                .enumerate()
+                .map(|(rank, &(other, likers))| (film.0, rank, other.0, likers))
+        })
+        .collect();
+    copy_rows(
+        &mut tx,
+        "COPY recommender.also_liked (model_version, film_id, rank, other_film_id, likers)
+         FROM STDIN",
+        also_liked.into_iter(),
+        |line, (film, rank, other, likers)| {
+            let _ = write!(line, "{version}	{film}	{rank}	{other}	{likers}");
         },
     )
     .await?;
@@ -87,8 +109,8 @@ pub(crate) async fn load_model(db: &PgPool) -> sqlx::Result<Option<(ModelVersion
         return Ok(None);
     };
 
-    let films: Vec<(i64, f64, Vec<f64>)> = sqlx::query_as(
-        "SELECT film_id, bias, direction FROM recommender.film_vectors
+    let films: Vec<(i64, f64, i32, Vec<f64>)> = sqlx::query_as(
+        "SELECT film_id, bias, raters, direction FROM recommender.film_vectors
          WHERE model_version = $1 ORDER BY position",
     )
     .bind(version)
@@ -101,7 +123,22 @@ pub(crate) async fn load_model(db: &PgPool) -> sqlx::Result<Option<(ModelVersion
     .bind(version)
     .fetch_all(&mut *tx)
     .await?;
+    let also_liked: Vec<(i64, i64, i32)> = sqlx::query_as(
+        "SELECT film_id, other_film_id, likers FROM recommender.also_liked
+         WHERE model_version = $1 ORDER BY film_id, rank",
+    )
+    .bind(version)
+    .fetch_all(&mut *tx)
+    .await?;
     tx.commit().await?;
+
+    let mut lists = AlsoLiked::new();
+    for (film, other, likers) in also_liked {
+        lists
+            .entry(FilmId(film))
+            .or_default()
+            .push((FilmId(other), u32::try_from(likers).unwrap_or(0)));
+    }
 
     Ok(Some((
         version,
@@ -112,10 +149,11 @@ pub(crate) async fn load_model(db: &PgPool) -> sqlx::Result<Option<(ModelVersion
             rating_count: usize::try_from(ratings_at_fit).unwrap_or(0),
             films: films
                 .into_iter()
-                .map(|(film, bias, direction)| SavedFilm {
+                .map(|(film, bias, raters, direction)| SavedFilm {
                     film: FilmId(film),
                     bias,
                     direction,
+                    raters: u32::try_from(raters).unwrap_or(0),
                 })
                 .collect(),
             users: users
@@ -126,6 +164,7 @@ pub(crate) async fn load_model(db: &PgPool) -> sqlx::Result<Option<(ModelVersion
                     values,
                 })
                 .collect(),
+            also_liked: lists,
         },
     )))
 }
@@ -307,7 +346,9 @@ mod tests {
     async fn a_saved_model_loads_back_the_same(db: PgPool) {
         let all = ratings(0.0);
         let model = TasteModel::fit(&all);
-        let saved = model.to_saved();
+        let mut saved = model.to_saved();
+        saved.also_liked = crate::recommend::also_liked(&all, 20);
+        assert!(!saved.also_liked.is_empty());
         let version = save_model(&db, &saved).await.unwrap();
 
         let (loaded_version, loaded) = load_model(&db).await.unwrap().unwrap();
@@ -454,6 +495,7 @@ mod tests {
                     film: FilmId(f),
                     bias: next(),
                     direction: (0..SVD_K).map(|_| next()).collect(),
+                    raters: 40,
                 })
                 .collect(),
             users: (0..100_000_u128)
@@ -463,6 +505,7 @@ mod tests {
                     values: (0..SVD_K).map(|_| next()).collect(),
                 })
                 .collect(),
+            also_liked: AlsoLiked::new(),
         };
         let started = std::time::Instant::now();
         let version = save_model(db, &model).await.unwrap();
