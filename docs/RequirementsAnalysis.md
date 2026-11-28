@@ -23,7 +23,7 @@ Only one person from each group should submit this report. Under each heading or
 | **Group name / number** | Düşler Tiyatrosu |
 | **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
-| **Submission date** | [YYYY-MM-DD] |
+| **Submission date** | 2026-11-29 |
 | **Document version** | 1.0 |
 
 ---
