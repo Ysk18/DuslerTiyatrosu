@@ -9,6 +9,7 @@ mod sources;
 
 pub use sources::{MessageSource, RoomSource};
 
+use identity::{IdentityService, VerificationService};
 use kernel::{AppError, EventBus, MessageId, RoomId, UserId};
 use moderation::ModerationService;
 use realtime::{Envelope, Hub, Topic};
@@ -27,17 +28,32 @@ pub struct ChatService {
     pub(crate) events: EventBus,
     moderation: ModerationService,
     hub: Hub,
+    /// Usernames for the answers of the routes (FR-03.4).
+    #[allow(dead_code, reason = "the HTTP routes read it (feat/chat-routes--http)")]
+    identity: IdentityService,
+    /// The blue tick: public rooms (FR-03.6) and names (FR-03.4).
+    verification: VerificationService,
     limits: Limits,
 }
 
 impl ChatService {
-    /// `events`, `moderation` and `hub` are the shared ones of `services/api` (design D10).
-    pub fn new(db: PgPool, events: EventBus, moderation: ModerationService, hub: Hub) -> Self {
+    /// `events`, `moderation`, `hub`, `identity` and `verification` are the shared ones of
+    /// `services/api` (design D10).
+    pub fn new(
+        db: PgPool,
+        events: EventBus,
+        moderation: ModerationService,
+        hub: Hub,
+        identity: IdentityService,
+        verification: VerificationService,
+    ) -> Self {
         Self {
             db,
             events,
             moderation,
             hub,
+            identity,
+            verification,
             limits: Limits::new(),
         }
     }

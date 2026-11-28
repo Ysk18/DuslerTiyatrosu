@@ -61,13 +61,18 @@ async fn a_user_creates_at_most_10_rooms_a_day(db: PgPool) {
 async fn a_user_creates_at_most_20_invite_codes_a_day(db: PgPool) {
     let h = harness(&db);
     let (ada, bora) = (user(&db).await, user(&db).await);
-    let room = private_room(&h.chat, &ada, &[]).await;
+    // Three rooms: a room has at most 10 active codes (tests/caps.rs).
+    let rooms = [
+        private_room(&h.chat, &ada, &[]).await,
+        private_room(&h.chat, &ada, &[]).await,
+        private_room(&h.chat, &ada, &[]).await,
+    ];
     let other = private_room(&h.chat, &bora, &[]).await;
-    for _ in 0..20 {
-        h.chat.create_invite(&ada, room).await.unwrap();
+    for n in 0..20 {
+        h.chat.create_invite(&ada, rooms[n / 10]).await.unwrap();
     }
 
-    assert_limited(h.chat.create_invite(&ada, room).await);
+    assert_limited(h.chat.create_invite(&ada, rooms[2]).await);
     h.chat.create_invite(&bora, other).await.unwrap();
 }
 

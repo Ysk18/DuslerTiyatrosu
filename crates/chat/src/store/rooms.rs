@@ -15,6 +15,29 @@ pub async fn lock_room(
         .await
 }
 
+/// Holds the room joins of `user` until the transaction ends, so the per-user room cap holds when
+/// one user joins several rooms at once (design D13). Join paths take it after the room lock.
+pub async fn lock_rooms_of(db: impl PgExecutor<'_>, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('chat.rooms_of:' || $1::text, 0))")
+        .bind(user)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// How many open rooms `user` is a member of, private conversations included.
+pub async fn open_room_count(db: impl PgExecutor<'_>, user: Uuid) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*)
+           FROM chat.members m
+           JOIN chat.rooms r ON r.id = m.room_id
+          WHERE m.user_id = $1 AND r.closed_at IS NULL",
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await
+}
+
 pub async fn insert_room(
     db: impl PgExecutor<'_>,
     room: Uuid,

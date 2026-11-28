@@ -6,6 +6,13 @@ use uuid::Uuid;
 
 /// A room has at most this many members, the owner included (FR-11.4).
 pub const ROOM_MEMBER_LIMIT: i64 = 100;
+/// A user is a member of at most this many open rooms, private conversations included, so
+/// "my rooms" stays bounded (design D13).
+pub const ROOMS_PER_USER: i64 = 100;
+/// A room has at most this many active invite codes (design D13).
+pub const ACTIVE_INVITES_PER_ROOM: i64 = 10;
+/// One page of a room's removals (design D13).
+pub const REMOVALS_PAGE: i64 = 50;
 /// Room names have 3 to 50 characters (FR-11.1).
 pub const ROOM_NAME_MIN: usize = 3;
 pub const ROOM_NAME_MAX: usize = 50;
