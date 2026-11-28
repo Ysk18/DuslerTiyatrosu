@@ -1315,73 +1315,333 @@ Write **at least one detailed use case for each feature/functional requirement f
 **Post-condition(s):**
 [Describe the observable conditions under which this use case is considered successfully implemented.]
 
-#### 3.4.12 UC-11.1 — [Use Case Name] (T-11 Chat Rooms & Private Messages)
+#### 3.4.12 UC-11.1 — Chat in a room (T-11 Chat Rooms & Private Messages)
 
 <!-- Owner: Taha Çali -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-11.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
-| **Related Project Plan task(s)** | T-11 |
-| **Related functional requirement(s)** | FR-11.1, [FR-##] |
+| **Use case name** | Chat in a room |
+| **Goal / Purpose** | A room member talks with the other members in real time, so that the group can discuss films and plan what to watch. |
+| **Actor(s)** | UT-02 — Registered user (room member) |
+| **Related Project Plan task(s)** | T-11; uses T-15 (content filter), T-02 (blocks and reports) and T-16 (WBS-16.6, real-time connection) |
+| **Related functional requirement(s)** | FR-11.8, FR-11.9, FR-11.10, FR-11.11, FR-11.13, FR-11.14, FR-11.15, FR-11.18 |
 
 **Pre-condition(s):**
-[Describe the conditions that must hold before the use case starts.]
+The user is logged in and is a member of the room, and the app has an open real-time connection.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
+1. **Actor:** Opens the room from the list of rooms.
+2. **System:** Shows the newest 50 messages and the Movie Night and Film Event cards of the room, oldest at the top, without the messages of blocked users and the removed messages, resets the room's unread counter and starts the live updates of the room.
+3. **Actor:** Writes a message of 1 to 2,000 characters and sends it.
+4. **System:** Checks that the user is still a member and has not sent more than 30 messages in the last minute, runs the content filter and the link check, and stores the message.
+5. **System:** Delivers the message live to the members who are online and shows it as sent in the sender's timeline.
+6. **System:** Shows the messages of the other members as they arrive, and increases the unread counter of the members who do not have the room open.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [State whether the flow returns to main step [N] or ends with a different outcome.]
+- **A1 — Tag a spoiler (branches from step 3):**
+  1. The user tags the message as a spoiler and optionally chooses the film it is about from the film search.
+  2. The system stores the tag with the message; the other members see "Spoiler", with the film's title, instead of the text until each of them reveals it.
+  3. The flow continues at step 4.
+- **A2 — Load older messages (branches from step 2):**
+  1. The user scrolls up past the oldest message shown, or chooses "Load older messages".
+  2. The system loads the 50 messages before the oldest one shown; the flow returns to step 3.
+- **A3 — Delete a message (branches from step 6):**
+  1. The author deletes their own message, or the owner or a room moderator deletes any message in the room, and confirms "Delete this message?".
+  2. The system shows "Message deleted" in its place to every member; the flow returns to step 6.
+- **A4 — Report a message (branches from step 6):**
+  1. The user reports another member's message with a reason (FR-02.8).
+  2. The report is added to the moderator queue (T-15); the flow returns to step 6.
+- **A5 — Connection lost (branches from step 6):**
+  1. The app loses its connection, shows that it is offline or reconnecting, and reconnects with a new one-time ticket.
+  2. The app loads the missed messages over the API and shows them; the flow returns to step 6. When the connection was closed because the session ended or the user was suspended, the app goes to the login screen or shows the suspension instead.
+- **A6 — Spoiler further in the film (optional, branches from step 6):**
+  1. During a live Movie Night, a participant who is further in the film sends a message tagged as a spoiler (FR-11.18).
+  2. For a reader whose film clock is behind that point, the system shows the message hidden, with the point in the film; when the reader's clock reaches it, the message is shown without reloading. The flow returns to step 6.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Message refused by the content filter (occurs at step 4):** The filter result is **block**. The system refuses the message with the reason, stores nothing and keeps the text in the input field so that the user can change it (return to step 3). When the result is **flag**, the message is stored and delivered, and it is added to the moderator queue (FR-15.1).
+- **E2 — Invalid length (occurs at step 3 or 4):** The message is empty or longer than 2,000 characters. The app shows the count near the limit and does not send a longer message; the system refuses it if it arrives. The flow returns to step 3.
+- **E3 — No longer a member (occurs at step 4 or 6):** The user was removed from the room, or the room was closed. The system refuses the message and stops the room's live updates; the app tells the user, replaces the input field and removes the room from the list.
+- **E4 — Too many messages (occurs at step 4):** The user sent 30 messages in the last minute. The system refuses the message and says how long to wait; the text stays in the input field.
+- **E5 — Not sent (occurs at step 4):** The app cannot reach the server. It shows "Not sent" with "Retry" and keeps the text.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The accepted message is stored in the room's history and has been delivered to the members who were online; every member sees it unless a block hides it.
 
-#### 3.4.13 UC-12.1 — [Use Case Name] (T-12 Notifications)
+#### UC-11.2 — Create a chat room (T-11 Chat Rooms & Private Messages)
+
+<!-- Owner: Taha Çali -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-11.2 |
+| **Use case name** | Create a chat room |
+| **Goal / Purpose** | A user opens a room for a group, so that its members have one place to talk about films. |
+| **Actor(s)** | UT-02 — Registered user (private rooms); UT-03 — Verified user (also public rooms) |
+| **Related Project Plan task(s)** | T-11; uses T-03 (blue tick) and T-15 (content filter) |
+| **Related functional requirement(s)** | FR-11.1, FR-11.2, FR-11.3, FR-11.16, FR-03.6 |
+
+**Pre-condition(s):**
+The user is logged in.
+
+**Main success flow:**
+
+1. **Actor:** Chooses "New room".
+2. **System:** Shows a form with the name, the description and the room type (private or public).
+3. **Actor:** Enters a name and a description and keeps the type "private".
+4. **System:** Checks the length of the name and the description, the user's room limits and the content filter, creates the room and makes the user its owner and first member.
+5. **System:** Opens the new room and offers to create an invite code.
+6. **Actor:** Creates an invite code.
+7. **System:** Creates a code of 8 random characters that is valid for 7 days and shows it with its expiry date; "Copy" copies it with a short note on how to join.
+
+**Alternative flows:**
+
+- **A1 — Public room (branches from step 3):**
+  1. A verified user chooses the type "public".
+  2. The system creates the room as public and lists it in the public room list (FR-11.2). Public rooms need no invite code, so the use case ends after step 5.
+- **A2 — Manage the codes later (branches from step 7):**
+  1. The owner or a room moderator opens the room information to create more codes or revoke one (UC-11.4 A7).
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Invalid name or description (occurs at step 4):** The name is shorter than 3 or longer than 50 characters, the description is longer than 300 characters, or the content filter blocks a word. The system names the problem, creates nothing and returns to step 3.
+- **E2 — Public room requested by an unverified user (occurs at step 4):** The system refuses the request with "Only verified accounts can create public rooms." (FR-03.6) and creates nothing.
+- **E3 — Room limits (occurs at step 4):** The user already created 10 rooms today or is a member of 100 rooms. The system refuses the request and says why (wait, or leave a room first).
+
+**Post-condition(s):**
+The room exists with the user as its owner. A private room is visible only to its members; a public room appears in the public room list.
+
+#### UC-11.3 — Join a chat room (T-11 Chat Rooms & Private Messages)
+
+<!-- Owner: Taha Çali -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-11.3 |
+| **Use case name** | Join a chat room |
+| **Goal / Purpose** | A user becomes a member of a public room or a private room, so that they can read and send its messages. |
+| **Actor(s)** | UT-02 — Registered user |
+| **Related Project Plan task(s)** | T-11; uses T-02 (central access check) |
+| **Related functional requirement(s)** | FR-11.2, FR-11.3, FR-11.4, FR-11.5, FR-11.7 |
+
+**Pre-condition(s):**
+The user is logged in and is not a member of the room.
+
+**Main success flow:**
+
+1. **Actor:** Opens the public room list and searches for a room by name.
+2. **System:** Shows the matching public rooms with their name, description, owner (with the blue tick) and number of members, 20 at a time.
+3. **Actor:** Opens a room's preview and chooses "Join".
+4. **System:** Runs the central access check, checks that the user has not been removed from the room, that the room has fewer than 100 members and that the user is in fewer than 100 rooms, and adds the user as a member.
+5. **System:** Opens the room (UC-11.1) and starts its live updates for the user.
+
+**Alternative flows:**
+
+- **A1 — Join a private room with an invite code (branches from step 1):**
+  1. The user chooses "Join with code" and enters or pastes the code; the app removes spaces and ignores letter case.
+  2. The system checks that the code exists, has not expired and has not been revoked, and continues at step 4.
+- **A2 — Leave a room (branches from step 5):**
+  1. Later, the member chooses "Leave room". The app asks for a confirmation that says who will become the owner, or that the room will be closed when the user is its last member.
+  2. The system ends the membership and stops the room's live updates for the user. If the user was the owner, the ownership passes on as FR-11.7 describes. The use case ends.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Room is full (occurs at step 4):** The room already has 100 members. The system answers "This room is full (100 / 100)" and does not add the user.
+- **E2 — Invalid invite code (occurs at A1 step 2):** The code is wrong, expired or revoked, or the user was removed from the room. The system answers "Invalid invite code" in every case and reveals nothing about the room.
+- **E3 — Removed earlier (occurs at step 4):** The user was removed from this public room and the removal has not been lifted. The system refuses the request.
+- **E4 — Too many wrong codes (occurs at A1 step 2):** The user entered 10 wrong codes in the last hour, or 30 codes came from the same network address. The system refuses further attempts and says how long to wait.
+
+**Post-condition(s):**
+The user is a member of the room, sees its history and receives its new messages live.
+
+#### UC-11.4 — Manage room members and moderators (T-11 Chat Rooms & Private Messages)
+
+<!-- Owner: Taha Çali -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-11.4 |
+| **Use case name** | Manage room members and moderators |
+| **Goal / Purpose** | The owner and the room moderators keep a room friendly, so that its members can talk without spam or abuse. |
+| **Actor(s)** | UT-02 — Registered user (room owner or room moderator) |
+| **Related Project Plan task(s)** | T-11; uses T-12 (notifications) and T-15 (content filter) |
+| **Related functional requirement(s)** | FR-11.3, FR-11.5, FR-11.6, FR-11.7, FR-11.10, FR-11.17, FR-12.1, FR-15.12 |
+
+**Pre-condition(s):**
+The user is the owner or a room moderator of the room.
+
+**Main success flow:**
+
+1. **Actor:** Opens the room information with the member list.
+2. **System:** Shows the members, longest-standing first, with their room roles (owner, room moderator, member) and only the actions that the user's role allows.
+3. **Actor:** The owner chooses a member and "Make room moderator".
+4. **System:** Stores the new role, notifies the member (T-12) and shows the role in the member list.
+5. **Actor:** The owner or a room moderator chooses a member who breaks the room's rules, chooses "Remove" and confirms.
+6. **System:** Ends the membership, stops the room's live updates for that user, records the removal and notifies the user (T-12).
+
+**Alternative flows:**
+
+- **A1 — Take the room moderator role back (branches from step 3):**
+  1. The owner chooses a room moderator and takes the role back.
+  2. The system changes the role to member; the flow returns to step 2.
+- **A2 — Lift a removal (branches from step 5):**
+  1. The owner or a room moderator opens the list of removed users (50 at a time) and chooses "Allow back".
+  2. The user can join the room again (UC-11.3); the flow returns to step 2.
+- **A3 — Edit the room (branches from step 1):**
+  1. The owner changes the room's name or description.
+  2. The system runs the same checks as UC-11.2 step 4, saves the change and returns to step 2.
+- **A4 — The owner leaves (branches from any step):**
+  1. The owner leaves the room.
+  2. The system passes the ownership to the longest-standing room moderator or, if there is none, to the longest-standing member (FR-11.7). If no member is left, the room is closed. The use case ends.
+- **A5 — Mark a message as a spoiler (branches from step 1):**
+  1. The owner or a room moderator chooses a message in the room that gives away a film and "Mark as spoiler".
+  2. The system shows the message hidden to every reader, records who marked it and when, notifies the author (T-12) and counts the mark for the author (FR-15.12). The flow returns to step 2.
+- **A6 — Remove a spoiler mark (branches from A5):**
+  1. The owner or a room moderator removes a mark, for example one made by mistake.
+  2. The message is shown as before and the mark no longer counts for the author. The flow returns to step 2.
+- **A7 — Manage invite codes (private rooms, branches from step 1):**
+  1. The owner or a room moderator creates a code, copies it, or revokes one after a confirmation.
+  2. The system shows the active codes with their expiry dates; a revoked code stops working at once. The flow returns to step 2.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Action not allowed (occurs at step 3 or 5):** A room moderator tries to appoint a room moderator, or to remove the owner or another room moderator. The system refuses the action, and the member list does not change.
+- **E2 — Mark not allowed (occurs at A5 or A6):** A member who is neither the owner nor a room moderator tries to mark a message, or the author tries to remove the mark from their own message. The system refuses the action and the message does not change.
+- **E3 — Code limits (occurs at A7):** The room already has 10 active codes, or the user created 20 codes today. The system creates no code and says why.
+
+**Post-condition(s):**
+The room's roles, members and codes are updated; a removed user can no longer read or send messages in the room.
+
+#### UC-11.5 — Send a private message to a match (T-11 Chat Rooms & Private Messages)
+
+<!-- Owner: Taha Çali -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-11.5 |
+| **Use case name** | Send a private message to a match |
+| **Goal / Purpose** | Two matched users talk one to one, so that they can get to know each other and plan films together. |
+| **Actor(s)** | UT-02 — Registered user (match) |
+| **Related Project Plan task(s)** | T-11; uses T-09 (match check), T-02 (blocks), T-12 (notifications) and T-15 (content filter) |
+| **Related functional requirement(s)** | FR-11.8, FR-11.9, FR-11.11, FR-11.12, FR-11.14, FR-09.5, FR-12.1, FR-12.7 |
+
+**Pre-condition(s):**
+The user is logged in and has an approved match with the other user (FR-09.4), and no block exists between them.
+
+**Main success flow:**
+
+1. **Actor:** Chooses "Message" on the match's profile or in the film twins list, or opens the conversation from the "Messages" tab of the room list.
+2. **System:** Checks the match and the blocks, and opens the conversation (it is created at the first use) with its newest 50 messages.
+3. **Actor:** Writes a message of 1 to 2,000 characters and sends it.
+4. **System:** Runs the content filter and the link check and stores the message.
+5. **System:** Delivers the message live to the other user if they are online, and creates a notification for them (T-12), combined with an earlier unread message notification of the same conversation (FR-12.7).
+6. **Actor:** The other user opens the conversation from the notification or from the list; the conversation's unread counter is reset.
+
+**Alternative flows:**
+
+- **A1 — Tag a spoiler (branches from step 3):**
+  1. The user tags the message as a spoiler, as in UC-11.1 A1.
+  2. The flow continues at step 4.
+- **A2 — Plan a Movie Night from the conversation (branches from step 6):**
+  1. One of the two users plans a Movie Night from the conversation (UC-13.1 A1).
+  2. The night card appears in the conversation's timeline (FR-11.15). The use case ends.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — No approved match (occurs at step 2):** The system refuses to open a conversation and shows that private messages are possible only after a match is approved (FR-09.5).
+- **E2 — Block (occurs at step 2 or 4):** A block exists in either direction. The conversation answers "not found" for both users, and the message is not stored.
+- **E3 — Message refused (occurs at step 4):** As UC-11.1 E1, E2 and E4.
+
+**Post-condition(s):**
+The message is stored in the conversation, and the other user has one notification for it.
+
+#### 3.4.13 UC-12.1 — Receive a notification (T-12 Notifications)
 
 <!-- Owner: Taha Çali -->
 
 | Field | Description |
 |---|---|
 | **Use case ID** | UC-12.1 |
-| **Use case name** | [Verb + object describing the user goal] |
-| **Goal / Purpose** | [What the actor wants to achieve and the value provided] |
-| **Actor(s)** | [UT-##] — [User type] |
-| **Related Project Plan task(s)** | T-12 |
-| **Related functional requirement(s)** | FR-12.1, [FR-##] |
+| **Use case name** | Receive a notification |
+| **Goal / Purpose** | A user learns about an event that concerns them as soon as it happens, so that they do not miss a match, a message, a plan or a reminder. |
+| **Actor(s)** | UT-02 — Registered user (recipient) |
+| **Related Project Plan task(s)** | T-12; triggered by T-06, T-09, T-11, T-13, T-14 and T-15; uses T-02 (blocks and suspensions) and T-16 (WBS-16.6, real-time connection) |
+| **Related functional requirement(s)** | FR-12.1, FR-12.2, FR-12.3, FR-12.5, FR-12.6, FR-12.7, FR-12.9 |
 
 **Pre-condition(s):**
-[Describe the conditions that must hold before the use case starts.]
+An event listed in FR-12.1 has happened, and the user is one of the users it concerns.
 
 **Main success flow:**
 
-1. **Actor:** [Starts the task by performing an action.]
-2. **System:** [Responds with the relevant information or functionality.]
+1. **System:** Receives the event from the feature where it happened (for example, a film twin approves the user's match request). The event names its recipients.
+2. **System:** Checks that the user who caused the event is not blocked by or blocking the recipient and is not suspended.
+3. **System:** Checks that no unread notification exists yet for this event and recipient, and creates a notification with its type, the user who caused it, the link to its target, the time and the state "unread".
+4. **System:** Stores the notification and then delivers it, with the new unread count, live to every open connection of the recipient.
+5. **Actor:** Sees the bell's unread counter increase on the web or in the mobile app without reloading.
 
 **Alternative flows:**
 
-- **A1 — [Alternative path title] (branches from step [N]):**
-  1. [Explain the condition that causes this alternative.]
-  2. [State whether the flow returns to main step [N] or ends with a different outcome.]
+- **A1 — Recipient offline (branches from step 4):**
+  1. The recipient has no open connection.
+  2. The notification stays in the list; the next time the recipient opens the app, the counter includes it (FR-12.3). The use case ends.
+- **A2 — Another message in the same conversation (branches from step 3):**
+  1. The event is a private message, and the recipient already has an unread message notification of the same conversation.
+  2. The system increases that notification's counter and updates its time, so it moves to the top of the list, instead of creating a new one; the flow continues at step 4.
+- **A3 — The same event again (branches from step 3):**
+  1. The event was already processed for this recipient.
+  2. The system creates nothing new and does not count the message twice (FR-12.6). The use case ends.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — [Error condition] (occurs at step [N]):** [Describe the system response, user feedback, recovery action, and final state.]
+- **E1 — Blocked or suspended user (occurs at step 2):** The user who caused the event is blocked by or blocking the recipient, or is suspended. The system creates no notification; the recipient sees nothing.
+- **E2 — Delivery interrupted (occurs at step 4):** The connection drops during the delivery. The notification is already stored (NFR-30), and the recipient finds it in the list after reconnecting.
 
 **Post-condition(s):**
-[Describe the observable conditions under which this use case is considered successfully implemented.]
+The notification is stored exactly once and is shown as unread in the recipient's notification list.
+
+#### UC-12.2 — Read and manage notifications (T-12 Notifications)
+
+<!-- Owner: Taha Çali -->
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-12.2 |
+| **Use case name** | Read and manage notifications |
+| **Goal / Purpose** | A user goes through their notifications and opens what each one is about, so that they can act on it. |
+| **Actor(s)** | UT-02 — Registered user |
+| **Related Project Plan task(s)** | T-12 |
+| **Related functional requirement(s)** | FR-12.3, FR-12.4, FR-12.5, FR-12.8, FR-12.9 |
+
+**Pre-condition(s):**
+The user is logged in.
+
+**Main success flow:**
+
+1. **Actor:** Chooses the notification bell.
+2. **System:** Shows the newest 20 notifications, grouped into "Today", "This week" and "Earlier", with the unread ones marked, and the number of unread notifications.
+3. **Actor:** Chooses a notification.
+4. **System:** Marks it as read, lowers the unread counter on every device of the user and opens its target (the user, room, conversation, Movie Night, Film Event or content item).
+
+**Alternative flows:**
+
+- **A1 — Load older notifications (branches from step 2):**
+  1. The user scrolls to the end of the list.
+  2. The system shows the next 20 older notifications; notifications older than 90 days are no longer kept (FR-12.8). The flow returns to step 3.
+- **A2 — Mark all as read (branches from step 2):**
+  1. The user chooses "Mark all as read".
+  2. The system marks every notification as read and sets the counter to 0 on every device of the user. The use case ends.
+
+**Exception / error flows (if applicable):**
+
+- **E1 — Target no longer visible (occurs at step 2 or 4):** The target was deleted or removed, or it is hidden by a block or because the user left the room or the room was closed. The notification is no longer in the list; a link opened from an old screen answers "not found" (FR-02.5), and the app removes the row.
+
+**Post-condition(s):**
+The opened notifications are marked as read, and the unread counter equals the number of unread notifications on every device of the user.
 
 #### 3.4.14 UC-13.1 — [Use Case Name] (T-13 Movie Nights)
 
