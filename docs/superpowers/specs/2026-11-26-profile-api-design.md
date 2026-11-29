@@ -1,7 +1,7 @@
 # Profile API: routes for ratings, watchlist, diary, favorites and visiting (design)
 
 - **Plan:** T-07 (WBS-7.1), T-08 (WBS-8.1)
-- **Requirements:** FR-07.1, FR-07.2, FR-07.8, FR-08.1, FR-08.2, FR-08.4, FR-08.5, FR-08.6
+- **Requirements:** FR-07.1, FR-07.2, FR-07.8, FR-08.1, FR-08.2, FR-08.4, FR-08.5, FR-08.6, FR-08.8
 - **Owner:** @cigdemahmet27
 - **Builds on:** #54 (ratings, watchlist, diary) and #55 (favorites), merged into this task branch
 - **Later parts of this task:** reviews (FR-08.3), shelves (FR-07.6), lists (FR-07.7), display
@@ -111,3 +111,30 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
 - **Moderation (K5):** `profile::ListSource` adapted as `ProfileListSource` for
   `ContentKind::List`. A removed list is hidden from everyone, `409` for changes, and the owner can
   still delete it.
+
+## 9. Yearly statistics (FR-08.8)
+
+- **Route:** `GET /api/profiles/{username}/stats?year=` (login optional) → `YearStatsDto`.
+  `year` is required, 1–9999 (the years a `YYYY-MM-DD` watch date can have); a year without
+  viewings answers zeros. `422` without a year or outside the range, `404` unknown or hidden.
+- **Privacy:** statistics are their own section (FR-02.3), so the route checks
+  `Scope::Stats`, not `Scope::Diary`: the owner can share the statistics page with a friend
+  (SC-08.1) and still keep the diary private. The owner and staff always see them.
+- **Counting rules** (`domain::stats`, unit tests there; use-case test
+  `tests/stats.rs::every_figure_matches_the_hand_calculated_value`):
+  - A viewing belongs to the year of its watch date, not the day it was logged.
+  - `films` counts each film once; `viewings` counts every diary entry, so a rewatch adds a
+    viewing, not a film. The rewatch mark does not change the counts: a film first seen in an
+    earlier year and logged as a rewatch is still one of this year's films.
+  - `minutes_watched` adds the runtime once per viewing; viewings of films without a known
+    runtime are counted in `viewings_without_runtime` (then the minutes are a lower bound).
+  - `per_month`: viewings per month, twelve entries.
+  - `ratings`: ten half-star steps, each with the year's films that have that **current**
+    rating (the one on the shelves); `unrated_films` for the rest. Changing or removing a rating
+    changes the distribution (FR-08.4).
+  - `genres` and `directors`: films per genre and per director (not viewings), most first, then
+    by name; at most 10 each.
+- **Data:** two grouped SQL reads on `profile.diary_entries` (with the current rating from
+  `profile.ratings`) over the year's date range, which uses the `(user_id, watched_on)` index;
+  one `CatalogService::summaries` call for the year's distinct films (runtime, genres,
+  directors). No migration.

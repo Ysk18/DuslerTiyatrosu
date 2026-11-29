@@ -1091,6 +1091,57 @@ impl ProfileService {
         })
     }
 
+    /// The statistics of `username` for `year` (FR-08.8): films and viewings, watch time, films
+    /// per month, the rating distribution and the most-watched genres and directors. The rules
+    /// are in [`domain::stats`]. Statistics are their own privacy section (FR-02.3), so the owner
+    /// can share them (SC-08.1) while keeping the diary private.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their statistics.
+    /// - `Validation`: a year outside 1–9999.
+    pub async fn visible_stats(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        year: i32,
+    ) -> Result<domain::stats::YearStats, AppError> {
+        domain::stats::check_year(year)?;
+        let owner = self.visible_owner(viewer, username, Scope::Stats).await?;
+        let rows = store::year_films(&self.db, owner, year)
+            .await
+            .map_err(AppError::internal)?;
+        let months = store::year_months(&self.db, owner, year)
+            .await
+            .map_err(AppError::internal)?;
+        let ids: Vec<FilmId> = rows.iter().map(|(film, _, _)| *film).collect();
+        let mut summaries = self.catalog.summaries(&ids).await?;
+        let films: Vec<domain::stats::WatchedFilm> = rows
+            .into_iter()
+            .map(|(film, viewings, half_stars)| {
+                // The film keys are `RESTRICT`, so a film is never missing; if it were, its
+                // viewings still count, without runtime, genres or directors.
+                let summary = summaries.remove(&film);
+                domain::stats::WatchedFilm {
+                    viewings: u32::try_from(viewings).unwrap_or(u32::MAX),
+                    half_stars,
+                    runtime_minutes: summary.as_ref().and_then(|s| s.runtime_minutes),
+                    genres: summary
+                        .as_ref()
+                        .map(|s| s.genres.clone())
+                        .unwrap_or_default(),
+                    directors: summary
+                        .map(|s| {
+                            s.directors
+                                .into_iter()
+                                .map(|director| (director.id, director.name))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                }
+            })
+            .collect();
+        Ok(domain::stats::year_stats(year, &films, &months))
+    }
+
     /// The user named `username` when `viewer` may see their `scope` (FR-07.8); `NotFound` for
     /// an unknown name and for hidden content alike.
     async fn visible_owner(

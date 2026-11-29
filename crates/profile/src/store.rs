@@ -441,6 +441,52 @@ pub async fn shelves(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Yearly statistics (FR-08.8)
+// ---------------------------------------------------------------------------------------------
+
+/// The films the user watched in `year`: `(film, viewings that year, current rating in half
+/// stars)`. The year is a date range, so the `(user_id, watched_on)` index is used.
+pub async fn year_films(
+    db: &PgPool,
+    user: UserId,
+    year: i32,
+) -> Result<Vec<(FilmId, i64, Option<i16>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT e.film_id, count(*), r.half_stars
+         FROM profile.diary_entries e
+         LEFT JOIN profile.ratings r ON r.user_id = e.user_id AND r.film_id = e.film_id
+         WHERE e.user_id = $1
+           AND e.watched_on >= make_date($2, 1, 1) AND e.watched_on < make_date($2 + 1, 1, 1)
+         GROUP BY e.film_id, r.half_stars
+         ORDER BY e.film_id",
+    )
+    .bind(user)
+    .bind(year)
+    .fetch_all(db)
+    .await
+}
+
+/// The user's viewings in `year` per month: `(month 1–12, viewings)`, months without any left out.
+pub async fn year_months(
+    db: &PgPool,
+    user: UserId,
+    year: i32,
+) -> Result<Vec<(i32, i64)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT EXTRACT(MONTH FROM watched_on)::int, count(*)
+         FROM profile.diary_entries
+         WHERE user_id = $1
+           AND watched_on >= make_date($2, 1, 1) AND watched_on < make_date($2 + 1, 1, 1)
+         GROUP BY 1
+         ORDER BY 1",
+    )
+    .bind(user)
+    .bind(year)
+    .fetch_all(db)
+    .await
+}
+
+// ---------------------------------------------------------------------------------------------
 // Custom lists (FR-07.7)
 // ---------------------------------------------------------------------------------------------
 

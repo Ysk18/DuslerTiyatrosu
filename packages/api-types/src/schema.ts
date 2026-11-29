@@ -710,6 +710,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/profiles/{username}/stats': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The yearly statistics of a cinema (FR-08.8). They have their own privacy level (FR-02.3), so
+     *     the owner can share the page (SC-08.1). Login is optional.
+     */
+    get: operations['stats'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/profiles/{username}/watchlist': {
     parameters: {
       query?: never;
@@ -911,6 +931,16 @@ export interface components {
       /** Format: int32 */
       page: number;
     };
+    DirectorCountDto: {
+      /** Format: int32 */
+      films: number;
+      /**
+       * Format: int64
+       * @description Catalog's person id (`GET /api/people/{id}`).
+       */
+      id: number;
+      name: string;
+    };
     DirectorDto: {
       /** Format: int64 */
       id: number;
@@ -995,6 +1025,11 @@ export interface components {
     };
     ForgotPasswordRequest: {
       email: string;
+    };
+    GenreCountDto: {
+      /** Format: int32 */
+      films: number;
+      name: string;
     };
     GenreDto: {
       /** Format: int32 */
@@ -1100,6 +1135,16 @@ export interface components {
       passkey_count: number;
       role: components['schemas']['UserRole'];
       username: string;
+    };
+    /** @description Viewings in one month. */
+    MonthCountDto: {
+      /**
+       * Format: int32
+       * @description 1–12.
+       */
+      month: number;
+      /** Format: int32 */
+      viewings: number;
     };
     /** @description A report of a user or a content item. */
     NewReport: {
@@ -1235,6 +1280,16 @@ export interface components {
        */
       stars: number;
     };
+    /** @description Films of the year with one current rating. */
+    RatingCountDto: {
+      /** Format: int32 */
+      films: number;
+      /**
+       * Format: float
+       * @description 0.5–5.
+       */
+      stars: number;
+    };
     /**
      * @description Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,
      *     `flagged_word`, `insecure_link`, `blocked_domain`.
@@ -1352,6 +1407,47 @@ export interface components {
       /** Format: int64 */
       expires_in: number;
       ticket: string;
+    };
+    /** @description The statistics of one year (FR-08.8). Every figure follows the watch date. */
+    YearStatsDto: {
+      /** @description At most 10, most films first. */
+      directors: components['schemas']['DirectorCountDto'][];
+      /**
+       * Format: int32
+       * @description Different films watched; a rewatch does not add a film.
+       */
+      films: number;
+      /** @description At most 10, most films first. */
+      genres: components['schemas']['GenreCountDto'][];
+      /**
+       * Format: int64
+       * @description Runtime of every viewing in minutes (divide by 60 for hours).
+       */
+      minutes_watched: number;
+      /** @description Twelve months, January first, each with its viewings. */
+      per_month: components['schemas']['MonthCountDto'][];
+      /**
+       * @description Ten half-star steps from 0.5 to 5, each with the films of the year that have that
+       *     current rating.
+       */
+      ratings: components['schemas']['RatingCountDto'][];
+      /**
+       * Format: int32
+       * @description Films of the year without a current rating.
+       */
+      unrated_films: number;
+      /**
+       * Format: int32
+       * @description Diary entries, rewatches included.
+       */
+      viewings: number;
+      /**
+       * Format: int32
+       * @description Viewings of films without a known runtime: when not 0, `minutes_watched` is a lower bound.
+       */
+      viewings_without_runtime: number;
+      /** Format: int32 */
+      year: number;
     };
   };
   responses: never;
@@ -3220,6 +3316,53 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: bad sort, year or page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  stats: {
+    parameters: {
+      query?: {
+        /** @description The year, 1–9999 (required). A year without viewings answers zeros. */
+        year?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Any case */
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The statistics of the year */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['YearStatsDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or the statistics are hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no year, or a year outside 1–9999 */
       422: {
         headers: {
           [name: string]: unknown;

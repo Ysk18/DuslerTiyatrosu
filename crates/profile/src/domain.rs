@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use kernel::{AppError, FilmId};
 
 pub mod photo;
+pub mod stats;
 
 /// A rating from 0.5 to 5 stars in half-star steps (FR-08.2), kept as a number of half stars
 /// (1–10) so that it is stored and compared without rounding.

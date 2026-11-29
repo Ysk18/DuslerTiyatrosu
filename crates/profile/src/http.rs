@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use crate::{
     DiaryItem, EntryChange, FilmCard, FilmState, ListSummary, ListTexts, ListView, Lobby, LogFilm,
-    Page, ProfileService, ShelfFilm, ShelfSort,
+    Page, ProfileService, ShelfFilm, ShelfSort, YearStats,
 };
 use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
 
@@ -54,6 +54,7 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         diary,
         shelves,
         watchlist,
+        stats,
         create_list,
         change_list,
         delete_list,
@@ -79,6 +80,11 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         DiaryEntryDto,
         DiaryPageDto,
         WatchlistPageDto,
+        YearStatsDto,
+        MonthCountDto,
+        RatingCountDto,
+        GenreCountDto,
+        DirectorCountDto,
         ShelfFilmDto,
         ShelvesPageDto,
         ListRequest,
@@ -119,6 +125,7 @@ pub fn router(service: ProfileService) -> Router {
         .route("/profiles/{username}/diary", get(diary))
         .route("/profiles/{username}/shelves", get(shelves))
         .route("/profiles/{username}/watchlist", get(watchlist))
+        .route("/profiles/{username}/stats", get(stats))
         .route("/profiles/{username}/lists", get(lists))
         .route("/lists", axum::routing::post(create_list))
         .route(
@@ -923,6 +930,143 @@ pub(crate) async fn watchlist(
         page: page.page,
         has_more: page.has_more,
     }))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Yearly statistics (FR-08.8)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct StatsQuery {
+    /// The year, 1–9999 (required). A year without viewings answers zeros.
+    year: Option<i32>,
+}
+
+/// Viewings in one month.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MonthCountDto {
+    /// 1–12.
+    month: u32,
+    viewings: u32,
+}
+
+/// Films of the year with one current rating.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RatingCountDto {
+    /// 0.5–5.
+    stars: f32,
+    films: u32,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GenreCountDto {
+    name: String,
+    films: u32,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DirectorCountDto {
+    /// Catalog's person id (`GET /api/people/{id}`).
+    id: i64,
+    name: String,
+    films: u32,
+}
+
+/// The statistics of one year (FR-08.8). Every figure follows the watch date.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct YearStatsDto {
+    year: i32,
+    /// Different films watched; a rewatch does not add a film.
+    films: u32,
+    /// Diary entries, rewatches included.
+    viewings: u32,
+    /// Runtime of every viewing in minutes (divide by 60 for hours).
+    minutes_watched: i64,
+    /// Viewings of films without a known runtime: when not 0, `minutes_watched` is a lower bound.
+    viewings_without_runtime: u32,
+    /// Twelve months, January first, each with its viewings.
+    per_month: Vec<MonthCountDto>,
+    /// Ten half-star steps from 0.5 to 5, each with the films of the year that have that
+    /// current rating.
+    ratings: Vec<RatingCountDto>,
+    /// Films of the year without a current rating.
+    unrated_films: u32,
+    /// At most 10, most films first.
+    genres: Vec<GenreCountDto>,
+    /// At most 10, most films first.
+    directors: Vec<DirectorCountDto>,
+}
+
+impl From<YearStats> for YearStatsDto {
+    fn from(stats: YearStats) -> Self {
+        Self {
+            year: stats.year,
+            films: stats.films,
+            viewings: stats.viewings,
+            minutes_watched: stats.minutes,
+            viewings_without_runtime: stats.viewings_without_runtime,
+            per_month: (1..)
+                .zip(stats.per_month)
+                .map(|(month, viewings)| MonthCountDto { month, viewings })
+                .collect(),
+            ratings: (1i16..)
+                .zip(stats.ratings)
+                .map(|(half_stars, films)| RatingCountDto {
+                    stars: crate::domain::stars_from_half(half_stars),
+                    films,
+                })
+                .collect(),
+            unrated_films: stats.unrated_films,
+            genres: stats
+                .genres
+                .into_iter()
+                .map(|genre| GenreCountDto {
+                    name: genre.name,
+                    films: genre.films,
+                })
+                .collect(),
+            directors: stats
+                .directors
+                .into_iter()
+                .map(|director| DirectorCountDto {
+                    id: director.id.0,
+                    name: director.name,
+                    films: director.films,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The yearly statistics of a cinema (FR-08.8). They have their own privacy level (FR-02.3), so
+/// the owner can share the page (SC-08.1). Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}/stats",
+    tag = "profile",
+    params(("username" = String, Path, description = "Any case"), StatsQuery),
+    responses(
+        (status = 200, description = "The statistics of the year", body = YearStatsDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, or the statistics are hidden"),
+        (status = 422, description = "`validation`: no year, or a year outside 1–9999"),
+    )
+)]
+pub(crate) async fn stats(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+    query: Result<Query<StatsQuery>, QueryRejection>,
+) -> Result<Json<YearStatsDto>, AppError> {
+    let Query(query) = query.map_err(bad_query)?;
+    let year = query
+        .year
+        .ok_or_else(|| AppError::Validation("Choose a year for the statistics.".to_owned()))?;
+    let stats = service
+        .visible_stats(actor.as_ref(), &username, year)
+        .await?;
+    Ok(Json(stats.into()))
 }
 
 // ---------------------------------------------------------------------------------------------
