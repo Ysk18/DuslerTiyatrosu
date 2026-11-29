@@ -124,11 +124,24 @@ pub struct ListView {
     pub films: Page<FilmCard>,
 }
 
+/// The texts a user writes about themselves in their lobby (FR-07.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    /// 1–50 characters on one line.
+    pub display_name: String,
+    /// At most 300 characters; `None`: no bio.
+    pub bio: Option<String>,
+}
+
 /// The cinema lobby (FR-07.1): what this part can show of it so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lobby {
     pub user: UserId,
     pub username: String,
+    /// `None` until the owner sets one; the apps then show the username alone.
+    pub display_name: Option<String>,
+    /// `None`: no bio.
+    pub bio: Option<String>,
     /// In the owner's order, at most four.
     pub favorites: Vec<FilmCard>,
     /// Changes with every new photo (FR-07.4); `None`: no photo, the apps show the default image.
@@ -819,12 +832,56 @@ impl ProfileService {
         let photo = store::photo_of(&self.db, owner)
             .await
             .map_err(AppError::internal)?;
+        let (display_name, bio) = match self.about(owner).await? {
+            Some(about) => (Some(about.display_name), about.bio),
+            None => (None, None),
+        };
         Ok(Lobby {
             user: owner,
             username,
+            display_name,
+            bio,
             favorites: self.cards(&favorites).await?,
             photo_version: photo.map(|(key, _)| photo_version(&key).to_owned()),
         })
+    }
+
+    /// Sets `user`'s display name and bio (FR-07.3) and returns them as stored: trimmed, an empty
+    /// bio as `None`. Both pass the content filter first, as one text; a refusal stores nothing
+    /// and keeps the previous texts (UC-07.1 E2, E4).
+    ///
+    /// - `Validation`: an empty or too long display name, a too long bio, control characters,
+    ///   or a text blocked by the filter.
+    pub async fn set_about(
+        &self,
+        user: UserId,
+        display_name: &str,
+        bio: Option<&str>,
+    ) -> Result<About, AppError> {
+        let (display_name, bio) = domain::about_texts(display_name, bio)?;
+        let text = match bio {
+            Some(bio) => format!("{display_name}\n\n{bio}"),
+            None => display_name.to_owned(),
+        };
+        self.screen
+            .screen(user, ProfileText::Profile(user), &text)
+            .await?;
+        store::set_about(&self.db, user, display_name, bio)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(About {
+            display_name: display_name.to_owned(),
+            bio: bio.map(str::to_owned),
+        })
+    }
+
+    /// `user`'s display name and bio; `None` until they set them. Their own data: other users
+    /// read it through [`Self::lobby`], which checks the privacy level.
+    pub async fn about(&self, user: UserId) -> Result<Option<About>, AppError> {
+        let about = store::about_of(&self.db, user)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(about.map(|(display_name, bio)| About { display_name, bio }))
     }
 
     /// Makes `upload` `user`'s profile photo, replacing an older one (FR-07.4), and returns the
