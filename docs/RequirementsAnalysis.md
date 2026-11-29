@@ -1834,7 +1834,7 @@ UI-10 Moderator queue (W-MOD-01) - Ali Eren Çiftçi - T-15
 
 <!-- Owner: Ali Eren Çiftçi -->
 
-![Mobile swipe voting of a Movie Night in "Slow Cinema Club": "Candidate 3 of 5" with five progress dots, the card of Winter Sleep (2014, 196 min) with "Added by @ecewatches", the No and Yes buttons under the card, and the live line "5 of 7 voted · nobody sees who voted what"](images/requirements-analysis/ui-09-swipe-voting.png)
+![Mobile swipe voting of a Movie Night in "Slow Cinema Club": "Candidate 3 of 5" with five progress dots, the card of Winter Sleep (2014, 196 min, Nuri Bilge Ceylan) with "Added by @ecewatches", the No and Yes buttons under the card, and the live line "5 of 7 voted · nobody sees who voted what"](images/requirements-analysis/ui-09-swipe-voting.png)
 
 **Who uses it:** a participant of a Movie Night (UT-02) in the mobile app (`M-NIGHT-04`); on the web, participants vote with buttons on the night's detail page (`W-NIGHT-04`). The participant reaches it from "Vote" on the night card in the room (`M-NIGHT-08`) or from the night's detail screen (`M-NIGHT-03`). The close button in the top bar goes back to the room.
 
@@ -1842,7 +1842,7 @@ UI-10 Moderator queue (W-MOD-01) - Ali Eren Çiftçi - T-15
 
 - **Top bar:** "Movie Night" with the room and the start time ("Slow Cinema Club · Fri 21:00"), so the voter knows which night they vote in.
 - **Progress:** "Candidate 3 of 5" and one dot per candidate; voted dots are filled (FR-13.5).
-- **Candidate card:** the poster, title, year and runtime, and where the film came from: suggested for the group (T-10) or "Added by" a participant (FR-13.4, FR-13.5). Swiping right is "yes" and swiping left is "no"; while the card moves right, a "YES" stamp shows the vote it will be.
+- **Candidate card:** the poster, title, year and runtime (the design also names the director), and where the film came from: suggested for the group (T-10) or "Added by" a participant (FR-13.4, FR-13.5). Swiping right is "yes" and swiping left is "no"; while the card moves right, a "YES" stamp shows the vote it will be.
 - **No and Yes buttons:** always visible under the card, so voting works without the swipe gesture, with a screen reader ("Vote no", "Vote yes") and with reduced motion (FR-13.13, NFR-35).
 - **Live line:** "5 of 7 voted · nobody sees who voted what". It shows only how many participants voted and updates while the screen is open (FR-13.6, FR-13.17).
 
@@ -1854,15 +1854,15 @@ UI-10 Moderator queue (W-MOD-01) - Ali Eren Çiftçi - T-15
 
 <!-- Owner: Ali Eren Çiftçi -->
 
-![Web moderator queue: the list of open items, oldest first, with type, content, author, reasons from reports and the filter, counts and age; the first item, a message in "Horror Thursdays", is open in the side panel with its context, the author, three reports and one filter flag marked "staff only", and the Dismiss, Remove and Suspend author buttons; a row of keyboard shortcuts below the list](images/requirements-analysis/ui-10-moderator-queue.png)
+![Web moderator queue in the staff area: the Type, Source and Reason filters with "8 open · oldest first", the list area, the keyboard shortcuts, and the first item, a message in "Horror Thursdays", open in the side panel with its context and the reported message hidden as "Offensive language", the author with earlier decisions, three reports and one filter flag marked "staff only", and the Dismiss, Remove and Suspend author buttons](images/requirements-analysis/ui-10-moderator-queue.png)
 
 **Who uses it:** a Moderator (UT-04) or an Admin (UT-05) on the web (`W-MOD-01`); moderation has no mobile screens (FR-15.10). They reach it from "Moderation" in the staff group of the sidebar; any other user is refused.
 
 **Elements and interactions:**
 
 - **Title and filters:** "Queue · Reports and filter flags on the same content are one item." Filters by content type (user profile, review, list, message, room, Movie Night, Film Event), by source (reports or filter) and by reason, with the number of open items (FR-15.5).
-- **Queue table:** one row per item, oldest first: the content type and where it is (for example "Horror Thursdays · room"), the text, the author, the reason chips (report reasons such as Harassment or Spoiler, filter reasons such as Flagged word or Blocked domain), the counts ("3 reports · 1 flag") and the age (FR-15.5). Offensive text and spoilers are hidden in the list by default; X reveals only the focused item.
-- **Item panel:** opens next to the list with the content in its context, the author with their earlier decisions, and the reports and flags with each reporter's reason and comment, labelled "staff only" (FR-02.8, FR-15.5). Each report shows the content as that reporter saw it.
+- **Queue table:** one row per item, oldest first (the exported design frame does not draw the rows, so the list area is empty in the image): the content type and where it is (for example "Horror Thursdays · room"), the text, the author, the reason chips (report reasons such as Harassment or Spoiler, filter reasons such as Flagged word or Blocked domain), the counts ("3 reports · 1 flag") and the age (FR-15.5). Offensive text and spoilers are hidden in the list by default; X reveals only the focused item.
+- **Item panel:** opens next to the list with the content in its context, the author with their earlier decisions, and the reports and flags with each reporter's reason and comment, labelled "staff only" (FR-02.8, FR-15.5). Each report shows the content as that reporter saw it, and a filter flag names the list and the masked word it matched.
 - **Actions:** Dismiss (keeps the content and closes the item, with an Undo toast), Remove (opens a dialog that needs a reason, `W-MOD-02`) and Suspend author (`W-MOD-03`, at most 30 days for a Moderator) (FR-15.6, FR-15.7). Destructive actions are always confirmed, and every decision is recorded (FR-15.8).
 - **Keyboard:** J and K move between items, Enter opens, X reveals, D, R and S dismiss, remove and suspend, Esc closes the panel, so a moderator can clear the queue without the mouse.
 
