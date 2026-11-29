@@ -487,6 +487,65 @@ pub async fn year_months(
 }
 
 // ---------------------------------------------------------------------------------------------
+// The film page (FR-08.7)
+// ---------------------------------------------------------------------------------------------
+
+/// The film's ratings: `(average in half stars, number of ratings)`; the average is `None`
+/// without ratings. Every user's rating counts, whatever their privacy levels (SEC-PROF-11).
+/// Reads the `film_id` index of `profile.ratings`.
+pub async fn film_rating(db: &PgPool, film: FilmId) -> Result<(Option<f64>, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT avg(half_stars)::float8, count(*) FROM profile.ratings WHERE film_id = $1",
+    )
+    .bind(film)
+    .fetch_one(db)
+    .await
+}
+
+/// The authors of the film's reviews that are not removed, each once.
+pub async fn film_review_authors(db: &PgPool, film: FilmId) -> Result<Vec<UserId>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT e.user_id
+         FROM profile.diary_entries e
+         JOIN profile.reviews r ON r.entry_id = e.id
+         WHERE e.film_id = $1 AND r.removed_at IS NULL",
+    )
+    .bind(film)
+    .fetch_all(db)
+    .await
+}
+
+/// A review on the film page: `(review, author, text, spoiler, watch date, the log's rating in
+/// half stars, rewatch)`.
+pub type FilmReviewRow = (Uuid, UserId, String, bool, String, Option<i16>, bool);
+
+/// The film's reviews by `authors` that are not removed, newest first; `limit` rows after
+/// `offset`.
+pub async fn film_reviews(
+    db: &PgPool,
+    film: FilmId,
+    authors: &[UserId],
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<FilmReviewRow>, sqlx::Error> {
+    let author_ids: Vec<Uuid> = authors.iter().map(|author| author.0).collect();
+    sqlx::query_as(
+        "SELECT r.id, e.user_id, r.body, r.spoiler, e.watched_on::text, e.half_stars, e.rewatch
+         FROM profile.diary_entries e
+         JOIN profile.reviews r ON r.entry_id = e.id
+         WHERE e.film_id = $1 AND e.user_id = ANY($2) AND r.removed_at IS NULL
+         ORDER BY r.created_at DESC, r.id DESC
+         LIMIT $3 OFFSET $4",
+    )
+    .bind(film)
+    .bind(&author_ids)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+}
+
+// ---------------------------------------------------------------------------------------------
 // Custom lists (FR-07.7)
 // ---------------------------------------------------------------------------------------------
 

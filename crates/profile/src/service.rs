@@ -150,6 +150,39 @@ pub struct FilmState {
     pub on_watchlist: bool,
 }
 
+/// A review as the film page shows it (FR-08.7).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilmReview {
+    pub id: Uuid,
+    pub author: UserId,
+    /// The author's current username, for the link to their cinema (FR-07.8).
+    pub username: String,
+    pub text: String,
+    /// The apps keep the text hidden until the reader chooses to show it (FR-08.3).
+    pub spoiler: bool,
+    /// The viewing the review belongs to (`YYYY-MM-DD`).
+    pub watched_on: String,
+    /// The rating given in that log, in stars.
+    pub rating: Option<f32>,
+    pub rewatch: bool,
+}
+
+/// The film page's Solaris data (FR-08.7): the average rating and a page of the reviews the
+/// viewer may see.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilmReviews {
+    /// Average of every user's current rating in stars, two decimals; `None` without ratings.
+    ///
+    /// Every rating counts, whatever the rater's privacy levels, also when it is the only one
+    /// (then the average is that rating). Ratings feed matching and recommendations the same
+    /// way (issue #49); privacy controls only what people see of a user's own sections. Accepted
+    /// risk SEC-PROF-11.
+    pub average_rating: Option<f32>,
+    pub rating_count: i64,
+    /// Newest first.
+    pub reviews: Page<FilmReview>,
+}
+
 /// Use cases of the profile area. Other crates reach profile data only through this type.
 #[derive(Clone)]
 pub struct ProfileService {
@@ -1140,6 +1173,87 @@ impl ProfileService {
             })
             .collect();
         Ok(domain::stats::year_stats(year, &films, &months))
+    }
+
+    /// The film page's average Solaris rating and one page of its reviews, newest first
+    /// (FR-08.7). A review is shown only when `viewer` may see its author's reviews
+    /// (`Scope::Reviews`: privacy, suspension) and no block stands between them (FR-02.6);
+    /// removed reviews (FR-15.6) are shown to nobody. The average counts every current rating,
+    /// without a privacy check (see [`FilmReviews::average_rating`]), so it is the same for
+    /// every viewer.
+    ///
+    /// - `NotFound`: the film is not in the catalogue.
+    /// - `Validation`: a bad page.
+    pub async fn film_reviews(
+        &self,
+        viewer: Option<&Actor>,
+        film: FilmId,
+        page: u32,
+    ) -> Result<FilmReviews, AppError> {
+        domain::check_page(page)?;
+        if self.catalog.summaries(&[film]).await?.is_empty() {
+            return Err(AppError::NotFound);
+        }
+        let (average, rating_count) = store::film_rating(&self.db, film)
+            .await
+            .map_err(AppError::internal)?;
+
+        // The visible authors first, then the page in SQL, so every page is full and
+        // `has_more` is exact.
+        let authors = store::film_review_authors(&self.db, film)
+            .await
+            .map_err(AppError::internal)?;
+        let policy = self.identity.policy();
+        let mut visible = policy
+            .visible_owners(viewer, &authors, Scope::Reviews)
+            .await?;
+        if let Some(viewer) = viewer {
+            let blocked = policy.blocked_with(viewer.id).await?;
+            visible.retain(|author| !blocked.contains(author));
+        }
+        let visible: Vec<UserId> = visible.into_iter().collect();
+        let rows = if visible.is_empty() {
+            Vec::new()
+        } else {
+            store::film_reviews(
+                &self.db,
+                film,
+                &visible,
+                domain::PAGE_SIZE + 1,
+                domain::offset(page),
+            )
+            .await
+            .map_err(AppError::internal)?
+        };
+        let (rows, has_more) = domain::split_page(rows);
+        let author_ids: Vec<UserId> = rows.iter().map(|row| row.1).collect();
+        let names = self.identity.usernames(&author_ids).await?;
+        let items = rows
+            .into_iter()
+            .filter_map(
+                |(id, author, text, spoiler, watched_on, half_stars, rewatch)| {
+                    Some(FilmReview {
+                        id,
+                        author,
+                        username: names.get(&author)?.clone(),
+                        text,
+                        spoiler,
+                        watched_on,
+                        rating: half_stars.map(domain::stars_from_half),
+                        rewatch,
+                    })
+                },
+            )
+            .collect();
+        Ok(FilmReviews {
+            average_rating: average.map(domain::average_stars),
+            rating_count,
+            reviews: Page {
+                items,
+                page,
+                has_more,
+            },
+        })
     }
 
     /// The user named `username` when `viewer` may see their `scope` (FR-07.8); `NotFound` for

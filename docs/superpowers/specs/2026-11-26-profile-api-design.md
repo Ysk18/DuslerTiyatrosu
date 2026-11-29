@@ -1,7 +1,7 @@
 # Profile API: routes for ratings, watchlist, diary, favorites and visiting (design)
 
 - **Plan:** T-07 (WBS-7.1), T-08 (WBS-8.1)
-- **Requirements:** FR-07.1, FR-07.2, FR-07.8, FR-08.1, FR-08.2, FR-08.4, FR-08.5, FR-08.6, FR-08.8
+- **Requirements:** FR-07.1, FR-07.2, FR-07.8, FR-08.1, FR-08.2, FR-08.4, FR-08.5, FR-08.6, FR-08.7, FR-08.8
 - **Owner:** @cigdemahmet27
 - **Builds on:** #54 (ratings, watchlist, diary) and #55 (favorites), merged into this task branch
 - **Later parts of this task:** reviews (FR-08.3), shelves (FR-07.6), lists (FR-07.7), display
@@ -82,7 +82,7 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
   `services/api` adapts it to moderation's `ContentSource` for `ContentKind::Review`. It holds
   only the database and identity, not `ProfileService`, so no reference cycle forms
   (`tests/state_drop.rs`).
-- **Later:** the film page's reviews and average (FR-08.7).
+- **Later:** the film page's reviews and average (FR-08.7), §10.
 
 ## 7. Shelves (FR-07.6)
 
@@ -138,3 +138,34 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
   `profile.ratings`) over the year's date range, which uses the `(user_id, watched_on)` index;
   one `CatalogService::summaries` call for the year's distinct films (runtime, genres,
   directors). No migration.
+
+## 10. The film page: average rating and reviews (FR-08.7)
+
+- **Route:** `GET /api/films/{film_id}/reviews?page=` (login optional) →
+  `{average_rating, rating_count, reviews: [{id, username, text, spoiler, watched_on, rating,
+rewatch}], page, has_more}`. It sits next to catalog's `GET /api/films/{id}`; the profile
+  router owns it because the data is profile's. `404` for a film not in the catalogue (checked
+  with `CatalogService::summaries`, also for a non-numeric id), `422` for a bad page.
+- **Average:** the mean of every user's **current** rating of the film (`profile.ratings`), in
+  stars with two decimals, and the number of ratings; `null` and `0` without ratings.
+- **Rule (user decision, 2026-11-29): every rating counts, whatever the rater's privacy
+  levels**, also when it is the only rating, so the average is then that one user's rating.
+  This follows the decision on issue #49 that ratings feed matching and recommendations
+  regardless of privacy: privacy levels control only what people see of a user's own sections
+  (lobby, diary, reviews, lists, watchlist, statistics), not aggregates. The average is
+  therefore not filtered by `AccessPolicy` and is the same for every viewer. Accepted risk
+  SEC-PROF-11 in `docs/security.md`; test
+  `tests/film_reviews.rs::a_single_raters_rating_is_the_average_for_every_viewer`.
+- **Reviews:** newest written first (`reviews.created_at`), 30 per page, pages 1–100. Each
+  carries the author's username (for the link to their cinema, FR-07.8), the spoiler mark (the
+  apps blur the text until "Show", FR-08.3), and the watch date and rating of the log it belongs
+  to.
+- **Who sees what:** the service reads the distinct authors of the film's reviews, keeps those
+  `AccessPolicy::visible_owners(viewer, authors, Scope::Reviews)` returns (privacy levels,
+  suspension; the author and staff always) and removes `blocked_with(viewer)` (FR-02.6), then
+  pages only those authors' reviews in SQL, so pages are full and `has_more` is exact. A
+  removed review (FR-15.6) is missing for everyone, staff and the author included (moderators
+  read it through `ReviewSource`). Until authz-policy stores levels and blocks, only suspension
+  hides an author; the block and privacy tests are ignored with the rule in their name.
+- **Data:** no migration: the ratings average uses `ratings_film_id_idx`, the reviews join uses
+  `diary_entries_film_id_idx` and the unique `reviews.entry_id`.

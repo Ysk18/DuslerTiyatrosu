@@ -601,6 +601,111 @@ async fn the_yearly_statistics_are_shown_over_http(db: PgPool) {
     );
 }
 
+/// FR-08.7 over HTTP: the film page's average and reviews without a login, with the spoiler
+/// mark; an unknown film or a bad id is `404`, a bad page `422`. The route sits next to
+/// catalog's `GET /api/films/{id}`, which still answers.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_film_page_shows_the_average_and_the_reviews(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    for (token, rating, text, spoiler) in [
+        (&ada, json!(4.5), "Loved it.", false),
+        (&bob, json!(2), "The ending!", true),
+    ] {
+        let (status, entry) = app
+            .call(
+                Method::POST,
+                "/api/diary",
+                Some(token),
+                Some(json!({"film_id": DUNE, "watched_on": "2026-11-01", "rating": rating})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{entry}");
+        let uri = format!("/api/diary/{}/review", entry["id"].as_str().unwrap());
+        let (status, body) = app
+            .call(
+                Method::PUT,
+                &uri,
+                Some(token),
+                Some(json!({"text": text, "spoiler": spoiler})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    }
+
+    let uri = format!("/api/films/{DUNE}/reviews");
+    let (status, page) = app.get(&uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["average_rating"], 3.25);
+    assert_eq!(page["rating_count"], 2);
+    assert_eq!(page["has_more"], false);
+    let reviews = page["reviews"].as_array().unwrap();
+    assert_eq!(reviews.len(), 2);
+    assert_eq!(reviews[0]["username"], "bob");
+    assert_eq!(reviews[0]["text"], "The ending!");
+    assert_eq!(reviews[0]["spoiler"], true);
+    assert_eq!(reviews[0]["rating"], 2.0);
+    assert_eq!(reviews[1]["username"], "ada");
+    assert_eq!(reviews[1]["watched_on"], "2026-11-01");
+
+    let (status, _) = app.get(&format!("/api/films/{DUNE}"), None).await;
+    assert_ne!(status, StatusCode::NOT_FOUND);
+    for uri in ["/api/films/1/reviews", "/api/films/dune/reviews"] {
+        assert_error(
+            &app.get(uri, None).await,
+            StatusCode::NOT_FOUND,
+            "not_found",
+        );
+    }
+    assert_error(
+        &app.get(&format!("/api/films/{DUNE}/reviews?page=0"), None)
+            .await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation",
+    );
+    assert_error(
+        &app.get(&uri, Some("not-a-token")).await,
+        StatusCode::UNAUTHORIZED,
+        "unauthorized",
+    );
+}
+
+/// FR-08.7: a suspended author's review is missing from the film page.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_suspended_authors_review_is_missing_from_the_film_page(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada_id, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    let (status, entry) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&ada),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    let uri = format!("/api/diary/{}/review", entry["id"].as_str().unwrap());
+    let (status, _) = app
+        .call(
+            Method::PUT,
+            &uri,
+            Some(&ada),
+            Some(json!({"text": "Hidden soon.", "spoiler": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    testing::suspend(&app.db, ada_id).await;
+
+    let uri = format!("/api/films/{DUNE}/reviews");
+    for token in [None, Some(bob.as_str())] {
+        let (status, page) = app.get(&uri, token).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["reviews"], json!([]));
+    }
+}
+
 /// FR-07.7 over HTTP: create, add, refuse a second add, reorder, show and delete a list; only
 /// the owner changes it.
 #[sqlx::test(migrator = "api::MIGRATOR")]

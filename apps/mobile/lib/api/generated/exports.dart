@@ -47,6 +47,8 @@ export 'profile/models/diary_page_dto.dart';
 export 'profile/models/director_count_dto.dart';
 export 'profile/models/edit_entry_request.dart';
 export 'profile/models/favorites_request.dart';
+export 'profile/models/film_review_dto.dart';
+export 'profile/models/film_reviews_dto.dart';
 export 'profile/models/film_state_dto.dart';
 export 'profile/models/genre_count_dto.dart';
 export 'profile/models/list_dto.dart';

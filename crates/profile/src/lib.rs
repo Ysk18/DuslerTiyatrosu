@@ -16,6 +16,7 @@ pub use http::{ApiDoc, router};
 pub use photos::{MemoryPhotoStore, PhotoStore};
 pub use screen::{ProfileText, TextScreen};
 pub use service::{
-    DiaryEntry, DiaryItem, EntryChange, FilmCard, FilmState, ListSource, ListSummary, ListTexts,
-    ListView, Lobby, LogFilm, Page, Photo, ProfileService, Review, ReviewSource, ShelfFilm,
+    DiaryEntry, DiaryItem, EntryChange, FilmCard, FilmReview, FilmReviews, FilmState, ListSource,
+    ListSummary, ListTexts, ListView, Lobby, LogFilm, Page, Photo, ProfileService, Review,
+    ReviewSource, ShelfFilm,
 };
