@@ -4,6 +4,91 @@
  */
 
 export interface paths {
+  '/api/admin/users/{id}/revoke-verification': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Removes a user's blue tick; they may apply again (FR-03.5, UC-03.2). Admins only. */
+    post: operations['revoke'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Pending applications, oldest first, 50 per page (FR-04.6). Admins only. */
+    get: operations['pending'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One application, whatever its status. Admins only. */
+    get: operations['application'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications/{id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Approves a pending application: the applicant gets the blue tick (FR-03.3). Admins only. */
+    post: operations['approve'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications/{id}/reject': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Rejects a pending application; the applicant may apply again (FR-03.3). Admins only. */
+    post: operations['reject'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/account': {
     parameters: {
       query?: never;
@@ -498,10 +583,49 @@ export interface paths {
     patch: operations['change_username'];
     trace?: never;
   };
+  '/api/verification/applications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Sends a verification application (FR-03.1, UC-03.1). */
+    post: operations['apply'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/verification/me': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The caller's latest application and its status (FR-03.2). */
+    get: operations['my_status'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * @description What kind of account applies for the blue tick (FR-03.1).
+     * @enum {string}
+     */
+    AccountType: 'film_club' | 'independent_cinema' | 'festival' | 'critic';
     ActedFilmDto: {
       character?: string | null;
       film: components['schemas']['FilmCardDto'];
@@ -510,6 +634,50 @@ export interface components {
     AlsoLikedFilms: {
       films: number[];
     };
+    /** @description A verification application with its current status. */
+    Application: {
+      account_type: components['schemas']['AccountType'];
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * Format: date-time
+       * @description When an admin approved or rejected it.
+       */
+      decided_at?: string | null;
+      /**
+       * Format: uuid
+       * @description The admin who approved or rejected it. Shown to admins only: `my_status` leaves it out,
+       *     so an applicant does not learn which admin decided.
+       */
+      decided_by?: string | null;
+      /**
+       * @description The deciding admin's username at decision time. It stays when that admin's account is
+       *     deleted (`decided_by` becomes `None`), so the screen can show "<name> (deleted)".
+       *     Admins only, like `decided_by`.
+       */
+      decided_by_name?: string | null;
+      description: string;
+      id: components['schemas']['ApplicationId'];
+      link: string;
+      /** @description The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7). */
+      rejection_reason?: string | null;
+      status: components['schemas']['VerificationStatus'];
+      /** Format: uuid */
+      user: string;
+    };
+    /** @description A verification application as the user sends it (FR-03.1). */
+    ApplicationForm: {
+      account_type: components['schemas']['AccountType'];
+      /** @description Who the account is and why it should be verified; 20–1000 characters. */
+      description: string;
+      /** @description A page that supports the application (website, festival page, published reviews). */
+      link: string;
+    };
+    /**
+     * Format: uuid
+     * @description Id of one verification application.
+     */
+    ApplicationId: string;
     CastMemberDto: {
       character?: string | null;
       /** Format: int64 */
@@ -638,12 +806,45 @@ export interface components {
       role: components['schemas']['UserRole'];
       username: string;
     };
+    /**
+     * @description The applicant's own application. Without the applicant's id and the deciding admin: which
+     *     admin decided is for admins only.
+     */
+    MyApplication: {
+      account_type: components['schemas']['AccountType'];
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * Format: date-time
+       * @description When an admin approved or rejected it.
+       */
+      decided_at?: string | null;
+      description: string;
+      id: components['schemas']['ApplicationId'];
+      link: string;
+      /** @description The admin's optional note on a rejection (FR-03.2). */
+      rejection_reason?: string | null;
+      status: components['schemas']['VerificationStatus'];
+    };
+    /** @description The caller's latest application, `null` if they never applied. */
+    MyVerification: {
+      application?: components['schemas']['MyApplication'] | null;
+    };
     /** @description A report of a user or a content item. */
     NewReport: {
       /** @description Optional, at most 500 characters. */
       comment?: string | null;
       reason: components['schemas']['ReportReason'];
       target: components['schemas']['ContentRef'];
+    };
+    /** @description One page of pending applications, oldest first. */
+    PendingApplications: {
+      applications: components['schemas']['Application'][];
+      /**
+       * Format: int32
+       * @description Applications per page; a shorter page is the last one.
+       */
+      page_size: number;
     };
     PersonCardDto: {
       /** Format: int64 */
@@ -778,6 +979,10 @@ export interface components {
       password: string;
       username: string;
     };
+    RejectRequest: {
+      /** @description Optional note the applicant sees; at most 500 characters. */
+      reason?: string | null;
+    };
     /**
      * @description Why a user reports something.
      * @enum {string}
@@ -810,6 +1015,11 @@ export interface components {
      * @enum {string}
      */
     UserRole: 'user' | 'moderator' | 'admin';
+    /**
+     * @description The status of an application as the applicant and the admin see it (FR-03.2, V6).
+     * @enum {string}
+     */
+    VerificationStatus: 'pending' | 'approved' | 'rejected' | 'revoked';
     VerifyEmailRequest: {
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
@@ -835,6 +1045,249 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  revoke: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Revoked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or not verified */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  pending: {
+    parameters: {
+      query?: {
+        /** @description Page number, from 0. */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PendingApplications'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `page` is not a number */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  application: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Application id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The application */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Application'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  approve: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Application id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Approved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Application'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, or the admin's own application */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already decided (names the admin and the time), or the applicant is already verified */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  reject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Application id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RejectRequest'];
+      };
+    };
+    responses: {
+      /** @description Rejected */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Application'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, or the admin's own application */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already decided */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: reason over 500 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   delete_account: {
     parameters: {
       query?: never;
@@ -1858,6 +2311,85 @@ export interface operations {
       };
       /** @description `rate_limited`, with `Retry-After` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  apply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ApplicationForm'];
+      };
+    };
+    responses: {
+      /** @description Stored as pending */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyApplication'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already verified, or an application is pending */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a field is invalid; the message names it */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`: more than 3 applications in a day, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  my_status: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The latest application, or `null` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyVerification'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
         headers: {
           [name: string]: unknown;
         };
