@@ -10,4 +10,4 @@ mod service;
 mod store;
 
 pub use domain::{AccountType, ApplicationForm, VerificationStatus};
-pub use service::{Application, ApplicationId, PENDING_PAGE_SIZE, VerificationService};
+pub use service::{Application, ApplicationId, LinkCheck, PENDING_PAGE_SIZE, VerificationService};
