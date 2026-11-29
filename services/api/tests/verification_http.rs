@@ -222,6 +222,12 @@ async fn only_admins_reach_the_admin_routes(db: PgPool) {
                 format!("/api/admin/verification/applications/{id}/reject"),
                 Some(json!({})),
             ),
+            // A body that does not parse still gets 403: the role is checked first.
+            (
+                "POST",
+                format!("/api/admin/verification/applications/{id}/reject"),
+                Some(json!("not a reject request")),
+            ),
             (
                 "POST",
                 format!("/api/admin/users/{}/revoke-verification", club_id.0),
