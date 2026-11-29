@@ -8,6 +8,7 @@ use crate::IdentityService;
 pub(crate) mod auth;
 pub(crate) mod transport;
 pub(crate) mod users;
+pub(crate) mod verification;
 
 /// OpenAPI description of the identity routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
@@ -30,6 +31,13 @@ pub(crate) mod users;
         users::change_password,
         users::change_username,
         users::delete_account,
+        verification::apply,
+        verification::my_status,
+        verification::pending,
+        verification::application,
+        verification::approve,
+        verification::reject,
+        verification::revoke,
     ),
     components(schemas(
         auth::RegisterRequest,
@@ -48,6 +56,15 @@ pub(crate) mod users;
         users::DeleteAccountRequest,
         crate::Me,
         crate::UserRole,
+        crate::ApplicationForm,
+        crate::AccountType,
+        crate::VerificationStatus,
+        crate::ApplicationId,
+        crate::Application,
+        verification::MyApplication,
+        verification::MyVerification,
+        verification::PendingApplications,
+        verification::RejectRequest,
     ))
 )]
 pub struct ApiDoc;

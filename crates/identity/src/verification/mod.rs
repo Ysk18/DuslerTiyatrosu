@@ -3,8 +3,7 @@
 //!
 //! Design: `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`. A user is
 //! verified while they have an approved application that is not revoked (V1), so this module
-//! owns only `identity.verification_requests`. HTTP routes follow when auth-core provides the
-//! `Actor` extractor.
+//! owns only `identity.verification_requests`. Routes: `crate::http::verification`.
 
 mod domain;
 mod service;

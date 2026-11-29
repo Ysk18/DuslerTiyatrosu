@@ -19,7 +19,7 @@ pub mod testing;
 mod tokens;
 mod verification;
 
-pub use http::{ApiDoc, router};
+pub use http::{ApiDoc, router, verification::router as verification_router};
 pub use operator::{GrantAdmin, Operator};
 pub use policy::{AccessPolicy, PrivacyLevel, Scope};
 pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies};
