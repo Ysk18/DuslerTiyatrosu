@@ -1532,28 +1532,30 @@ Write **at least one detailed use case for each feature/functional requirement f
 
 #### 3.4.1 Use Case Coverage Matrix
 
-<!-- Owner: Ahmet Enes Çiğdem (filled after all feature sections are merged) -->
+<!-- Owner: Ahmet Enes Çiğdem -->
 
 | Project Plan task ID | Functional requirement ID(s) | Use case ID(s) | Scenario ID(s) |
 |---|---|---|---|
-| T-01 | FR-01.1, [FR-##] | UC-01.1 | SC-01.1 |
-| T-02 | FR-02.1, [FR-##] | UC-02.1 | SC-02.1 |
-| T-03 | FR-03.1, [FR-##] | UC-03.1 | SC-03.1 |
-| T-04 | FR-04.1, [FR-##] | UC-04.1 | SC-04.1 |
-| T-05 | FR-05.1, [FR-##] | UC-05.1 | SC-05.1 |
-| T-06 | FR-06.1, [FR-##] | UC-06.1 | SC-06.1 |
-| T-07 | FR-07.1, [FR-##] | UC-07.1 | SC-07.1 |
-| T-08 | FR-08.1, [FR-##] | UC-08.1 | SC-08.1 |
-| T-09 | FR-09.1, [FR-##] | UC-09.1 | SC-09.1 |
-| T-10 | FR-10.1, [FR-##] | UC-10.1 | SC-10.1 |
-| T-11 | FR-11.1, [FR-##] | UC-11.1 | SC-11.1 |
-| T-12 | FR-12.1, [FR-##] | UC-12.1 | SC-12.1 |
-| T-13 | FR-13.1, [FR-##] | UC-13.1 | SC-13.1 |
-| T-14 | FR-14.1, [FR-##] | UC-14.1 | SC-14.1 |
-| T-15 | FR-15.1, [FR-##] | UC-15.1 | SC-15.1 |
-| T-16, T-17, T-18 | — | — | — |
+| T-01 | FR-01.1–FR-01.20 | UC-01.1–UC-01.6 | SC-01.1–SC-01.3 |
+| T-02 | FR-02.1–FR-02.12 | UC-02.1–UC-02.4 | SC-02.1–SC-02.2 |
+| T-03 | FR-03.1–FR-03.6 | UC-03.1–UC-03.2 | SC-03.1 |
+| T-04 | FR-04.1–FR-04.9 | UC-04.1–UC-04.4 | SC-04.1–SC-04.2 |
+| T-05 | FR-05.1–FR-05.15 | UC-05.1 | SC-05.1 |
+| T-06 | FR-06.1–FR-06.9 | UC-06.1 | SC-06.1 |
+| T-07 | FR-07.1–FR-07.9 | UC-07.1–UC-07.2 | SC-07.1 |
+| T-08 | FR-08.1–FR-08.9 | UC-08.1 | SC-08.1 |
+| T-09 | FR-09.1–FR-09.6 | UC-09.1 | SC-09.1 |
+| T-10 | FR-10.1–FR-10.4 | UC-10.1–UC-10.2 | SC-10.1 |
+| T-11 | FR-11.1–FR-11.18 | UC-11.1–UC-11.5 | SC-11.1–SC-11.2 |
+| T-12 | FR-12.1–FR-12.9 | UC-12.1–UC-12.2 | SC-12.1 |
+| T-13 | FR-13.1–FR-13.17 | UC-13.1–UC-13.3 | SC-13.1 |
+| T-14 | FR-14.1–FR-14.10 | UC-14.1–UC-14.2 | SC-14.1 |
+| T-15 | FR-15.1–FR-15.12 | UC-15.1–UC-15.3 | SC-15.1 |
+| T-16 | — | — | — |
+| T-17 | — | — | — |
+| T-18 | — | — | — |
 
-[Add rows until every feature/task from Project Plan Section 1.3 is covered. Document optional features only if they are included in the agreed project scope.]
+Could requirements (optional scope, 2.1): FR-01.16, FR-11.18, FR-12.8, FR-13.14, FR-13.15. T-16–T-18 add no user-facing behavior; their WBS activities are mapped in the 3.2 user story tables.
 
 #### 3.4.2 UC-01.1 — Register and verify an account (T-01 Authentication)
 
