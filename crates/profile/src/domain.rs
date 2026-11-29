@@ -75,6 +75,12 @@ pub fn check_period(year: Option<i32>, month: Option<u32>) -> Result<(), AppErro
     }
 }
 
+/// A film's average rating in stars from the average number of half stars, rounded to two
+/// decimals (FR-08.7).
+pub fn average_stars(average_half_stars: f64) -> f32 {
+    ((average_half_stars / 2.0) * 100.0).round() as f32 / 100.0
+}
+
 /// The lobby shows at most this many favorite films (FR-07.2): the four poster slots of the
 /// lobby design. The table does not check it, so changing it needs no migration.
 pub const MAX_FAVORITES: usize = 4;
@@ -228,6 +234,14 @@ pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), App
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_average_is_in_stars_with_two_decimals() {
+        assert_eq!(average_stars(10.0), 5.0);
+        assert_eq!(average_stars(1.0), 0.5);
+        // (9 + 6 + 4) / 3 half stars = 3.1666… stars.
+        assert_eq!(average_stars(19.0 / 3.0), 3.17);
+    }
 
     #[test]
     fn list_texts_are_trimmed_and_bounded() {

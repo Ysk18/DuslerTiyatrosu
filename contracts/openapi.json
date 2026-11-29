@@ -817,6 +817,57 @@
         }
       }
     },
+    "/api/films/{film_id}/reviews": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The film page's Solaris rating and reviews (FR-08.7), newest first. Reviews of hidden,\nblocked or suspended authors and removed reviews are left out. Login is optional.",
+        "operationId": "film_reviews",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB film id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 items per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The average and one page of reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmReviewsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: the film is not in the catalogue"
+          },
+          "422": {
+            "description": "`validation`: bad page"
+          }
+        }
+      }
+    },
     "/api/films/{id}": {
       "get": {
         "tags": ["catalog"],
@@ -976,7 +1027,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -1694,7 +1745,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -1917,7 +1968,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -2643,6 +2694,70 @@
           },
           "film": {
             "$ref": "#/components/schemas/FilmInfoDto"
+          }
+        }
+      },
+      "FilmReviewDto": {
+        "type": "object",
+        "description": "A review on the film page. With `spoiler`, show the text only after the reader chooses to.",
+        "required": ["id", "username", "text", "spoiler", "watched_on", "rewatch"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The rating given in that log, in stars."
+          },
+          "rewatch": {
+            "type": "boolean"
+          },
+          "spoiler": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string",
+            "description": "The author; their cinema is `GET /api/profiles/{username}`."
+          },
+          "watched_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The viewing the review belongs to."
+          }
+        }
+      },
+      "FilmReviewsDto": {
+        "type": "object",
+        "required": ["rating_count", "reviews", "page", "has_more"],
+        "properties": {
+          "average_rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "Average of every user's current rating, in stars with two decimals; `null` without\nratings. Every rating counts, whatever the rater's privacy levels, also a single one."
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "rating_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmReviewDto"
+            },
+            "description": "Newest first; only reviews the caller may see."
           }
         }
       },

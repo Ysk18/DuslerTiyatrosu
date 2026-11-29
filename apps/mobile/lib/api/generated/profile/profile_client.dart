@@ -10,6 +10,7 @@ import 'models/created_list.dart' as models show CreatedList;
 import 'models/diary_page_dto.dart' as models show DiaryPageDto;
 import 'models/edit_entry_request.dart' as models show EditEntryRequest;
 import 'models/favorites_request.dart' as models show FavoritesRequest;
+import 'models/film_reviews_dto.dart' as models show FilmReviewsDto;
 import 'models/film_state_dto.dart' as models show FilmStateDto;
 import 'models/list_dto.dart' as models show ListDto;
 import 'models/list_order_request.dart' as models show ListOrderRequest;
@@ -236,6 +237,38 @@ class ProfileClient {
     );
   }
 
+  /// The film page's Solaris rating and reviews (FR-08.7), newest first. Reviews of hidden,
+  /// blocked or suspended authors and removed reviews are left out. Login is optional.
+  Future<models.FilmReviewsDto> filmReviews({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// TMDB film id
+    required int filmId,
+
+    /// 1–100, default 1; 30 items per page.
+    int? page,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(filmId.toString()))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/films/" + Uri.encodeComponent(filmId.toString()) + "/reviews",
+      options: _options,
+      queryParameters: <String, Object?>{if (page != null) "page": page},
+      cancelToken: cancelToken,
+    );
+    return models.FilmReviewsDto.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// Creates a custom list (FR-07.7); at most 100 per user.
   Future<models.CreatedList> createList({
     Map<String, Object?> extra = const {
@@ -285,7 +318,7 @@ class ProfileClient {
     /// List id
     required String listId,
 
-    /// 1–100, default 1; 30 films per page.
+    /// 1–100, default 1; 30 items per page.
     int? page,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(listId))) {
@@ -756,7 +789,7 @@ class ProfileClient {
     /// Any case
     required String username,
 
-    /// 1–100, default 1; 30 films per page.
+    /// 1–100, default 1; 30 items per page.
     int? page,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(username))) {
@@ -895,7 +928,7 @@ class ProfileClient {
     /// Any case
     required String username,
 
-    /// 1–100, default 1; 30 films per page.
+    /// 1–100, default 1; 30 items per page.
     int? page,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(username))) {

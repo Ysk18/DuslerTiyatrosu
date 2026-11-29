@@ -26,8 +26,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    DiaryItem, EntryChange, FilmCard, FilmState, ListSummary, ListTexts, ListView, Lobby, LogFilm,
-    Page, ProfileService, ShelfFilm, ShelfSort, YearStats,
+    DiaryItem, EntryChange, FilmCard, FilmReviews, FilmState, ListSummary, ListTexts, ListView,
+    Lobby, LogFilm, Page, ProfileService, ShelfFilm, ShelfSort, YearStats,
 };
 use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
 
@@ -55,6 +55,7 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         shelves,
         watchlist,
         stats,
+        film_reviews,
         create_list,
         change_list,
         delete_list,
@@ -85,6 +86,8 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         RatingCountDto,
         GenreCountDto,
         DirectorCountDto,
+        FilmReviewDto,
+        FilmReviewsDto,
         ShelfFilmDto,
         ShelvesPageDto,
         ListRequest,
@@ -126,6 +129,7 @@ pub fn router(service: ProfileService) -> Router {
         .route("/profiles/{username}/shelves", get(shelves))
         .route("/profiles/{username}/watchlist", get(watchlist))
         .route("/profiles/{username}/stats", get(stats))
+        .route("/films/{film_id}/reviews", get(film_reviews))
         .route("/profiles/{username}/lists", get(lists))
         .route("/lists", axum::routing::post(create_list))
         .route(
@@ -726,7 +730,7 @@ pub struct DiaryQuery {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PageQuery {
-    /// 1–100, default 1; 30 films per page.
+    /// 1–100, default 1; 30 items per page.
     page: Option<u32>,
 }
 
@@ -1067,6 +1071,91 @@ pub(crate) async fn stats(
         .visible_stats(actor.as_ref(), &username, year)
         .await?;
     Ok(Json(stats.into()))
+}
+
+// ---------------------------------------------------------------------------------------------
+// The film page (FR-08.7)
+// ---------------------------------------------------------------------------------------------
+
+/// A review on the film page. With `spoiler`, show the text only after the reader chooses to.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FilmReviewDto {
+    id: Uuid,
+    /// The author; their cinema is `GET /api/profiles/{username}`.
+    username: String,
+    text: String,
+    spoiler: bool,
+    /// The viewing the review belongs to.
+    #[schema(format = Date)]
+    watched_on: String,
+    /// The rating given in that log, in stars.
+    rating: Option<f32>,
+    rewatch: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FilmReviewsDto {
+    /// Average of every user's current rating, in stars with two decimals; `null` without
+    /// ratings. Every rating counts, whatever the rater's privacy levels, also a single one.
+    average_rating: Option<f32>,
+    rating_count: i64,
+    /// Newest first; only reviews the caller may see.
+    reviews: Vec<FilmReviewDto>,
+    page: u32,
+    has_more: bool,
+}
+
+impl From<FilmReviews> for FilmReviewsDto {
+    fn from(film: FilmReviews) -> Self {
+        Self {
+            average_rating: film.average_rating,
+            rating_count: film.rating_count,
+            reviews: film
+                .reviews
+                .items
+                .into_iter()
+                .map(|review| FilmReviewDto {
+                    id: review.id,
+                    username: review.username,
+                    text: review.text,
+                    spoiler: review.spoiler,
+                    watched_on: review.watched_on,
+                    rating: review.rating,
+                    rewatch: review.rewatch,
+                })
+                .collect(),
+            page: film.reviews.page,
+            has_more: film.reviews.has_more,
+        }
+    }
+}
+
+/// The film page's Solaris rating and reviews (FR-08.7), newest first. Reviews of hidden,
+/// blocked or suspended authors and removed reviews are left out. Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/films/{film_id}/reviews",
+    tag = "profile",
+    params(("film_id" = i64, Path, description = "TMDB film id"), PageQuery),
+    responses(
+        (status = 200, description = "The average and one page of reviews", body = FilmReviewsDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: the film is not in the catalogue"),
+        (status = 422, description = "`validation`: bad page"),
+    )
+)]
+pub(crate) async fn film_reviews(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    path: FilmPath,
+    query: Result<Query<PageQuery>, QueryRejection>,
+) -> Result<Json<FilmReviewsDto>, AppError> {
+    let film = film(path)?;
+    let Query(query) = query.map_err(bad_query)?;
+    let reviews = service
+        .film_reviews(actor.as_ref(), film, query.page.unwrap_or(1))
+        .await?;
+    Ok(Json(reviews.into()))
 }
 
 // ---------------------------------------------------------------------------------------------

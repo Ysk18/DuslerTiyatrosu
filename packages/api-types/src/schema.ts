@@ -353,6 +353,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/films/{film_id}/reviews': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The film page's Solaris rating and reviews (FR-08.7), newest first. Reviews of hidden,
+     *     blocked or suspended authors and removed reviews are left out. Login is optional.
+     */
+    get: operations['film_reviews'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/films/{id}': {
     parameters: {
       query?: never;
@@ -1014,6 +1034,41 @@ export interface components {
     FilmPageDto: {
       details?: components['schemas']['FilmDetailsDto'] | null;
       film: components['schemas']['FilmInfoDto'];
+    };
+    /** @description A review on the film page. With `spoiler`, show the text only after the reader chooses to. */
+    FilmReviewDto: {
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: float
+       * @description The rating given in that log, in stars.
+       */
+      rating?: number | null;
+      rewatch: boolean;
+      spoiler: boolean;
+      text: string;
+      /** @description The author; their cinema is `GET /api/profiles/{username}`. */
+      username: string;
+      /**
+       * Format: date
+       * @description The viewing the review belongs to.
+       */
+      watched_on: string;
+    };
+    FilmReviewsDto: {
+      /**
+       * Format: float
+       * @description Average of every user's current rating, in stars with two decimals; `null` without
+       *     ratings. Every rating counts, whatever the rater's privacy levels, also a single one.
+       */
+      average_rating?: number | null;
+      has_more: boolean;
+      /** Format: int32 */
+      page: number;
+      /** Format: int64 */
+      rating_count: number;
+      /** @description Newest first; only reviews the caller may see. */
+      reviews: components['schemas']['FilmReviewDto'][];
     };
     FilmStateDto: {
       on_watchlist: boolean;
@@ -2325,6 +2380,53 @@ export interface operations {
       };
     };
   };
+  film_reviews: {
+    parameters: {
+      query?: {
+        /** @description 1–100, default 1; 30 items per page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description TMDB film id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The average and one page of reviews */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmReviewsDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: the film is not in the catalogue */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   film: {
     parameters: {
       query?: {
@@ -2462,7 +2564,7 @@ export interface operations {
   list: {
     parameters: {
       query?: {
-        /** @description 1–100, default 1; 30 films per page. */
+        /** @description 1–100, default 1; 30 items per page. */
         page?: number;
       };
       header?: never;
@@ -3184,7 +3286,7 @@ export interface operations {
   lists: {
     parameters: {
       query?: {
-        /** @description 1–100, default 1; 30 films per page. */
+        /** @description 1–100, default 1; 30 items per page. */
         page?: number;
       };
       header?: never;
@@ -3374,7 +3476,7 @@ export interface operations {
   watchlist: {
     parameters: {
       query?: {
-        /** @description 1–100, default 1; 30 films per page. */
+        /** @description 1–100, default 1; 30 items per page. */
         page?: number;
       };
       header?: never;
