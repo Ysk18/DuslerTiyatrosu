@@ -457,3 +457,71 @@ async fn the_pending_list_is_paged(db: PgPool) {
     assert_eq!(second["applications"], json!([]));
     assert_eq!(second["page_size"], identity::PENDING_PAGE_SIZE);
 }
+
+/// Blocks `evil.example` and its subdomains in moderation's filter.
+fn block_evil_domain(app: &TestApp) {
+    app.state.moderation.set_filter(moderation::Filter::new(
+        Vec::<(&str, moderation::WordAction)>::new(),
+        ["evil.example"],
+    ));
+}
+
+fn form_with_link(link: &str) -> Value {
+    let mut form = form();
+    form["link"] = json!(link);
+    form
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_link_to_a_blocked_domain_is_refused(db: PgPool) {
+    let app = TestApp::new(db);
+    block_evil_domain(&app);
+    let (_, club) = app.user("kadraj", Role::User).await;
+
+    for link in ["https://evil.example/club", "https://www.evil.example"] {
+        let (status, body) = app
+            .call(
+                "POST",
+                "/api/verification/applications",
+                &club,
+                Some(form_with_link(link)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{link}: {body}");
+        assert_eq!(body["error"]["code"], "validation");
+    }
+    let (_, me) = app.call("GET", "/api/verification/me", &club, None).await;
+    assert_eq!(me, json!({ "application": null }));
+
+    // A similar name that is not a subdomain is not blocked.
+    let (status, body) = app
+        .call(
+            "POST",
+            "/api/verification/applications",
+            &club,
+            Some(form_with_link("https://notevil.example")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_blocked_link_does_not_use_up_the_days_applications(db: PgPool) {
+    let app = TestApp::new(db);
+    block_evil_domain(&app);
+    let (_, club) = app.user("kadraj", Role::User).await;
+
+    // Like an invalid form, a refused link is fixed and sent again; the limit is 3 a day.
+    for _ in 0..3 {
+        let (status, _) = app
+            .call(
+                "POST",
+                "/api/verification/applications",
+                &club,
+                Some(form_with_link("https://evil.example")),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    app.apply(&club).await;
+}
