@@ -68,6 +68,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `ProfileText::Profile(user)`), `about(user)` (own data, `None` until set). The lobby carries
   `display_name` (`None` until set: the apps show the username) and `bio`. Identity owns the
   username only; never copy it here.
+- `ProfileService::about_source()` → `AboutSource` (`snapshot`, `remove`, SEC-PROF-08):
+  moderation's K5 for `ContentKind::User`, keyed by the `UserId`, adapted in `services/api`
+  (`ProfileAboutSource`). The snapshot is `domain::about_snapshot` (name, bio, whether a photo
+  is set) behind `Scope::Profile`; `remove` clears name, bio, photo row and file together and
+  leaves the account. It copies the photo store, so take it after `with_photo_store`.
 - `ProfileService::film_state(user, film)`: the caller's rating and watchlist mark.
 - `ProfileService::check_write_limit(user)`: every write route calls it first (SEC-PROF-01).
 - `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
@@ -81,9 +86,6 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 Planned:
 
 - The film page's reviews and average rating (FR-08.7)
-- Moderation's `ContentSource` for `ContentKind::User` (K5, SEC-PROF-08): snapshot the name and
-  bio, remove clears name, bio and photo. Flags on profile texts already reach the queue as
-  `User`; until the source is registered, reporting a user (FR-02.8) fails with `Internal`.
 - `stats(user, year)`: top genre, favourite director, total watch time
 - An S3 `PhotoStore` (SeaweedFS in development, a private Supabase Storage bucket in production,
   issue #52, ADR 0004), wired with `with_photo_store`

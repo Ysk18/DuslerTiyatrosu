@@ -769,6 +769,17 @@ impl ProfileService {
         }
     }
 
+    /// How moderation reads and removes a whole profile's texts and photo (K5,
+    /// `ContentKind::User`); adapted like [`Self::review_source`]. It takes the photo store as
+    /// it is now, so call it after [`Self::with_photo_store`].
+    pub fn about_source(&self) -> AboutSource {
+        AboutSource {
+            db: self.db.clone(),
+            policy: self.identity.policy(),
+            photos: self.photos.clone(),
+        }
+    }
+
     /// `NotFound` unless `list` is `user`'s; `Conflict` when a moderator removed it.
     async fn own_list(&self, user: UserId, list: Uuid) -> Result<(), AppError> {
         list_state(
@@ -1267,6 +1278,57 @@ impl ListSource {
         store::remove_list(&self.db, id)
             .await
             .map_err(AppError::internal)
+    }
+}
+
+/// How moderation reads and removes a profile: display name, bio and photo together
+/// (moderation contract K5, `ContentKind::User`, FR-15.6). The content id is the `UserId`. Like
+/// [`ReviewSource`], it holds no `ProfileService`.
+#[derive(Clone)]
+pub struct AboutSource {
+    db: PgPool,
+    policy: AccessPolicy,
+    photos: Arc<dyn PhotoStore>,
+}
+
+impl AboutSource {
+    /// The user and the text of their profile ([`domain::about_snapshot`]), as `viewer` may see
+    /// the lobby (`Scope::Profile`): `NotFound` for an unknown or hidden user. A profile with
+    /// nothing set still has a snapshot: a user can be reported for the account as a whole.
+    pub async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<(UserId, String), AppError> {
+        let user = UserId(id);
+        self.policy
+            .ensure_can_view(Some(viewer), user, Scope::Profile)
+            .await?;
+        let about = store::about_of(&self.db, user)
+            .await
+            .map_err(AppError::internal)?;
+        let has_photo = store::photo_of(&self.db, user)
+            .await
+            .map_err(AppError::internal)?
+            .is_some();
+        let (display_name, bio) = match &about {
+            Some((name, bio)) => (Some(name.as_str()), bio.as_deref()),
+            None => (None, None),
+        };
+        Ok((user, domain::about_snapshot(display_name, bio, has_photo)))
+    }
+
+    /// Clears the display name, bio and photo (FR-15.6); the lobby then shows the username and
+    /// the default image. It does not hide the account: only identity's suspension does. The
+    /// user may set new ones, which pass the filter again. Twice, or an unknown id, is fine.
+    pub async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        let photo = store::clear_profile(&self.db, UserId(id))
+            .await
+            .map_err(AppError::internal)?;
+        if let Some(key) = photo {
+            // The row is gone, so nobody can load the file; the hourly clean-up retries a
+            // failed delete.
+            if let Err(error) = self.photos.delete(&key).await {
+                tracing::warn!(%error, "profile: removing a moderated photo failed; the clean-up retries");
+            }
+        }
+        Ok(())
     }
 }
 

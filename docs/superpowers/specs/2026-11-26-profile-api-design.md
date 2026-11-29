@@ -130,5 +130,16 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
 - **Reading:** the lobby (`GET /api/profiles/{username}`) carries `display_name` and `bio`, under
   `Scope::Profile` like the rest of the lobby; `null` display name: the apps show the username
   alone. The owner's edit form reads their own lobby.
-- **Later:** moderation's source for `ContentKind::User` (K5: snapshot, remove clears name, bio
-  and photo), SEC-PROF-08.
+- **Decided with the product owner of this area (2026-11-29):**
+  1. Without a display name the lobby answers `display_name: null`, and the apps show the
+     username alone; a new account does not copy its username into the display name.
+  2. A display name, once set, cannot be cleared: 1–50 characters are required (UC-07.1 E4).
+  3. Control characters stay refused (line breaks only in the bio).
+  4. Name and bio are saved together with one `PUT`; a bio-only change sends the current name.
+- **Moderation (K5, SEC-PROF-08):** `profile::AboutSource`, adapted as `ProfileAboutSource` for
+  `ContentKind::User` (the content id is the `UserId`). The snapshot text is
+  `Display name: …`, `Bio: …`, `Photo: set` on three lines (`(none)` for what is missing), read
+  behind `Scope::Profile`, so a report of an unknown or hidden user is `404`. A profile with
+  nothing set can still be reported. `remove` clears name, bio, photo row and photo file together
+  (moderation contract: the three are judged as one); the account stays visible, and the user
+  can set new texts, which pass the filter again.
