@@ -1,0 +1,261 @@
+//! Display name and bio (FR-07.1, FR-07.3, UC-07.1): set, replaced and shown in the lobby;
+//! trimmed, with an empty bio as none; the limits of 50 and 300 characters; the content filter
+//! sees both texts and a refusal keeps the previous ones; a hidden profile is `NotFound` with its
+//! texts (FR-07.8); deleting the account removes them (ADR 0020).
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use catalog::CatalogService;
+use common::{BLOCKED_WORD, new_user};
+use identity::testing::suspend;
+use kernel::{Actor, AppError, EventBus, Role, SessionId, UserId};
+use profile::{About, ProfileService, ProfileText, TextScreen};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+async fn username(db: &PgPool, user: UserId) -> String {
+    sqlx::query_scalar("SELECT username::text FROM identity.users WHERE id = $1")
+        .bind(user)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+fn actor(user: UserId, role: Role) -> Actor {
+    Actor {
+        id: user,
+        role,
+        session: SessionId(Uuid::now_v7()),
+    }
+}
+
+fn about(display_name: &str, bio: Option<&str>) -> About {
+    About {
+        display_name: display_name.to_owned(),
+        bio: bio.map(str::to_owned),
+    }
+}
+
+/// The lobby's display name and bio as `viewer` sees them.
+async fn lobby_texts(
+    service: &ProfileService,
+    viewer: Option<&Actor>,
+    name: &str,
+) -> (Option<String>, Option<String>) {
+    let lobby = service.lobby(viewer, name).await.unwrap();
+    (lobby.display_name, lobby.bio)
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_display_name_and_bio_show_in_the_lobby_for_visitors(db: PgPool) {
+    let service = common::profile_service(&db, EventBus::default());
+    let ada = new_user(&db).await;
+    let visitor = actor(new_user(&db).await, Role::User);
+    let name = username(&db, ada).await;
+
+    // A new profile has neither: the apps show the username alone.
+    assert_eq!(lobby_texts(&service, None, &name).await, (None, None));
+    assert_eq!(service.about(ada).await.unwrap(), None);
+
+    let saved = service
+        .set_about(ada, "  Ada Lovelace ", Some("  Night films.\nTea after.  "))
+        .await
+        .unwrap();
+    assert_eq!(
+        saved,
+        about("Ada Lovelace", Some("Night films.\nTea after."))
+    );
+    assert_eq!(service.about(ada).await.unwrap(), Some(saved.clone()));
+
+    let expected = (
+        Some("Ada Lovelace".to_owned()),
+        Some("Night films.\nTea after.".to_owned()),
+    );
+    assert_eq!(lobby_texts(&service, None, &name).await, expected);
+    assert_eq!(lobby_texts(&service, Some(&visitor), &name).await, expected);
+
+    // Both are replaced together; a blank bio removes it.
+    let saved = service.set_about(ada, "Ada", Some("   ")).await.unwrap();
+    assert_eq!(saved, about("Ada", None));
+    assert_eq!(
+        lobby_texts(&service, Some(&visitor), &name).await,
+        (Some("Ada".to_owned()), None)
+    );
+    service
+        .set_about(ada, "Ada", Some("Back again."))
+        .await
+        .unwrap();
+    service.set_about(ada, "Ada", None).await.unwrap();
+    assert_eq!(service.about(ada).await.unwrap(), Some(about("Ada", None)));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn names_up_to_50_and_bios_up_to_300_characters_are_saved(db: PgPool) {
+    let service = common::profile_service(&db, EventBus::default());
+    let ada = new_user(&db).await;
+    // Two-byte letters: the limits count characters, also in the table's checks.
+    let name_50 = "ğ".repeat(50);
+    let bio_300 = "ş".repeat(300);
+    service
+        .set_about(ada, &name_50, Some(&bio_300))
+        .await
+        .unwrap();
+    let kept = Some(about(&name_50, Some(&bio_300)));
+    assert_eq!(service.about(ada).await.unwrap(), kept);
+
+    for (name, bio) in [
+        ("ğ".repeat(51), None),
+        ("Ada".to_owned(), Some("ş".repeat(301))),
+        ("".to_owned(), None),
+        ("   ".to_owned(), Some("A bio".to_owned())),
+        ("Ada\nLovelace".to_owned(), None),
+    ] {
+        assert!(
+            matches!(
+                service.set_about(ada, &name, bio.as_deref()).await,
+                Err(AppError::Validation(_))
+            ),
+            "{name:?} {bio:?}"
+        );
+        assert_eq!(
+            service.about(ada).await.unwrap(),
+            kept,
+            "the old texts stay"
+        );
+    }
+}
+
+/// FR-07.3, UC-07.1 E2: a text blocked by the filter is not saved, and the previous texts stay.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn texts_blocked_by_the_filter_store_nothing(db: PgPool) {
+    let service = common::profile_service(&db, EventBus::default());
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    service
+        .set_about(ada, "Ada", Some("Night films."))
+        .await
+        .unwrap();
+
+    for (name, bio) in [
+        (format!("Ada {BLOCKED_WORD}"), None),
+        ("Ada".to_owned(), Some(format!("All {BLOCKED_WORD}."))),
+    ] {
+        assert!(matches!(
+            service.set_about(ada, &name, bio.as_deref()).await,
+            Err(AppError::Validation(_))
+        ));
+        assert!(matches!(
+            service.set_about(bob, &name, bio.as_deref()).await,
+            Err(AppError::Validation(_))
+        ));
+    }
+    assert_eq!(
+        service.about(ada).await.unwrap(),
+        Some(about("Ada", Some("Night films.")))
+    );
+    assert_eq!(service.about(bob).await.unwrap(), None, "nothing stored");
+}
+
+/// A screen that records what it was asked, to prove both texts reach the filter as the
+/// author's profile (moderation's `ContentKind::User`).
+#[derive(Default)]
+struct RecordingScreen {
+    calls: Mutex<Vec<(UserId, ProfileText, String)>>,
+}
+
+#[async_trait]
+impl TextScreen for RecordingScreen {
+    async fn screen(
+        &self,
+        author: UserId,
+        target: ProfileText,
+        text: &str,
+    ) -> Result<(), AppError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((author, target, text.to_owned()));
+        Ok(())
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_filter_checks_the_name_and_the_bio_as_the_profile(db: PgPool) {
+    let screen = Arc::new(RecordingScreen::default());
+    let (identity, _) = identity::testing::test_service(db.clone());
+    let service = ProfileService::new(
+        db.clone(),
+        EventBus::default(),
+        identity,
+        CatalogService::new(db.clone()),
+        screen.clone(),
+    );
+    let ada = new_user(&db).await;
+
+    service
+        .set_about(ada, " Ada ", Some(" Night films. "))
+        .await
+        .unwrap();
+    service.set_about(ada, "Ada", None).await.unwrap();
+
+    assert_eq!(
+        *screen.calls.lock().unwrap(),
+        vec![
+            (
+                ada,
+                ProfileText::Profile(ada),
+                "Ada\n\nNight films.".to_owned()
+            ),
+            (ada, ProfileText::Profile(ada), "Ada".to_owned()),
+        ]
+    );
+}
+
+/// FR-07.8: the texts belong to the lobby, so a hidden profile hides them with it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_hidden_profile_and_its_texts_are_not_found(db: PgPool) {
+    let service = common::profile_service(&db, EventBus::default());
+    let owner = new_user(&db).await;
+    let visitor = actor(new_user(&db).await, Role::User);
+    let moderator = actor(new_user(&db).await, Role::Moderator);
+    let name = username(&db, owner).await;
+    service
+        .set_about(owner, "Owner", Some("A bio."))
+        .await
+        .unwrap();
+    suspend(&db, owner).await;
+
+    for viewer in [None, Some(&visitor)] {
+        assert!(matches!(
+            service.lobby(viewer, &name).await,
+            Err(AppError::NotFound)
+        ));
+    }
+    assert_eq!(
+        lobby_texts(&service, Some(&moderator), &name).await,
+        (Some("Owner".to_owned()), Some("A bio.".to_owned())),
+        "staff still see the profile"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn deleting_the_account_removes_the_texts(db: PgPool) {
+    let service = common::profile_service(&db, EventBus::default());
+    let ada = new_user(&db).await;
+    service.set_about(ada, "Ada", Some("A bio.")).await.unwrap();
+
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(ada)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM profile.about")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+}

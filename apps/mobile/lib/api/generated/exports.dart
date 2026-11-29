@@ -40,6 +40,8 @@ export 'moderation/models/queue_report.dart';
 export 'moderation/models/reason.dart';
 export 'moderation/models/report_reason.dart';
 export 'moderation/moderation_client.dart';
+export 'profile/models/about_dto.dart';
+export 'profile/models/about_request.dart';
 export 'profile/models/add_film_request.dart';
 export 'profile/models/created_list.dart';
 export 'profile/models/diary_entry_dto.dart';
