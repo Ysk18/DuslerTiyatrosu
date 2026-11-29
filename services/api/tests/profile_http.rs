@@ -671,7 +671,8 @@ async fn a_film_page_shows_the_average_and_the_reviews(db: PgPool) {
     );
 }
 
-/// FR-08.7: a suspended author's review is missing from the film page.
+/// FR-08.7: a suspended author's review is missing from the film page, and their rating from
+/// the average.
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_suspended_authors_review_is_missing_from_the_film_page(db: PgPool) {
     let app = TestApp::new(db).await;
@@ -682,7 +683,7 @@ async fn a_suspended_authors_review_is_missing_from_the_film_page(db: PgPool) {
             Method::POST,
             "/api/diary",
             Some(&ada),
-            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01", "rating": 4})),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{entry}");
@@ -703,6 +704,9 @@ async fn a_suspended_authors_review_is_missing_from_the_film_page(db: PgPool) {
         let (status, page) = app.get(&uri, token).await;
         assert_eq!(status, StatusCode::OK, "{page}");
         assert_eq!(page["reviews"], json!([]));
+        // Their rating leaves the average too.
+        assert_eq!(page["average_rating"], Value::Null);
+        assert_eq!(page["rating_count"], 0);
     }
 }
 

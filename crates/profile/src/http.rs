@@ -1095,9 +1095,11 @@ pub struct FilmReviewDto {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FilmReviewsDto {
-    /// Average of every user's current rating, in stars with two decimals; `null` without
-    /// ratings. Every rating counts, whatever the rater's privacy levels, also a single one.
+    /// Average of the current ratings, in stars with two decimals; `null` without ratings.
+    /// Every rating counts, whatever the rater's privacy levels, also a single one, except the
+    /// ratings of suspended users.
     average_rating: Option<f32>,
+    /// The ratings in the average.
     rating_count: i64,
     /// Newest first; only reviews the caller may see.
     reviews: Vec<FilmReviewDto>,

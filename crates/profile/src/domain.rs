@@ -128,6 +128,12 @@ pub fn check_page(page: u32) -> Result<(), AppError> {
     }
 }
 
+/// The film page reads at most this many of a film's newest reviews (FR-08.7): every page a
+/// request can ask for, plus one to tell whether more follow. Reviews hidden from the viewer
+/// inside it are skipped, so a viewer reaches the newest 3000 reviews, fewer when some are
+/// hidden. It bounds the read for a film with many reviews.
+pub const REVIEW_WINDOW: i64 = MAX_PAGE as i64 * PAGE_SIZE + 1;
+
 /// Rows to skip before `page` (1-based).
 pub fn offset(page: u32) -> i64 {
     i64::from(page.saturating_sub(1)) * PAGE_SIZE
@@ -234,6 +240,12 @@ pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), App
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_review_window_covers_the_last_page_and_one_more() {
+        assert_eq!(REVIEW_WINDOW, i64::from(MAX_PAGE) * PAGE_SIZE + 1);
+        assert_eq!(offset(MAX_PAGE) + PAGE_SIZE + 1, REVIEW_WINDOW);
+    }
 
     #[test]
     fn the_average_is_in_stars_with_two_decimals() {

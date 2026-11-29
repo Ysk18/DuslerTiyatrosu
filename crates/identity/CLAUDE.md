@@ -59,7 +59,8 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   handlers `security(("bearer" = []))`; `services/api/tests/protected_routes.rs` checks them.
 - `IdentityService::policy() -> AccessPolicy`: `ensure_can_view(viewer, owner, Scope)`,
   `visible_owners(viewer, owners, Scope)`, `is_blocked(a, b)`, `ensure_not_blocked(a, b)`,
-  `blocked_with(user)`, `is_suspended(user)`, `twin_opt_outs()` (FR-02.12). `Scope` has six
+  `blocked_with(user)`, `is_suspended(user)`, `suspended_now()` (every suspended user, for
+  aggregates such as a film's average, FR-08.7), `twin_opt_outs()` (FR-02.12). `Scope` has six
   sections (`Watchlist` included). Suspension is real; blocks, privacy levels and the opt-out
   are permissive until authz-policy makes them real.
 - `IdentityService::redeem_ws_ticket(&str) -> Result<Actor, AppError>` for the `/ws` handshake

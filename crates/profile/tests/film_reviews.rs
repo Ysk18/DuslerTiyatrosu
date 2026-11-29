@@ -94,25 +94,88 @@ async fn the_average_matches_the_current_ratings(db: PgPool) {
 
 /// SEC-PROF-11 (accepted, user decision): every rating counts, whatever the rater's privacy, so
 /// a single rating is the average, and every viewer gets the same average: the rater, another
-/// user and a guest, also while the rater's reviews are hidden from them.
+/// user, a moderator and a guest.
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_single_raters_rating_is_the_average_for_every_viewer(db: PgPool) {
     let service = setup(&db).await;
     let rater = new_user(&db).await;
     reviewed(&service, rater, DUNE, Some(3.5), "Only rater.", false).await;
-    // The strongest hiding identity can store today: the rater's sections are hidden from
-    // other viewers (their review disappears), yet the rating still counts.
-    suspend(&db, rater).await;
 
     let visitor = actor(new_user(&db).await, Role::User);
+    let moderator = actor(new_user(&db).await, Role::Moderator);
     let own = actor(rater, Role::User);
-    for viewer in [None, Some(&visitor), Some(&own)] {
+    for viewer in [None, Some(&visitor), Some(&moderator), Some(&own)] {
         let page = service.film_reviews(viewer, DUNE, 1).await.unwrap();
         assert_eq!(page.average_rating, Some(3.5));
         assert_eq!(page.rating_count, 1);
     }
-    let hidden = service.film_reviews(Some(&visitor), DUNE, 1).await.unwrap();
-    assert!(hidden.reviews.items.is_empty());
+}
+
+/// FR-08.7 (user decision): a suspended user's rating leaves the average and the count, for
+/// every viewer, staff included, and comes back when the suspension ends.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_raters_rating_does_not_count(db: PgPool) {
+    let service = setup(&db).await;
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    service.rate(ada, DUNE, 5.0).await.unwrap();
+    service.rate(bob, DUNE, 2.0).await.unwrap();
+    assert_eq!(
+        service
+            .film_reviews(None, DUNE, 1)
+            .await
+            .unwrap()
+            .average_rating,
+        Some(3.5)
+    );
+
+    suspend(&db, ada).await;
+    let moderator = actor(new_user(&db).await, Role::Moderator);
+    let bob_actor = actor(bob, Role::User);
+    for viewer in [None, Some(moderator), Some(bob_actor)] {
+        let page = service
+            .film_reviews(viewer.as_ref(), DUNE, 1)
+            .await
+            .unwrap();
+        assert_eq!(page.average_rating, Some(2.0));
+        assert_eq!(page.rating_count, 1);
+    }
+
+    // The only rater suspended: no average at all.
+    suspend(&db, bob).await;
+    let page = service.film_reviews(None, DUNE, 1).await.unwrap();
+    assert_eq!((page.average_rating, page.rating_count), (None, 0));
+
+    sqlx::query("UPDATE identity.suspensions SET lifted_at = now()")
+        .execute(&db)
+        .await
+        .unwrap();
+    let page = service.film_reviews(None, DUNE, 1).await.unwrap();
+    assert_eq!((page.average_rating, page.rating_count), (Some(3.5), 2));
+}
+
+/// Hidden reviews among the newest do not leave holes: every page is full of visible reviews
+/// and `has_more` stays exact (the window is filtered before it is cut into pages).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn hidden_reviews_leave_no_holes_in_the_pages(db: PgPool) {
+    let service = setup(&db).await;
+    let ada = new_user(&db).await;
+    let hidden = new_user(&db).await;
+    for i in 0..31 {
+        reviewed(&service, ada, DUNE, None, &format!("Visible {i}."), false).await;
+        if i % 6 == 0 {
+            reviewed(&service, hidden, DUNE, None, "Hidden.", false).await;
+        }
+    }
+    suspend(&db, hidden).await;
+
+    let first = service.film_reviews(None, DUNE, 1).await.unwrap();
+    assert_eq!(first.reviews.items.len(), 30);
+    assert!(first.reviews.items.iter().all(|r| r.author == ada));
+    assert!(first.reviews.has_more);
+    let second = service.film_reviews(None, DUNE, 2).await.unwrap();
+    assert_eq!(texts(&second.reviews.items), vec!["Visible 0."]);
+    assert!(!second.reviews.has_more);
 }
 
 #[test]

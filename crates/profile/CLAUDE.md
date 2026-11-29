@@ -68,11 +68,13 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   month, films per current rating, top 10 genres and directors by films. Grouped in SQL over
   the year's date range, film data from `CatalogService::summaries`; the counting rules are
   pure in `domain::stats` (design §9).
-- `ProfileService::film_reviews(viewer, film, page)` → `FilmReviews` (FR-08.7, SEC-PROF-10):
-  the average of every current rating (stars, two decimals) and its count, and a page of 30
-  reviews newest first with author username, spoiler mark, the log's watch date and rating.
-  Authors are filtered with `visible_owners(Scope::Reviews)` minus `blocked_with(viewer)`
-  before paging in SQL; removed reviews are missing for everyone; unknown film is `NotFound`.
+- `ProfileService::film_reviews(viewer, film, page)` → `FilmReviews` (FR-08.7, SEC-PROF-10,
+  SEC-PROF-11): the average of the current ratings without suspended users
+  (`AccessPolicy::suspended_now`, one query; privacy does not matter) and its count, and a
+  page of 30 reviews newest first with author username, spoiler mark, the log's watch date and
+  rating. Reads only the newest `domain::REVIEW_WINDOW` review ids, keeps the authors
+  `visible_owners(Scope::Reviews)` minus `blocked_with(viewer)` allows, and reads that page's
+  texts by id; removed reviews are missing for everyone; unknown film is `NotFound`.
 - `ProfileService::film_state(user, film)`: the caller's rating and watchlist mark.
 - `ProfileService::check_write_limit(user)`: every write route calls it first (SEC-PROF-01).
 - `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)

@@ -171,13 +171,15 @@ pub struct FilmReview {
 /// viewer may see.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FilmReviews {
-    /// Average of every user's current rating in stars, two decimals; `None` without ratings.
+    /// Average of the current ratings in stars, two decimals; `None` without ratings.
     ///
     /// Every rating counts, whatever the rater's privacy levels, also when it is the only one
     /// (then the average is that rating). Ratings feed matching and recommendations the same
     /// way (issue #49); privacy controls only what people see of a user's own sections. Accepted
-    /// risk SEC-PROF-11.
+    /// risk SEC-PROF-11. The one exception: ratings of users suspended now are left out, as
+    /// their reviews are hidden, so a suspended account does not move a film's score.
     pub average_rating: Option<f32>,
+    /// The ratings in the average (suspended users left out).
     pub rating_count: i64,
     /// Newest first.
     pub reviews: Page<FilmReview>,
@@ -1178,9 +1180,12 @@ impl ProfileService {
     /// The film page's average Solaris rating and one page of its reviews, newest first
     /// (FR-08.7). A review is shown only when `viewer` may see its author's reviews
     /// (`Scope::Reviews`: privacy, suspension) and no block stands between them (FR-02.6);
-    /// removed reviews (FR-15.6) are shown to nobody. The average counts every current rating,
-    /// without a privacy check (see [`FilmReviews::average_rating`]), so it is the same for
-    /// every viewer.
+    /// removed reviews (FR-15.6) are shown to nobody. The average counts every current rating
+    /// except those of suspended users, without a privacy check (see
+    /// [`FilmReviews::average_rating`]), so it is the same for every viewer.
+    ///
+    /// Bounded for a film with many reviews: only the newest [`domain::REVIEW_WINDOW`] review
+    /// ids are read, filtered by author, and the texts of the one page are read by id.
     ///
     /// - `NotFound`: the film is not in the catalogue.
     /// - `Validation`: a bad page.
@@ -1194,16 +1199,20 @@ impl ProfileService {
         if self.catalog.summaries(&[film]).await?.is_empty() {
             return Err(AppError::NotFound);
         }
-        let (average, rating_count) = store::film_rating(&self.db, film)
+        let policy = self.identity.policy();
+        // One identity query and one SQL aggregate, however many users rated the film.
+        let suspended: Vec<UserId> = policy.suspended_now().await?.into_iter().collect();
+        let (average, rating_count) = store::film_rating(&self.db, film, &suspended)
             .await
             .map_err(AppError::internal)?;
 
-        // The visible authors first, then the page in SQL, so every page is full and
-        // `has_more` is exact.
-        let authors = store::film_review_authors(&self.db, film)
+        // The newest review ids, then the visible authors among them, then the page by id.
+        let window = store::film_review_window(&self.db, film, domain::REVIEW_WINDOW)
             .await
             .map_err(AppError::internal)?;
-        let policy = self.identity.policy();
+        let mut authors: Vec<UserId> = window.iter().map(|(_, author)| *author).collect();
+        authors.sort_unstable_by_key(|author| author.0);
+        authors.dedup();
         let mut visible = policy
             .visible_owners(viewer, &authors, Scope::Reviews)
             .await?;
@@ -1211,39 +1220,43 @@ impl ProfileService {
             let blocked = policy.blocked_with(viewer.id).await?;
             visible.retain(|author| !blocked.contains(author));
         }
-        let visible: Vec<UserId> = visible.into_iter().collect();
-        let rows = if visible.is_empty() {
-            Vec::new()
-        } else {
-            store::film_reviews(
-                &self.db,
-                film,
-                &visible,
-                domain::PAGE_SIZE + 1,
-                domain::offset(page),
-            )
-            .await
-            .map_err(AppError::internal)?
-        };
-        let (rows, has_more) = domain::split_page(rows);
-        let author_ids: Vec<UserId> = rows.iter().map(|row| row.1).collect();
-        let names = self.identity.usernames(&author_ids).await?;
-        let items = rows
+        let shown: Vec<Uuid> = window
             .into_iter()
-            .filter_map(
-                |(id, author, text, spoiler, watched_on, half_stars, rewatch)| {
-                    Some(FilmReview {
-                        id,
-                        author,
-                        username: names.get(&author)?.clone(),
-                        text,
-                        spoiler,
-                        watched_on,
-                        rating: half_stars.map(domain::stars_from_half),
-                        rewatch,
-                    })
-                },
-            )
+            .filter(|(_, author)| visible.contains(author))
+            .map(|(id, _)| id)
+            .skip(usize::try_from(domain::offset(page)).unwrap_or(usize::MAX))
+            .take(domain::PAGE_SIZE as usize + 1)
+            .collect();
+        let (shown, has_more) = domain::split_page(shown);
+        let mut rows: HashMap<Uuid, store::FilmReviewRow> = if shown.is_empty() {
+            HashMap::new()
+        } else {
+            store::reviews_by_id(&self.db, &shown)
+                .await
+                .map_err(AppError::internal)?
+                .into_iter()
+                .map(|row| (row.0, row))
+                .collect()
+        };
+        let author_ids: Vec<UserId> = rows.values().map(|row| row.1).collect();
+        let names = self.identity.usernames(&author_ids).await?;
+        // In the window's order; a review removed since the window was read is left out.
+        let items = shown
+            .iter()
+            .filter_map(|id| {
+                let (id, author, text, spoiler, watched_on, half_stars, rewatch) =
+                    rows.remove(id)?;
+                Some(FilmReview {
+                    id,
+                    author,
+                    username: names.get(&author)?.clone(),
+                    text,
+                    spoiler,
+                    watched_on,
+                    rating: half_stars.map(domain::stars_from_half),
+                    rewatch,
+                })
+            })
             .collect();
         Ok(FilmReviews {
             average_rating: average.map(domain::average_stars),
