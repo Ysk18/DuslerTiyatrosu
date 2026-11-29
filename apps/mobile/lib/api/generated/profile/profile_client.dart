@@ -23,6 +23,7 @@ import 'models/rate_request.dart' as models show RateRequest;
 import 'models/review_request.dart' as models show ReviewRequest;
 import 'models/shelves_page_dto.dart' as models show ShelvesPageDto;
 import 'models/watchlist_page_dto.dart' as models show WatchlistPageDto;
+import 'models/year_stats_dto.dart' as models show YearStatsDto;
 
 class ProfileClient {
   ProfileClient(this._transport);
@@ -851,6 +852,38 @@ class ProfileClient {
       cancelToken: cancelToken,
     );
     return models.ShelvesPageDto.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// The yearly statistics of a cinema (FR-08.8). They have their own privacy level (FR-02.3), so
+  /// the owner can share the page (SC-08.1). Login is optional.
+  Future<models.YearStatsDto> stats({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Any case
+    required String username,
+
+    /// The year, 1–9999 (required). A year without viewings answers zeros.
+    int? year,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(username))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/profiles/" + Uri.encodeComponent(username) + "/stats",
+      options: _options,
+      queryParameters: <String, Object?>{if (year != null) "year": year},
+      cancelToken: cancelToken,
+    );
+    return models.YearStatsDto.fromJson(response.data as Map<String, Object?>);
   }
 
   /// The watchlist of a cinema (FR-07.5, FR-08.6), most recently added first. Login is optional.

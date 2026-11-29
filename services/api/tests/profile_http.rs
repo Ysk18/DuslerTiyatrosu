@@ -365,6 +365,7 @@ async fn a_hidden_cinema_is_not_found_for_visitors(db: PgPool) {
         "/api/profiles/ada",
         "/api/profiles/ada/diary",
         "/api/profiles/ada/watchlist",
+        "/api/profiles/ada/stats?year=2026",
     ] {
         assert_error(
             &app.get(uri, None).await,
@@ -522,6 +523,81 @@ async fn the_shelves_list_each_watched_film_once(db: PgPool) {
         &app.get("/api/profiles/ada/shelves?sort=title", None).await,
         StatusCode::UNPROCESSABLE_ENTITY,
         "validation",
+    );
+}
+
+/// FR-08.8 over HTTP: the yearly statistics of a cinema, with twelve months and ten rating
+/// steps; a missing or impossible year is `422`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_yearly_statistics_are_shown_over_http(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    for (film, day, rating, rewatch) in [
+        (ARRIVAL, "2026-01-01", json!(5), false),
+        (DUNE, "2026-02-01", json!(3), false),
+        (ARRIVAL, "2026-03-01", Value::Null, true),
+        (DUNE, "2025-05-01", Value::Null, false),
+    ] {
+        let (status, body) = app
+            .call(
+                Method::POST,
+                "/api/diary",
+                Some(&ada),
+                Some(json!({"film_id": film, "watched_on": day, "rating": rating, "rewatch": rewatch})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    let (status, stats) = app.get("/api/profiles/ada/stats?year=2026", None).await;
+    assert_eq!(status, StatusCode::OK, "{stats}");
+    assert_eq!(stats["year"], 2026);
+    assert_eq!(stats["films"], 2);
+    assert_eq!(stats["viewings"], 3);
+    // No film details are stored in this test, so no runtime is known.
+    assert_eq!(stats["minutes_watched"], 0);
+    assert_eq!(stats["viewings_without_runtime"], 3);
+    let months: Vec<i64> = stats["per_month"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|month| month["viewings"].as_i64().unwrap())
+        .collect();
+    assert_eq!(months, vec![1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(stats["per_month"][0]["month"], 1);
+    let ratings = stats["ratings"].as_array().unwrap();
+    assert_eq!(ratings.len(), 10);
+    assert_eq!(ratings[0], json!({"stars": 0.5, "films": 0}));
+    assert_eq!(ratings[5], json!({"stars": 3.0, "films": 1}));
+    assert_eq!(ratings[9], json!({"stars": 5.0, "films": 1}));
+    assert_eq!(stats["unrated_films"], 0);
+    assert_eq!(stats["genres"], json!([]));
+    assert_eq!(stats["directors"], json!([]));
+
+    // The owner sees the same with a token.
+    let (status, own) = app
+        .get("/api/profiles/ada/stats?year=2026", Some(&ada))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(own, stats);
+
+    for uri in [
+        "/api/profiles/ada/stats",
+        "/api/profiles/ada/stats?year=0",
+        "/api/profiles/ada/stats?year=10000",
+        "/api/profiles/ada/stats?year=last",
+    ] {
+        assert_error(
+            &app.get(uri, None).await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation",
+        );
+    }
+    assert_error(
+        &app.get("/api/profiles/nobody_here/stats?year=2026", None)
+            .await,
+        StatusCode::NOT_FOUND,
+        "not_found",
     );
 }
 

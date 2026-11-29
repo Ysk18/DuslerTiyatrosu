@@ -22,7 +22,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT|DELETE /api/diary/{entry_id}/review`,
   `PUT /api/profiles/me/favorites`, `PUT|DELETE /api/profiles/me/photo` (raw image body),
   `GET /api/profiles/me/films/{film_id}`; visiting, login optional:
-  `GET /api/profiles/{username}`, `/diary`, `/shelves`, `/watchlist`, `/lists`, `/photo`. Lists:
+  `GET /api/profiles/{username}`, `/diary`, `/shelves`, `/watchlist`, `/lists`, `/photo`,
+  `/stats?year=`. Lists:
   `POST /api/lists`, `GET|PUT|DELETE /api/lists/{list_id}`, `POST /api/lists/{list_id}/films`,
   `DELETE /api/lists/{list_id}/films/{film_id}`, `PUT /api/lists/{list_id}/order`.
 - Jobs: `ProfileService::retain_recent` (forget idle write- and photo-limit keys) and
@@ -62,6 +63,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   default (a restart forgets the files, the `GET` then answers `404`), another store with
   `with_photo_store`. Apps fetch the photo with their token (it follows the privacy level), not
   with a bare `<img src>`. Tests: `profile::photo_samples` builds small JPEG/PNG/WebP files.
+- `ProfileService::visible_stats(viewer, username, year)` → `YearStats` (FR-08.8, SEC-PROF-07):
+  `Scope::Stats`; films (distinct) and viewings, minutes (runtime × viewings), viewings per
+  month, films per current rating, top 10 genres and directors by films. Grouped in SQL over
+  the year's date range, film data from `CatalogService::summaries`; the counting rules are
+  pure in `domain::stats` (design §9).
 - `ProfileService::film_state(user, film)`: the caller's rating and watchlist mark.
 - `ProfileService::check_write_limit(user)`: every write route calls it first (SEC-PROF-01).
 - `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
@@ -76,7 +82,6 @@ Planned:
 
 - The film page's reviews and average rating (FR-08.7)
 - Display name and bio in the lobby (FR-07.1, FR-07.3)
-- `stats(user, year)`: top genre, favourite director, total watch time
 - An S3 `PhotoStore` (SeaweedFS in development, a private Supabase Storage bucket in production,
   issue #52, ADR 0004), wired with `with_photo_store`
 
