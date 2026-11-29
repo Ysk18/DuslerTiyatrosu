@@ -1058,14 +1058,18 @@ export interface components {
     FilmReviewsDto: {
       /**
        * Format: float
-       * @description Average of every user's current rating, in stars with two decimals; `null` without
-       *     ratings. Every rating counts, whatever the rater's privacy levels, also a single one.
+       * @description Average of the current ratings, in stars with two decimals; `null` without ratings.
+       *     Every rating counts, whatever the rater's privacy levels, also a single one, except the
+       *     ratings of suspended users.
        */
       average_rating?: number | null;
       has_more: boolean;
       /** Format: int32 */
       page: number;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @description The ratings in the average.
+       */
       rating_count: number;
       /** @description Newest first; only reviews the caller may see. */
       reviews: components['schemas']['FilmReviewDto'][];

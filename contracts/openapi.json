@@ -2738,7 +2738,7 @@
           "average_rating": {
             "type": ["number", "null"],
             "format": "float",
-            "description": "Average of every user's current rating, in stars with two decimals; `null` without\nratings. Every rating counts, whatever the rater's privacy levels, also a single one."
+            "description": "Average of the current ratings, in stars with two decimals; `null` without ratings.\nEvery rating counts, whatever the rater's privacy levels, also a single one, except the\nratings of suspended users."
           },
           "has_more": {
             "type": "boolean"
@@ -2750,7 +2750,8 @@
           },
           "rating_count": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "The ratings in the average."
           },
           "reviews": {
             "type": "array",

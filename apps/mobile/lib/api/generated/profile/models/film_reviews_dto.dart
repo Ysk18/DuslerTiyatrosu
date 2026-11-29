@@ -4,11 +4,14 @@ import 'film_review_dto.dart';
 
 class FilmReviewsDto {
   const FilmReviewsDto({
-    /// Average of every user's current rating, in stars with two decimals; `null` without
-    /// ratings. Every rating counts, whatever the rater's privacy levels, also a single one.
+    /// Average of the current ratings, in stars with two decimals; `null` without ratings.
+    /// Every rating counts, whatever the rater's privacy levels, also a single one, except the
+    /// ratings of suspended users.
     this.averageRating,
     required this.hasMore,
     required this.page,
+
+    /// The ratings in the average.
     required this.ratingCount,
 
     /// Newest first; only reviews the caller may see.
@@ -30,14 +33,16 @@ class FilmReviewsDto {
     },
   );
 
-  /// Average of every user's current rating, in stars with two decimals; `null` without
-  /// ratings. Every rating counts, whatever the rater's privacy levels, also a single one.
+  /// Average of the current ratings, in stars with two decimals; `null` without ratings.
+  /// Every rating counts, whatever the rater's privacy levels, also a single one, except the
+  /// ratings of suspended users.
   final num? averageRating;
 
   final bool hasMore;
 
   final int page;
 
+  /// The ratings in the average.
   final int ratingCount;
 
   /// Newest first; only reviews the caller may see.

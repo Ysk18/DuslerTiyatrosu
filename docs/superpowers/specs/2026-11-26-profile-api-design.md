@@ -146,26 +146,41 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
 rewatch}], page, has_more}`. It sits next to catalog's `GET /api/films/{id}`; the profile
   router owns it because the data is profile's. `404` for a film not in the catalogue (checked
   with `CatalogService::summaries`, also for a non-numeric id), `422` for a bad page.
-- **Average:** the mean of every user's **current** rating of the film (`profile.ratings`), in
-  stars with two decimals, and the number of ratings; `null` and `0` without ratings.
-- **Rule (user decision, 2026-11-29): every rating counts, whatever the rater's privacy
-  levels**, also when it is the only rating, so the average is then that one user's rating.
-  This follows the decision on issue #49 that ratings feed matching and recommendations
-  regardless of privacy: privacy levels control only what people see of a user's own sections
-  (lobby, diary, reviews, lists, watchlist, statistics), not aggregates. The average is
-  therefore not filtered by `AccessPolicy` and is the same for every viewer. Accepted risk
-  SEC-PROF-11 in `docs/security.md`; test
-  `tests/film_reviews.rs::a_single_raters_rating_is_the_average_for_every_viewer`.
+- **Average:** the mean of the **current** ratings of the film (`profile.ratings`), in stars
+  with two decimals, and the number of ratings in it; `null` and `0` without ratings.
+- **Rule (user decisions, 2026-11-29): every rating counts, whatever the rater's privacy
+  levels, except the ratings of suspended users.** A single rating is then the average. This
+  follows the decision on issue #49 that ratings feed matching and recommendations regardless
+  of privacy: privacy levels control only what people see of a user's own sections (lobby,
+  diary, reviews, lists, watchlist, statistics), not aggregates. Suspended users are left out
+  of the average and the count: their reviews are already hidden, and a suspended account
+  should not move a film's score. The rating comes back when the suspension ends or is lifted.
+  The average is the same for every viewer, staff included. Accepted risk SEC-PROF-11; tests
+  `tests/film_reviews.rs::a_single_raters_rating_is_the_average_for_every_viewer` and
+  `a_suspended_raters_rating_does_not_count`.
+- **How suspension is checked:** one call to identity's `AccessPolicy::suspended_now()` (every
+  user suspended now; a new identity read, reviewed by its owner) and one SQL aggregate that
+  leaves those users out (`user_id <> ALL($2)`). No check per rater, so the cost does not grow
+  with the film's raters; the set grows only with moderation actions.
 - **Reviews:** newest written first (`reviews.created_at`), 30 per page, pages 1–100. Each
   carries the author's username (for the link to their cinema, FR-07.8), the spoiler mark (the
   apps blur the text until "Show", FR-08.3), and the watch date and rating of the log it belongs
   to.
-- **Who sees what:** the service reads the distinct authors of the film's reviews, keeps those
+- **Who sees what:** the service reads the ids and authors of the film's newest
+  `REVIEW_WINDOW` (3001) reviews that are not removed, keeps the authors
   `AccessPolicy::visible_owners(viewer, authors, Scope::Reviews)` returns (privacy levels,
-  suspension; the author and staff always) and removes `blocked_with(viewer)` (FR-02.6), then
-  pages only those authors' reviews in SQL, so pages are full and `has_more` is exact. A
-  removed review (FR-15.6) is missing for everyone, staff and the author included (moderators
-  read it through `ReviewSource`). Until authz-policy stores levels and blocks, only suspension
-  hides an author; the block and privacy tests are ignored with the rule in their name.
-- **Data:** no migration: the ratings average uses `ratings_film_id_idx`, the reviews join uses
-  `diary_entries_film_id_idx` and the unique `reviews.entry_id`.
+  suspension; the author and staff always) minus `blocked_with(viewer)` (FR-02.6), cuts the
+  page from the visible ids, and reads only that page's texts by id. Pages are full and
+  `has_more` is exact. A removed review (FR-15.6) is missing for everyone, staff and the author
+  included (moderators read it through `ReviewSource`). Until authz-policy stores levels and
+  blocks, only suspension hides an author; the block and privacy tests are ignored with the
+  rule in their name.
+- **Bounded read:** the window is every page a request can ask for (100 × 30) plus one, so a
+  film with many reviews costs at most 3001 small rows (id, author), one policy call over at
+  most 3001 authors and one page of texts. A viewer therefore reaches the newest 3000 reviews,
+  fewer when some of them are hidden from that viewer; older ones are not listed.
+- **Data:** no migration: the ratings average uses `ratings_film_id_idx`, the reviews window
+  uses `diary_entries_film_id_idx` and the unique `reviews.entry_id`, and the page reads
+  reviews by primary key. The window still sorts all of a film's reviews in the database to
+  find the newest; an index on review time per film would need the film on `profile.reviews`,
+  which is not worth it at the course's scale.

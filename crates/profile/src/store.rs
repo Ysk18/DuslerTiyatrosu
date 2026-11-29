@@ -490,27 +490,43 @@ pub async fn year_months(
 // The film page (FR-08.7)
 // ---------------------------------------------------------------------------------------------
 
-/// The film's ratings: `(average in half stars, number of ratings)`; the average is `None`
-/// without ratings. Every user's rating counts, whatever their privacy levels (SEC-PROF-11).
-/// Reads the `film_id` index of `profile.ratings`.
-pub async fn film_rating(db: &PgPool, film: FilmId) -> Result<(Option<f64>, i64), sqlx::Error> {
+/// The film's ratings: `(average in half stars, number of ratings)`, leaving out the ratings of
+/// `excluded` users (the suspended ones); the average is `None` without ratings. Every other
+/// user's rating counts, whatever their privacy levels (SEC-PROF-11). Reads the `film_id` index
+/// of `profile.ratings`.
+pub async fn film_rating(
+    db: &PgPool,
+    film: FilmId,
+    excluded: &[UserId],
+) -> Result<(Option<f64>, i64), sqlx::Error> {
+    let excluded: Vec<Uuid> = excluded.iter().map(|user| user.0).collect();
     sqlx::query_as(
-        "SELECT avg(half_stars)::float8, count(*) FROM profile.ratings WHERE film_id = $1",
+        "SELECT avg(half_stars)::float8, count(*) FROM profile.ratings
+         WHERE film_id = $1 AND user_id <> ALL($2)",
     )
     .bind(film)
+    .bind(&excluded)
     .fetch_one(db)
     .await
 }
 
-/// The authors of the film's reviews that are not removed, each once.
-pub async fn film_review_authors(db: &PgPool, film: FilmId) -> Result<Vec<UserId>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT DISTINCT e.user_id
+/// The newest `limit` reviews of the film that are not removed, as `(review, author)`, newest
+/// first. Only ids: the texts of one page are read with [`reviews_by_id`].
+pub async fn film_review_window(
+    db: &PgPool,
+    film: FilmId,
+    limit: i64,
+) -> Result<Vec<(Uuid, UserId)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT r.id, e.user_id
          FROM profile.diary_entries e
          JOIN profile.reviews r ON r.entry_id = e.id
-         WHERE e.film_id = $1 AND r.removed_at IS NULL",
+         WHERE e.film_id = $1 AND r.removed_at IS NULL
+         ORDER BY r.created_at DESC, r.id DESC
+         LIMIT $2",
     )
     .bind(film)
+    .bind(limit)
     .fetch_all(db)
     .await
 }
@@ -519,28 +535,15 @@ pub async fn film_review_authors(db: &PgPool, film: FilmId) -> Result<Vec<UserId
 /// half stars, rewatch)`.
 pub type FilmReviewRow = (Uuid, UserId, String, bool, String, Option<i16>, bool);
 
-/// The film's reviews by `authors` that are not removed, newest first; `limit` rows after
-/// `offset`.
-pub async fn film_reviews(
-    db: &PgPool,
-    film: FilmId,
-    authors: &[UserId],
-    limit: i64,
-    offset: i64,
-) -> Result<Vec<FilmReviewRow>, sqlx::Error> {
-    let author_ids: Vec<Uuid> = authors.iter().map(|author| author.0).collect();
+/// The reviews with these ids that are not removed, in no particular order.
+pub async fn reviews_by_id(db: &PgPool, ids: &[Uuid]) -> Result<Vec<FilmReviewRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT r.id, e.user_id, r.body, r.spoiler, e.watched_on::text, e.half_stars, e.rewatch
-         FROM profile.diary_entries e
-         JOIN profile.reviews r ON r.entry_id = e.id
-         WHERE e.film_id = $1 AND e.user_id = ANY($2) AND r.removed_at IS NULL
-         ORDER BY r.created_at DESC, r.id DESC
-         LIMIT $3 OFFSET $4",
+         FROM profile.reviews r
+         JOIN profile.diary_entries e ON e.id = r.entry_id
+         WHERE r.id = ANY($1) AND r.removed_at IS NULL",
     )
-    .bind(film)
-    .bind(&author_ids)
-    .bind(limit)
-    .bind(offset)
+    .bind(ids)
     .fetch_all(db)
     .await
 }
