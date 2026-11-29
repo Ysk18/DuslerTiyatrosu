@@ -1,7 +1,8 @@
 //! Display name and bio (FR-07.1, FR-07.3, UC-07.1): set, replaced and shown in the lobby;
 //! trimmed, with an empty bio as none; the limits of 50 and 300 characters; the content filter
 //! sees both texts and a refusal keeps the previous ones; a hidden profile is `NotFound` with its
-//! texts (FR-07.8); deleting the account removes them (ADR 0020).
+//! texts (FR-07.8); deleting the account removes them (ADR 0020); a moderator's removal clears
+//! name, bio and photo file together (K5, `ContentKind::User`).
 
 mod common;
 
@@ -12,7 +13,7 @@ use catalog::CatalogService;
 use common::{BLOCKED_WORD, new_user};
 use identity::testing::suspend;
 use kernel::{Actor, AppError, EventBus, Role, SessionId, UserId};
-use profile::{About, ProfileService, ProfileText, TextScreen};
+use profile::{About, MemoryPhotoStore, ProfileService, ProfileText, TextScreen, photo_samples};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -258,4 +259,38 @@ async fn deleting_the_account_removes_the_texts(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(rows, 0);
+}
+
+/// K5 for `ContentKind::User`: removing a profile clears the name, the bio, the photo row and
+/// its stored file, for that user only.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_moderators_removal_clears_name_bio_and_photo_file(db: PgPool) {
+    let photos = MemoryPhotoStore::default();
+    let service = common::profile_service(&db, EventBus::default())
+        .with_photo_store(Arc::new(photos.clone()));
+    let source = service.about_source();
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    for user in [ada, bob] {
+        service.set_about(user, "Name", Some("Bio.")).await.unwrap();
+        service
+            .set_photo(user, &photo_samples::png(32, 32, "x"))
+            .await
+            .unwrap();
+    }
+
+    source.remove(ada.0).await.unwrap();
+    source.remove(ada.0).await.unwrap();
+
+    assert_eq!(service.about(ada).await.unwrap(), None);
+    let name = username(&db, ada).await;
+    assert_eq!(
+        service.lobby(None, &name).await.unwrap().photo_version,
+        None
+    );
+    assert_eq!(photos.keys().len(), 1, "only bob's file is left");
+    assert_eq!(
+        service.about(bob).await.unwrap(),
+        Some(about("Name", Some("Bio.")))
+    );
 }

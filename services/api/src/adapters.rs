@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use kernel::{Actor, AppError, UserId};
 use moderation::{ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService};
-use profile::{ListSource, ProfileText, ReviewSource, TextScreen};
+use profile::{AboutSource, ListSource, ProfileText, ReviewSource, TextScreen};
 use uuid::Uuid;
 
 /// `profile`'s text screen, implemented by the moderation filter (moderation contract, K1).
@@ -92,5 +92,30 @@ impl ContentSource for ProfileListSource {
 
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         self.lists.remove(id).await
+    }
+}
+
+/// Moderation's `ContentSource` for a user's profile (`ContentKind::User`, K5): display name,
+/// bio and photo, over profile's [`AboutSource`]. The content id is the `UserId`.
+#[derive(Clone)]
+pub struct ProfileAboutSource {
+    profiles: AboutSource,
+}
+
+impl ProfileAboutSource {
+    pub fn new(profiles: AboutSource) -> Self {
+        Self { profiles }
+    }
+}
+
+#[async_trait]
+impl ContentSource for ProfileAboutSource {
+    async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
+        let (author, text) = self.profiles.snapshot(viewer, id).await?;
+        Ok(ContentSnapshot { author, text })
+    }
+
+    async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        self.profiles.remove(id).await
     }
 }

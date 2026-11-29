@@ -759,3 +759,21 @@ pub async fn set_about(
     .await?;
     Ok(())
 }
+
+/// Removes `user`'s display name, bio and photo row together (moderation's removal of a
+/// profile, K5) and returns the photo's object key, so its file can be removed. Twice, or a
+/// user without them, changes nothing.
+pub async fn clear_profile(db: &PgPool, user: UserId) -> Result<Option<String>, sqlx::Error> {
+    let mut tx = db.begin().await?;
+    sqlx::query("DELETE FROM profile.about WHERE user_id = $1")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    let photo =
+        sqlx::query_scalar("DELETE FROM profile.photos WHERE user_id = $1 RETURNING object_key")
+            .bind(user)
+            .fetch_optional(&mut *tx)
+            .await?;
+    tx.commit().await?;
+    Ok(photo)
+}

@@ -252,6 +252,18 @@ pub fn about_texts<'a>(
     Ok((display_name, bio))
 }
 
+/// The text moderators see for a reported or flagged profile (moderation contract K5,
+/// `ContentKind::User`): the display name, the bio and whether a photo is set. The photo itself
+/// is not text; the moderator opens it from the lobby.
+pub fn about_snapshot(display_name: Option<&str>, bio: Option<&str>, has_photo: bool) -> String {
+    format!(
+        "Display name: {}\nBio: {}\nPhoto: {}",
+        display_name.unwrap_or("(none)"),
+        bio.unwrap_or("(none)"),
+        if has_photo { "set" } else { "(none)" }
+    )
+}
+
 /// A new order of a list is valid when it holds exactly the list's films, each once.
 pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), AppError> {
     let current: HashSet<&FilmId> = current.iter().collect();
@@ -331,6 +343,18 @@ mod tests {
                 "{name:?} {bio:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_profile_snapshot_names_each_part_and_what_is_missing() {
+        assert_eq!(
+            about_snapshot(Some("Ada"), Some("Night films.\nTea."), true),
+            "Display name: Ada\nBio: Night films.\nTea.\nPhoto: set"
+        );
+        assert_eq!(
+            about_snapshot(None, None, false),
+            "Display name: (none)\nBio: (none)\nPhoto: (none)"
+        );
     }
 
     #[test]
