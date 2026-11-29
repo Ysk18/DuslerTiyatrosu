@@ -58,8 +58,13 @@ Version 1.0 is the Requirements Specification as submitted on 2026-11-08. Versio
 | 1.1 | 2026-11-28 | Ali Eren Çiftçi | 3.3.12, 3.3.13 | Removed | The "is a" and "triggers" arrows, which are not UML relationships, are removed from the T-11 and T-12 diagrams (#101). |
 | 2.0 | 2026-11-29 | Emre Yazıcı | Cover Page, Change Log, 1 | Added / Updated | The document becomes the Requirements Analysis (version 2.0) with this Change Log; the introduction describes the new Sections 4 and 5. |
 | 2.0 | 2026-11-29 | Emre Yazıcı | 2.1.1, 2.1.2, 2.1.4, 3.4.2, 3.4.3 (FR-01.12, FR-01.19, FR-02.8, FR-04.5, UC-01.3, UC-01.6, UC-02.4) | Updated | Built behaviour of the authentication core: a reset link also reaches unverified and Google-only accounts and verifies the address (FR-01.12, UC-01.3); a deletion closes the user's private conversations (FR-01.19, UC-01.6); reports name their six reasons, include custom lists and count once per reporter (FR-02.8, UC-02.4, #40, #73); the admin history also lists lifted suspensions and verification decisions, as the design shows (FR-04.5). |
-| 2.0 | 2026-11-29 | Emre Yazıcı | 2.2 (NFR-38, NFR-39, notes) | Added / Updated | NFR-38: invalid request bodies get one fixed error (ADR 0022). NFR-39: an account deletion removes the user's data in every area or nothing (ADR 0020, ADR 0023). The rate-limit notes add the limits built since version 1.1. |
-| 2.0 | 2026-11-29 | Emre Yazıcı | 4 (UI-01–UI-03), 5.1–5.3 | Added | User interface model of the authentication, privacy and admin screens; data model, data considerations and data flow diagrams (Levels 0, 1 and 2) of the whole system. |
+| 2.0 | 2026-11-29 | Emre Yazıcı | 2.2 (NFR-21, NFR-27, NFR-33, NFR-38–NFR-42, notes) | Added / Updated | NFR-38: invalid request bodies get one fixed error (ADR 0022). NFR-39: an account deletion removes the user's data in every area or nothing (ADR 0020, ADR 0023). From the members' PRs: NFR-21 and NFR-27 state the built TMDB behaviour, NFR-33 also covers ending live nights and cancelling nights without a film, NFR-40 to NFR-42 limit public catalogue requests, TMDB calls made while a user waits and real-time connections (#107, #109, #111). The notes list every rate limit and page size built since version 1.1. |
+| 2.0 | 2026-11-29 | Emre Yazıcı | 4 (UI-01–UI-03, mapping table), 5.1–5.3 | Added | User interface model of the authentication, privacy and admin screens and the mapping of all ten screens; data model (including the notification table of #105), data considerations and data flow diagrams (Levels 0, 1 and 2) of the whole system. |
+| 2.0 | 2026-11-29 | Yavuz Selim Kara | 2.1.3, 2.1.9, 2.1.10, 3.1, 3.2, 3.3.1, 3.3.4, 3.3.10, 3.3.11, 3.4.4, 3.4.10, 3.4.11, 4.7 (FR-03.1–FR-03.5, FR-09.1–FR-09.4, FR-09.6, FR-10.1–FR-10.4, UC-03.1, UC-03.2, UC-09.1, UC-10.1, UC-10.2) | Updated / Added | Built behaviour of verified accounts, matching and recommendations: field rules and at most 3 applications a day, the rejection reason and the "revoked" status, applying again; the 10-rating threshold, at most 20 twins, whole percentages, withdrawing and answering match requests, at most 30 requests a day, users hidden from match lists; the counting rules of "also liked" and the group score. User types and personas use the new columns. UI-07 Film twins added (#104). |
+| 2.0 | 2026-11-29 | Mehmet Akif Dündar | 2.1.5, 2.1.6, 3.2, 3.3.6, 3.3.7, 3.4.6, 3.4.7, 4.4 (FR-05.1–FR-05.7, FR-05.9–FR-05.11, FR-05.14, FR-05.15, FR-06.1–FR-06.9, UC-05.1, UC-06.1) | Updated / Added | Built behaviour of the catalogue: TMDB throttling, a search that tolerates small typos, the five platforms without stream / rent / buy groups (#76), the limits of on-demand fetches; the daily upcoming import, one announcement per release. FR-05.15 (popular films for the recommendations fallback) and FR-06.9 (removing unused upcoming films, #91) added. UI-04 Film page added (#107). |
+| 2.0 | 2026-11-29 | Taha Çali | 2.1.11, 2.1.12, 3.2, 3.3.12, 3.3.13, 3.4.12, 3.4.13, 4.8 (FR-11.1–FR-11.16, FR-12.1–FR-12.9, UC-11.1–UC-11.5, UC-12.1, UC-12.2) | Updated / Added | Built behaviour of chat and notifications: room and message limits, invite code rules (removed users get "invalid invite code", #56 question 29), pages of history, the real-time connection limits, one conversation per matched pair; every Movie Night and Film Event notice of FR-12.1, unread counts on every device, combined private messages. UI-08 Chat room and notification center added (#109). |
+| 2.0 | 2026-11-29 | Ahmet Enes Çiğdem | 2.1.7, 2.1.8, 3.2, 3.3.8, 3.3.9, 3.4.8, 3.4.9, 4.5, 4.6 (FR-07.4, FR-07.6–FR-07.8, FR-08.1–FR-08.4, UC-07.1, UC-08.1, US-07.2) | Updated / Added | Built behaviour of the profile and the diary: photo size, type and metadata rules and the square crop (SEC-PROF-06), each film once on the shelves, list limits and the content filter on list texts, "never in the future" in the user's time zone, one review per entry, deleting an entry keeps the rating; a new "too many changes" error flow. UI-05 My cinema and UI-06 Log sheet added (#110). |
+| 2.0 | 2026-11-29 | Ali Eren Çiftçi | 2.1.13–2.1.15, 3.2, 3.3.14–3.3.16, 3.4.14–3.4.16, 4.9, 4.10 (FR-13.1–FR-13.17, FR-14.1–FR-14.10, FR-15.1, FR-15.3, FR-15.5, FR-15.6, FR-15.8, UC-13.1–UC-13.3, UC-14.1, UC-14.2, UC-15.1, UC-15.2) | Updated / Added | Built behaviour of Movie Nights, Film Events and moderation: title and venue limits, leaving and the last participant, the pick among the candidates, time-zone-safe ticket cards and reminders, the filter's word and link rules, copies of the content in each report. FR-13.16, FR-13.17, FR-14.9 and FR-14.10 added (leaving or closing a room, live updates). The «extend» arrow of 3.3.16 now points the UML way. UI-09 Swipe voting and UI-10 Moderator queue added (#111). |
 
 ---
 
@@ -279,7 +284,7 @@ Link each requirement to the matching task(s); use multiple requirements for one
 
 <!-- Owner: Emre Yazıcı (collects the NFRs; each member sends the NFRs of their own features) -->
 
-The quality attributes below come from the Project Plan (Section 1.4), from the agreed designs of each area (`docs/superpowers/specs/`) and from the architecture decisions (`docs/decisions/`). Members add the NFRs of their own features as new rows; thresholds are only those the team has agreed on. NFR-38 and NFR-39 are new in version 2.0.
+The quality attributes below come from the Project Plan (Section 1.4), from the agreed designs of each area (`docs/superpowers/specs/`) and from the architecture decisions (`docs/decisions/`). Members add the NFRs of their own features as new rows; thresholds are only those the team has agreed on. NFR-38 to NFR-42 are new in version 2.0.
 
 | Requirement ID | Quality attribute | Non-functional requirement (natural language) | Applies to | Verification / measurement |
 |---|---|---|---|---|
@@ -303,31 +308,35 @@ The quality attributes below come from the Project Plan (Section 1.4), from the 
 | NFR-18 | Usability | The web application shall work on screens from 360 px wide up to desktop. | D-01 | E2E tests at 360 px and desktop widths; Lighthouse. |
 | NFR-19 | Usability | Text and controls shall meet the WCAG AA colour-contrast level. | D-01, D-02 | Lighthouse accessibility audit; contrast check of the design-system colours. |
 | NFR-20 | Portability | Every user-facing feature shall work in desktop and mobile browsers and in the iOS and Android app; admin and moderation screens and the yearly statistics screen (FR-08.9) are web only. | D-01, D-02 | Final regression on the web, Android and iOS (WBS-17.2, WBS-17.3). |
-| NFR-21 | Reliability | When TMDB is unavailable, search, the filters, the "Coming Soon" page and the pages of films whose details are available (FR-05.14) shall keep working; any other film page shall show the film's title, year, poster and genres with a notice instead of an error. | T-05 | Integration test with TMDB turned off. |
+| NFR-21 | Reliability | When TMDB is unavailable, search, the filters, the "Coming Soon" page and the pages of films whose details are available (FR-05.14) shall keep working; any other film page shall show the film's title, year, poster and genres with a notice instead of an error. The "Coming Soon" page is served from the database only. A film page whose details cannot be fetched within 5 seconds shows the basics with a notice. | T-05 | Integration test with TMDB turned off. |
 | NFR-22 | Reliability | When personal recommendations cannot be computed, the system shall show popular films instead. | T-10 | Integration test for a user without ratings. |
 | NFR-23 | Reliability | Chat messages shall be stored before they are delivered, so an accepted message is never lost. | T-11 | Integration test that stops delivery after a message is accepted and finds it stored. |
 | NFR-24 | Maintainability | Every feature shall be developed test-first: its tests are written before the code from the acceptance criteria, and a pull request is merged only when it is reviewed and its tests, Rust lints (clippy) and web lint and type checks pass in CI. | Whole system | GitHub Actions results, branch protection and the quality owner's PR checks. |
 | NFR-25 | Maintainability | The API contract shall be documented as an OpenAPI document generated from the backend code, and the clients shall use types generated from it; CI shall fail when the contract or the types are out of date. | D-03, D-01 | CI job that regenerates the contract and compares it. |
 | NFR-26 | Maintainability | Each backend area shall read and write only its own database schema and reach other areas' data through their services. | D-03, D-04 | Schema-boundary check in CI (`scripts/check-schema-boundaries.sh`). |
-| NFR-27 | Security | The TMDB API key shall be used only by the backend; it shall never be sent to, or built into, the web or mobile app. | T-05, T-06 | Search of the built web bundle and the mobile app for the key; review of the API responses. |
+| NFR-27 | Security | The TMDB access token shall be used only by the backend and sent only in the `Authorization` header, never in a URL, a log or the web or mobile app. | T-05, T-06 | Search of the built web bundle and the mobile app for the key; review of the API responses. |
 | NFR-28 | Legal compliance | Film and person pages shall show the TMDB attribution, and the "Where to watch" section shall show the JustWatch attribution, as the terms of use of these services require. | FR-05.3, FR-05.4, FR-05.7 | E2E check of the attributions on web and mobile; review against the TMDB terms of use. |
 | NFR-29 | Resource use | Posters and person photos shall be loaded from TMDB's image service and shall not be stored in Solaris's database or file storage. | T-05, T-06 | Review of the database schema and of the file storage; image addresses on the pages point to TMDB's image service. |
 | NFR-30 | Reliability | Notifications shall be stored before they are delivered, so a notification is not lost when the recipient is offline or the real-time connection drops. | T-12 | Integration test that closes the recipient's WebSocket connection before delivery and then finds the notification in the list. |
 | NFR-31 | Performance | Checking a text of up to the maximum chat message length (2,000 characters, FR-11.8) with the content filter and the link check shall take at most 10 ms at the 95th percentile, so that chat messages are still delivered within NFR-15. Storing a flag is not included in this time. | FR-15.1, FR-15.3 | Benchmark of the filter on the labelled example set (NFR-36); chat load test of NFR-15 with the filter on. |
 | NFR-32 | Reliability | A Movie Night vote shall be stored before it is counted or shown, and a repeated request shall not count a vote twice. | FR-13.5, FR-13.6 | Use-case test that sends the same vote twice and finds one vote. |
-| NFR-33 | Reliability | Scheduled Movie Night and Film Event steps (closing the vote, going live, reminders) shall run exactly once, also after an API restart. | FR-13.6, FR-13.9, FR-14.5 | Job tests with a controlled clock that run the job twice and after a restart. |
+| NFR-33 | Reliability | Scheduled Movie Night and Film Event steps (closing the vote, going live, ending a live night, cancelling a night whose film was not picked by its start, reminders) shall run exactly once, also after an API restart. | FR-13.6, FR-13.9, FR-14.5 | Job tests with a controlled clock that run the job twice and after a restart. |
 | NFR-34 | Usability | The creator of a Movie Night or Film Event shall enter its date and time in their own local time zone. It shall then start at the same moment for every user, and its date and time shall be shown in each user's local time zone. | FR-13.1, FR-14.1 | Unit tests of the conversion; E2E check with two devices in different time zones. |
 | NFR-35 | Usability | Swipe voting shall also work with buttons and the keyboard, so that it can be used without a touch screen or swipe gestures. | FR-13.5, FR-13.13 | E2E test that votes with buttons only; Lighthouse accessibility audit. |
 | NFR-36 | Maintainability | The content filter shall be tested against a labelled set of Turkish and English examples in CI, and a change to the word lists in the code shall not lower its results on that set (risk R-04). | FR-15.1 | CI job result on every pull request that changes the filter. |
 | NFR-37 | Reliability | Account e-mails (verification, password reset and notices) shall be sent through an external e-mail service. When that service is unavailable, the request that sends the e-mail shall still be answered as usual, the failure shall be logged without the link, and the user can ask for a new link later (FR-01.4, FR-01.12). | FR-01.1, FR-01.4, FR-01.6, FR-01.12 | Integration test with the e-mail service unreachable: registration and password reset answer as usual, the log records the failure without the link, and a resend works once the service is reachable again. |
 | NFR-38 | Security | The API shall answer every request whose body is malformed or does not match the contract with the same "validation" error and a fixed message, which never repeats a submitted value (such as a password). | Whole system | HTTP tests that send malformed JSON, a wrong field type and a missing field to authentication routes and find the same error code and message, without the submitted values. |
 | NFR-39 | Reliability | Deleting an account (FR-01.19) shall remove the user's data in every area in one step: either all of it is removed, or, when any area fails, nothing is removed and the user can try again. | FR-01.19 | Use-case tests: after a deletion no area holds the user's data; when one area's deletion step fails, the account and all of its data are still there. |
+| NFR-40 | Security | The public catalogue routes shall limit the requests of each client IP address before staging is opened to other people. | T-05, T-06 | HTTP test of the limit (security register SEC-CAT-03; planned for WBS-16.2). |
+| NFR-41 | Resource use | TMDB calls made while a user waits shall take at most 5 seconds each and at most 30 per minute for all users together, so that no user can make the system download the catalogue. | FR-05.4, FR-05.14 | Tests in `crates/catalog/tests/film_api.rs` (SEC-CAT-01). |
+| NFR-42 | Security | A user shall have at most 5 open real-time connections; a connection that is silent for 75 seconds is closed, and a client message over 4 KiB closes it. | FR-11.13 | `services/api/tests/ws.rs` (SEC-RT-01). |
 
 **Non-functional requirement notes / assumptions:**
 
 - **p95:** the response time that 95% of the requests in a load test stay under. The load-test conditions (number of simulated users, request mix) are set in the test strategy (WBS-17.1) and run on staging, not on developer machines.
 - **Supported environments:** current versions of common desktop and mobile browsers, and the Android and iOS test devices used for the demo; the exact list is set in the test strategy (WBS-17.1).
-- **Rate limits (FR-02.9, NFR-10):** login 10 per minute per IP address; failed logins 5 per 15 minutes per e-mail address; registration 5 per hour per IP address; forgotten-password and resend-verification requests 3 per hour per e-mail address and 10 per hour per IP address (over the limit the answer is the same and no e-mail is sent); forgotten-password and resend-verification requests have separate budgets, so one cannot use up the other; setting a new password with a reset link 30 per minute per IP address; token refresh and Google login 30 per minute per IP address; password change 5 per 15 minutes per user; username change 5 per day per user; account deletion 5 attempts per 15 minutes per user; real-time connection tickets 30 per minute per user; app-to-web hand-off codes (FR-01.20) 10 per minute per user. Other areas use the same limiter: verification applications 3 per day per user (T-03), reports 20 per hour per user (FR-02.8), and invite-code joins per user and per IP address (T-11).
+- **Rate limits (FR-02.9, NFR-10):** login 10 per minute per IP address; failed logins 5 per 15 minutes per e-mail address; registration 5 per hour per IP address; forgotten-password and resend-verification requests 3 per hour per e-mail address and 10 per hour per IP address (over the limit the answer is the same and no e-mail is sent); forgotten-password and resend-verification requests have separate budgets, so one cannot use up the other; setting a new password with a reset link 30 per minute per IP address; token refresh and Google login 30 per minute per IP address; password change 5 per 15 minutes per user; username change 5 per day per user; account deletion 5 attempts per 15 minutes per user; real-time connection tickets 30 per minute per user; app-to-web hand-off codes (FR-01.20) 10 per minute per user. Other areas use the same limiter: verification applications 3 per day per user (FR-03.1); match requests 30 per day per user (FR-09.4); profile writes 60 per minute per user for all profile write routes together, and photo uploads 10 per hour per user on top of that (T-07, T-08); chat messages 30 per minute per user, new rooms 10 per day per user, new invite codes 20 per day per user, wrong invite codes 10 per hour per user and invite-code attempts 30 per hour per IP address (T-11); Movie Night and Film Event writes 60 per minute per user for all screenings write routes together (T-13, T-14); reports 20 per hour per user (FR-02.8). Over a limit the answer is "too many requests" with the waiting time.
+- **Bounded lists:** every list the API returns has a page size and a limit, so no request can load an unbounded amount of data: film search 20 films per page and at most 50 pages; Coming Soon 20 per page; profile lists (diary, watchlist, shelves) 30 per page and at most 100 pages; public rooms and notifications 20 per page; chat history 50 messages per page; the moderator queue 50 items per page.
 - **Production environment:** one cloud VM running Docker Compose with Caddy (HTTPS); PostgreSQL and Storage on Supabase free tier (Project Plan, Section 1.1). E-mails are sent over SMTP; until the project has a domain, staging uses a project mail account.
 - **External services:** Solaris depends on three external services: TMDB for film data (UT-08), Google Sign-In (UT-06) and an e-mail service (UT-07). The e-mail service is reached over SMTP, so the provider can change without a change to the system: a project mail account on staging, and a transactional e-mail provider once the project has its own domain (Project Plan, risk R-13).
 - **Security register:** `docs/security.md` maps every security NFR to OWASP Top 10 categories, the place where it is enforced and its test; it is the input of the OWASP checklist review (NFR-07) and of the final presentation.
@@ -2131,7 +2140,7 @@ The admin has seen the current counts; no data has changed.
 
 Choose **7 to 10 distinct screens** that demonstrate the most important user workflows. Use one representative screen when layouts and interactions are similar. Prepare mock-ups with a tool of your choice and map each screen to its user stories and Project Plan components.
 
-<!-- Owner: Emre Yazıcı (mapping table; filled after the screen subsections are merged) -->
+<!-- Owner: Emre Yazıcı (mapping table; the rows come from each screen's owner) -->
 
 <!--
 Proposed screens (one subsection per screen below; change the screen of your own subsection if another one shows your workflow better):
@@ -2154,7 +2163,13 @@ The screens come from the design hand-off (`design/`, WBS-16.5, #56), which draw
 | UI-01 | Log in (`M-AUTH-04`, mobile) | US-01.3, US-01.6, US-02.3 | T-01 Authentication — WBS-1.3 Auth mobile, WBS-1.1 Auth backend | FR-01.4, FR-01.7, FR-01.8, FR-01.12, FR-01.17, FR-01.18, FR-02.9, UC-01.2, UC-01.3 |
 | UI-02 | Privacy settings (`W-PRIVACY-01`, web) | US-02.1, US-02.4, US-02.6 | T-02 Authorization & Security — WBS-2.2 Authorization web, WBS-2.1 Authorization backend | FR-02.3, FR-02.4, FR-02.11, FR-02.12, UC-02.1, UC-02.2 |
 | UI-03 | Admin user page (`W-ADMIN-03`, web) | US-04.1, US-04.2, US-04.4 | T-04 Admin Panel — WBS-4.2 Admin web, WBS-4.1 Admin backend | FR-04.1–FR-04.6, FR-02.10, UC-04.1, UC-04.2 |
-| UI-04 – UI-10 | [Added by the owners of Sections 4.4–4.10] | [US-##] | [Component name and plan ID] | [FR-## / UC-##] |
+| UI-04 | Film page (`M-FILM-01`, mobile, with its upcoming state) | US-05.2, US-05.3, US-05.4, US-06.3 | T-05 Film Database & Where to Watch — WBS-5.4 Film mobile, WBS-5.2 Film API, WBS-5.1 TMDB import & sync | FR-05.3, FR-05.4, FR-05.7, FR-05.9–FR-05.11, FR-05.14, FR-06.3, FR-06.6, FR-06.7, UC-05.1 |
+| UI-05 | My cinema (`W-PROFILE-05`, web) | US-07.1, US-07.2 | T-07 Cinema Profile — WBS-7.2 Profile web, WBS-7.1 Profile backend | FR-07.1–FR-07.7, FR-07.9, FR-08.5, FR-08.8, UC-07.1 |
+| UI-06 | Log sheet (`M-DIARY-01`, mobile) | US-08.1, US-08.3 | T-08 Watch Diary & Reviews — WBS-8.3 Diary mobile, WBS-8.1 Diary backend | FR-08.1–FR-08.3, FR-08.6, FR-08.9, UC-08.1 |
+| UI-07 | Film twins (`M-TWINS-02`, mobile) | US-09.2, US-09.3, US-03.3 | T-09 Taste Matching — WBS-9.3 Matching mobile, WBS-9.1 Matching engine | FR-09.1–FR-09.6, FR-03.4, UC-09.1 |
+| UI-08 | Chat room (`M-CHAT-10`, mobile) and notification center (`M-NOTIF-01`, mobile) | US-11.3, US-11.4, US-11.5, US-11.8, US-11.9, US-12.3, US-12.4 | T-11 Chat Rooms & Private Messages — WBS-11.3 Chat mobile, WBS-11.1 Chat backend, WBS-16.6 WebSocket base; T-12 Notifications — WBS-12.3 Notifications mobile, WBS-12.1 Notifications backend | FR-11.4, FR-11.9–FR-11.11, FR-11.15, FR-12.4, FR-12.7, FR-02.8, FR-03.4, UC-11.1, UC-11.4, UC-12.2 |
+| UI-09 | Swipe voting (`M-NIGHT-04`, mobile) | US-13.4, US-13.7 | T-13 Movie Nights — WBS-13.3 Movie Night mobile, WBS-13.1 Movie Night backend | FR-13.5, FR-13.6, FR-13.7, FR-13.13, FR-13.17, UC-13.2 |
+| UI-10 | Moderator queue (`W-MOD-01`, web) | US-15.2, US-15.3, US-15.5 | T-15 Content Moderation — WBS-15.2 Moderation web, WBS-15.1 Moderation backend | FR-15.5, FR-15.6, FR-15.7, FR-15.8, FR-15.10, FR-15.11, UC-15.2 |
 
 ### 4.1 UI-01 — Log in
 
@@ -2280,7 +2295,7 @@ The screens come from the design hand-off (`design/`, WBS-16.5, #56), which draw
 
 Solaris keeps its data in one PostgreSQL 17 database (Supabase in production) with **one schema per backend area**: `identity`, `catalog`, `profile`, `recommender`, `chat`, `screenings`, `moderation` and `notification`. An area reads and writes only its own schema and gets other data from the owning area's service (NFR-26). Foreign keys across schemas are allowed only to `identity.users` and `catalog.films`; every other reference to another area (for example a Movie Night's chat room) is a plain id that the owning area checks. The schema is created only by migrations in `db/migrations/`.
 
-The model is drawn in four parts that share the two hub entities `identity_users` and `catalog_films` (names are `<schema>_<table>`). It contains the tables on `develop` and the tables of the open feature pull requests (profile #95–#99, chat user keys #78, Coming Soon #91, country setting #86). Entities whose key attribute says "planned" are designed in `docs/superpowers/specs/` but not built yet; the notification tables (T-12), the moderators' decisions, word lists and spoiler marks (T-15) and passkeys (FR-01.16, Could) are not designed at table level yet and are added by their owners.
+The model is drawn in four parts that share the two hub entities `identity_users` and `catalog_films` (names are `<schema>_<table>`). It contains the tables on `develop` and the tables of the open feature pull requests (profile #95–#99, chat user keys #78, Coming Soon #91, country setting #86, notifications #105). Entities whose key attribute says "planned" are designed in `docs/superpowers/specs/` but not built yet; the moderators' decisions, word lists and spoiler marks (T-15) and passkeys (FR-01.16, Could) are not designed at table level yet and are added by their owners.
 
 **Notation.** Crow's-foot notation: `||` exactly one, `o|` zero or one, `|{` one or more, `o{` zero or more. A solid line is a foreign key in the database; a dotted line is a reference by id without a foreign key (to another area, or to a model-computed table). `PK` primary key, `FK` foreign key, `UK` unique.
 
@@ -2378,6 +2393,7 @@ erDiagram
         uuid author_id FK "SET NULL, name kept"
         text text "copy of the content"
         timestamptz opened_at
+        timestamptz updated_at "latest report or flag"
         timestamptz closed_at "one open item per target"
     }
     moderation_reports {
@@ -2385,7 +2401,8 @@ erDiagram
         uuid item_id FK
         uuid reporter_id FK "SET NULL, name kept"
         text reason "spam, harassment, hate_speech, sexual_content, spoiler, other"
-        text text "optional comment"
+        text comment "optional, max 500"
+        text text "content as this reporter saw it"
     }
     moderation_flags {
         uuid id PK
@@ -2417,7 +2434,7 @@ erDiagram
 - **suspensions** keep every suspension with its reason, start, optional end and lift. A suspension is active while it has started, has not ended and has not been lifted (FR-02.10, FR-04.4, FR-15.7).
 - **verification_requests** are the blue tick applications (T-03). One pending application per user and one approved, unrevoked application per user are enforced by partial unique indexes.
 - **privacy_settings**, **blocks**, **oauth_identities** and **role_changes** are designed and built by the next identity parts (T-02 privacy and blocks, Google sign-in, admin history FR-04.5).
-- **queue_items** is one moderation item per reported or flagged target, with a copy of the content at the time; **reports** and **flags** are the reasons that opened it. A user reports a target at most once (`UNIQUE (item_id, reporter_id)`, FR-02.8). `target_id` points into the area that owns the content, so it has no foreign key.
+- **queue_items** is one moderation item per reported or flagged target, with a copy of the content and the time of its latest report or flag, by which the queue is shown; **reports** and **flags** are the reasons that opened it, and each report keeps the reporter's optional comment and the content as that reporter saw it (FR-15.5). A user reports a target at most once (`UNIQUE (item_id, reporter_id)`, FR-02.8). `target_id` points into the area that owns the content, so it has no foreign key.
 
 **Rules about deleting a user (ADR 0020).** A column that holds the user's own data references `identity.users` with `ON DELETE CASCADE`, so deleting an account removes its data in every area at once (FR-01.19). A column that records what a user did to someone else (`suspended_by`, `lifted_by`, `decided_by`, `revoked_by`, `changed_by`, a report's reporter or a queue item's author) is optional, uses `ON DELETE SET NULL` and keeps a copy of the username, so the record reads "<name> (deleted)" afterwards. This is why those relationships are drawn as zero-or-one (`o|`).
 
@@ -2482,6 +2499,7 @@ erDiagram
     catalog_upcoming_films {
         bigint film_id PK, FK
         boolean listed "on Coming Soon"
+        boolean added_by_sync "only these may be removed"
         date last_listed_on
     }
     catalog_release_reminders {
@@ -2512,8 +2530,8 @@ erDiagram
 
 - **films** is the searchable catalogue (FR-05.5, FR-05.13): every film keeps its TMDB id as primary key, so imports and pages refer to the same film. Genres are stored as an array of genre ids, so the film–genre relationship has no foreign key (dotted line).
 - **film_details** holds the data of the film page (FR-05.3). The details of popular, Turkish and new films are `permanent`; others are fetched when their page is opened and removed after 30 days without a view (FR-05.14, NFR-21). Credits and watch providers belong to the details and go with them.
-- **people** and **credits** give the person pages and filmographies (FR-05.4); **providers** and **film_providers** give "Where to watch" per country and kind (FR-05.7, FR-05.10).
-- **releases_tr**, **upcoming_films** and **release_reminders** serve the Coming Soon page and the release reminders (T-06); a reminder is published once per film.
+- **people** and **credits** give the person pages and filmographies (FR-05.4); **providers** and **film_providers** give "Where to watch" per country (FR-05.7, FR-05.10); the kind (stream, rent, buy) is stored but no longer shown, since FR-05.7 lists each platform once.
+- **releases_tr**, **upcoming_films** and **release_reminders** serve the Coming Soon page and the release reminders (T-06); a reminder is published once per film. Only films that the upcoming import itself added (`added_by_sync`) may be removed when nobody uses them (FR-06.9).
 - **import_runs** records every TMDB update with its times, counts and error (FR-05.1). Posters and photos stay on TMDB's image service; only their paths are stored (NFR-29).
 - Films are never deleted while other areas refer to them: references from other schemas use `ON DELETE RESTRICT`.
 
@@ -2691,11 +2709,14 @@ erDiagram
         uuid id PK
         uuid room_id "chat room"
         uuid created_by FK "SET NULL, name kept"
+        text title "optional, max 80"
         timestamptz starts_at "max 180 days ahead"
         timestamptz voting_deadline
         text state "voting, awaiting_pick, scheduled, live, ended, cancelled"
         bigint winner_film_id FK
+        timestamptz ends_at "start + winner's runtime"
         text cancel_reason
+        timestamptz removed_at "by moderation"
     }
     screenings_night_participants {
         uuid night_id PK, FK
@@ -2705,7 +2726,8 @@ erDiagram
         uuid night_id PK, FK
         bigint film_id PK, FK
         text source "suggested, added"
-        uuid added_by FK
+        uuid added_by FK "SET NULL, name kept"
+        timestamptz added_at "tie-break: added first"
     }
     screenings_night_votes {
         uuid night_id PK, FK
@@ -2723,7 +2745,10 @@ erDiagram
         text venue_address
         text festival_url "https"
         text ticket_url "https"
+        text note "max 500"
         timestamptz cancelled_at
+        text cancel_reason
+        timestamptz removed_at "by moderation"
     }
     screenings_event_participants {
         uuid event_id PK, FK
@@ -2748,6 +2773,7 @@ erDiagram
     identity_users ||--o{ screenings_night_participants : "takes part as"
     screenings_movie_nights ||--o{ screenings_night_candidates : "proposes"
     catalog_films ||--o{ screenings_night_candidates : "is candidate in"
+    identity_users |o--o{ screenings_night_candidates : "adds"
     screenings_night_candidates ||--o{ screenings_night_votes : "receives"
     screenings_night_participants ||--o{ screenings_night_votes : "casts"
     catalog_films |o--o{ screenings_movie_nights : "wins"
@@ -2760,9 +2786,40 @@ erDiagram
 - A **room** is public, private or a direct (one-to-one) conversation between two matched users (T-11, FR-11.12). **members** gives each member one role in the room, with exactly one owner (a partial unique index); **conversations** maps a pair of users to their direct room, with the smaller id first.
 - **messages** are stored before they are delivered (NFR-23). A message has either a text `body` or a card (`card_kind`, `card_id`) that shows a Movie Night or Film Event in the room; a spoiler mark can name the film (FR-11.17). Deleted and removed messages stay as rows with their time, so the room can show "message deleted" and moderators keep their copy.
 - **invites** are the 8-character invite codes of private rooms (FR-11.3); **removals** keep who was removed, so a removed user cannot rejoin with a code; **read_marks** give unread counts.
-- A **Movie Night** belongs to a room (by id, since rooms are in another schema) and moves through the states voting → awaiting_pick or scheduled → live → ended, or cancelled (T-13). **candidates** are suggested or added films, and **votes** are one yes or no per participant and candidate; both foreign keys of a vote point to its candidate and its participant, so a vote cannot outlive either (NFR-32).
+- A **Movie Night** belongs to a room (by id, since rooms are in another schema) and moves through the states voting → awaiting_pick or scheduled → live → ended, or cancelled (T-13). **candidates** are suggested or added films (the time a film was added breaks a tie, FR-13.7), and **votes** are one yes or no per participant and candidate; both foreign keys of a vote point to its candidate and its participant, so a vote cannot outlive either (NFR-32).
 - A **Film Event** is a screening in the real world with its venue and https links (T-14); **event_participants** marks who goes and who has a ticket (FR-14.3, FR-14.4).
-- Nights and events created by a deleted user stay for the others (`created_by` is set to null and the name is kept, FR-01.19).
+- A night ends at its start plus the winner's runtime (`ends_at`, FR-13.9). A night or event removed by moderation keeps its row with `removed_at`, which makes it "not found" for users (FR-15.6).
+- Nights and events created by a deleted user stay for the others (`created_by` and `added_by` are set to null and the name is kept, FR-01.19).
+
+#### 5.1.5 Notifications
+
+```mermaid
+erDiagram
+    identity_users
+    notification_notifications {
+        uuid id PK
+        uuid recipient_id FK
+        text kind "16 kinds: match_requested ... event_reminder"
+        uuid actor_id FK "who caused it"
+        text target_kind "user, conversation, room, movie_night, film_event, review, list, message"
+        uuid target_id "id in the owning area"
+        uuid room_id "chat room, if any"
+        text detail "removal reason only"
+        int count "combined private messages"
+        text event_key "one unread row per key"
+        text source
+        timestamptz created_at
+        timestamptz updated_at "last change"
+        timestamptz read_at
+    }
+
+    identity_users ||--o{ notification_notifications : "receives"
+    identity_users |o--o{ notification_notifications : "causes"
+```
+
+- **notifications** has one row per recipient and notification (T-12). `kind` is one of the notification types of FR-12.1; the text is written when the notification is read, so a changed username shows (FR-12.2). The target and the room are ids in their owning areas, without foreign keys.
+- A partial unique index keeps one *unread* row per recipient and `event_key` (FR-12.6); repeated private messages update that row's `count` and `updated_at` instead of adding rows (FR-12.7). The list is ordered by `updated_at`.
+- Notifications are stored before they are delivered (NFR-30). Both user columns cascade: a deleted account's notifications go, and so do the notifications it caused.
 
 ### 5.2 Important Data Considerations
 
