@@ -29,6 +29,6 @@ pub use service::{
     WebHandoff, WsTicket,
 };
 pub use verification::{
-    AccountType, Application, ApplicationForm, ApplicationId, PENDING_PAGE_SIZE,
+    AccountType, Application, ApplicationForm, ApplicationId, LinkCheck, PENDING_PAGE_SIZE,
     VerificationService, VerificationStatus,
 };
