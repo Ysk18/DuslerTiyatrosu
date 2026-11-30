@@ -64,7 +64,8 @@ test('the arrow keys move through the suggestions and Enter opens one', async ()
   const box = screen.getByRole('combobox', { name: 'Search films and people' });
 
   await user.type(box, 'par');
-  await screen.findByRole('listbox', { name: 'Search suggestions' });
+  // The suggestions arrive after typing pauses.
+  await screen.findByRole('option', { name: /Parasite/ });
   await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
 
   expect(screen.getByRole('option', { name: /Parasite/ })).toHaveAttribute('aria-selected', 'true');
