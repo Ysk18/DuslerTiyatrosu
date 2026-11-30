@@ -1,0 +1,619 @@
+//! Movie Night use cases before the result (design sections 5–7; FR-13.1–FR-13.5, FR-13.10,
+//! FR-13.11). Closing the vote, the pick and the live steps come with the minute job.
+
+use std::collections::{HashMap, HashSet};
+
+use chat::{RoomCard, RoomKind};
+use kernel::{Actor, AppError, FilmId, MovieNightId, RoomId, UserId};
+use moderation::{ContentKind, ContentRef};
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::{ScreeningsService, acts_as_creator, may_manage};
+use crate::domain::{self, CandidateState, NightState, Source};
+use crate::store::{self, nights::NewCandidate, nights::NewNightRow, nights::NightRow};
+
+/// A new Movie Night (N1, N2, FR-13.1). Times carry their UTC offset (NFR-34).
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct NewMovieNight {
+    #[schema(value_type = Uuid)]
+    pub room: RoomId,
+    pub title: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub starts_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub voting_deadline: OffsetDateTime,
+}
+
+/// A new start, and a new voting deadline while voting is open (N6, FR-13.10).
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct NightTimeChange {
+    #[serde(with = "time::serde::rfc3339")]
+    pub starts_at: OffsetDateTime,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub voting_deadline: Option<OffsetDateTime>,
+}
+
+/// Why a Movie Night was cancelled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NightCancelReason {
+    Creator,
+    RoomModerator,
+    NoParticipants,
+    NoFilm,
+    RoomClosed,
+    Moderation,
+}
+
+impl NightCancelReason {
+    const ALL: [Self; 6] = [
+        Self::Creator,
+        Self::RoomModerator,
+        Self::NoParticipants,
+        Self::NoFilm,
+        Self::RoomClosed,
+        Self::Moderation,
+    ];
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Creator => "creator",
+            Self::RoomModerator => "room_moderator",
+            Self::NoParticipants => "no_participants",
+            Self::NoFilm => "no_film",
+            Self::RoomClosed => "room_closed",
+            Self::Moderation => "moderation",
+        }
+    }
+
+    fn parse(value: &str) -> Result<Self, AppError> {
+        Self::ALL
+            .into_iter()
+            .find(|reason| reason.as_str() == value)
+            .ok_or_else(|| AppError::internal(format!("unknown cancel reason {value:?}")))
+    }
+}
+
+/// One candidate film. Votes stay private: only the caller's own vote is shown (V2).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Candidate {
+    #[schema(value_type = i64)]
+    pub film: FilmId,
+    pub source: Source,
+    /// Who added it; `None` for a suggestion, a deleted account, or a user the caller may not
+    /// see (A2).
+    #[schema(value_type = Option<Uuid>)]
+    pub added_by: Option<UserId>,
+    pub added_by_name: Option<String>,
+    pub my_vote: Option<bool>,
+}
+
+/// The caller's own part in a night.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct MyNightPart {
+    pub participant: bool,
+}
+
+/// A Movie Night as its card and detail screen show it (D1).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MovieNight {
+    #[schema(value_type = Uuid)]
+    pub id: MovieNightId,
+    #[schema(value_type = Uuid)]
+    pub room: RoomId,
+    /// `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
+    #[schema(value_type = Option<Uuid>)]
+    pub created_by: Option<UserId>,
+    pub created_by_name: String,
+    pub title: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub starts_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub voting_deadline: OffsetDateTime,
+    pub state: NightState,
+    #[schema(value_type = Option<i64>)]
+    pub winner: Option<FilmId>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub ends_at: Option<OffsetDateTime>,
+    /// The card's "time changed" flag (FR-13.10).
+    pub time_changed: bool,
+    pub cancelled: Option<NightCancelReason>,
+    /// Everyone taking part, the same number for every viewer (A2).
+    pub participant_count: i64,
+    /// Participants in the order they joined, without users blocked with the caller or
+    /// suspended (FR-13.11).
+    #[schema(value_type = Vec<Uuid>)]
+    pub participants: Vec<UserId>,
+    /// Participants who voted on every candidate: "6 of 7 voted" (V2).
+    pub finished_voters: i64,
+    /// Added first first (FR-13.7).
+    pub candidates: Vec<Candidate>,
+    pub me: MyNightPart,
+}
+
+impl ScreeningsService {
+    /// N2: a room member creates a Movie Night and is its first participant; in a private
+    /// conversation both users take part. Suggestions are added (C3) and the card goes into the
+    /// room timeline (FR-11.15).
+    pub async fn create_night(
+        &self,
+        actor: &Actor,
+        input: NewMovieNight,
+    ) -> Result<MovieNight, AppError> {
+        let membership = self.member(actor, input.room).await?;
+        let now = self.now();
+        let title = domain::clean_title(input.title.as_deref())?;
+        domain::check_night_times(now, input.voting_deadline, input.starts_at)?;
+        let id = MovieNightId(Uuid::now_v7());
+        if let Some(title) = &title {
+            let target = ContentRef {
+                kind: ContentKind::MovieNight,
+                id: id.0,
+            };
+            self.moderation.screen(actor.id, target, title).await?;
+        }
+        let name = self.username(actor).await?;
+        let mut taking_part = vec![actor.id];
+        if membership.kind == RoomKind::Direct {
+            taking_part.extend(
+                self.chat
+                    .members(input.room)
+                    .await?
+                    .into_iter()
+                    .filter(|user| *user != actor.id),
+            );
+        }
+
+        let mut tx = self.db.begin().await?;
+        let row = NewNightRow {
+            id: id.0,
+            room_id: input.room.0,
+            created_by: actor.id.0,
+            created_by_name: &name,
+            title: title.as_deref(),
+            starts_at: input.starts_at,
+            voting_deadline: input.voting_deadline,
+        };
+        store::nights::insert(&mut tx, &row).await?;
+        for user in taking_part {
+            store::nights::join(&mut tx, id.0, user.0).await?;
+        }
+        tx.commit().await?;
+
+        self.refresh(id).await;
+        // After the commit (room contract): a failed card does not undo the night.
+        if let Err(error) = self
+            .chat
+            .post_card(actor.id, input.room, RoomCard::MovieNight(id))
+            .await
+        {
+            tracing::error!(%error, night = %id, "the Movie Night card could not be posted");
+        }
+        self.movie_night(actor, id).await
+    }
+
+    /// One Movie Night, for members of its room (A1, FR-13.11).
+    pub async fn movie_night(
+        &self,
+        actor: &Actor,
+        id: MovieNightId,
+    ) -> Result<MovieNight, AppError> {
+        let row = self.visible_night(actor, id).await?.0;
+        Ok(self.night_views(actor, vec![row]).await?.remove(0))
+    }
+
+    /// The room's Movie Nights, newest first.
+    pub async fn room_nights(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+    ) -> Result<Vec<MovieNight>, AppError> {
+        self.member(actor, room).await?;
+        let rows = store::nights::of_room(&self.db, room.0).await?;
+        self.night_views(actor, rows).await
+    }
+
+    /// N3: a room member joins while voting is open. Joining twice changes nothing.
+    pub async fn join_night(&self, actor: &Actor, id: MovieNightId) -> Result<(), AppError> {
+        self.visible_night(actor, id).await?;
+        let mut tx = self.db.begin().await?;
+        self.lock_voting(&mut tx, id).await?;
+        store::nights::join(&mut tx, id.0, actor.id.0).await?;
+        tx.commit().await?;
+        self.refresh(id).await;
+        Ok(())
+    }
+
+    /// N3, N4: a participant leaves while voting is open, taking their votes. When the last one
+    /// leaves, the night is cancelled. Leaving twice changes nothing.
+    pub async fn leave_night(&self, actor: &Actor, id: MovieNightId) -> Result<(), AppError> {
+        self.visible_night(actor, id).await?;
+        let mut tx = self.db.begin().await?;
+        self.lock_voting(&mut tx, id).await?;
+        let mut cancelled = false;
+        if store::nights::leave(&mut tx, id.0, actor.id.0).await?
+            && store::nights::participants(&mut tx, &[id.0])
+                .await?
+                .is_empty()
+        {
+            cancelled =
+                store::nights::cancel(&mut tx, id.0, NightCancelReason::NoParticipants.as_str())
+                    .await?;
+        }
+        tx.commit().await?;
+        if !cancelled {
+            self.refresh(id).await;
+        }
+        Ok(())
+    }
+
+    /// C2: a participant adds a catalogue film while voting is open.
+    pub async fn add_candidate(
+        &self,
+        actor: &Actor,
+        id: MovieNightId,
+        film: FilmId,
+    ) -> Result<(), AppError> {
+        self.visible_night(actor, id).await?;
+        let name = self.username(actor).await?;
+        let mut tx = self.db.begin().await?;
+        self.lock_voting(&mut tx, id).await?;
+        self.ensure_participant(&mut tx, actor, id).await?;
+        let on_night: Vec<FilmId> = store::nights::candidates(&mut tx, &[id.0])
+            .await?
+            .into_iter()
+            .map(|c| FilmId(c.film_id))
+            .collect();
+        domain::check_add(&on_night, film)?;
+        let row = NewCandidate {
+            night: id.0,
+            film: film.0,
+            source: Source::Added.as_str(),
+            added_by: Some(actor.id.0),
+            added_by_name: Some(&name),
+        };
+        store::nights::add_candidate(&mut tx, &row)
+            .await
+            .map_err(|error| {
+                if store::violates(&error, store::nights::FILM_KEY) {
+                    AppError::Validation("This film is not in the catalogue.".into())
+                } else {
+                    error.into()
+                }
+            })?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// V1: a participant votes "yes" or "no" on a candidate while voting is open. The same vote
+    /// again changes nothing; a new one overwrites it (NFR-32).
+    pub async fn vote(
+        &self,
+        actor: &Actor,
+        id: MovieNightId,
+        film: FilmId,
+        yes: bool,
+    ) -> Result<(), AppError> {
+        self.visible_night(actor, id).await?;
+        let mut tx = self.db.begin().await?;
+        self.lock_voting(&mut tx, id).await?;
+        self.ensure_participant(&mut tx, actor, id).await?;
+        let is_candidate = store::nights::candidates(&mut tx, &[id.0])
+            .await?
+            .iter()
+            .any(|c| c.film_id == film.0);
+        if !is_candidate {
+            return Err(AppError::Validation(
+                "Vote on one of the candidates.".into(),
+            ));
+        }
+        store::nights::vote(&mut tx, id.0, film.0, actor.id.0, yes).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// N6: the creator or a room moderator moves the night. While voting is open the deadline
+    /// may move too; `ends_at` moves with the start.
+    pub async fn change_night_time(
+        &self,
+        actor: &Actor,
+        id: MovieNightId,
+        change: NightTimeChange,
+    ) -> Result<MovieNight, AppError> {
+        let (row, membership) = self.visible_night(actor, id).await?;
+        if !may_manage(actor, row.created_by, &membership) {
+            return Err(AppError::Forbidden);
+        }
+        let mut tx = self.db.begin().await?;
+        let row = self.lock(&mut tx, id).await?;
+        let now = self.now();
+        let deadline = domain::check_time_change(
+            parse_state(&row.state)?,
+            now,
+            row.voting_deadline,
+            change.starts_at,
+            change.voting_deadline,
+        )?;
+        let ends_at = row
+            .ends_at
+            .map(|end| end + (change.starts_at - row.starts_at));
+        store::nights::set_times(&mut tx, id.0, change.starts_at, deadline, ends_at, now).await?;
+        tx.commit().await?;
+        self.movie_night(actor, id).await
+    }
+
+    /// N7: the creator or a room moderator cancels a night that is not live or over.
+    pub async fn cancel_night(
+        &self,
+        actor: &Actor,
+        id: MovieNightId,
+    ) -> Result<MovieNight, AppError> {
+        let (row, membership) = self.visible_night(actor, id).await?;
+        if !may_manage(actor, row.created_by, &membership) {
+            return Err(AppError::Forbidden);
+        }
+        let reason = if acts_as_creator(actor, row.created_by) {
+            NightCancelReason::Creator
+        } else {
+            NightCancelReason::RoomModerator
+        };
+        let mut tx = self.db.begin().await?;
+        self.lock(&mut tx, id).await?;
+        if !store::nights::cancel(&mut tx, id.0, reason.as_str()).await? {
+            return Err(AppError::Conflict(
+                "This Movie Night can no longer be cancelled.".into(),
+            ));
+        }
+        tx.commit().await?;
+        self.movie_night(actor, id).await
+    }
+
+    /// C3: replaces the suggestions nobody voted on with fresh group suggestions. A failing
+    /// recommender leaves the list as it was and is logged; the next join or leave tries again
+    /// (C4).
+    async fn refresh(&self, id: MovieNightId) {
+        if let Err(error) = self.try_refresh(id).await {
+            tracing::warn!(%error, night = %id, "the group suggestions could not be refreshed");
+        }
+    }
+
+    async fn try_refresh(&self, id: MovieNightId) -> Result<(), AppError> {
+        let mut tx = self.db.begin().await?;
+        let row = self.lock(&mut tx, id).await?;
+        if parse_state(&row.state)? != NightState::Voting {
+            return Ok(());
+        }
+        let states = store::nights::candidates(&mut tx, &[id.0])
+            .await?
+            .into_iter()
+            .map(|c| {
+                Ok(CandidateState {
+                    film: FilmId(c.film_id),
+                    source: parse_source(&c.source)?,
+                    has_votes: c.has_votes,
+                })
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
+        let plan = domain::plan_refresh(&states);
+        let removed: Vec<i64> = plan.remove.iter().map(|film| film.0).collect();
+        store::nights::remove_candidates(&mut tx, id.0, &removed).await?;
+        if plan.ask > 0 {
+            let group = self.group(&mut tx, id).await?;
+            let answers = self.films.suggestions(&group, &plan.keep, plan.ask).await?;
+            for film in domain::take_suggestions(&plan, &answers) {
+                let row = NewCandidate {
+                    night: id.0,
+                    film: film.0,
+                    source: Source::Suggested.as_str(),
+                    added_by: None,
+                    added_by_name: None,
+                };
+                store::nights::add_candidate(&mut tx, &row).await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The participants passed to the recommender: already members, suspended users left out
+    /// (C3, A2).
+    async fn group(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: MovieNightId,
+    ) -> Result<Vec<UserId>, AppError> {
+        let policy = self.identity.policy();
+        let mut group = Vec::new();
+        for row in store::nights::participants(conn, &[id.0]).await? {
+            let user = UserId(row.user_id);
+            if !policy.is_suspended(user).await? {
+                group.push(user);
+            }
+        }
+        Ok(group)
+    }
+
+    /// The night and the actor's membership of its room. `NotFound` for an unknown or removed
+    /// night, a non-member and a closed room alike (A1).
+    async fn visible_night(
+        &self,
+        actor: &Actor,
+        id: MovieNightId,
+    ) -> Result<(NightRow, chat::Membership), AppError> {
+        let row = store::nights::find(&self.db, id.0)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        let membership = self.member(actor, RoomId(row.room_id)).await?;
+        Ok((row, membership))
+    }
+
+    async fn lock(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: MovieNightId,
+    ) -> Result<NightRow, AppError> {
+        store::nights::lock(conn, id.0)
+            .await?
+            .ok_or(AppError::NotFound)
+    }
+
+    /// Locks the night; `Conflict` unless voting is open (N3).
+    async fn lock_voting(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: MovieNightId,
+    ) -> Result<NightRow, AppError> {
+        let row = self.lock(conn, id).await?;
+        let state = parse_state(&row.state)?;
+        if state == NightState::Cancelled {
+            return Err(AppError::Conflict("This Movie Night was cancelled.".into()));
+        }
+        if !domain::is_voting_open(state, self.now(), row.voting_deadline) {
+            return Err(AppError::Conflict("Voting has closed.".into()));
+        }
+        Ok(row)
+    }
+
+    /// `Forbidden` unless the actor takes part: they can see the night but not act in it.
+    async fn ensure_participant(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        actor: &Actor,
+        id: MovieNightId,
+    ) -> Result<(), AppError> {
+        let taking_part = store::nights::participants(conn, &[id.0])
+            .await?
+            .iter()
+            .any(|row| row.user_id == actor.id.0);
+        if taking_part {
+            Ok(())
+        } else {
+            Err(AppError::Forbidden)
+        }
+    }
+
+    /// The cards of `rows` for the actor: own votes only, lists filtered (V2, A2).
+    async fn night_views(
+        &self,
+        actor: &Actor,
+        rows: Vec<NightRow>,
+    ) -> Result<Vec<MovieNight>, AppError> {
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        let mut conn = self.db.acquire().await?;
+        let mut participants: HashMap<Uuid, Vec<UserId>> = HashMap::new();
+        for row in store::nights::participants(&mut conn, &ids).await? {
+            participants
+                .entry(row.night_id)
+                .or_default()
+                .push(UserId(row.user_id));
+        }
+        let mut candidates: HashMap<Uuid, Vec<store::nights::CandidateRow>> = HashMap::new();
+        for row in store::nights::candidates(&mut conn, &ids).await? {
+            candidates.entry(row.night_id).or_default().push(row);
+        }
+        let mut votes: HashMap<Uuid, Vec<store::nights::VoteRow>> = HashMap::new();
+        for row in store::nights::votes(&mut conn, &ids).await? {
+            votes.entry(row.night_id).or_default().push(row);
+        }
+        drop(conn);
+
+        // Everyone a list could name, checked once (A2).
+        let named: HashSet<UserId> = participants
+            .values()
+            .flatten()
+            .copied()
+            .chain(
+                candidates
+                    .values()
+                    .flatten()
+                    .filter_map(|c| c.added_by.map(UserId)),
+            )
+            .collect();
+        let visible: HashSet<UserId> = self
+            .visible(actor.id, named.into_iter().collect())
+            .await?
+            .into_iter()
+            .collect();
+
+        let mut views = Vec::with_capacity(rows.len());
+        for row in rows {
+            let taking_part = participants.remove(&row.id).unwrap_or_default();
+            let candidates = candidates.remove(&row.id).unwrap_or_default();
+            let votes = votes.remove(&row.id).unwrap_or_default();
+            let films: Vec<FilmId> = candidates.iter().map(|c| FilmId(c.film_id)).collect();
+            let cast: Vec<(UserId, FilmId)> = votes
+                .iter()
+                .map(|v| (UserId(v.user_id), FilmId(v.film_id)))
+                .collect();
+            let finished = domain::finished_voters(&taking_part, &films, &cast).len();
+            let mine: HashMap<i64, bool> = votes
+                .iter()
+                .filter(|v| v.user_id == actor.id.0)
+                .map(|v| (v.film_id, v.yes))
+                .collect();
+            let candidates = candidates
+                .into_iter()
+                .map(|c| {
+                    let shown = c.added_by.map(UserId).filter(|user| visible.contains(user));
+                    Ok(Candidate {
+                        film: FilmId(c.film_id),
+                        source: parse_source(&c.source)?,
+                        added_by: shown,
+                        added_by_name: if c.added_by.is_some() && shown.is_none() {
+                            None
+                        } else {
+                            c.added_by_name
+                        },
+                        my_vote: mine.get(&c.film_id).copied(),
+                    })
+                })
+                .collect::<Result<Vec<_>, AppError>>()?;
+            views.push(MovieNight {
+                id: MovieNightId(row.id),
+                room: RoomId(row.room_id),
+                created_by: row.created_by.map(UserId),
+                created_by_name: row.created_by_name,
+                title: row.title,
+                starts_at: row.starts_at,
+                voting_deadline: row.voting_deadline,
+                state: parse_state(&row.state)?,
+                winner: row.winner_film_id.map(FilmId),
+                ends_at: row.ends_at,
+                time_changed: row.time_changed_at.is_some(),
+                cancelled: row
+                    .cancel_reason
+                    .as_deref()
+                    .map(NightCancelReason::parse)
+                    .transpose()?,
+                participant_count: count(taking_part.len()),
+                me: MyNightPart {
+                    participant: taking_part.contains(&actor.id),
+                },
+                participants: taking_part
+                    .into_iter()
+                    .filter(|user| visible.contains(user))
+                    .collect(),
+                finished_voters: count(finished),
+                candidates,
+            });
+        }
+        Ok(views)
+    }
+}
+
+fn count(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+fn parse_state(value: &str) -> Result<NightState, AppError> {
+    NightState::parse(value)
+        .ok_or_else(|| AppError::internal(format!("unknown night state {value:?}")))
+}
+
+fn parse_source(value: &str) -> Result<Source, AppError> {
+    Source::parse(value)
+        .ok_or_else(|| AppError::internal(format!("unknown candidate source {value:?}")))
+}
