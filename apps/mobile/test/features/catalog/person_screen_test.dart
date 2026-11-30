@@ -251,6 +251,9 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
+    // The cast is already built below the fold, so bring it into view.
+    await tester.ensureVisible(find.text('Greta Lee'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Greta Lee'));
     await tester.pumpAndSettle();
     expect(byId(ScreenIds.person), findsOneWidget);

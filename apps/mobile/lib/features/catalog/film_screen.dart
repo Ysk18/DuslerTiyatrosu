@@ -1,15 +1,18 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
 import '../system/not_found_screen.dart';
+import 'parts.dart';
 import 'tmdb.dart';
 
 /// Opens a link outside the app. The default opens the platform's app when it handles the
@@ -92,7 +95,7 @@ class _FilmScreenState extends State<FilmScreen> {
       ScreenIds.film,
       child: Scaffold(
         appBar: AppBar(),
-        body: _LoadFailed(retry: _load),
+        body: LoadFailed(screenId: ScreenIds.film, retry: _load),
       ),
     ),
     _Status.ok => TestId(
@@ -100,47 +103,6 @@ class _FilmScreenState extends State<FilmScreen> {
       child: _Film(page: _page!, openLink: widget.openLink),
     ),
   };
-}
-
-class _LoadFailed extends StatelessWidget {
-  const _LoadFailed({required this.retry});
-
-  final VoidCallback retry;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.all(SolarisSpacing.s6),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            "Couldn't load this.",
-            style: text.titleLarge,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: SolarisSpacing.s2),
-          Text(
-            'Check your connection and try again.',
-            style: text.bodyMedium?.copyWith(
-              color: context.palette.textSecondary,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: SolarisSpacing.s6),
-          TestId(
-            '${ScreenIds.film}.try-again',
-            child: FilledButton(
-              onPressed: retry,
-              child: const Text('Try again'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _Film extends StatelessWidget {
@@ -212,11 +174,19 @@ class _Film extends StatelessWidget {
                                 for (final (i, d)
                                     in film.directors.indexed) ...[
                                   if (i > 0) Text(', ', style: text.bodyMedium),
-                                  Text(
-                                    d.name,
-                                    style: text.bodyMedium?.copyWith(
-                                      color: palette.accentText,
-                                      fontWeight: SolarisFontWeights.semibold,
+                                  TestId(
+                                    '${ScreenIds.film}.director.${d.id}',
+                                    child: GestureDetector(
+                                      onTap: () =>
+                                          context.push(Routes.personOf(d.id)),
+                                      child: Text(
+                                        d.name,
+                                        style: text.bodyMedium?.copyWith(
+                                          color: palette.accentText,
+                                          fontWeight:
+                                              SolarisFontWeights.semibold,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -279,12 +249,7 @@ class _Film extends StatelessWidget {
                   ],
                 ],
                 const SizedBox(height: SolarisSpacing.s8),
-                Divider(color: palette.outlineSubtle),
-                const SizedBox(height: SolarisSpacing.s2),
-                Text(
-                  'This product uses the TMDB API but is not endorsed or certified by TMDB.',
-                  style: text.bodySmall?.copyWith(color: palette.textTertiary),
-                ),
+                const TmdbAttribution(),
                 const SizedBox(height: SolarisSpacing.s8),
               ],
             ),
@@ -478,36 +443,39 @@ class _Cast extends StatelessWidget {
             itemBuilder: (context, index) {
               final member = cast[index];
               final url = tmdbImage(member.profilePath, 'w185');
-              return SizedBox(
-                width: SolarisSize.posterMWidth - SolarisSpacing.s6,
-                child: Column(
-                  children: [
-                    CircleAvatar(
-                      radius: SolarisSize.avatarL / 2,
-                      backgroundColor: palette.surface2,
-                      foregroundImage: url == null ? null : NetworkImage(url),
-                      onForegroundImageError: url == null ? null : (_, _) {},
-                      child: Icon(Icons.person, color: palette.textTertiary),
-                    ),
-                    const SizedBox(height: SolarisSpacing.s2),
-                    Text(
-                      member.name,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.labelLarge,
-                    ),
-                    if (member.character != null)
-                      Text(
-                        member.character!,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.bodySmall?.copyWith(
-                          color: palette.textSecondary,
-                        ),
+              return InkWell(
+                onTap: () => context.push(Routes.personOf(member.id)),
+                child: SizedBox(
+                  width: SolarisSize.posterMWidth - SolarisSpacing.s6,
+                  child: Column(
+                    children: [
+                      CircleAvatar(
+                        radius: SolarisSize.avatarL / 2,
+                        backgroundColor: palette.surface2,
+                        foregroundImage: url == null ? null : NetworkImage(url),
+                        onForegroundImageError: url == null ? null : (_, _) {},
+                        child: Icon(Icons.person, color: palette.textTertiary),
                       ),
-                  ],
+                      const SizedBox(height: SolarisSpacing.s2),
+                      Text(
+                        member.name,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.labelLarge,
+                      ),
+                      if (member.character != null)
+                        Text(
+                          member.character!,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodySmall?.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               );
             },

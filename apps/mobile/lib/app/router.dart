@@ -6,6 +6,7 @@ import '../core/widgets/placeholder_screen.dart';
 import '../features/auth/suspended_screen.dart';
 import '../features/auth/welcome_screen.dart';
 import '../features/catalog/film_screen.dart';
+import '../features/catalog/person_screen.dart';
 import '../features/catalog/search_screen.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
@@ -91,6 +92,12 @@ GoRouter buildRouter(SessionController session) {
         parentNavigatorKey: root,
         builder: (context, state) =>
             FilmScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.person,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            PersonScreen(id: state.pathParameters['id'] ?? ''),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),

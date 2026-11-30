@@ -374,32 +374,35 @@ class _People extends StatelessWidget {
         itemBuilder: (context, index) {
           final person = people[index];
           final url = tmdbImage(person.profilePath, 'w185');
-          return SizedBox(
-            width: SolarisSize.avatarL + SolarisSpacing.s4,
-            child: Column(
-              children: [
-                CircleAvatar(
-                  radius: SolarisSize.avatarL / 2,
-                  backgroundColor: palette.surface2,
-                  foregroundImage: url == null ? null : NetworkImage(url),
-                  onForegroundImageError: url == null ? null : (_, _) {},
-                  child: Icon(Icons.person, color: palette.textTertiary),
-                ),
-                const SizedBox(height: SolarisSpacing.s1),
-                Text(
-                  person.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: text.labelLarge,
-                ),
-                Text(
-                  roleOf(person),
-                  style: SolarisText.monoS.copyWith(
-                    color: palette.textSecondary,
+          return InkWell(
+            onTap: () => context.push(Routes.personOf(person.id)),
+            child: SizedBox(
+              width: SolarisSize.avatarL + SolarisSpacing.s4,
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: SolarisSize.avatarL / 2,
+                    backgroundColor: palette.surface2,
+                    foregroundImage: url == null ? null : NetworkImage(url),
+                    onForegroundImageError: url == null ? null : (_, _) {},
+                    child: Icon(Icons.person, color: palette.textTertiary),
                   ),
-                ),
-              ],
+                  const SizedBox(height: SolarisSpacing.s1),
+                  Text(
+                    person.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: text.labelLarge,
+                  ),
+                  Text(
+                    roleOf(person),
+                    style: SolarisText.monoS.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         },

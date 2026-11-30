@@ -14,6 +14,7 @@ abstract final class ScreenIds {
   static const notifications = 'M-NOTIF-01';
   static const film = 'M-FILM-01';
   static const searchFilters = 'M-SEARCH-01';
+  static const person = 'M-PERSON-01';
 
   static const all = [
     launch,
@@ -29,5 +30,6 @@ abstract final class ScreenIds {
     notifications,
     film,
     searchFilters,
+    person,
   ];
 }
