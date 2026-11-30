@@ -1,0 +1,519 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../api/generated/solaris_api.dart';
+import '../../app/app_scope.dart';
+import '../../app/screen_ids.dart';
+import '../../core/api/api_error.dart';
+import '../../core/test_id.dart';
+import '../../theme/solaris_theme.dart';
+import '../../theme/tokens.g.dart';
+import '../system/not_found_screen.dart';
+import 'tmdb.dart';
+
+/// Opens a link outside the app. The default opens the platform's app when it handles the
+/// link (universal and app links), and the browser otherwise (FR-05.9).
+typedef OpenLink = Future<bool> Function(Uri uri);
+
+Future<bool> openExternally(Uri uri) =>
+    launchUrl(uri, mode: LaunchMode.externalApplication);
+
+/// M-FILM-01: the film page (FR-05.3, FR-05.7, FR-05.9, FR-05.11, FR-05.14, UC-05.1). The film,
+/// its facts, director, genres, overview and cast, "Where to watch" in Turkey with one row per
+/// platform, and the TMDB attribution.
+class FilmScreen extends StatefulWidget {
+  const FilmScreen({
+    super.key,
+    required this.id,
+    this.openLink = openExternally,
+  });
+
+  /// The address segment; only a positive number is a film id.
+  final String id;
+  final OpenLink openLink;
+
+  @override
+  State<FilmScreen> createState() => _FilmScreenState();
+}
+
+enum _Status { loading, ok, notFound, error }
+
+class _FilmScreenState extends State<FilmScreen> {
+  _Status _status = _Status.loading;
+  FilmPageDto? _page;
+  int? _filmId;
+
+  @override
+  void initState() {
+    super.initState();
+    _filmId = parseTmdbId(widget.id);
+    if (_filmId == null) _status = _Status.notFound;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_filmId != null && _page == null && _status == _Status.loading) {
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final api = AppScope.of(context).api;
+    setState(() => _status = _Status.loading);
+    try {
+      final page = await api.catalog.film(id: _filmId!);
+      if (!mounted) return;
+      setState(() {
+        _page = page;
+        _status = _Status.ok;
+      });
+    } on DioException catch (error) {
+      if (!mounted) return;
+      final status = ApiError.from(error).status;
+      setState(
+        () => _status = status == 404 ? _Status.notFound : _Status.error,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => switch (_status) {
+    _Status.notFound => const NotFoundScreen(),
+    _Status.loading => TestId(
+      ScreenIds.film,
+      child: Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: CircularProgressIndicator()),
+      ),
+    ),
+    _Status.error => TestId(
+      ScreenIds.film,
+      child: Scaffold(
+        appBar: AppBar(),
+        body: _LoadFailed(retry: _load),
+      ),
+    ),
+    _Status.ok => TestId(
+      ScreenIds.film,
+      child: _Film(page: _page!, openLink: widget.openLink),
+    ),
+  };
+}
+
+class _LoadFailed extends StatelessWidget {
+  const _LoadFailed({required this.retry});
+
+  final VoidCallback retry;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.all(SolarisSpacing.s6),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            "Couldn't load this.",
+            style: text.titleLarge,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: SolarisSpacing.s2),
+          Text(
+            'Check your connection and try again.',
+            style: text.bodyMedium?.copyWith(
+              color: context.palette.textSecondary,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: SolarisSpacing.s6),
+          TestId(
+            '${ScreenIds.film}.try-again',
+            child: FilledButton(
+              onPressed: retry,
+              child: const Text('Try again'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Film extends StatelessWidget {
+  const _Film({required this.page, required this.openLink});
+
+  final FilmPageDto page;
+  final OpenLink openLink;
+
+  @override
+  Widget build(BuildContext context) {
+    final film = page.film;
+    final details = page.details;
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+
+    final facts = [
+      if (film.releaseYear != null) '${film.releaseYear}',
+      if (film.runtimeMinutes != null) formatRuntime(film.runtimeMinutes!),
+    ].join(' · ');
+
+    return Scaffold(
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            pinned: true,
+            expandedHeight: 200,
+            flexibleSpace: FlexibleSpaceBar(
+              background: _Backdrop(path: details?.backdropPath),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.all(SolarisSpacing.s4),
+            sliver: SliverList.list(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _Poster(film: film),
+                    const SizedBox(width: SolarisSpacing.s4),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            film.title.toUpperCase(),
+                            style: SolarisText.displayM.copyWith(
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                          if (facts.isNotEmpty)
+                            Text(
+                              facts,
+                              style: SolarisText.monoS.copyWith(
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          if (film.directors.isNotEmpty) ...[
+                            const SizedBox(height: SolarisSpacing.s1),
+                            // Each director is its own text, so it can link to their
+                            // person page (M-PERSON-01) when that screen lands.
+                            Wrap(
+                              children: [
+                                Text(
+                                  'Directed by ',
+                                  style: text.bodyMedium?.copyWith(
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                for (final (i, d)
+                                    in film.directors.indexed) ...[
+                                  if (i > 0) Text(', ', style: text.bodyMedium),
+                                  Text(
+                                    d.name,
+                                    style: text.bodyMedium?.copyWith(
+                                      color: palette.accentText,
+                                      fontWeight: SolarisFontWeights.semibold,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (film.originalTitle.isNotEmpty &&
+                    film.originalTitle != film.title) ...[
+                  const SizedBox(height: SolarisSpacing.s3),
+                  Text(
+                    film.originalTitle,
+                    style: text.bodyMedium?.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
+                if (film.genres.isNotEmpty) ...[
+                  const SizedBox(height: SolarisSpacing.s3),
+                  Wrap(
+                    spacing: SolarisSpacing.s2,
+                    runSpacing: SolarisSpacing.s2,
+                    children: [
+                      for (final genre in film.genres) Chip(label: Text(genre)),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: SolarisSpacing.s4),
+                if (details == null)
+                  Container(
+                    padding: const EdgeInsets.all(SolarisSpacing.s4),
+                    decoration: BoxDecoration(
+                      color: palette.surface1,
+                      borderRadius: BorderRadius.circular(SolarisRadius.m),
+                    ),
+                    child: Text(
+                      "The overview, cast and where to watch can't be loaded right now. Try again later.",
+                      style: text.bodyMedium?.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  )
+                else ...[
+                  if (details.overview.isNotEmpty)
+                    Text(details.overview, style: text.bodyLarge),
+                  if (details.platforms.isNotEmpty) ...[
+                    const SizedBox(height: SolarisSpacing.s6),
+                    _WhereToWatch(
+                      platforms: details.platforms,
+                      openLink: openLink,
+                    ),
+                  ],
+                  if (details.cast.isNotEmpty) ...[
+                    const SizedBox(height: SolarisSpacing.s6),
+                    _Cast(cast: details.cast),
+                  ],
+                ],
+                const SizedBox(height: SolarisSpacing.s8),
+                Divider(color: palette.outlineSubtle),
+                const SizedBox(height: SolarisSpacing.s2),
+                Text(
+                  'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+                  style: text.bodySmall?.copyWith(color: palette.textTertiary),
+                ),
+                const SizedBox(height: SolarisSpacing.s8),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Backdrop extends StatelessWidget {
+  const _Backdrop({required this.path});
+
+  final String? path;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final url = tmdbImage(path, 'w780');
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: palette.surface1),
+        if (url != null)
+          Image.network(
+            url,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+          ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [palette.scrimDefault, palette.surface0],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Poster extends StatelessWidget {
+  const _Poster({required this.film});
+
+  final FilmInfoDto film;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final url = tmdbImage(film.posterPath, 'w342');
+    final placeholder = Container(
+      color: palette.surface2,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(SolarisSpacing.s2),
+      child: Icon(Icons.movie_outlined, color: palette.textTertiary),
+    );
+    return Semantics(
+      label: '${film.title} poster',
+      image: true,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(SolarisRadius.poster),
+        child: SizedBox(
+          width: SolarisSize.posterLWidth,
+          child: AspectRatio(
+            aspectRatio: SolarisSize.posterRatio,
+            child: url == null
+                ? placeholder
+                : Image.network(
+                    url,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) => placeholder,
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Where to watch" in Turkey: one row per platform, opening its search (FR-05.7, FR-05.9).
+class _WhereToWatch extends StatelessWidget {
+  const _WhereToWatch({required this.platforms, required this.openLink});
+
+  final List<PlatformDto> platforms;
+  final OpenLink openLink;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final text = Theme.of(context).textTheme;
+    return TestId(
+      '${ScreenIds.film}.where-to-watch',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'WHERE TO WATCH',
+                  style: SolarisText.displayS.copyWith(
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                'Turkey',
+                style: text.bodyMedium?.copyWith(color: palette.textSecondary),
+              ),
+            ],
+          ),
+          const SizedBox(height: SolarisSpacing.s2),
+          for (final platform in platforms)
+            TestId(
+              '${ScreenIds.film}.platform.${platform.key.replaceAll('_', '-')}',
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: _PlatformBadge(name: platform.name),
+                title: Text(platform.name),
+                subtitle: Text('Opens in ${platform.name}'),
+                trailing: Icon(Icons.open_in_new, color: palette.textSecondary),
+                onTap: () => openLink(Uri.parse(platform.searchUrl)),
+              ),
+            ),
+          const SizedBox(height: SolarisSpacing.s2),
+          Text(
+            'Where to watch data by JustWatch',
+            style: SolarisText.monoS.copyWith(color: palette.textTertiary),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A placeholder badge until the platforms' own logos are added (design README: logos come
+/// from the providers).
+class _PlatformBadge extends StatelessWidget {
+  const _PlatformBadge({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ExcludeSemantics(
+      child: Container(
+        width: SolarisSize.avatarM,
+        height: SolarisSize.avatarM,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: palette.surface2,
+          borderRadius: BorderRadius.circular(SolarisRadius.s),
+          border: Border.all(color: palette.outlineSubtle),
+        ),
+        child: Text(
+          name.characters.first,
+          style: SolarisText.labelL.copyWith(color: palette.textPrimary),
+        ),
+      ),
+    );
+  }
+}
+
+class _Cast extends StatelessWidget {
+  const _Cast({required this.cast});
+
+  final List<CastMemberDto> cast;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'CAST',
+          style: SolarisText.displayS.copyWith(color: palette.textPrimary),
+        ),
+        const SizedBox(height: SolarisSpacing.s3),
+        SizedBox(
+          height: 160,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: cast.length,
+            separatorBuilder: (context, index) =>
+                const SizedBox(width: SolarisSpacing.s3),
+            itemBuilder: (context, index) {
+              final member = cast[index];
+              final url = tmdbImage(member.profilePath, 'w185');
+              return SizedBox(
+                width: SolarisSize.posterMWidth - SolarisSpacing.s6,
+                child: Column(
+                  children: [
+                    CircleAvatar(
+                      radius: SolarisSize.avatarL / 2,
+                      backgroundColor: palette.surface2,
+                      foregroundImage: url == null ? null : NetworkImage(url),
+                      onForegroundImageError: url == null ? null : (_, _) {},
+                      child: Icon(Icons.person, color: palette.textTertiary),
+                    ),
+                    const SizedBox(height: SolarisSpacing.s2),
+                    Text(
+                      member.name,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.labelLarge,
+                    ),
+                    if (member.character != null)
+                      Text(
+                        member.character!,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.bodySmall?.copyWith(
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}

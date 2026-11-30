@@ -66,6 +66,9 @@ Map<String, Object?> _withDetails(Object? details) => {
 
 Finder byId(String id) => find.byKey(ValueKey(id));
 
+/// The page's vertical scroll view (the cast row scrolls sideways inside it).
+final _page = find.byType(Scrollable).first;
+
 /// The film screen of [id] with an API that answers from [handler]; links go to [opened].
 Future<FakeAdapter> pumpFilm(
   WidgetTester tester, {
@@ -120,7 +123,11 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.scrollUntilVisible(find.text('Greta Lee'), 200);
+      await tester.scrollUntilVisible(
+        find.text('Greta Lee'),
+        200,
+        scrollable: _page,
+      );
       expect(find.text('Nora'), findsOneWidget);
       expect(find.text('Hae Sung'), findsOneWidget);
 
@@ -129,6 +136,7 @@ void main() {
           'This product uses the TMDB API but is not endorsed or certified by TMDB.',
         ),
         200,
+        scrollable: _page,
       );
     },
   );
@@ -147,6 +155,7 @@ void main() {
       await tester.scrollUntilVisible(
         byId('${ScreenIds.film}.where-to-watch'),
         200,
+        scrollable: _page,
       );
       expect(find.text('Turkey'), findsOneWidget);
       expect(find.text('Opens in Netflix'), findsOneWidget);
