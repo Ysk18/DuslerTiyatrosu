@@ -6,6 +6,7 @@ import '../core/widgets/placeholder_screen.dart';
 import '../features/auth/suspended_screen.dart';
 import '../features/auth/welcome_screen.dart';
 import '../features/catalog/film_screen.dart';
+import '../features/catalog/search_screen.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
 import 'app_shell.dart';
@@ -98,7 +99,12 @@ GoRouter buildRouter(SessionController session) {
             routes: [tab(Routes.home, ScreenIds.home, 'Home', 'WBS-10.3')],
           ),
           StatefulShellBranch(
-            routes: [tab(Routes.search, ScreenIds.search, 'Search', 'WBS-5.4')],
+            routes: [
+              GoRoute(
+                path: Routes.search,
+                builder: (context, state) => const SearchScreen(),
+              ),
+            ],
           ),
           StatefulShellBranch(
             routes: [tab(Routes.rooms, ScreenIds.rooms, 'Rooms', 'WBS-11.3')],
