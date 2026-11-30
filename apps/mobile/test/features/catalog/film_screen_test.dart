@@ -1,0 +1,248 @@
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:solaris/api/generated/solaris_api.dart';
+import 'package:solaris/app/app_scope.dart';
+import 'package:solaris/app/screen_ids.dart';
+import 'package:solaris/core/session/session_controller.dart';
+import 'package:solaris/core/session/token_store.dart';
+import 'package:solaris/features/catalog/film_screen.dart';
+import 'package:solaris/theme/solaris_theme.dart';
+
+import '../../core/api/fake_http.dart';
+
+const _pastLives = {
+  'film': {
+    'id': 666277,
+    'title': 'Past Lives',
+    'original_title': '패스트 라이브즈',
+    'release_year': 2023,
+    'runtime_minutes': 106,
+    'poster_path': '/poster.jpg',
+    'genres': ['Drama', 'Romance'],
+    'directors': [
+      {'id': 1599133, 'name': 'Celine Song'},
+    ],
+  },
+  'details': {
+    'overview':
+        'Two childhood friends are separated when one family emigrates.',
+    'backdrop_path': '/backdrop.jpg',
+    'cast': [
+      {
+        'id': 1253360,
+        'name': 'Greta Lee',
+        'character': 'Nora',
+        'profile_path': '/greta.jpg',
+      },
+      {
+        'id': 1253361,
+        'name': 'Teo Yoo',
+        'character': 'Hae Sung',
+        'profile_path': null,
+      },
+    ],
+    'platforms': [
+      {
+        'key': 'netflix',
+        'name': 'Netflix',
+        'search_url': 'https://www.netflix.com/search?q=Past%20Lives',
+      },
+      {
+        'key': 'prime_video',
+        'name': 'Prime Video',
+        'search_url': 'https://www.primevideo.com/search?phrase=Past%20Lives',
+      },
+    ],
+  },
+};
+
+Map<String, Object?> _withDetails(Object? details) => {
+  ..._pastLives,
+  'details': details,
+};
+
+Finder byId(String id) => find.byKey(ValueKey(id));
+
+/// The film screen of [id] with an API that answers from [handler]; links go to [opened].
+Future<FakeAdapter> pumpFilm(
+  WidgetTester tester, {
+  required String id,
+  required Handler handler,
+  List<Uri>? opened,
+}) async {
+  final adapter = FakeAdapter(handler);
+  final dio = Dio(BaseOptions(baseUrl: 'http://api.test'))
+    ..httpClientAdapter = adapter;
+  await tester.pumpWidget(
+    AppScope(
+      session: SessionController(MemoryTokenStore()),
+      api: SolarisApi(dio),
+      child: MaterialApp(
+        theme: SolarisTheme.dark(),
+        home: FilmScreen(
+          id: id,
+          openLink: (uri) async {
+            opened?.add(uri);
+            return true;
+          },
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return adapter;
+}
+
+void main() {
+  testWidgets(
+    'M-FILM-01: the film, its people, facts and the TMDB attribution (FR-05.3)',
+    (tester) async {
+      final adapter = await pumpFilm(
+        tester,
+        id: '666277',
+        handler: (_) => json(200, _pastLives),
+      );
+
+      expect(byId(ScreenIds.film), findsOneWidget);
+      expect(adapter.requests.single.path, '/api/films/666277');
+      expect(find.text('PAST LIVES'), findsOneWidget);
+      expect(find.text('2023 · 1 h 46 min'), findsOneWidget);
+      expect(find.text('Celine Song'), findsOneWidget);
+      expect(find.text('Drama'), findsOneWidget);
+      expect(find.text('Romance'), findsOneWidget);
+      expect(
+        find.text(
+          'Two childhood friends are separated when one family emigrates.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.scrollUntilVisible(find.text('Greta Lee'), 200);
+      expect(find.text('Nora'), findsOneWidget);
+      expect(find.text('Hae Sung'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text(
+          'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+        ),
+        200,
+      );
+    },
+  );
+
+  testWidgets(
+    'Where to watch lists the platforms and opens their search (FR-05.7, FR-05.9)',
+    (tester) async {
+      final opened = <Uri>[];
+      await pumpFilm(
+        tester,
+        id: '666277',
+        handler: (_) => json(200, _pastLives),
+        opened: opened,
+      );
+
+      await tester.scrollUntilVisible(
+        byId('${ScreenIds.film}.where-to-watch'),
+        200,
+      );
+      expect(find.text('Turkey'), findsOneWidget);
+      expect(find.text('Opens in Netflix'), findsOneWidget);
+      expect(find.text('Opens in Prime Video'), findsOneWidget);
+      expect(find.text('Where to watch data by JustWatch'), findsOneWidget);
+
+      await tester.tap(byId('${ScreenIds.film}.platform.netflix'));
+      await tester.pumpAndSettle();
+      expect(opened, [
+        Uri.parse('https://www.netflix.com/search?q=Past%20Lives'),
+      ]);
+    },
+  );
+
+  testWidgets('Where to watch is hidden without platforms (FR-05.11)', (
+    tester,
+  ) async {
+    final details = Map<String, Object?>.of(
+      _pastLives['details']! as Map<String, Object?>,
+    )..['platforms'] = <Object>[];
+    await pumpFilm(
+      tester,
+      id: '666277',
+      handler: (_) => json(200, _withDetails(details)),
+    );
+
+    expect(find.text('PAST LIVES'), findsOneWidget);
+    expect(byId('${ScreenIds.film}.where-to-watch'), findsNothing);
+  });
+
+  testWidgets(
+    'without details the basics show with a notice (FR-05.14, NFR-21)',
+    (tester) async {
+      await pumpFilm(
+        tester,
+        id: '666277',
+        handler: (_) => json(200, _withDetails(null)),
+      );
+
+      expect(find.text('PAST LIVES'), findsOneWidget);
+      expect(find.text('2023 · 1 h 46 min'), findsOneWidget);
+      expect(
+        find.text(
+          "The overview, cast and where to watch can't be loaded right now. Try again later.",
+        ),
+        findsOneWidget,
+      );
+      expect(byId('${ScreenIds.film}.where-to-watch'), findsNothing);
+      expect(find.text('Greta Lee'), findsNothing);
+    },
+  );
+
+  testWidgets('an unknown film shows Nothing here (UC-05.1 E2)', (
+    tester,
+  ) async {
+    await pumpFilm(tester, id: '1', handler: (_) => apiError(404, 'not_found'));
+
+    expect(find.text('Nothing here'), findsOneWidget);
+  });
+
+  testWidgets('an id that is not a number shows Nothing here without a call', (
+    tester,
+  ) async {
+    final adapter = await pumpFilm(
+      tester,
+      id: 'past-lives',
+      handler: (_) => json(200, _pastLives),
+    );
+
+    expect(find.text('Nothing here'), findsOneWidget);
+    expect(adapter.requests, isEmpty);
+  });
+
+  testWidgets('a failed load offers Try again, which loads the film', (
+    tester,
+  ) async {
+    var calls = 0;
+    await pumpFilm(
+      tester,
+      id: '666277',
+      handler: (request) {
+        calls++;
+        if (calls == 1) {
+          throw DioException.connectionError(
+            requestOptions: request,
+            reason: 'down',
+            error: const SocketException('down'),
+          );
+        }
+        return json(200, _pastLives);
+      },
+    );
+
+    expect(find.text("Couldn't load this."), findsOneWidget);
+    await tester.tap(byId('${ScreenIds.film}.try-again'));
+    await tester.pumpAndSettle();
+    expect(find.text('PAST LIVES'), findsOneWidget);
+  });
+}
