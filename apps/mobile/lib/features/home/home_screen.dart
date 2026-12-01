@@ -4,10 +4,11 @@ import '../../app/app_shell.dart';
 import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/tokens.g.dart';
+import 'because_you_liked_shelf.dart';
 import 'for_you_shelf.dart';
 
-/// Home (M-HOME-01). For now only the For you shelf (WBS-10.3); the other sections of the
-/// design come with their features.
+/// Home (M-HOME-01). For now the For you and "People who liked X also liked" shelves
+/// (WBS-10.3); the other sections of the design come with their features.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
@@ -16,12 +17,23 @@ class HomeScreen extends StatelessWidget {
     ScreenIds.home,
     child: Scaffold(
       appBar: AppBar(
-        title: const Text('Home'),
+        title: Semantics(
+          label: 'Solaris',
+          excludeSemantics: true,
+          child: Text(
+            'SOLARIS',
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
+        ),
         actions: const [BellButton(screenId: ScreenIds.home)],
       ),
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: SolarisSpacing.s4),
-        children: const [ForYouShelf()],
+        children: const [
+          ForYouShelf(),
+          SizedBox(height: SolarisSpacing.s6),
+          BecauseYouLikedShelf(),
+        ],
       ),
     ),
   );
