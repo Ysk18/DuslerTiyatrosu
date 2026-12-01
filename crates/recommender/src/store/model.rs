@@ -336,13 +336,19 @@ mod tests {
         model
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../../tests/fixtures", scripts("users"))
+    )]
     async fn nothing_is_loaded_before_the_first_save(db: PgPool) {
         assert!(load_model(&db).await.unwrap().is_none());
     }
 
     /// Bit for bit: a loaded model folds users in exactly like the fitted one.
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../../tests/fixtures", scripts("users"))
+    )]
     async fn a_saved_model_loads_back_the_same(db: PgPool) {
         let all = ratings(0.0);
         let model = TasteModel::fit(&all);
@@ -362,7 +368,10 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../../tests/fixtures", scripts("users"))
+    )]
     async fn a_new_save_replaces_the_old_model(db: PgPool) {
         let first = save_model(&db, &TasteModel::fit(&ratings(0.0)).to_saved())
             .await
@@ -386,7 +395,10 @@ mod tests {
         assert_eq!((models, users), (1, 20), "the old model's rows are gone");
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../../tests/fixtures", scripts("users"))
+    )]
     async fn a_fold_in_is_written_only_against_the_current_model(db: PgPool) {
         let all = ratings(0.0);
         let model = TasteModel::fit(&all);
@@ -411,7 +423,10 @@ mod tests {
         assert_eq!(loaded, by_user(refit));
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../../tests/fixtures", scripts("users"))
+    )]
     async fn a_refit_is_due_only_after_a_change_and_the_waiting_time(db: PgPool) {
         let hour = std::time::Duration::from_secs(3600);
         let version = save_model(&db, &TasteModel::fit(&ratings(0.0)).to_saved())
@@ -447,7 +462,10 @@ mod tests {
         assert!(!refit_due(&db, newer, hour).await.unwrap());
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../../tests/fixtures", scripts("users"))
+    )]
     async fn a_user_vector_can_be_removed(db: PgPool) {
         let version = save_model(&db, &TasteModel::fit(&ratings(0.0)).to_saved())
             .await
@@ -466,14 +484,20 @@ mod tests {
     /// 10 000 films at k = 20.
     /// `cargo test --release -p recommender --lib -- --ignored --nocapture save_and_load_time`
     #[ignore = "measurement"]
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../../tests/fixtures", scripts("many_users"))
+    )]
     async fn save_and_load_time(db: PgPool) {
         measure_save_and_load(&db, 10_000).await;
     }
 
     /// As [`save_and_load_time`] with 100 000 films.
     #[ignore = "measurement"]
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../../tests/fixtures", scripts("many_users"))
+    )]
     async fn save_and_load_time_large_catalog(db: PgPool) {
         measure_save_and_load(&db, 100_000).await;
     }
