@@ -9,6 +9,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use super::RecommenderService;
+use super::match_views::{FilmCard, pick};
 use crate::Ratings;
 use crate::domain::recommend::{self, GroupScore};
 use crate::taste::UserPredictor;
@@ -48,6 +49,17 @@ pub struct Recommendations {
     pub reason: Option<FallbackReason>,
     #[schema(value_type = Vec<i64>)]
     pub films: Vec<FilmId>,
+}
+
+/// The "For you" list as the screens show it (WBS-10.2): [`Recommendations`] with a card per
+/// film, in the same order. Only public catalog data: no predicted rating, no score, no user
+/// (SEC-REC-02).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct RecommendedFilms {
+    pub source: RecommendationSource,
+    /// Set only when `source` is `popular`.
+    pub reason: Option<FallbackReason>,
+    pub films: Vec<FilmCard>,
 }
 
 /// What the engine could compute for one request.
@@ -111,6 +123,32 @@ impl RecommenderService {
     ///
     /// Temporary: an unknown film id also gets an empty list until `catalog` offers a lookup
     /// (then the route answers `404`, plan part 6).
+    /// [`Self::for_you`] with a card per film, for the screens (WBS-10.2). A film the catalog
+    /// does not know is left out; without [`Self::with_film_summaries`] the list is empty.
+    pub async fn for_you_films(&self, actor: &Actor) -> Result<RecommendedFilms, AppError> {
+        let list = self.for_you(actor).await?;
+        let cards = self.film_cards(&list.films).await?;
+        Ok(RecommendedFilms {
+            source: list.source,
+            reason: list.reason,
+            films: pick(&cards, &list.films, list.films.len()),
+        })
+    }
+
+    /// [`Self::also_liked`] with a card per film, for the screens (WBS-10.2). `NotFound` when
+    /// the catalog does not know `film` (promised on #81); films it does not know are left out.
+    /// Without [`Self::with_film_summaries`] nothing is checked and the list is empty.
+    pub async fn also_liked_films(&self, film: FilmId) -> Result<Vec<FilmCard>, AppError> {
+        if let Some(catalog) = &self.films
+            && catalog.summaries(&[film]).await?.is_empty()
+        {
+            return Err(AppError::NotFound);
+        }
+        let ids = self.also_liked(film).await?;
+        let cards = self.film_cards(&ids).await?;
+        Ok(pick(&cards, &ids, ids.len()))
+    }
+
     pub async fn also_liked(&self, film: FilmId) -> Result<Vec<FilmId>, AppError> {
         self.ensure_engine().await?;
         Ok(self

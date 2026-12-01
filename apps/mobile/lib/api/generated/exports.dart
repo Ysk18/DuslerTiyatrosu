@@ -58,7 +58,7 @@ export 'moderation/moderation_client.dart';
 export 'recommendations/models/also_liked_films.dart';
 export 'recommendations/models/fallback_reason.dart';
 export 'recommendations/models/recommendation_source.dart';
-export 'recommendations/models/recommendations.dart';
+export 'recommendations/models/recommended_films.dart';
 export 'recommendations/recommendations_client.dart';
 export 'system/models/health_response.dart';
 export 'system/models/health_status.dart';

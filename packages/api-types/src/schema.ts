@@ -565,7 +565,7 @@ export interface paths {
     /**
      * Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same
      *     list for every viewer; login is optional. Empty before the first model and for a film
-     *     without enough raters.
+     *     without enough raters; `404` for a film the catalog does not know.
      */
     get: operations['also_liked'];
     put?: never;
@@ -584,7 +584,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The caller's "For you" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too
+     * The caller's "For you" list (FR-10.1, UC-10.1): film cards, best first, at most 20. With too
      *     few ratings, or while the engine cannot answer, popular films the caller has not watched
      *     (FR-10.4); `reason` says why.
      */
@@ -639,9 +639,9 @@ export interface components {
       character?: string | null;
       film: components['schemas']['FilmCardDto'];
     };
-    /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
+    /** @description "People who liked this also liked" (FR-10.2): film cards, best first. */
     AlsoLikedFilms: {
-      films: number[];
+      films: components['schemas']['FilmCard'][];
     };
     CastMemberDto: {
       character?: string | null;
@@ -933,9 +933,13 @@ export interface components {
      * @enum {string}
      */
     RecommendationSource: 'personal' | 'popular';
-    /** @description A list of recommended films, best first. Film details come from `catalog`. */
-    Recommendations: {
-      films: number[];
+    /**
+     * @description The "For you" list as the screens show it (WBS-10.2): [`Recommendations`] with a card per
+     *     film, in the same order. Only public catalog data: no predicted rating, no score, no user
+     *     (SEC-REC-02).
+     */
+    RecommendedFilms: {
+      films: components['schemas']['FilmCard'][];
       reason?: components['schemas']['FallbackReason'] | null;
       source: components['schemas']['RecommendationSource'];
     };
@@ -2231,7 +2235,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The list; film details come from the catalog routes */
+      /** @description The list, with what a poster tile needs */
       200: {
         headers: {
           [name: string]: unknown;
@@ -2247,7 +2251,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `not_found`: not a film id */
+      /** @description `not_found`: not a film id, or a film the catalog does not know */
       404: {
         headers: {
           [name: string]: unknown;
@@ -2265,13 +2269,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The list; film details come from the catalog routes */
+      /** @description The list, with what a poster tile needs */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['Recommendations'];
+          'application/json': components['schemas']['RecommendedFilms'];
         };
       };
       /** @description `unauthorized` */
