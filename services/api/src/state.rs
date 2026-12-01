@@ -44,7 +44,8 @@ impl AppState {
         let catalog = CatalogService::new(db.clone());
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
-        let moderation = ModerationService::new(db.clone(), identity.clone());
+        let moderation =
+            ModerationService::new(db.clone(), identity.clone()).with_events(events.clone());
         let chat = ChatService::new(
             db.clone(),
             events.clone(),

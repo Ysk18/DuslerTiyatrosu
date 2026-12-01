@@ -197,3 +197,88 @@ pub(crate) async fn flags_of(
     .fetch_all(conn)
     .await
 }
+
+/// Locks the item row for a decision; `None` for an unknown item.
+pub(crate) async fn lock_item(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<(String, Uuid, Option<Uuid>, Option<OffsetDateTime>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT kind, target_id, author_id, closed_at
+           FROM moderation.queue_items WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+}
+
+/// D1: closes an open item; `false` when it was already closed.
+pub(crate) async fn close_item(conn: &mut PgConnection, id: Uuid) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE moderation.queue_items SET closed_at = clock_timestamp()
+          WHERE id = $1 AND closed_at IS NULL",
+    )
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+pub(crate) struct NewDecision<'a> {
+    pub(crate) id: Uuid,
+    pub(crate) item_id: Uuid,
+    pub(crate) action: &'a str,
+    pub(crate) reason: Option<&'a str>,
+    pub(crate) details: Option<&'a str>,
+    pub(crate) decided_by: Uuid,
+    pub(crate) decided_by_name: &'a str,
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct DecisionRow {
+    pub(crate) id: Uuid,
+    pub(crate) item_id: Uuid,
+    pub(crate) action: String,
+    pub(crate) reason: Option<String>,
+    pub(crate) details: Option<String>,
+    pub(crate) suspended_until: Option<OffsetDateTime>,
+    pub(crate) decided_by: Option<Uuid>,
+    pub(crate) decided_by_name: String,
+    pub(crate) decided_at: OffsetDateTime,
+}
+
+const DECISION_COLUMNS: &str = "id, item_id, action, reason, details, suspended_until, \
+                                decided_by, decided_by_name, decided_at";
+
+pub(crate) async fn insert_decision(
+    conn: &mut PgConnection,
+    new: NewDecision<'_>,
+) -> Result<DecisionRow, sqlx::Error> {
+    let sql = format!(
+        "INSERT INTO moderation.decisions
+                (id, item_id, action, reason, details, decided_by, decided_by_name)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING {DECISION_COLUMNS}"
+    );
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(new.id)
+        .bind(new.item_id)
+        .bind(new.action)
+        .bind(new.reason)
+        .bind(new.details)
+        .bind(new.decided_by)
+        .bind(new.decided_by_name)
+        .fetch_one(conn)
+        .await
+}
+
+pub(crate) async fn decision_of(
+    conn: &mut PgConnection,
+    item_id: Uuid,
+) -> Result<Option<DecisionRow>, sqlx::Error> {
+    let sql = format!("SELECT {DECISION_COLUMNS} FROM moderation.decisions WHERE item_id = $1");
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(item_id)
+        .fetch_optional(conn)
+        .await
+}

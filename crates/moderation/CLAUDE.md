@@ -16,10 +16,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `moderation`: `queue_items`, `reports`, `flags` (queue design); planned: word_lists,
-  blocked_domains, decisions, linked_content. Migrations: `db/migrations/*_moderation_*.sql`.
+- Schema `moderation`: `queue_items`, `reports`, `flags` (queue design), `decisions` (decisions
+  design); planned: word_lists, blocked_domains, linked_content. Migrations: `db/migrations/*_moderation_*.sql`.
 - Routes: `POST /api/reports` (any logged-in user); `/api/moderation/*` (Moderator and Admin,
-  web only): `GET /api/moderation/queue`, `GET /api/moderation/queue/{id}`
+  web only): `GET /api/moderation/queue`, `GET /api/moderation/queue/{id}`,
+  `POST /api/moderation/queue/{id}/decision`
 - Jobs: `jobs::hourly` (forget idle rate-limit keys, run by `services/api`); planned:
   shared-link check (every 5 minutes)
 - Events: publishes `ContentRemoved`
@@ -27,9 +28,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 ## Public API
 
 Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Queue:
-`docs/superpowers/specs/2026-11-19-moderation-queue-design.md`.
+`docs/superpowers/specs/2026-11-19-moderation-queue-design.md`. Decisions:
+`docs/superpowers/specs/2026-12-01-moderation-decisions-design.md`.
 
 - `ModerationService::new(db, identity)`: identity gives the usernames stored next to user ids.
+  `.with_events(bus)` publishes the decisions' notices on the shared bus (`services/api`).
 - `ModerationService::screen(author, target, text)`: every user text, before it is stored.
   Block → `Validation`; flag → stored and queued.
 - `ModerationService::check_link(url)`: URL fields (Film Event links).
@@ -39,7 +42,11 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 - `ModerationService::set_filter(Filter)`: replaces the filter in memory (tests; FR-15.9 later).
 - `ContentSource` (`snapshot`, `remove`): implemented by each area that owns content, registered
   with `set_source` in `services/api/src/state.rs`.
-- Planned (backend): decisions and history (FR-15.6–FR-15.8), word lists and blocked domains in
+- `ModerationService::decide(actor, item, DecisionInput)`: dismiss or remove with a reason, one
+  decision per item (`Conflict` names the first), `ContentRemoved` after a removal. Suspending
+  from the queue answers `Validation` until identity has a suspend use case (design section 4).
+- Planned (backend): the user and content histories and the reporter's view (FR-15.8), the
+  suspension (FR-15.7), word lists and blocked domains in
   the database (FR-15.2, FR-15.9), linked content and its job (FR-15.4).
 
 ## Rules for this area

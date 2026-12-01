@@ -790,6 +790,67 @@
         ]
       }
     },
+    "/api/moderation/queue/{id}/decision": {
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Closes a queue item: dismiss or remove, with a reason the author sees (FR-15.6, FR-15.8).\nModerators and Admins only; the role is checked before the body is read.",
+        "operationId": "decide",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Queue item id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The recorded decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: already closed; the message names that decision"
+          },
+          "422": {
+            "description": "`validation`: a reason is missing, details are too long"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/people": {
       "get": {
         "tags": ["catalog"],
@@ -1097,6 +1158,89 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ContentKind"
+          }
+        }
+      },
+      "Decision": {
+        "type": "object",
+        "description": "A recorded decision (FR-15.8). Staff see it; the author sees the reason with the notice.",
+        "required": ["id", "item_id", "action", "decided_by_name", "decided_at"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DecisionAction"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` after the staff member's account was deleted; the name stays (ADR 0020)."
+          },
+          "decided_by_name": {
+            "type": "string"
+          },
+          "details": {
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReportReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suspended_until": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        }
+      },
+      "DecisionAction": {
+        "type": "string",
+        "description": "What a decision does with a queue item (FR-15.6, design D2).",
+        "enum": ["dismiss", "remove"]
+      },
+      "DecisionInput": {
+        "type": "object",
+        "description": "A staff member's decision on a queue item (`POST /api/moderation/queue/{id}/decision`).",
+        "required": ["action"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DecisionAction"
+          },
+          "details": {
+            "type": ["string", "null"],
+            "description": "Optional explanation for the author, at most 500 characters."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReportReason",
+                "description": "Required to remove or to suspend; the author sees it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suspend_days": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Also suspends the author for this many days (1–30, FR-15.7).",
+            "minimum": 0
           }
         }
       },
