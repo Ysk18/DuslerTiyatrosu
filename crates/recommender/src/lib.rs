@@ -16,10 +16,10 @@ pub use http::{
 };
 pub use jobs::RECOMPUTE_EVERY;
 pub use service::{
-    FallbackReason, FilmCard, GroupScore, MatchEntry, MatchList, MatchRequestOutcome,
-    MatchRequests, PopularFilms, RatingsSource, RecommendationSource, Recommendations,
-    RecommendedFilms, RecommenderService, RequestEntry, TwinCard, TwinDetail, TwinList,
-    TwinListStatus, UserCard,
+    BecauseYouLiked, FallbackReason, FilmCard, ForYou, GroupScore, MatchEntry, MatchList,
+    MatchRequestOutcome, MatchRequests, PopularFilms, RatingsSource, RecommendationSource,
+    Recommendations, RecommendedFilm, RecommendedFilms, RecommenderService, RequestEntry, TwinCard,
+    TwinDetail, TwinList, TwinListStatus, UserCard,
 };
 
 /// The pure engine. Public only because this crate's `examples/` (the accuracy and scale
