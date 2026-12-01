@@ -23,7 +23,8 @@ pub use match_views::{
 };
 pub use matches::MatchRequestOutcome;
 pub use recommendations::{
-    FallbackReason, RecommendationSource, Recommendations, RecommendedFilms,
+    BecauseYouLiked, FallbackReason, ForYou, RecommendationSource, Recommendations,
+    RecommendedFilm, RecommendedFilms,
 };
 
 /// Where the recommender reads ratings from.
