@@ -250,3 +250,57 @@ async fn too_many_reports_answer_429(db: PgPool) {
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
     assert_eq!(body["error"]["code"], "rate_limited");
 }
+
+/// POSTs `body` (raw text, so a test can send a malformed one) with `token`.
+async fn post_raw(
+    app: &TestApp,
+    uri: &str,
+    token: Option<&str>,
+    body: &str,
+) -> (StatusCode, Value) {
+    let mut request = Request::post(uri).header(header::CONTENT_TYPE, "application/json");
+    if let Some(token) = token {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    app.send(request.body(Body::from(body.to_owned())).unwrap())
+        .await
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_decision_closes_the_item_once_and_only_staff_decide(db: PgPool) {
+    // FR-15.6, FR-15.10; design D1, D7.
+    let app = TestApp::new(db);
+    let (ada, _) = app.user("ada", Role::User).await;
+    let (_, bob) = app.user("bob", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+    let (_, admin) = app.user("burak", Role::Admin).await;
+    let message = app.message_by(ada);
+    app.report(&bob, spam(message)).await;
+    let (_, page) = app.get("/api/moderation/queue", Some(&moderator)).await;
+    let uri = format!(
+        "/api/moderation/queue/{}/decision",
+        page["items"][0]["id"].as_str().unwrap()
+    );
+    let remove = r#"{"action": "remove", "reason": "spam", "details": "Ticket spam."}"#;
+
+    let (status, body) = post_raw(&app, &uri, None, remove).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    // The role is checked before the body is read (SEC-04).
+    let (status, body) = post_raw(&app, &uri, Some(&bob), "{not json").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, body) = post_raw(&app, &uri, Some(&moderator), r#"{"action": "remove"}"#).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    let (status, decision) = post_raw(&app, &uri, Some(&moderator), remove).await;
+    assert_eq!(status, StatusCode::OK, "{decision}");
+    assert_eq!(decision["action"], "remove");
+    assert_eq!(decision["reason"], "spam");
+    assert_eq!(decision["details"], "Ticket spam.");
+    assert_eq!(decision["decided_by_name"], "deniz");
+
+    let (status, body) = post_raw(&app, &uri, Some(&admin), r#"{"action": "dismiss"}"#).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "conflict");
+    let (_, page) = app.get("/api/moderation/queue", Some(&moderator)).await;
+    assert_eq!(page["items"], json!([]));
+}
