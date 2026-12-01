@@ -1,4 +1,22 @@
-/** Home's "People who liked X also liked" shelf (W-HOME-01). Placeholder until it is built. */
+import type { Schemas } from '@solaris/api-types';
+import { useSession } from '../../api/session.ts';
+import { Shelf } from './Shelf.tsx';
+import { useApiData } from './useApiData.ts';
+
+/**
+ * Home's "People who liked X also liked" (W-HOME-01, FR-10.2): X is a film the user rated
+ * highly, a different one each day, and the films are ones they have not watched. Signed-in
+ * users only. Without such a film, or when the request fails, there is no shelf: the For you
+ * shelf above already says when something is wrong.
+ */
 export default function BecauseYouLikedShelf() {
-  return null;
+  const signedIn = useSession().status === 'authenticated';
+  const [state] = useApiData<Schemas['BecauseYouLiked']>(
+    '/api/recommendations/because-you-liked',
+    signedIn,
+  );
+  if (!signedIn || state.status !== 'ready') return null;
+  const { film, films } = state.data;
+  if (!film || films.length === 0) return null;
+  return <Shelf title={`People who liked ${film.title} also liked`} films={films} />;
 }
