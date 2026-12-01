@@ -492,3 +492,106 @@ async fn without_a_model_a_group_gets_popular_films_and_no_scores(db: PgPool) {
         None
     );
 }
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn for_you_tells_the_predicted_ratings_and_the_rating_count(db: PgPool) {
+    let service = service(db, ratings());
+    service.recompute_twins().await.unwrap();
+
+    let list = service.for_you(&actor(user(0))).await.unwrap();
+
+    // 14 of films 1–16 and film 99.
+    assert_eq!((list.ratings, list.ratings_needed), (15, 0));
+    assert!(!list.films.is_empty());
+    assert_eq!(list.predicted_ratings.len(), list.films.len());
+    for rating in &list.predicted_ratings {
+        assert!((0.5..=5.0).contains(rating), "{rating}");
+        assert_eq!((rating * 10.0).round() / 10.0, *rating, "one decimal");
+    }
+    for pair in list.predicted_ratings.windows(2) {
+        assert!(pair[0] >= pair[1], "best first: {pair:?}");
+    }
+}
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn too_few_ratings_tell_how_many_more_are_needed(db: PgPool) {
+    let service = service(db, ratings());
+    service.recompute_twins().await.unwrap();
+
+    let nine = service.for_you(&actor(user(50))).await.unwrap();
+    assert_eq!((nine.ratings, nine.ratings_needed), (9, 1));
+    assert!(nine.predicted_ratings.is_empty());
+
+    let new = service.for_you(&actor(user(77))).await.unwrap();
+    assert_eq!((new.ratings, new.ratings_needed), (0, 10));
+}
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn without_a_model_nothing_is_predicted_or_asked_for(db: PgPool) {
+    let service = service(db, ratings());
+
+    let list = service.for_you(&actor(user(0))).await.unwrap();
+
+    assert_eq!(list.reason, Some(FallbackReason::Unavailable));
+    assert_eq!((list.ratings, list.ratings_needed), (15, 0));
+    assert!(list.predicted_ratings.is_empty());
+}
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn because_you_liked_takes_a_film_the_user_rated_highly(db: PgPool) {
+    let all = ratings();
+    let service = service(db, all.clone());
+    service.recompute_twins().await.unwrap();
+
+    for u in 0..16u128 {
+        let me = user(u);
+        let (film, films) = service
+            .because_you_liked(&actor(me))
+            .await
+            .unwrap()
+            .expect("every user here rated films with a list highly");
+        assert!(all[&me][&film] >= 4.0, "user {u}");
+        // The film's "also liked" list without the films the user watched; never empty.
+        let watched: HashSet<FilmId> = all[&me].keys().copied().collect();
+        let expected: Vec<FilmId> = service
+            .also_liked(film)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|other| !watched.contains(other))
+            .collect();
+        assert!(!films.is_empty(), "user {u}");
+        assert_eq!(films, expected, "user {u}");
+    }
+}
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn because_you_liked_needs_a_model_and_a_liked_film(db: PgPool) {
+    let service = service(db, ratings());
+    assert_eq!(
+        service.because_you_liked(&actor(user(0))).await.unwrap(),
+        None
+    );
+
+    service.recompute_twins().await.unwrap();
+    // No ratings at all.
+    assert_eq!(
+        service.because_you_liked(&actor(user(77))).await.unwrap(),
+        None
+    );
+}

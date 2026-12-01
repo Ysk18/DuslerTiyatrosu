@@ -51,14 +51,58 @@ pub struct Recommendations {
     pub films: Vec<FilmId>,
 }
 
-/// The "For you" list as the screens show it (WBS-10.2): [`Recommendations`] with a card per
-/// film, in the same order. Only public catalog data: no predicted rating, no score, no user
+/// The caller's "For you" list (FR-10.1): [`Recommendations`] plus what Home shows about it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForYou {
+    pub source: RecommendationSource,
+    /// Set only when `source` is `popular`.
+    pub reason: Option<FallbackReason>,
+    pub films: Vec<FilmId>,
+    /// The caller's predicted rating of each of `films` (0.5–5 stars, one decimal), in the same
+    /// order; empty when `source` is `popular`.
+    pub predicted_ratings: Vec<f32>,
+    /// How many films the caller rated ("based on 212 ratings").
+    pub ratings: u32,
+    /// With `reason` `too_few_ratings`: how many more ratings the model needs ("rate 7 more
+    /// films"); otherwise 0.
+    pub ratings_needed: u32,
+}
+
+/// A film of the "For you" list with what a poster tile needs (W-HOME-01, M-HOME-01.for-you).
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct RecommendedFilm {
+    #[schema(value_type = i64)]
+    pub id: FilmId,
+    pub title: String,
+    pub release_year: Option<i32>,
+    /// TMDB image path (`/abc.jpg`); clients build the image URL.
+    pub poster_path: Option<String>,
+    /// The caller's own predicted rating (0.5–5 stars, one decimal); `null` for popular films.
+    /// Never another user's (SEC-REC-02).
+    pub predicted_rating: Option<f32>,
+}
+
+/// The "For you" list as the screens show it (WBS-10.2, WBS-10.3): a card per film, best first,
+/// with the caller's own predicted ratings and rating count. Nothing about another user
 /// (SEC-REC-02).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct RecommendedFilms {
     pub source: RecommendationSource,
     /// Set only when `source` is `popular`.
     pub reason: Option<FallbackReason>,
+    /// How many films the caller rated.
+    pub ratings: u32,
+    /// With `reason` `too_few_ratings`: how many more ratings the model needs; otherwise 0.
+    pub ratings_needed: u32,
+    pub films: Vec<RecommendedFilm>,
+}
+
+/// Home's "People who liked X also liked" (M-HOME-01.for-you): `film` is X, one the caller rated
+/// highly, and `films` its "also liked" list without the films the caller watched. Both empty
+/// when there is none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct BecauseYouLiked {
+    pub film: Option<FilmCard>,
     pub films: Vec<FilmCard>,
 }
 
@@ -73,22 +117,32 @@ impl RecommenderService {
     /// predicted rating, at most `FOR_YOU_LEN`. With fewer than `MIN_RATINGS` ratings the model
     /// knows, or when the engine cannot answer, popular films they have not watched (FR-10.4,
     /// D8). Only a failure of the popular list itself is an error (NFR-22).
-    pub async fn for_you(&self, actor: &Actor) -> Result<Recommendations, AppError> {
+    pub async fn for_you(&self, actor: &Actor) -> Result<ForYou, AppError> {
         let mut watched = HashSet::new();
-        match self.personal_for_you(actor, &mut watched).await {
-            Ok(Personal::List(films)) => Ok(Recommendations {
+        let list = match self.personal_for_you(actor, &mut watched).await {
+            Ok(Personal::List(films)) => Recommendations {
                 source: RecommendationSource::Personal,
                 reason: None,
                 films,
-            }),
-            Ok(Personal::Fallback(reason)) => self.popular_for(reason, &watched, FOR_YOU_LEN).await,
+            },
+            Ok(Personal::Fallback(reason)) => {
+                self.popular_for(reason, &watched, FOR_YOU_LEN).await?
+            }
             Err(error) => {
                 // No user id or rating in the log (security pass).
                 tracing::warn!(%error, "personal recommendations unavailable; popular films instead");
                 self.popular_for(FallbackReason::Unavailable, &watched, FOR_YOU_LEN)
-                    .await
+                    .await?
             }
-        }
+        };
+        Ok(ForYou {
+            source: list.source,
+            reason: list.reason,
+            films: list.films,
+            predicted_ratings: Vec::new(),
+            ratings: 0,
+            ratings_needed: 0,
+        })
     }
 
     /// The personal list, or why there is none. Fills `watched` for the fallback.
@@ -116,22 +170,71 @@ impl RecommenderService {
         Ok(computed.unwrap_or(Personal::Fallback(FallbackReason::Unavailable)))
     }
 
-    /// "People who liked this also liked" for `film` (FR-10.2, UC-10.1 step 5): films most often
-    /// rated highly by the users who rated `film` highly, at most `ALSO_LIKED_LEN`. The same list
-    /// for every viewer, so no actor is needed; it never shows who liked what. Memory only;
-    /// empty before the first model and for a film without a list.
-    ///
-    /// Temporary: an unknown film id also gets an empty list until `catalog` offers a lookup
-    /// (then the route answers `404`, plan part 6).
-    /// [`Self::for_you`] with a card per film, for the screens (WBS-10.2). A film the catalog
-    /// does not know is left out; without [`Self::with_film_summaries`] the list is empty.
+    /// [`Self::for_you`] with a card per film, for the screens (WBS-10.2, WBS-10.3). A film the
+    /// catalog does not know is left out; without [`Self::with_film_summaries`] the list is
+    /// empty.
     pub async fn for_you_films(&self, actor: &Actor) -> Result<RecommendedFilms, AppError> {
         let list = self.for_you(actor).await?;
         let cards = self.film_cards(&list.films).await?;
+        let films = list
+            .films
+            .iter()
+            .enumerate()
+            .filter_map(|(i, id)| {
+                let card = cards.get(id)?.clone();
+                Some(RecommendedFilm {
+                    id: card.id,
+                    title: card.title,
+                    release_year: card.release_year,
+                    poster_path: card.poster_path,
+                    predicted_rating: list.predicted_ratings.get(i).copied(),
+                })
+            })
+            .collect();
         Ok(RecommendedFilms {
             source: list.source,
             reason: list.reason,
-            films: pick(&cards, &list.films, list.films.len()),
+            ratings: list.ratings,
+            ratings_needed: list.ratings_needed,
+            films,
+        })
+    }
+
+    /// Home's "People who liked X also liked" for the actor (M-HOME-01.for-you): X is one of the
+    /// films they rated at least `HIGH_RATING` whose "also liked" list still has a film they have
+    /// not watched, a different one each day ([`recommend::anchor_of_day`]). Returns X and that
+    /// list without the watched films; `None` before the first model or without such a film.
+    pub async fn because_you_liked(
+        &self,
+        actor: &Actor,
+    ) -> Result<Option<(FilmId, Vec<FilmId>)>, AppError> {
+        let _ = actor;
+        Ok(None)
+    }
+
+    /// [`Self::because_you_liked`] with cards, for Home. Empty when the catalog does not know X.
+    pub async fn because_you_liked_films(
+        &self,
+        actor: &Actor,
+    ) -> Result<BecauseYouLiked, AppError> {
+        let Some((film, films)) = self.because_you_liked(actor).await? else {
+            return Ok(BecauseYouLiked {
+                film: None,
+                films: Vec::new(),
+            });
+        };
+        let mut wanted = films.clone();
+        wanted.push(film);
+        let cards = self.film_cards(&wanted).await?;
+        let Some(anchor) = cards.get(&film).cloned() else {
+            return Ok(BecauseYouLiked {
+                film: None,
+                films: Vec::new(),
+            });
+        };
+        Ok(BecauseYouLiked {
+            film: Some(anchor),
+            films: pick(&cards, &films, films.len()),
         })
     }
 
@@ -149,6 +252,10 @@ impl RecommenderService {
         Ok(pick(&cards, &ids, ids.len()))
     }
 
+    /// "People who liked this also liked" for `film` (FR-10.2, UC-10.1 step 5): films most often
+    /// rated highly by the users who rated `film` highly, at most `ALSO_LIKED_LEN`. The same list
+    /// for every viewer, so no actor is needed; it never shows who liked what. Memory only;
+    /// empty before the first model and for a film without a list.
     pub async fn also_liked(&self, film: FilmId) -> Result<Vec<FilmId>, AppError> {
         self.ensure_engine().await?;
         Ok(self

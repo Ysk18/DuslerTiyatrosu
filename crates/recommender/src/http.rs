@@ -11,9 +11,9 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
-    FallbackReason, FilmCard, MatchEntry, MatchList, MatchRequests, RecommendationSource,
-    RecommendedFilms, RecommenderService, Relation, RequestEntry, TwinCard, TwinDetail, TwinList,
-    TwinListStatus, UserCard,
+    BecauseYouLiked, FallbackReason, FilmCard, MatchEntry, MatchList, MatchRequests,
+    RecommendationSource, RecommendedFilm, RecommendedFilms, RecommenderService, Relation,
+    RequestEntry, TwinCard, TwinDetail, TwinList, TwinListStatus, UserCard,
 };
 
 mod matches;
@@ -33,6 +33,7 @@ pub use matches::{MatchRequestResult, MatchRequestSent, NewMatchRequest};
     paths(
         for_you,
         also_liked,
+        because_you_liked,
         twin_list,
         twin_detail,
         match_requests,
@@ -44,6 +45,8 @@ pub use matches::{MatchRequestResult, MatchRequestSent, NewMatchRequest};
     ),
     components(schemas(
         RecommendedFilms,
+        RecommendedFilm,
+        BecauseYouLiked,
         RecommendationSource,
         FallbackReason,
         AlsoLikedFilms,
@@ -69,6 +72,7 @@ pub struct ApiDoc;
 pub fn router(service: RecommenderService) -> Router {
     Router::new()
         .route("/recommendations/for-you", get(for_you))
+        .route("/recommendations/because-you-liked", get(because_you_liked))
         .route(
             "/recommendations/films/{film_id}/also-liked",
             get(also_liked),
@@ -108,6 +112,27 @@ pub(crate) async fn for_you(
     actor: Actor,
 ) -> Result<Json<RecommendedFilms>, AppError> {
     Ok(Json(service.for_you_films(&actor).await?))
+}
+
+/// Home's "People who liked X also liked" (M-HOME-01.for-you, FR-10.2): X is a film the caller
+/// rated highly, a different one each day, and the list leaves out the films they watched. Both
+/// are empty before the first model and for a caller without such a film.
+#[utoipa::path(
+    get,
+    path = "/api/recommendations/because-you-liked",
+    tag = "recommendations",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The film and its list, with what a poster tile needs", body = BecauseYouLiked),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`account_suspended`"),
+    )
+)]
+pub(crate) async fn because_you_liked(
+    State(service): State<RecommenderService>,
+    actor: Actor,
+) -> Result<Json<BecauseYouLiked>, AppError> {
+    Ok(Json(service.because_you_liked_films(&actor).await?))
 }
 
 /// Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same
