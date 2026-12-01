@@ -10,7 +10,8 @@ mod service;
 mod store;
 
 pub use domain::{
-    ContentKind, ContentRef, Filter, NewReport, QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail,
+    ContentKind, ContentRef, DECISION_DETAILS_MAX, Decision, DecisionAction, DecisionInput, Filter,
+    NewReport, QUEUE_PAGE, QUEUE_SUSPENSION_MAX_DAYS, QueueFlag, QueueItem, QueueItemDetail,
     QueuePage, QueueQuery, QueueReport, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason,
     Verdict, WordAction,
 };

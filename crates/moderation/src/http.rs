@@ -14,15 +14,16 @@ use kernel::{Actor, AppError, JsonBody};
 use uuid::Uuid;
 
 use crate::{
-    ContentKind, ContentRef, ModerationService, NewReport, QueueFlag, QueueItem, QueueItemDetail,
-    QueuePage, QueueQuery, QueueReport, Reason, ReportReason,
+    ContentKind, ContentRef, Decision, DecisionAction, DecisionInput, ModerationService, NewReport,
+    QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport, Reason,
+    ReportReason,
 };
 
 /// OpenAPI description of the moderation routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
 #[derive(utoipa::OpenApi)]
 #[openapi(
-    paths(report, queue, queue_item),
+    paths(report, queue, queue_item, decide),
     components(schemas(
         NewReport,
         ContentRef,
@@ -34,6 +35,9 @@ use crate::{
         QueueItemDetail,
         QueueReport,
         QueueFlag,
+        DecisionInput,
+        DecisionAction,
+        Decision,
     ))
 )]
 pub struct ApiDoc;
@@ -44,7 +48,8 @@ pub fn router(service: ModerationService) -> Router {
     let users = Router::new().route("/reports", post(report));
     let staff = Router::new()
         .route("/moderation/queue", get(queue))
-        .route("/moderation/queue/{id}", get(queue_item));
+        .route("/moderation/queue/{id}", get(queue_item))
+        .route("/moderation/queue/{id}/decision", post(decide));
     users.merge(staff).with_state(service)
 }
 
@@ -124,4 +129,34 @@ pub(crate) async fn queue_item(
     actor.require(kernel::Role::Moderator)?;
     let Path(id) = id.map_err(|_| AppError::NotFound)?;
     Ok(Json(service.queue_item(&actor, id).await?))
+}
+
+/// Closes a queue item: dismiss or remove, with a reason the author sees (FR-15.6, FR-15.8).
+/// Moderators and Admins only; the role is checked before the body is read.
+#[utoipa::path(
+    post,
+    path = "/api/moderation/queue/{id}/decision",
+    tag = "moderation",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Queue item id")),
+    request_body = DecisionInput,
+    responses(
+        (status = 200, description = "The recorded decision", body = Decision),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: not a Moderator or Admin"),
+        (status = 404, description = "`not_found`"),
+        (status = 409, description = "`conflict`: already closed; the message names that decision"),
+        (status = 422, description = "`validation`: a reason is missing, details are too long"),
+    )
+)]
+pub(crate) async fn decide(
+    State(service): State<ModerationService>,
+    actor: Actor,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<JsonBody<DecisionInput>, AppError>,
+) -> Result<Json<Decision>, AppError> {
+    actor.require(kernel::Role::Moderator)?;
+    let Path(id) = id.map_err(|_| AppError::NotFound)?;
+    let JsonBody(input) = body?;
+    Ok(Json(service.decide(&actor, id, input).await?))
 }

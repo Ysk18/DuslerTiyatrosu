@@ -388,6 +388,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/moderation/queue/{id}/decision': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Closes a queue item: dismiss or remove, with a reason the author sees (FR-15.6, FR-15.8).
+     *     Moderators and Admins only; the role is checked before the body is read.
+     */
+    post: operations['decide'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/people': {
     parameters: {
       query?: never;
@@ -534,6 +554,43 @@ export interface components {
       /** Format: uuid */
       id: string;
       kind: components['schemas']['ContentKind'];
+    };
+    /** @description A recorded decision (FR-15.8). Staff see it; the author sees the reason with the notice. */
+    Decision: {
+      action: components['schemas']['DecisionAction'];
+      /** Format: date-time */
+      decided_at: string;
+      /**
+       * Format: uuid
+       * @description `null` after the staff member's account was deleted; the name stays (ADR 0020).
+       */
+      decided_by?: string | null;
+      decided_by_name: string;
+      details?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      item_id: string;
+      reason?: components['schemas']['ReportReason'] | null;
+      /** Format: date-time */
+      suspended_until?: string | null;
+    };
+    /**
+     * @description What a decision does with a queue item (FR-15.6, design D2).
+     * @enum {string}
+     */
+    DecisionAction: 'dismiss' | 'remove';
+    /** @description A staff member's decision on a queue item (`POST /api/moderation/queue/{id}/decision`). */
+    DecisionInput: {
+      action: components['schemas']['DecisionAction'];
+      /** @description Optional explanation for the author, at most 500 characters. */
+      details?: string | null;
+      reason?: components['schemas']['ReportReason'] | null;
+      /**
+       * Format: int32
+       * @description Also suspends the author for this many days (1–30, FR-15.7).
+       */
+      suspend_days?: number | null;
     };
     DeleteAccountRequest: {
       /** @description The current password (accounts with a password). */
@@ -1625,6 +1682,68 @@ export interface operations {
       };
       /** @description `not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  decide: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Queue item id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DecisionInput'];
+      };
+    };
+    responses: {
+      /** @description The recorded decision */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Decision'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already closed; the message names that decision */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a reason is missing, details are too long */
+      422: {
         headers: {
           [name: string]: unknown;
         };

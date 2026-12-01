@@ -5,17 +5,18 @@ use std::{
 
 use async_trait::async_trait;
 use identity::{IdentityService, KeyedLimit, Quota};
-use kernel::{Actor, AppError, Role, UserId};
+use kernel::{Actor, AppError, DomainEvent, EventBus, Role, UserId};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
     domain::{
-        ContentKind, ContentRef, Filter, NewReport, QUEUE_PAGE, QueueFlag, QueueItem,
-        QueueItemDetail, QueuePage, QueueQuery, QueueReport, REPORT_COMMENT_MAX, REPORTS_PER_HOUR,
-        Reason, ReportReason, Verdict, distinct_in_order,
+        ContentKind, ContentRef, Decision, DecisionAction, DecisionInput, Filter, NewReport,
+        QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
+        REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, Verdict, check_decision,
+        distinct_in_order,
     },
-    store::{self, ItemRow, NewReportRow, Signal},
+    store::{self, DecisionRow, ItemRow, NewDecision, NewReportRow, Signal},
 };
 
 /// The author and text of a content item, as its owner area returns it.
@@ -54,6 +55,8 @@ pub struct ModerationService {
     sources: Arc<RwLock<Sources>>,
     /// SEC-MOD-01; idle keys are forgotten by `jobs::hourly`.
     pub(crate) report_limit: KeyedLimit,
+    /// Notices after a decision (D8); `services/api` passes the shared bus.
+    events: EventBus,
 }
 
 impl ModerationService {
@@ -67,7 +70,15 @@ impl ModerationService {
                 "moderation_report_per_user",
                 Quota::per_hour(REPORTS_PER_HOUR),
             ),
+            events: EventBus::default(),
         }
+    }
+
+    /// Publishes the decisions' notices on `events` (D8) instead of an unread bus.
+    #[must_use]
+    pub fn with_events(mut self, events: EventBus) -> Self {
+        self.events = events;
+        self
     }
 
     /// Replaces the word lists, blocked domains and mode at once. The word-list routes call it
@@ -262,6 +273,82 @@ impl ModerationService {
         Ok(())
     }
 
+    /// Closes a queue item with a decision (FR-15.6, design D1–D8). Moderators and Admins only.
+    ///
+    /// - `NotFound`: no such item. `Validation`: the decision's own rules (D3).
+    /// - `Conflict`: the item is already closed; the message names that decision (D1).
+    /// - A removal asks the owner area to hide the content first (D4, idempotent) and, after
+    ///   commit, publishes `ContentRemoved` for the author.
+    pub async fn decide(
+        &self,
+        actor: &Actor,
+        item: Uuid,
+        input: DecisionInput,
+    ) -> Result<Decision, AppError> {
+        actor.require(Role::Moderator)?;
+        let details = check_decision(&input)?;
+        let row = store::find_item(&mut *self.db.acquire().await?, item)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        if input.suspend_days.is_some() {
+            // D5: identity has no suspend use case yet (design section 4); fail closed.
+            return Err(AppError::Validation(
+                "Suspending from the queue is not available yet. Ask an Admin.".into(),
+            ));
+        }
+        if let Some(earlier) = store::decision_of(&mut *self.db.acquire().await?, item).await? {
+            return Err(already_decided(&earlier));
+        }
+        let kind = ContentKind::parse(&row.kind)
+            .ok_or_else(|| AppError::internal(format!("unknown content kind {:?}", row.kind)))?;
+        if input.action == DecisionAction::Remove {
+            self.source(kind)?.remove(row.target_id).await?;
+        }
+        let name = self
+            .names(&[actor.id])
+            .await?
+            .remove(&actor.id)
+            .unwrap_or_default();
+
+        let mut tx = self.db.begin().await?;
+        store::lock_item(&mut tx, item)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        if !store::close_item(&mut tx, item).await? {
+            tx.rollback().await?;
+            let earlier = store::decision_of(&mut *self.db.acquire().await?, item)
+                .await?
+                .ok_or_else(|| AppError::internal("a closed item without a decision"))?;
+            return Err(already_decided(&earlier));
+        }
+        let stored = store::insert_decision(
+            &mut tx,
+            NewDecision {
+                id: Uuid::now_v7(),
+                item_id: item,
+                action: input.action.as_str(),
+                reason: input.reason.map(ReportReason::as_str),
+                details: details.as_deref(),
+                decided_by: actor.id.0,
+                decided_by_name: &name,
+            },
+        )
+        .await?;
+        tx.commit().await?;
+
+        if input.action == DecisionAction::Remove
+            && let (Some(author), Some(reason)) = (row.author_id, input.reason)
+        {
+            self.events.publish(DomainEvent::ContentRemoved {
+                author: UserId(author),
+                kind: kind.as_str(),
+                id: row.target_id,
+                reason: reason.as_str().to_owned(),
+            });
+        }
+        decision(stored)
+    }
+
     /// Names of logged-in users: a missing account is an internal error.
     async fn names(&self, ids: &[UserId]) -> Result<HashMap<UserId, String>, AppError> {
         let names = self.identity.usernames(ids).await?;
@@ -346,4 +433,34 @@ fn parse_filter_reasons(names: &[String]) -> Result<Vec<Reason>, AppError> {
 
 fn blocked(reason: Reason) -> AppError {
     AppError::Validation(reason.message().to_owned())
+}
+
+/// D1: the answer when an item already has a decision; it names who decided and how.
+fn already_decided(earlier: &DecisionRow) -> AppError {
+    AppError::Conflict(format!(
+        "Already closed: {} chose \"{}\". Nothing was changed by you.",
+        earlier.decided_by_name, earlier.action
+    ))
+}
+
+fn decision(row: DecisionRow) -> Result<Decision, AppError> {
+    Ok(Decision {
+        id: row.id,
+        item_id: row.item_id,
+        action: DecisionAction::parse(&row.action)
+            .ok_or_else(|| AppError::internal(format!("unknown action {:?}", row.action)))?,
+        reason: row
+            .reason
+            .as_deref()
+            .map(|name| {
+                ReportReason::parse(name)
+                    .ok_or_else(|| AppError::internal(format!("unknown reason {name:?}")))
+            })
+            .transpose()?,
+        details: row.details,
+        suspended_until: row.suspended_until,
+        decided_by: row.decided_by,
+        decided_by_name: row.decided_by_name,
+        decided_at: row.decided_at,
+    })
 }
