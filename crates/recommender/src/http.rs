@@ -12,7 +12,7 @@ use utoipa::ToSchema;
 
 use crate::{
     FallbackReason, FilmCard, MatchEntry, MatchList, MatchRequests, RecommendationSource,
-    Recommendations, RecommenderService, Relation, RequestEntry, TwinCard, TwinDetail, TwinList,
+    RecommendedFilms, RecommenderService, Relation, RequestEntry, TwinCard, TwinDetail, TwinList,
     TwinListStatus, UserCard,
 };
 
@@ -43,7 +43,7 @@ pub use matches::{MatchRequestResult, MatchRequestSent, NewMatchRequest};
         match_list
     ),
     components(schemas(
-        Recommendations,
+        RecommendedFilms,
         RecommendationSource,
         FallbackReason,
         AlsoLikedFilms,
@@ -83,14 +83,13 @@ pub fn router(service: RecommenderService) -> Router {
         .with_state(service)
 }
 
-/// "People who liked this also liked" (FR-10.2): film ids only, best first.
+/// "People who liked this also liked" (FR-10.2): film cards, best first.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AlsoLikedFilms {
-    #[schema(value_type = Vec<i64>)]
-    pub films: Vec<FilmId>,
+    pub films: Vec<FilmCard>,
 }
 
-/// The caller's "For you" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too
+/// The caller's "For you" list (FR-10.1, UC-10.1): film cards, best first, at most 20. With too
 /// few ratings, or while the engine cannot answer, popular films the caller has not watched
 /// (FR-10.4); `reason` says why.
 #[utoipa::path(
@@ -99,7 +98,7 @@ pub struct AlsoLikedFilms {
     tag = "recommendations",
     security(("bearer" = [])),
     responses(
-        (status = 200, description = "The list; film details come from the catalog routes", body = Recommendations),
+        (status = 200, description = "The list, with what a poster tile needs", body = RecommendedFilms),
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`account_suspended`"),
     )
@@ -107,22 +106,22 @@ pub struct AlsoLikedFilms {
 pub(crate) async fn for_you(
     State(service): State<RecommenderService>,
     actor: Actor,
-) -> Result<Json<Recommendations>, AppError> {
-    Ok(Json(service.for_you(&actor).await?))
+) -> Result<Json<RecommendedFilms>, AppError> {
+    Ok(Json(service.for_you_films(&actor).await?))
 }
 
 /// Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same
 /// list for every viewer; login is optional. Empty before the first model and for a film
-/// without enough raters.
+/// without enough raters; `404` for a film the catalog does not know.
 #[utoipa::path(
     get,
     path = "/api/recommendations/films/{film_id}/also-liked",
     tag = "recommendations",
     params(("film_id" = i64, Path, description = "TMDB movie id")),
     responses(
-        (status = 200, description = "The list; film details come from the catalog routes", body = AlsoLikedFilms),
+        (status = 200, description = "The list, with what a poster tile needs", body = AlsoLikedFilms),
         (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
-        (status = 404, description = "`not_found`: not a film id"),
+        (status = 404, description = "`not_found`: not a film id, or a film the catalog does not know"),
     )
 )]
 pub(crate) async fn also_liked(
@@ -132,14 +131,13 @@ pub(crate) async fn also_liked(
     Path(film_id): Path<String>,
 ) -> Result<Json<AlsoLikedFilms>, AppError> {
     // Parsed here, so a malformed id answers the usual error body (`404`), not axum's text.
-    // TMDB ids are positive. Temporary: any other unknown film gets an empty list until catalog
-    // offers a film lookup (plan part 6).
+    // TMDB ids are positive; the service answers `404` for a film the catalog does not know.
     let film = film_id
         .parse::<i64>()
         .ok()
         .filter(|id| *id > 0)
         .map(FilmId)
         .ok_or(AppError::NotFound)?;
-    let films = service.also_liked(film).await?;
+    let films = service.also_liked_films(film).await?;
     Ok(Json(AlsoLikedFilms { films }))
 }

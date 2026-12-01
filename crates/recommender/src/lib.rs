@@ -18,7 +18,8 @@ pub use jobs::RECOMPUTE_EVERY;
 pub use service::{
     FallbackReason, FilmCard, GroupScore, MatchEntry, MatchList, MatchRequestOutcome,
     MatchRequests, PopularFilms, RatingsSource, RecommendationSource, Recommendations,
-    RecommenderService, RequestEntry, TwinCard, TwinDetail, TwinList, TwinListStatus, UserCard,
+    RecommendedFilms, RecommenderService, RequestEntry, TwinCard, TwinDetail, TwinList,
+    TwinListStatus, UserCard,
 };
 
 /// The pure engine. Public only because this crate's `examples/` (the accuracy and scale

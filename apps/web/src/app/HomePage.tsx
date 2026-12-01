@@ -1,12 +1,16 @@
 import type { Schemas } from '@solaris/api-types';
 import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
+import ForYouShelf from '../features/recommender/ForYouShelf.tsx';
 
 type HealthResponse = Schemas['HealthResponse'];
 
 type State = { kind: 'loading' } | { kind: 'ok'; health: HealthResponse } | { kind: 'error' };
 
-/** The lobby of Solaris. For now it shows whether the API and its database are reachable. */
+/**
+ * The lobby of Solaris. For now it shows whether the API and its database are reachable, and the
+ * signed-in user's For you shelf (W-HOME-01).
+ */
 export default function HomePage() {
   const [state, setState] = useState<State>({ kind: 'loading' });
 
@@ -36,6 +40,7 @@ export default function HomePage() {
           </span>
         )}
       </p>
+      <ForYouShelf />
     </section>
   );
 }
