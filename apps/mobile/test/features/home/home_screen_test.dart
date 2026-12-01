@@ -13,25 +13,54 @@ import '../../core/api/fake_http.dart';
 
 Finder byId(String id) => find.byKey(ValueKey(id));
 
-const _inception = {
-  'id': 27205,
-  'title': 'Inception',
-  'release_year': 2010,
-  'poster_path': '/inception.jpg',
+const _cure = {
+  'id': 36095,
+  'title': 'Cure',
+  'release_year': 1997,
+  'poster_path': '/cure.jpg',
+  'predicted_rating': 4.6,
 };
-const _interstellar = {
-  'id': 157336,
-  'title': 'Interstellar',
-  'release_year': 2014,
+const _yiYi = {
+  'id': 25538,
+  'title': 'Yi Yi',
+  'release_year': 2000,
   'poster_path': null,
+  'predicted_rating': 4.5,
+};
+Map<String, Object?> _popular(Map<String, Object?> film) => {
+  ...film,
+  'predicted_rating': null,
 };
 
-/// Shows Home with an API that answers `GET /api/recommendations/for-you` with [answer].
-Future<FakeAdapter> pumpHome(WidgetTester tester, ResponseBody answer) async {
+const _noLikedFilm = {'film': null, 'films': <Object?>[]};
+
+Map<String, Object?> _forYou({
+  String source = 'personal',
+  String? reason,
+  int ratings = 212,
+  int needed = 0,
+  List<Object?> films = const [_cure, _yiYi],
+}) => {
+  'source': source,
+  'reason': reason,
+  'ratings': ratings,
+  'ratings_needed': needed,
+  'films': films,
+};
+
+/// Shows Home with an API that answers For you with [forYou] and the liked film with [liked].
+Future<FakeAdapter> pumpHome(
+  WidgetTester tester,
+  ResponseBody forYou, {
+  ResponseBody? liked,
+}) async {
   final adapter = FakeAdapter(
-    (request) => request.path == '/api/recommendations/for-you'
-        ? answer
-        : apiError(404, 'not_found'),
+    (request) => switch (request.path) {
+      '/api/recommendations/for-you' => forYou,
+      '/api/recommendations/because-you-liked' =>
+        liked ?? json(200, _noLikedFilm),
+      _ => apiError(404, 'not_found'),
+    },
   );
   final dio = Dio(BaseOptions(baseUrl: 'http://solaris.test'))
     ..httpClientAdapter = adapter;
@@ -48,45 +77,92 @@ Future<FakeAdapter> pumpHome(WidgetTester tester, ResponseBody answer) async {
 
 void main() {
   const forYou = '${ScreenIds.home}.for-you';
+  const alsoLiked = '${ScreenIds.home}.also-liked';
 
-  testWidgets('enough ratings: For you with the films not watched yet', (
+  testWidgets('Home is titled Solaris and keeps the bell (M-HOME-01)', (
     tester,
   ) async {
-    await pumpHome(
-      tester,
-      json(200, {
-        'source': 'personal',
-        'reason': null,
-        'films': [_inception, _interstellar],
-      }),
-    );
+    await pumpHome(tester, json(200, _forYou()));
 
     expect(byId(ScreenIds.home), findsOneWidget);
+    expect(find.text('SOLARIS'), findsOneWidget);
+    expect(byId('${ScreenIds.home}.bell'), findsOneWidget);
+  });
+
+  testWidgets('enough ratings: For you, based on the count, with predictions', (
+    tester,
+  ) async {
+    await pumpHome(tester, json(200, _forYou()));
+
     expect(byId(forYou), findsOneWidget);
-    expect(find.text('For you'), findsOneWidget);
-    expect(find.text('Not watched yet'), findsOneWidget);
-    // Posters are labelled with title and year; a film without a poster shows its title.
-    expect(find.bySemanticsLabel('Inception (2010)'), findsOneWidget);
-    expect(find.bySemanticsLabel('Interstellar (2014)'), findsOneWidget);
+    expect(find.text('FOR YOU'), findsOneWidget);
+    expect(find.text('BASED ON 212 RATINGS'), findsOneWidget);
+    expect(find.text('FOR YOU 4.6★'), findsOneWidget);
+    expect(find.text('FOR YOU 4.5★'), findsOneWidget);
+    // Each poster tells title, year and the prediction in words; a film without a poster too.
+    expect(
+      find.bySemanticsLabel('Cure (1997), your predicted rating 4.6 stars'),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel('Yi Yi (2000), your predicted rating 4.5 stars'),
+      findsOneWidget,
+    );
     expect(byId('$forYou.hint'), findsNothing);
   });
 
-  testWidgets('too few ratings: Popular on Solaris with the hint to rate', (
-    tester,
-  ) async {
+  testWidgets('one rating reads in the singular', (tester) async {
+    await pumpHome(tester, json(200, _forYou(ratings: 1, films: [_cure])));
+
+    expect(find.text('BASED ON 1 RATING'), findsOneWidget);
+  });
+
+  testWidgets(
+    'too few ratings: Popular on Solaris says how many more to rate',
+    (tester) async {
+      await pumpHome(
+        tester,
+        json(
+          200,
+          _forYou(
+            source: 'popular',
+            reason: 'too_few_ratings',
+            ratings: 3,
+            needed: 7,
+            films: [_popular(_cure)],
+          ),
+        ),
+      );
+
+      expect(find.text('POPULAR ON SOLARIS'), findsOneWidget);
+      expect(find.text('FOR YOU'), findsNothing);
+      expect(find.textContaining('BASED ON'), findsNothing);
+      expect(find.textContaining('★'), findsNothing);
+      expect(byId('$forYou.hint'), findsOneWidget);
+      expect(
+        find.text('Rate 7 more films and this becomes For you.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('one film to go reads in the singular', (tester) async {
     await pumpHome(
       tester,
-      json(200, {
-        'source': 'popular',
-        'reason': 'too_few_ratings',
-        'films': [_inception],
-      }),
+      json(
+        200,
+        _forYou(
+          source: 'popular',
+          reason: 'too_few_ratings',
+          ratings: 9,
+          needed: 1,
+          films: [_popular(_cure)],
+        ),
+      ),
     );
 
-    expect(find.text('Popular on Solaris'), findsOneWidget);
-    expect(find.text('For you'), findsNothing);
     expect(
-      find.text('Rate a few more films and this becomes For you.'),
+      find.text('Rate 1 more film and this becomes For you.'),
       findsOneWidget,
     );
   });
@@ -96,28 +172,27 @@ void main() {
   ) async {
     await pumpHome(
       tester,
-      json(200, {
-        'source': 'popular',
-        'reason': 'unavailable',
-        'films': [_inception],
-      }),
+      json(
+        200,
+        _forYou(
+          source: 'popular',
+          reason: 'unavailable',
+          ratings: 40,
+          films: [_popular(_cure)],
+        ),
+      ),
     );
 
-    expect(find.text('Popular on Solaris'), findsOneWidget);
+    expect(find.text('POPULAR ON SOLARIS'), findsOneWidget);
     expect(byId('$forYou.hint'), findsNothing);
   });
 
   testWidgets('an empty list shows no shelf', (tester) async {
-    final adapter = await pumpHome(
+    await pumpHome(
       tester,
-      json(200, {
-        'source': 'popular',
-        'reason': 'unavailable',
-        'films': <Object?>[],
-      }),
+      json(200, _forYou(source: 'popular', reason: 'unavailable', films: [])),
     );
 
-    expect(adapter.requests, hasLength(1));
     expect(byId(forYou), findsNothing);
   });
 
@@ -130,16 +205,47 @@ void main() {
     );
   });
 
-  testWidgets('Home keeps the bell', (tester) async {
+  testWidgets('People who liked X also liked, under For you', (tester) async {
     await pumpHome(
       tester,
-      json(200, {
-        'source': 'popular',
-        'reason': 'unavailable',
-        'films': <Object?>[],
+      json(200, _forYou()),
+      liked: json(200, {
+        'film': {
+          'id': 666277,
+          'title': 'Past Lives',
+          'release_year': 2023,
+          'poster_path': null,
+        },
+        'films': [
+          {
+            'id': 965150,
+            'title': 'Aftersun',
+            'release_year': 2022,
+            'poster_path': null,
+          },
+        ],
       }),
     );
 
-    expect(byId('${ScreenIds.home}.bell'), findsOneWidget);
+    expect(byId(alsoLiked), findsOneWidget);
+    expect(find.text('PEOPLE WHO LIKED PAST LIVES ALSO LIKED'), findsOneWidget);
+    expect(find.bySemanticsLabel('Aftersun (2022)'), findsOneWidget);
+    // The liked film is the title, not a tile.
+    expect(find.bySemanticsLabel(RegExp('^Past Lives')), findsNothing);
+  });
+
+  testWidgets('no liked film, or a failed request: no also-liked shelf', (
+    tester,
+  ) async {
+    await pumpHome(tester, json(200, _forYou()));
+    expect(byId(alsoLiked), findsNothing);
+
+    await pumpHome(
+      tester,
+      json(200, _forYou()),
+      liked: apiError(500, 'internal'),
+    );
+    expect(byId(alsoLiked), findsNothing);
+    expect(find.textContaining('Something went wrong'), findsNothing);
   });
 }

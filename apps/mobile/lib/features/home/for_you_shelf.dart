@@ -119,7 +119,17 @@ class _ForYouShelfState extends State<ForYouShelf> {
               itemCount: list.films.length,
               separatorBuilder: (context, index) =>
                   const SizedBox(width: SolarisSpacing.s3),
-              itemBuilder: (context, index) => _FilmTile(list.films[index]),
+              itemBuilder: (context, index) {
+                final film = list.films[index];
+                return _FilmTile(
+                  FilmCard(
+                    id: film.id,
+                    title: film.title,
+                    releaseYear: film.releaseYear,
+                    posterPath: film.posterPath,
+                  ),
+                );
+              },
             ),
           ),
         ],
