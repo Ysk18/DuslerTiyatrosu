@@ -141,6 +141,30 @@ impl ScreeningsService {
     }
 }
 
+impl ScreeningsService {
+    /// The actor's membership of each room in `rooms`, `None` where they are no longer a
+    /// member: what the views need to say what the actor may do (`can_manage`, `can_pick`).
+    pub(crate) async fn memberships(
+        &self,
+        actor: &Actor,
+        rooms: Vec<RoomId>,
+    ) -> Result<std::collections::HashMap<RoomId, Option<Membership>>, AppError> {
+        let mut found = std::collections::HashMap::new();
+        for room in rooms {
+            if found.contains_key(&room) {
+                continue;
+            }
+            let membership = match self.chat.ensure_member(actor.id, room).await {
+                Ok(membership) => Some(membership),
+                Err(AppError::NotFound) => None,
+                Err(error) => return Err(error),
+            };
+            found.insert(room, membership);
+        }
+        Ok(found)
+    }
+}
+
 /// N6, N7, E4: the creator or the room's owner and moderators may change and cancel.
 pub(crate) fn may_manage(
     actor: &Actor,
