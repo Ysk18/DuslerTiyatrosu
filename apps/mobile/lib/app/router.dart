@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../core/session/session_controller.dart';
 import '../core/widgets/placeholder_screen.dart';
 import '../features/auth/suspended_screen.dart';
+import '../features/screenings/screenings_routes.dart';
 import '../features/auth/welcome_screen.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
@@ -84,6 +85,7 @@ GoRouter buildRouter(SessionController session) {
           workItem: 'WBS-12.3',
         ),
       ),
+      ...screeningsRoutes(root: root),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [
