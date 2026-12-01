@@ -552,6 +552,23 @@ impl DecisionAction {
     }
 }
 
+/// The reason as the author reads it in the removal notice (FR-12.2): the reason's label,
+/// then the moderator's details, e.g. "Spam. Ticket spam.".
+pub fn removal_notice(reason: ReportReason, details: Option<&str>) -> String {
+    let label = match reason {
+        ReportReason::Spam => "Spam",
+        ReportReason::Harassment => "Harassment",
+        ReportReason::HateSpeech => "Hate speech",
+        ReportReason::SexualContent => "Sexual content",
+        ReportReason::Spoiler => "Spoiler",
+        ReportReason::Other => "Breaks the community rules",
+    };
+    match details {
+        Some(details) => format!("{label}. {details}"),
+        None => format!("{label}."),
+    }
+}
+
 /// Longest explanation for the author, in characters (D3).
 pub const DECISION_DETAILS_MAX: usize = 500;
 /// Longest suspension a Moderator gives from the queue, in days (FR-15.7).
