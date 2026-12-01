@@ -1,13 +1,16 @@
 import type { Schemas } from '@solaris/api-types';
 import { useSession } from '../../api/session.ts';
-import { Poster } from './parts.tsx';
+import { Shelf } from './Shelf.tsx';
 import { useApiData } from './useApiData.ts';
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 /**
- * The "For you" shelf of Home (W-HOME-01, FR-10.1, UC-10.1): films the user has not watched, best
- * first. With too few ratings it is "Popular on Solaris" with a hint to rate more, and while the
- * engine cannot answer it is popular films without the hint (FR-10.4,
- * W-HOME-01.few-ratings-1280). Signed-in users only; an empty list shows no shelf.
+ * The "For you" shelf of Home (W-HOME-01, FR-10.1, UC-10.1): films the user has not watched,
+ * best first, each with their own predicted rating, "based on" their rating count. With too few
+ * ratings it is "Popular on Solaris" and says how many more films to rate; while the engine
+ * cannot answer it is popular films without the hint (FR-10.4). Signed-in users only; an empty
+ * list shows no shelf.
  */
 export default function ForYouShelf() {
   const signedIn = useSession().status === 'authenticated';
@@ -18,28 +21,27 @@ export default function ForYouShelf() {
   }
   const list = state.data;
   if (list.films.length === 0) return null;
-  const personal = list.source === 'personal';
+  if (list.source === 'personal') {
+    return (
+      <Shelf
+        title="For you"
+        chip={`Based on ${plural(list.ratings, 'rating', 'ratings')}`}
+        films={list.films}
+      />
+    );
+  }
   return (
-    <section aria-labelledby="for-you-title" className="flex w-full flex-col gap-3">
-      <div className="flex items-baseline gap-3">
-        <h2 id="for-you-title" className="text-2xl font-bold">
-          {personal ? 'For you' : 'Popular on Solaris'}
-        </h2>
-        {personal && <span className="text-sm text-neutral-400">Not watched yet</span>}
-      </div>
+    <Shelf title="Popular on Solaris" films={list.films}>
       {list.reason === 'too_few_ratings' && (
-        <p className="text-sm text-neutral-300">Rate a few more films and this becomes For you.</p>
+        <p className="flex items-center gap-3 rounded-xl bg-neutral-900 px-4 py-3 text-sm text-neutral-300">
+          <span aria-hidden="true" className="text-lg text-amber-400">
+            ✦
+          </span>
+          {list.ratings_needed > 0
+            ? `Rate ${plural(list.ratings_needed, 'more film', 'more films')} and this becomes For you.`
+            : 'Rate a few more films and this becomes For you.'}
+        </p>
       )}
-      <ul className="flex gap-3 overflow-x-auto pb-2">
-        {list.films.map((film) => (
-          <li key={film.id} className="flex w-28 shrink-0 flex-col gap-1">
-            <Poster film={film} width="w-28" />
-            <span className="truncate text-sm" aria-hidden="true">
-              {film.title}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
+    </Shelf>
   );
 }
