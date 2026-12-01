@@ -90,6 +90,18 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Scrolls the screen's list until the element [id] is built and visible, then taps it.
+Future<void> tapIn(WidgetTester tester, String id) async {
+  await tester.scrollUntilVisible(
+    byId(id),
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.ensureVisible(byId(id));
+  await tester.pumpAndSettle();
+  await tester.tap(byId(id));
+}
+
 const ada = {'id': 'u-ada', 'username': 'ada', 'verified': false};
 const deniz = {'id': 'u-deniz', 'username': 'deniz', 'verified': true};
 

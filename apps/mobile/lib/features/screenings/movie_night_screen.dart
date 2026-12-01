@@ -8,12 +8,15 @@ import '../../api/generated/screenings/models/candidate_source.dart';
 import '../../api/generated/screenings/models/movie_night.dart';
 import '../../api/generated/screenings/models/night_cancel_reason.dart';
 import '../../api/generated/screenings/models/night_state.dart';
+import '../../api/generated/screenings/models/night_time_change.dart';
 import '../../api/generated/screenings/models/screening_film.dart';
 import '../../app/app_scope.dart';
 import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import 'create_rules.dart';
+import 'date_time_field.dart';
 import 'screenings_parts.dart';
 
 const _cancelReasons = {
@@ -303,6 +306,22 @@ class _MovieNightScreenState extends State<MovieNightScreen> {
     return [
       const Divider(height: SolarisSpacing.s8),
       TestId(
+        '${ScreenIds.movieNight}.change-time',
+        child: OutlinedButton(
+          onPressed: () async {
+            final changed = await showModalBottomSheet<MovieNight>(
+              context: context,
+              isScrollControlled: true,
+              builder: (_) =>
+                  _ChangeTimeSheet(night: night, scope: AppScope.of(context)),
+            );
+            if (changed != null && mounted) setState(() => _night = changed);
+          },
+          child: const Text('Change time'),
+        ),
+      ),
+      const SizedBox(height: SolarisSpacing.s2),
+      TestId(
         '${ScreenIds.movieNight}.cancel',
         child: OutlinedButton(
           style: OutlinedButton.styleFrom(
@@ -482,4 +501,89 @@ class _Bare extends StatelessWidget {
       body: Center(child: Text(text)),
     ),
   );
+}
+
+/// N6: the creator or a room moderator moves the start (and, while voting is open, the
+/// deadline). The sheet answers the changed night.
+class _ChangeTimeSheet extends StatefulWidget {
+  const _ChangeTimeSheet({required this.night, required this.scope});
+
+  final MovieNight night;
+  final AppScope scope;
+
+  @override
+  State<_ChangeTimeSheet> createState() => _ChangeTimeSheetState();
+}
+
+class _ChangeTimeSheetState extends State<_ChangeTimeSheet> {
+  late DateTime _start = widget.night.startsAt;
+  late DateTime _deadline = widget.night.votingDeadline;
+  String? _error;
+
+  bool get _voting => widget.night.state == NightState.voting;
+
+  Future<void> _save() async {
+    final problem = nightTimesProblem(
+      start: _start,
+      deadline: _voting ? _deadline : null,
+      now: screeningsClock(),
+    );
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    try {
+      final changed = await widget.scope.api.screenings.changeNightTime(
+        id: widget.night.id,
+        body: NightTimeChange(
+          startsAt: _start.toUtc(),
+          votingDeadline: _voting ? _deadline.toUtc() : null,
+        ),
+      );
+      if (mounted) Navigator.of(context).pop(changed);
+    } catch (error) {
+      if (mounted) setState(() => _error = messageOf(error));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const id = '${ScreenIds.movieNight}.change-time-sheet';
+    return TestId(
+      id,
+      child: Padding(
+        padding: const EdgeInsets.all(SolarisSpacing.s4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DateTimeField(
+              id: '$id.starts',
+              label: 'Film starts',
+              value: _start,
+              onChanged: (value) => setState(() => _start = value),
+            ),
+            if (_voting) ...[
+              const SizedBox(height: SolarisSpacing.s3),
+              DateTimeField(
+                id: '$id.deadline',
+                label: 'Voting closes',
+                value: _deadline,
+                onChanged: (value) => setState(() => _deadline = value),
+              ),
+            ],
+            ErrorText(_error),
+            const SizedBox(height: SolarisSpacing.s3),
+            TestId(
+              '$id.save',
+              child: FilledButton(
+                onPressed: _save,
+                child: const Text('Save time'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

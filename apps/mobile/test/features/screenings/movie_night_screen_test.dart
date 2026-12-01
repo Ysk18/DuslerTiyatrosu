@@ -107,8 +107,7 @@ void main() {
       'DELETE /api/movie-nights/n-friday/participation': [noContent()],
     });
 
-    await tester.ensureVisible(byId('M-NIGHT-03.leave'));
-    await tester.tap(byId('M-NIGHT-03.leave'));
+    await tapIn(tester, 'M-NIGHT-03.leave');
     await tester.pumpAndSettle();
     expect(
       find.text("You're the last one, so it will be cancelled."),
@@ -131,8 +130,7 @@ void main() {
       ],
     });
 
-    await tester.ensureVisible(byId('M-NIGHT-03.cancel'));
-    await tester.tap(byId('M-NIGHT-03.cancel'));
+    await tapIn(tester, 'M-NIGHT-03.cancel');
     await tester.pumpAndSettle();
     expect(find.text('Participants will be told.'), findsOneWidget);
     await tester.tap(byId('M-NIGHT-03.cancel-dialog.confirm'));
