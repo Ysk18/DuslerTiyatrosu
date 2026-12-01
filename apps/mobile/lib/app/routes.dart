@@ -10,6 +10,7 @@ abstract final class Routes {
   static const rooms = '/rooms';
   static const profile = '/profile';
   static const notifications = '/notifications';
+  static const twins = '/twins';
 
   /// Reachable without a session.
   static const public = {welcome, logIn, createAccount};

@@ -7,6 +7,7 @@ import '../features/auth/suspended_screen.dart';
 import '../features/auth/welcome_screen.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
+import '../features/twins/twins_screen.dart';
 import 'app_shell.dart';
 import 'routes.dart';
 import 'screen_ids.dart';
@@ -30,13 +31,22 @@ String? redirectFor(SessionStatus status, String path) => switch (status) {
 GoRouter buildRouter(SessionController session) {
   final root = GlobalKey<NavigatorState>(debugLabel: 'root');
 
-  GoRoute tab(String path, String id, String title, String workItem) => GoRoute(
+  GoRoute tab(
+    String path,
+    String id,
+    String title,
+    String workItem, {
+    List<Widget> actions = const [],
+  }) => GoRoute(
     path: path,
     builder: (context, state) => PlaceholderScreen(
       id: id,
       title: title,
       workItem: workItem,
-      actions: [BellButton(screenId: id)],
+      actions: [
+        ...actions,
+        BellButton(screenId: id),
+      ],
     ),
   );
 
@@ -76,6 +86,11 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state) => SuspendedScreen(session: session),
       ),
       GoRoute(
+        path: Routes.twins,
+        parentNavigatorKey: root,
+        builder: (context, state) => const TwinsScreen(),
+      ),
+      GoRoute(
         path: Routes.notifications,
         parentNavigatorKey: root,
         builder: (context, state) => const PlaceholderScreen(
@@ -88,7 +103,17 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [
           StatefulShellBranch(
-            routes: [tab(Routes.home, ScreenIds.home, 'Home', 'WBS-10.3')],
+            routes: [
+              tab(
+                Routes.home,
+                ScreenIds.home,
+                'Home',
+                'WBS-10.3',
+                // Until Home is built (WBS-10.3): its requests and twins section (M-HOME-01)
+                // will lead to Film twins.
+                actions: [const FilmTwinsButton()],
+              ),
+            ],
           ),
           StatefulShellBranch(
             routes: [tab(Routes.search, ScreenIds.search, 'Search', 'WBS-5.4')],
