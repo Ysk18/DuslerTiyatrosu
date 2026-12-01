@@ -58,11 +58,9 @@ void main() {
     });
 
     expect(byId('M-EVENT-02.ticket'), findsNothing);
-    await tester.ensureVisible(byId('M-EVENT-02.going'));
-    await tester.tap(byId('M-EVENT-02.going'));
+    await tapIn(tester, 'M-EVENT-02.going');
     await tester.pumpAndSettle();
-    await tester.ensureVisible(byId('M-EVENT-02.ticket'));
-    await tester.tap(byId('M-EVENT-02.ticket'));
+    await tapIn(tester, 'M-EVENT-02.ticket');
     await tester.pumpAndSettle();
 
     expect(
@@ -82,8 +80,7 @@ void main() {
       ],
     });
 
-    await tester.ensureVisible(byId('M-EVENT-02.cancel'));
-    await tester.tap(byId('M-EVENT-02.cancel'));
+    await tapIn(tester, 'M-EVENT-02.cancel');
     await tester.pumpAndSettle();
     expect(
       find.text('Participants will be told, and ticket cards are removed.'),
