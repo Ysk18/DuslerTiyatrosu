@@ -125,7 +125,10 @@ async fn removing_hides_the_content_and_tells_the_author(db: PgPool) {
             assert_eq!(author, c.ada.id);
             assert_eq!(kind, "message");
             assert_eq!(id, c.target.id);
-            assert_eq!(reason, "spam");
+            assert_eq!(
+                reason, "Spam. Ticket spam.",
+                "a sentence for the notice (#105)"
+            );
         }
         other => panic!("unexpected event {other:?}"),
     }

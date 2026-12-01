@@ -14,7 +14,7 @@ use crate::{
         ContentKind, ContentRef, Decision, DecisionAction, DecisionInput, Filter, NewReport,
         QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
         REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, Verdict, check_decision,
-        distinct_in_order,
+        distinct_in_order, removal_notice,
     },
     store::{self, DecisionRow, ItemRow, NewDecision, NewReportRow, Signal},
 };
@@ -343,7 +343,7 @@ impl ModerationService {
                 author: UserId(author),
                 kind: kind.as_str(),
                 id: row.target_id,
-                reason: reason.as_str().to_owned(),
+                reason: removal_notice(reason, details.as_deref()),
             });
         }
         decision(stored)
