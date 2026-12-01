@@ -110,7 +110,11 @@ void main() {
   testWidgets('an empty list shows no shelf', (tester) async {
     final adapter = await pumpHome(
       tester,
-      json(200, {'source': 'popular', 'reason': 'unavailable', 'films': []}),
+      json(200, {
+        'source': 'popular',
+        'reason': 'unavailable',
+        'films': <Object?>[],
+      }),
     );
 
     expect(adapter.requests, hasLength(1));
@@ -129,7 +133,11 @@ void main() {
   testWidgets('Home keeps the bell', (tester) async {
     await pumpHome(
       tester,
-      json(200, {'source': 'popular', 'reason': 'unavailable', 'films': []}),
+      json(200, {
+        'source': 'popular',
+        'reason': 'unavailable',
+        'films': <Object?>[],
+      }),
     );
 
     expect(byId('${ScreenIds.home}.bell'), findsOneWidget);

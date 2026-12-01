@@ -5,6 +5,7 @@ import '../core/session/session_controller.dart';
 import '../core/widgets/placeholder_screen.dart';
 import '../features/auth/suspended_screen.dart';
 import '../features/auth/welcome_screen.dart';
+import '../features/home/home_screen.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
 import 'app_shell.dart';
@@ -88,7 +89,12 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [
           StatefulShellBranch(
-            routes: [tab(Routes.home, ScreenIds.home, 'Home', 'WBS-10.3')],
+            routes: [
+              GoRoute(
+                path: Routes.home,
+                builder: (context, state) => const HomeScreen(),
+              ),
+            ],
           ),
           StatefulShellBranch(
             routes: [tab(Routes.search, ScreenIds.search, 'Search', 'WBS-5.4')],
