@@ -1,0 +1,266 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:solaris/app/screen_ids.dart';
+import 'package:solaris/features/twins/twins_screen.dart';
+
+import '../../core/api/fake_http.dart';
+import 'fake_matches_api.dart';
+
+Finder byId(String id) => find.byKey(ValueKey(id));
+
+Future<void> openTab(WidgetTester tester, String tab) async {
+  await tester.tap(byId('${ScreenIds.twins}.tab.$tab'));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('asks for more ratings before twins can be found', (
+    tester,
+  ) async {
+    final api = FakeMatchesApi(
+      lists(
+        twins: {'status': 'too_few_ratings', 'ratings_needed': 3, 'twins': []},
+      ),
+    );
+    await api.pump(tester, const TwinsScreen());
+
+    expect(byId(ScreenIds.twins), findsOneWidget);
+    expect(
+      find.text('Rate 3 more films to find your film twins'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('lists twins with their match and shared favorites', (
+    tester,
+  ) async {
+    final api = FakeMatchesApi(
+      lists(
+        twins: twinList([
+          twin('deniz', percent: 87, favorites: [film(1, 'Aftersun', 2022)]),
+          twin('ada', percent: 64),
+        ]),
+      ),
+    );
+    await api.pump(tester, const TwinsScreen());
+
+    expect(find.text('deniz'), findsOneWidget);
+    expect(find.text('87'), findsOneWidget);
+    expect(find.text('1 shared favorite'), findsOneWidget);
+    expect(find.text('ada'), findsOneWidget);
+    expect(find.text('No shared favorites yet'), findsOneWidget);
+  });
+
+  testWidgets('sends a match request and shows it as sent', (tester) async {
+    final routes = lists(twins: twinList([twin('deniz')]));
+    String? body;
+    routes['POST /api/matches/requests'] = (request) {
+      body = request.data as String;
+      return {'outcome': 'requested'};
+    };
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen());
+
+    await tester.tap(byId('C-RELATION-BUTTON.send'));
+    await tester.pumpAndSettle();
+
+    expect(jsonDecode(body!), {'user_id': 'u-deniz'});
+    expect(find.text('Request sent'), findsOneWidget);
+  });
+
+  testWidgets('a request to someone who already asked makes a match', (
+    tester,
+  ) async {
+    final routes = lists(twins: twinList([twin('deniz')]));
+    routes['POST /api/matches/requests'] = (_) => {'outcome': 'matched'};
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen());
+
+    await tester.tap(byId('C-RELATION-BUTTON.send'));
+    await tester.pumpAndSettle();
+
+    expect(find.text("You're matched with deniz"), findsOneWidget);
+  });
+
+  testWidgets('says why a request failed', (tester) async {
+    final routes = lists(twins: twinList([twin('deniz')]));
+    routes['POST /api/matches/requests'] = (_) =>
+        apiError(429, 'rate_limited', 'Too many requests.');
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen());
+
+    await tester.tap(byId('C-RELATION-BUTTON.send'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text("You've sent a lot of match requests today. Try again later."),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('withdrawing a request asks first', (tester) async {
+    final routes = lists(
+      twins: twinList([twin('deniz', relation: 'request_sent')]),
+    );
+    routes['DELETE /api/matches/requests/u-deniz'] = (_) => null;
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen());
+
+    await tester.tap(byId('C-RELATION-BUTTON.withdraw'));
+    await tester.pumpAndSettle();
+    expect(find.text('Withdraw your request?'), findsOneWidget);
+    expect(
+      find.text("deniz won't be told. You can send a new request any time."),
+      findsOneWidget,
+    );
+
+    await tester.tap(byId('${ScreenIds.twins}.withdraw-confirmation.keep'));
+    await tester.pumpAndSettle();
+    expect(api.calls, isNot(contains('DELETE /api/matches/requests/u-deniz')));
+
+    await tester.tap(byId('C-RELATION-BUTTON.withdraw'));
+    await tester.pumpAndSettle();
+    await tester.tap(byId('${ScreenIds.twins}.withdraw-confirmation.confirm'));
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('DELETE /api/matches/requests/u-deniz'));
+    expect(find.text('Send request'), findsOneWidget);
+  });
+
+  testWidgets('the Requests tab shows received and sent requests', (
+    tester,
+  ) async {
+    final api = FakeMatchesApi(
+      lists(
+        requestLists: requests(received: ['cem'], sent: ['ece']),
+      ),
+    );
+    await api.pump(tester, const TwinsScreen());
+    await openTab(tester, 'requests');
+
+    expect(find.text('Received'), findsOneWidget);
+    expect(find.text('cem'), findsOneWidget);
+    expect(byId('C-RELATION-BUTTON.accept'), findsOneWidget);
+    expect(find.text('Sent'), findsOneWidget);
+    expect(find.text('ece'), findsOneWidget);
+  });
+
+  testWidgets('accepting a request makes a match', (tester) async {
+    final routes = lists(requestLists: requests(received: ['cem']));
+    routes['POST /api/matches/requests/u-cem/approve'] = (_) => null;
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen());
+    await openTab(tester, 'requests');
+
+    await tester.tap(byId('C-RELATION-BUTTON.accept'));
+    await tester.pumpAndSettle();
+
+    expect(api.calls, contains('POST /api/matches/requests/u-cem/approve'));
+    expect(find.text("You're matched with cem"), findsOneWidget);
+  });
+
+  testWidgets('declining a request asks first', (tester) async {
+    final routes = lists(requestLists: requests(received: ['cem']));
+    routes['POST /api/matches/requests/u-cem/decline'] = (_) => null;
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen());
+    await openTab(tester, 'requests');
+
+    await tester.tap(byId('C-RELATION-BUTTON.decline'));
+    await tester.pumpAndSettle();
+    expect(find.text("Decline cem's request?"), findsOneWidget);
+
+    await tester.tap(byId('${ScreenIds.twins}.decline-confirmation.confirm'));
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('POST /api/matches/requests/u-cem/decline'));
+  });
+
+  testWidgets('says when there are no requests', (tester) async {
+    final api = FakeMatchesApi(lists());
+    await api.pump(tester, const TwinsScreen());
+    await openTab(tester, 'requests');
+
+    expect(
+      find.text('When someone sends you a match request, it shows up here.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the Matches tab lists matches', (tester) async {
+    final api = FakeMatchesApi(lists(matches: matchList(['ada'])));
+    await api.pump(tester, const TwinsScreen());
+    await openTab(tester, 'matches');
+
+    expect(find.text('ada'), findsOneWidget);
+    expect(find.text('Matched'), findsOneWidget);
+  });
+
+  testWidgets('says when there are no matches', (tester) async {
+    final api = FakeMatchesApi(lists());
+    await api.pump(tester, const TwinsScreen());
+    await openTab(tester, 'matches');
+
+    expect(find.text("You don't have any matches yet."), findsOneWidget);
+  });
+
+  testWidgets('a twin opens their detail with the films', (tester) async {
+    final routes = lists(twins: twinList([twin('deniz', percent: 87)]));
+    routes['GET /api/matches/twins/u-deniz'] = (_) => {
+      'user': user('deniz'),
+      'match_percent': 87,
+      'relation': 'none',
+      'shared_favorites': [film(1, 'Aftersun', 2022)],
+      'loved_unseen': [film(2, 'Past Lives', 2023)],
+      'films_hidden': false,
+    };
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen());
+
+    await tester.tap(find.text('deniz'));
+    await tester.pumpAndSettle();
+
+    expect(byId(ScreenIds.twinDetail), findsOneWidget);
+    expect(find.text('Shared favorites'), findsOneWidget);
+    expect(find.text('Aftersun (2022)'), findsOneWidget);
+    expect(find.text("They loved, you haven't seen"), findsOneWidget);
+    expect(find.text('Past Lives (2023)'), findsOneWidget);
+  });
+
+  testWidgets('a private diary keeps the detail films hidden', (tester) async {
+    final routes = lists(twins: twinList([twin('deniz')]));
+    routes['GET /api/matches/twins/u-deniz'] = (_) => {
+      'user': user('deniz'),
+      'match_percent': 80,
+      'relation': 'none',
+      'shared_favorites': <Object?>[],
+      'loved_unseen': <Object?>[],
+      'films_hidden': true,
+    };
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen());
+
+    await tester.tap(find.text('deniz'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        "deniz keeps their diary private, so their films aren't shown.",
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Shared favorites'), findsNothing);
+  });
+
+  testWidgets('a failed list says so', (tester) async {
+    final routes = lists();
+    routes['GET /api/matches/twins'] = (_) => apiError(500, 'internal');
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen());
+
+    expect(
+      find.text('Something went wrong. Please try again in a moment.'),
+      findsOneWidget,
+    );
+  });
+}

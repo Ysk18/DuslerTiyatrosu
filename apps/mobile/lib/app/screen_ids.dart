@@ -12,6 +12,8 @@ abstract final class ScreenIds {
   static const rooms = 'M-CHAT-01';
   static const myCinema = 'M-PROFILE-02';
   static const notifications = 'M-NOTIF-01';
+  static const twins = 'M-TWINS-02';
+  static const twinDetail = 'M-TWINS-01';
 
   static const all = [
     launch,
@@ -25,5 +27,7 @@ abstract final class ScreenIds {
     rooms,
     myCinema,
     notifications,
+    twins,
+    twinDetail,
   ];
 }
