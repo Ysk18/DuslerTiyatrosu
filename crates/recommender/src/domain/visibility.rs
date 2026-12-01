@@ -27,10 +27,10 @@ pub fn hidden(
     blocked: HashSet<UserId>,
     opted_out: HashSet<UserId>,
 ) -> HashSet<UserId> {
-    // Placeholder with the behaviour before the decision; replaced in the next commit.
-    let _ = listing;
     let mut hidden = blocked;
-    hidden.extend(opted_out);
+    if listing == Listing::Discovery {
+        hidden.extend(opted_out);
+    }
     hidden.remove(&viewer);
     hidden
 }
