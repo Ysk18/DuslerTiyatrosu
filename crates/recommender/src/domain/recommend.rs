@@ -25,6 +25,19 @@ pub fn for_you(
     watched: &HashSet<FilmId>,
     len: usize,
 ) -> Vec<FilmId> {
+    for_you_scored(space, ratings, watched, len)
+        .into_iter()
+        .map(|(film, _)| film)
+        .collect()
+}
+
+/// [`for_you`] with each film's predicted rating (0.5–5 stars), best first.
+pub fn for_you_scored(
+    space: &FilmSpace,
+    ratings: &Ratings,
+    watched: &HashSet<FilmId>,
+    len: usize,
+) -> Vec<(FilmId, f32)> {
     let predictor = space.predictor(ratings);
     let mut scored: Vec<(FilmId, f32)> = space
         .films()
@@ -34,7 +47,7 @@ pub fn for_you(
         .collect();
     scored.sort_unstable_by(|a, b| by_score_then_id(*a, *b));
     scored.truncate(len);
-    scored.into_iter().map(|(film, _)| film).collect()
+    scored
 }
 
 /// "People who liked this also liked" (FR-10.2, D5): for each film X, the films Y ≠ X most often
@@ -170,8 +183,12 @@ fn sort_best_first(scored: &mut [(FilmId, GroupScore)]) {
 /// film-id order, so Home's "People who liked X also liked" changes daily, the same all day
 /// (product owner, 2026-12-01). `None` without a candidate.
 pub fn anchor_of_day(candidates: &[FilmId], day: i64) -> Option<FilmId> {
-    let _ = (candidates, day);
-    None
+    let mut sorted = candidates.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let len = i64::try_from(sorted.len()).ok().filter(|len| *len > 0)?;
+    let index = usize::try_from(day.rem_euclid(len)).ok()?;
+    sorted.get(index).copied()
 }
 
 /// Higher score first, then lower film id.

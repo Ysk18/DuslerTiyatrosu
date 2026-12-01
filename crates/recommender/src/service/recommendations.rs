@@ -13,7 +13,7 @@ use super::match_views::{FilmCard, pick};
 use crate::Ratings;
 use crate::domain::recommend::{self, GroupScore};
 use crate::taste::UserPredictor;
-use crate::thresholds::{FOR_YOU_LEN, MIN_RATINGS};
+use crate::thresholds::{FOR_YOU_LEN, HIGH_RATING, MIN_RATINGS};
 
 /// Most popular films one call asks for: `catalog`'s own maximum (`POPULAR_MAX_LIMIT`, 100).
 const POPULAR_MAX: usize = 100;
@@ -106,10 +106,24 @@ pub struct BecauseYouLiked {
     pub films: Vec<FilmCard>,
 }
 
-/// What the engine could compute for one request.
+/// What the engine could compute for one group request.
 enum Personal {
     List(Vec<FilmId>),
     Fallback(FallbackReason),
+}
+
+/// What the engine could compute for one "For you" request.
+enum PersonalScored {
+    /// Films with the predicted rating, best first.
+    List(Vec<(FilmId, f32)>),
+    /// Popular films instead, and how many more ratings the model needs (0 unless
+    /// `TooFewRatings`).
+    Fallback(FallbackReason, u32),
+}
+
+/// `rating` to one decimal, as clients show it ("4.6★").
+fn one_decimal(rating: f32) -> f32 {
+    (rating * 10.0).round() / 10.0
 }
 
 impl RecommenderService {
@@ -119,55 +133,78 @@ impl RecommenderService {
     /// D8). Only a failure of the popular list itself is an error (NFR-22).
     pub async fn for_you(&self, actor: &Actor) -> Result<ForYou, AppError> {
         let mut watched = HashSet::new();
-        let list = match self.personal_for_you(actor, &mut watched).await {
-            Ok(Personal::List(films)) => Recommendations {
-                source: RecommendationSource::Personal,
-                reason: None,
-                films,
-            },
-            Ok(Personal::Fallback(reason)) => {
-                self.popular_for(reason, &watched, FOR_YOU_LEN).await?
+        let mut ratings = 0;
+        let (fallback, ratings_needed) = match self
+            .personal_for_you(actor, &mut watched, &mut ratings)
+            .await
+        {
+            Ok(PersonalScored::List(scored)) => {
+                let (films, predicted): (Vec<FilmId>, Vec<f32>) = scored
+                    .into_iter()
+                    .map(|(film, rating)| (film, one_decimal(rating)))
+                    .unzip();
+                return Ok(ForYou {
+                    source: RecommendationSource::Personal,
+                    reason: None,
+                    films,
+                    predicted_ratings: predicted,
+                    ratings,
+                    ratings_needed: 0,
+                });
             }
+            Ok(PersonalScored::Fallback(reason, needed)) => (reason, needed),
             Err(error) => {
                 // No user id or rating in the log (security pass).
                 tracing::warn!(%error, "personal recommendations unavailable; popular films instead");
-                self.popular_for(FallbackReason::Unavailable, &watched, FOR_YOU_LEN)
-                    .await?
+                (FallbackReason::Unavailable, 0)
             }
         };
+        let list = self.popular_for(fallback, &watched, FOR_YOU_LEN).await?;
         Ok(ForYou {
             source: list.source,
             reason: list.reason,
             films: list.films,
             predicted_ratings: Vec::new(),
-            ratings: 0,
-            ratings_needed: 0,
+            ratings,
+            ratings_needed,
         })
     }
 
-    /// The personal list, or why there is none. Fills `watched` for the fallback.
+    /// The personal list, or why there is none. Fills `watched` for the fallback and `ratings`
+    /// with how many films the actor rated.
     async fn personal_for_you(
         &self,
         actor: &Actor,
         watched: &mut HashSet<FilmId>,
-    ) -> Result<Personal, AppError> {
+        ratings: &mut u32,
+    ) -> Result<PersonalScored, AppError> {
         // Reads first; the engine lock is taken only for the computation.
         let mine = self
             .read_watched(&[actor.id], watched)
             .await?
             .remove(&actor.id)
             .unwrap_or_default();
+        *ratings = u32::try_from(mine.len()).unwrap_or(u32::MAX);
         if !self.ensure_engine().await? {
-            return Ok(Personal::Fallback(FallbackReason::Unavailable));
+            return Ok(PersonalScored::Fallback(FallbackReason::Unavailable, 0));
         }
         let computed = self.with_space(|space| {
-            if space.predictor(&mine).known_count() < MIN_RATINGS {
-                Personal::Fallback(FallbackReason::TooFewRatings)
+            // Only ratings of films the model knows count (MIN_RATINGS), so "rate N more" can
+            // ask for a few more even when some ratings are of films too new for the model.
+            let known = space.predictor(&mine).known_count();
+            if known < MIN_RATINGS {
+                let needed = u32::try_from(MIN_RATINGS - known).unwrap_or(u32::MAX);
+                PersonalScored::Fallback(FallbackReason::TooFewRatings, needed)
             } else {
-                Personal::List(recommend::for_you(space, &mine, watched, FOR_YOU_LEN))
+                PersonalScored::List(recommend::for_you_scored(
+                    space,
+                    &mine,
+                    watched,
+                    FOR_YOU_LEN,
+                ))
             }
         });
-        Ok(computed.unwrap_or(Personal::Fallback(FallbackReason::Unavailable)))
+        Ok(computed.unwrap_or(PersonalScored::Fallback(FallbackReason::Unavailable, 0)))
     }
 
     /// [`Self::for_you`] with a card per film, for the screens (WBS-10.2, WBS-10.3). A film the
@@ -208,8 +245,36 @@ impl RecommenderService {
         &self,
         actor: &Actor,
     ) -> Result<Option<(FilmId, Vec<FilmId>)>, AppError> {
-        let _ = actor;
-        Ok(None)
+        let mut watched = HashSet::new();
+        let mine = self
+            .read_watched(&[actor.id], &mut watched)
+            .await?
+            .remove(&actor.id)
+            .unwrap_or_default();
+        if !self.ensure_engine().await? {
+            return Ok(None);
+        }
+        let mut lists: HashMap<FilmId, Vec<FilmId>> = HashMap::new();
+        for (&film, &rating) in &mine {
+            if rating < HIGH_RATING {
+                continue;
+            }
+            let films: Vec<FilmId> = self
+                .also_liked_from_memory(film)
+                .into_iter()
+                .map(|(other, _)| other)
+                .filter(|other| !watched.contains(other))
+                .collect();
+            if !films.is_empty() {
+                lists.insert(film, films);
+            }
+        }
+        let candidates: Vec<FilmId> = lists.keys().copied().collect();
+        let day = time::OffsetDateTime::now_utc()
+            .unix_timestamp()
+            .div_euclid(86_400);
+        Ok(recommend::anchor_of_day(&candidates, day)
+            .and_then(|film| lists.remove(&film).map(|films| (film, films))))
     }
 
     /// [`Self::because_you_liked`] with cards, for Home. Empty when the catalog does not know X.

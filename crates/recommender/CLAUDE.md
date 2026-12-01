@@ -38,17 +38,21 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - `RecommenderService::new(db, events, ratings: Arc<dyn RatingsSource>)`, then
   `.with_popular(Arc<dyn PopularFilms>)` (`CatalogService` implements it; without it the
   fallback list is empty).
-- Recommendations (`src/service/recommendations.rs`): `for_you(actor)` → `Recommendations`
+- Recommendations (`src/service/recommendations.rs`): `for_you(actor)` → `ForYou`
   (`source`: `personal` | `popular`, `reason`: `too_few_ratings` | `unavailable`, `films`).
   `also_liked(film)` → film ids (FR-10.2), the same list for every viewer, from memory.
-  `for_you_films(actor)` → `RecommendedFilms` and `also_liked_films(film)` → `FilmCard`s are
-  the same lists with a card per film (needs `.with_film_summaries(catalog)`);
-  `also_liked_films` is `NotFound` for a film the catalog does not know.
+  `for_you(actor)` → `ForYou` also tells the caller's predicted ratings, rating count and
+  `ratings_needed` (choice 72). `for_you_films(actor)` → `RecommendedFilms` and
+  `also_liked_films(film)` → `FilmCard`s are the same lists with a card per film (needs
+  `.with_film_summaries(catalog)`); `also_liked_films` is `NotFound` for a film the catalog
+  does not know. `because_you_liked(actor)` → Home's liked film and its list without watched
+  films, a different film each day (`recommend::anchor_of_day`, choice 73).
 - Routes (`src/http.rs`): `GET /api/recommendations/for-you` (bearer) → `RecommendedFilms`;
+  `GET /api/recommendations/because-you-liked` (bearer) → `BecauseYouLiked`;
   `GET /api/recommendations/films/{film_id}/also-liked` (login optional) → `AlsoLikedFilms`
   (`{ "films": [FilmCard] }`); a malformed or non-positive id, or a film the catalog does not
-  know, is `404`. Film cards only (public catalog data), never a predicted rating or another
-  user's data (SEC-REC-02). Tests: `services/api/tests/recommendations_http.rs`.
+  know, is `404`. Film cards (public catalog data) plus only the caller's own predictions and
+  counts, never another user's data (SEC-REC-02). Tests: `services/api/tests/recommendations_http.rs`.
 - Match routes (`src/http/matches.rs`, spec `docs/superpowers/specs/2026-11-25-recommender-matching-routes-design.md`):
   `GET /api/matches/twins` → `TwinList`, `GET /api/matches/twins/{user_id}` → `TwinDetail`,
   `GET /api/matches/requests` → `MatchRequests`, `POST /api/matches/requests` (`{user_id}`),

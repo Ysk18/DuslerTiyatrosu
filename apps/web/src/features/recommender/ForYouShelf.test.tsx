@@ -37,7 +37,13 @@ afterEach(() => {
 });
 
 test('a user with enough ratings sees For you with the films they have not watched', async () => {
-  answer({ source: 'personal', reason: null, films: [inception, interstellar] });
+  answer({
+    ratings: 0,
+    ratings_needed: 0,
+    source: 'personal',
+    reason: null,
+    films: [inception, interstellar],
+  });
 
   expect(await screen.findByRole('heading', { name: 'For you' })).toBeInTheDocument();
   expect(screen.getByText('Not watched yet')).toBeInTheDocument();
@@ -50,7 +56,13 @@ test('a user with enough ratings sees For you with the films they have not watch
 });
 
 test('with too few ratings the shelf is Popular on Solaris and says how to get For you', async () => {
-  answer({ source: 'popular', reason: 'too_few_ratings', films: [inception] });
+  answer({
+    ratings: 0,
+    ratings_needed: 0,
+    source: 'popular',
+    reason: 'too_few_ratings',
+    films: [inception],
+  });
 
   expect(await screen.findByRole('heading', { name: 'Popular on Solaris' })).toBeInTheDocument();
   expect(screen.getByText('Rate a few more films and this becomes For you.')).toBeInTheDocument();
@@ -58,14 +70,26 @@ test('with too few ratings the shelf is Popular on Solaris and says how to get F
 });
 
 test('while the engine cannot answer, popular films come without the rating hint', async () => {
-  answer({ source: 'popular', reason: 'unavailable', films: [inception] });
+  answer({
+    ratings: 0,
+    ratings_needed: 0,
+    source: 'popular',
+    reason: 'unavailable',
+    films: [inception],
+  });
 
   expect(await screen.findByRole('heading', { name: 'Popular on Solaris' })).toBeInTheDocument();
   expect(screen.queryByText(/Rate a few more films/)).not.toBeInTheDocument();
 });
 
 test('an empty list shows no shelf', async () => {
-  const fetch = answer({ source: 'popular', reason: 'unavailable', films: [] });
+  const fetch = answer({
+    ratings: 0,
+    ratings_needed: 0,
+    source: 'popular',
+    reason: 'unavailable',
+    films: [],
+  });
 
   await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
   expect(screen.queryByRole('heading')).not.toBeInTheDocument();
@@ -81,7 +105,13 @@ test('a failed list says so', async () => {
 
 test('a signed-out visitor gets no shelf and no request', () => {
   signOutLocally();
-  const fetch = answer({ source: 'personal', reason: null, films: [inception] });
+  const fetch = answer({
+    ratings: 0,
+    ratings_needed: 0,
+    source: 'personal',
+    reason: null,
+    films: [inception],
+  });
 
   expect(screen.queryByRole('heading')).not.toBeInTheDocument();
   expect(fetch).not.toHaveBeenCalled();
