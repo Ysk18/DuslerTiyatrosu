@@ -2,7 +2,9 @@
 //! cards, the twin detail, requests and matches, each user with their current name and blue tick
 //! (FR-03.4), each film with its title and poster.
 //!
-//! Every list leaves out the users the actor may not see here ([`RecommenderService::visible_users`]).
+//! Every list leaves out the users the actor may not see here ([`RecommenderService::visible_users`]):
+//! the twin list and detail as discovery, requests and matches as things the two users already
+//! have (`Listing`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,6 +19,7 @@ use super::{People, RecommenderService};
 use crate::Ratings;
 use crate::domain::favorites::{shared_favorites, their_loved_unseen};
 use crate::domain::relation::Relation;
+use crate::domain::visibility::Listing;
 use crate::store;
 use crate::thresholds::MIN_RATINGS;
 
@@ -281,7 +284,8 @@ impl RecommenderService {
         })
     }
 
-    /// `rows` with a [`UserCard`] each, leaving out users hidden from the actor, in order.
+    /// `rows` (requests or matches the actor already has) with a [`UserCard`] each, leaving out
+    /// users hidden from the actor, in order. A user who opted out of film twins stays.
     async fn entries(
         &self,
         actor: &Actor,
@@ -289,7 +293,7 @@ impl RecommenderService {
     ) -> Result<Vec<(UserCard, OffsetDateTime)>, AppError> {
         let people = self.people()?;
         let ids: Vec<UserId> = rows.iter().map(|(id, _)| *id).collect();
-        let shown = self.visible_users(actor, &ids).await?;
+        let shown = self.visible_users(actor, &ids, Listing::Existing).await?;
         let shown: Vec<UserId> = ids.into_iter().filter(|id| shown.contains(id)).collect();
         let mut cards = user_cards(people, &shown).await?;
         Ok(rows

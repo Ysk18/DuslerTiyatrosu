@@ -52,7 +52,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `GET /api/matches` → `MatchList`; all bearer. Answers come from `src/service/match_views.rs`
   (`twin_list`, `twin_detail`, `match_requests`, `match_list`), which need
   `.with_people(identity, verification)` and `.with_film_summaries(catalog)`. Hidden users
-  (blocked, opted out, suspended) are never listed and are `404` (`visible_users`). Tests:
+  (blocked, suspended) are never listed and are `404` (`visible_users`); users who opted out of
+  film twins leave twin lists, twin details and new requests only, and keep their requests and
+  matches (`domain::visibility::Listing`). Tests:
   `services/api/tests/matches_http.rs`.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,

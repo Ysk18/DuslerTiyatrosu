@@ -407,6 +407,22 @@ async fn an_opted_out_user_is_in_nobody_elses_list(db: PgPool) {
     unimplemented!("turn the setting off for deniz, then expect deniz missing from ada's list");
 }
 
+/// FR-09.6 (decision of 2026-11-29): an opt-out stops discovery only. A request or match the
+/// two users already have stays in both users' lists, and the request can still be approved;
+/// a new request to the opted-out user is `404`. The rule itself is unit-tested in
+/// `recommender::domain::visibility`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+#[ignore = "waits for identity's authz-policy: AccessPolicy::twin_opt_outs is empty until then"]
+async fn an_opt_out_keeps_existing_requests_and_matches(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    let _ = (&app.state, &app.service);
+    unimplemented!(
+        "match ada and deniz, let cem ask deniz, turn deniz's setting off, then expect the \
+         match in both Matches tabs, cem's request in deniz's Requests tab and approvable, \
+         and a new request to deniz from a fourth user to be 404"
+    );
+}
+
 /// UC-09.1 step 4: the detail's films follow the twin's diary privacy level.
 #[sqlx::test(migrator = "api::MIGRATOR")]
 #[ignore = "waits for identity's authz-policy: every privacy level is public until then"]

@@ -54,7 +54,9 @@ DTOs:
 - **Hidden users are `404`, never listed.** Every list and every use case leaves out users blocked
   in either direction (`AccessPolicy::blocked_with`, FR-09.6), users who opted out of film twins
   (`twin_opt_outs`, FR-02.12; they still get their own list) and suspended users
-  (`visible_owners`). Sending a request to, or opening the detail of, such a user is `404`, as
+  (`visible_owners`). **Changed on 2026-11-29** (product owner, FR-09.6 in #104): the opt-out
+  stops discovery only. Opted-out users leave twin lists, twin details and new requests, but
+  keep their existing requests and matches (`domain::visibility`). Sending a request to, or opening the detail of, such a user is `404`, as
   for an id without an account. Today the policy is permissive (no block or opt-out tables
   yet); the calls are in place so authz-policy makes them real without a change here, and the
   tests use the policy's real answers.
