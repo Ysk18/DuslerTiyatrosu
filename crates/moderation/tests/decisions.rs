@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use kernel::{AppError, DomainEvent, EventBus, Role};
-use moderation::{DecisionAction, DecisionInput, ReportReason};
+use moderation::{DecisionAction, DecisionInput, Filter, ReportReason, WordAction};
 use sqlx::PgPool;
 
 fn dismiss() -> DecisionInput {
@@ -70,6 +70,11 @@ impl Case {
     }
 }
 
+/// Every event published so far.
+fn drain(events: &mut tokio::sync::broadcast::Receiver<DomainEvent>) -> Vec<DomainEvent> {
+    std::iter::from_fn(|| events.try_recv().ok()).collect()
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn dismissing_closes_the_item_and_keeps_the_content(db: PgPool) {
     let c = Case::new(db).await;
@@ -92,7 +97,14 @@ async fn dismissing_closes_the_item_and_keeps_the_content(db: PgPool) {
         .await
         .unwrap();
     assert!(queue.items.is_empty(), "the item is closed");
-    assert!(events.try_recv().is_err(), "no event for a dismissal");
+    assert_eq!(
+        drain(&mut events),
+        [DomainEvent::ReportsReviewed {
+            item: c.item,
+            reporters: vec![c.bob.id],
+        }],
+        "the reporter learns only that it was reviewed; no removal notice"
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -115,7 +127,19 @@ async fn removing_hides_the_content_and_tells_the_author(db: PgPool) {
     assert_eq!(decision.reason, Some(ReportReason::Spam));
     assert_eq!(decision.details.as_deref(), Some("Ticket spam."));
     assert_eq!(c.world.source.removed(), [c.target.id]);
-    match events.try_recv().unwrap() {
+    let published = drain(&mut events);
+    assert!(
+        published.contains(&DomainEvent::ReportsReviewed {
+            item: c.item,
+            reporters: vec![c.bob.id],
+        }),
+        "{published:?}"
+    );
+    let removed = published
+        .into_iter()
+        .find(|event| matches!(event, DomainEvent::ContentRemoved { .. }))
+        .expect("a removal notice");
+    match removed {
         DomainEvent::ContentRemoved {
             author,
             kind,
@@ -296,4 +320,90 @@ async fn suspending_is_refused_until_identity_can_do_it(db: PgPool) {
         Err(AppError::Validation(_))
     ));
     assert!(c.world.source.removed().is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn every_live_reporter_is_told_once_and_a_deleted_one_is_left_out(db: PgPool) {
+    // Design section 5, #124 (@tahacali): one event per item, naming the live reporters.
+    let c = Case::new(db).await;
+    let cem = c.world.user("cem", Role::User).await;
+    let dora = c.world.user("dora", Role::User).await;
+    for reporter in [&cem, &dora] {
+        c.world
+            .moderation
+            .report(reporter, report(c.target, ReportReason::Spam))
+            .await
+            .unwrap();
+    }
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(dora.id.0)
+        .execute(&c.world.db)
+        .await
+        .unwrap();
+    let mut events = c.bus.subscribe();
+
+    c.world
+        .moderation
+        .decide(&c.deniz, c.item, dismiss())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        drain(&mut events),
+        [DomainEvent::ReportsReviewed {
+            item: c.item,
+            reporters: vec![c.bob.id, cem.id],
+        }]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_item_only_the_filter_flagged_tells_no_reporter(db: PgPool) {
+    let bus = EventBus::default();
+    let mut world = World::new(db);
+    world.moderation = world.moderation.clone().with_events(bus.clone());
+    world.moderation.set_filter(Filter::new(
+        [("rubbish", WordAction::Flag)],
+        Vec::<&str>::new(),
+    ));
+    let ada = world.user("ada", Role::User).await;
+    let deniz = world.user("deniz", Role::Moderator).await;
+    let target = world.message(&ada, "rubbish");
+    world
+        .moderation
+        .screen(ada.id, target, "rubbish")
+        .await
+        .unwrap();
+    let item = world
+        .moderation
+        .queue(&deniz, Default::default())
+        .await
+        .unwrap()
+        .items[0]
+        .id;
+    let mut events = bus.subscribe();
+
+    world
+        .moderation
+        .decide(&deniz, item, dismiss())
+        .await
+        .unwrap();
+
+    assert!(drain(&mut events).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_refused_second_decision_tells_nobody_again(db: PgPool) {
+    let c = Case::new(db).await;
+    c.world
+        .moderation
+        .decide(&c.deniz, c.item, dismiss())
+        .await
+        .unwrap();
+    let mut events = c.bus.subscribe();
+
+    let second = c.world.moderation.decide(&c.deniz, c.item, dismiss()).await;
+
+    assert!(matches!(second, Err(AppError::Conflict(_))));
+    assert!(drain(&mut events).is_empty());
 }

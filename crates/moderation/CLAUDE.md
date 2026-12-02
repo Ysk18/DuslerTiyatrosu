@@ -24,7 +24,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `GET /api/moderation/content/{kind}/{id}/history`
 - Jobs: `jobs::hourly` (forget idle rate-limit keys, run by `services/api`); planned:
   shared-link check (every 5 minutes)
-- Events: publishes `ContentRemoved`
+- Events: publishes `ContentRemoved` (to the author) and `ReportsReviewed` (to the reporters)
 
 ## Public API
 
@@ -44,13 +44,14 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 - `ContentSource` (`snapshot`, `remove`): implemented by each area that owns content, registered
   with `set_source` in `services/api/src/state.rs`.
 - `ModerationService::decide(actor, item, DecisionInput)`: dismiss or remove with a reason, one
-  decision per item (`Conflict` names the first), `ContentRemoved` after a removal. Suspending
+  decision per item (`Conflict` names the first), `ContentRemoved` after a removal and
+  `ReportsReviewed` to the live reporters after every decision. Suspending
   from the queue answers `Validation` until identity has a suspend use case (design section 4).
 - `ModerationService::user_history(actor, user, before)`, `content_history(actor, target)`:
   staff only, newest first, 50 a page (FR-15.8, W-MOD-04, W-MOD-05).
 - `ModerationService::my_reports(actor, before)`: the caller's reports as `open` or `reviewed`,
   never the decision (D7).
-- Planned (backend): the `ReportsReviewed` notice (design section 5), the
+- Planned (backend): the
   suspension (FR-15.7), word lists and blocked domains in
   the database (FR-15.2, FR-15.9), linked content and its job (FR-15.4).
 
