@@ -17,8 +17,9 @@ types and forward the call, with no rules of their own.
   dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`). This is the
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
-  It also builds the one `realtime::Hub` (`state.realtime`), shares it with `chat`, and
-  registers chat's `MessageSource` and `RoomSource` with moderation. A port or source
+  It also builds the one `realtime::Hub` (`state.realtime`), shares it and the recommender
+  (matches, for private conversations) with `chat`, and registers chat's `MessageSource` and
+  `RoomSource` with moderation. A port or source
   registered after construction must not hold a service that holds the registry (a cycle
   keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
