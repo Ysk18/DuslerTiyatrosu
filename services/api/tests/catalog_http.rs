@@ -113,3 +113,46 @@ async fn bad_ids_are_not_found_and_bad_parameters_are_validation_errors(db: PgPo
         assert_eq!(body["error"]["code"], "validation", "{uri}");
     }
 }
+
+/// "Coming Soon" over HTTP (FR-06.2–FR-06.5): public, in the error contract, and a film is
+/// listed on its release day in Istanbul and gone the next day.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_upcoming_list_answers_without_a_token(db: PgPool) {
+    let today = catalog::today_in_istanbul();
+    let yesterday = today.previous_day().unwrap();
+    let next_week = today.saturating_add(time::Duration::days(7));
+    for (id, date) in [(1_i64, today), (2, yesterday), (3, next_week)] {
+        sqlx::query(
+            "INSERT INTO catalog.films (id, title, original_title, release_date, genre_ids)
+             VALUES ($1, 'Film', 'Film', $2, '{878}')",
+        )
+        .bind(id)
+        .bind(date)
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO catalog.upcoming_films (film_id, listed, added_by_sync, last_listed_on)
+             VALUES ($1, true, true, $2)",
+        )
+        .bind(id)
+        .bind(today)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    let (status, body) = get(&db, "/api/releases/upcoming?genre=878").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["films"][0]["id"], 1);
+    assert_eq!(body["films"][0]["release_date"], today.to_string());
+    assert_eq!(body["films"][0]["turkish_date"], false);
+    assert_eq!(body["films"][1]["id"], 3);
+    assert_eq!(body["films"].as_array().unwrap().len(), 2);
+    assert_eq!(body["page"], 1);
+    assert_eq!(body["has_more"], false);
+
+    let (status, body) = get(&db, "/api/releases/upcoming?page=0").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation");
+}

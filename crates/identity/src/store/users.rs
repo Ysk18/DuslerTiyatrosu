@@ -14,6 +14,8 @@ pub(crate) struct UserRow {
     pub(crate) role: String,
     pub(crate) email_verified_at: Option<OffsetDateTime>,
     pub(crate) created_at: OffsetDateTime,
+    /// ISO 3166-1 alpha-2, `TR` by default (FR-05.10).
+    pub(crate) country: String,
 }
 
 impl UserRow {
@@ -35,7 +37,7 @@ pub(crate) fn role_from_db(role: &str) -> Role {
 }
 
 const COLUMNS: &str = "id, email::text AS email, username::text AS username, password_hash, \
-                       role::text AS role, email_verified_at, created_at";
+                       role::text AS role, email_verified_at, created_at, country";
 
 pub(crate) async fn find_by_email(
     conn: &mut PgConnection,
@@ -234,6 +236,21 @@ pub(crate) async fn set_username(
     Ok(())
 }
 
+pub(crate) async fn set_country(
+    conn: &mut PgConnection,
+    id: Uuid,
+    country: &str,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE identity.users SET country = $2, updated_at = $3 WHERE id = $1")
+        .bind(id)
+        .bind(country)
+        .bind(now)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Deletes a user unless it is an Admin (ADR 0020); every user FK cascades or sets NULL.
 /// `false` when no row was deleted.
 pub(crate) async fn delete_unless_admin(
@@ -277,4 +294,19 @@ pub(crate) async fn usernames(
         .bind(ids)
         .fetch_all(conn)
         .await
+}
+
+/// The id of the verified account named `username` (compared case-insensitively). Pending
+/// registrations are not found: nobody can visit an account that does not exist yet.
+pub(crate) async fn verified_id_by_username(
+    conn: &mut PgConnection,
+    username: &str,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT id FROM identity.users
+         WHERE username = $1::citext AND email_verified_at IS NOT NULL",
+    )
+    .bind(username)
+    .fetch_optional(conn)
+    .await
 }
