@@ -10,4 +10,4 @@ mod store;
 
 pub use http::{ApiDoc, router};
 pub use screen::{ProfileText, TextScreen};
-pub use service::ProfileService;
+pub use service::{DiaryEntry, EntryChange, LogFilm, ProfileService};
