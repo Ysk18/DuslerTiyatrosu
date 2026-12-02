@@ -176,6 +176,43 @@ async fn opening_one_and_marking_all_read(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_unread_filter_leaves_out_read_notifications(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, _) = app.user("ada").await;
+    let (cem, _) = app.user("cem").await;
+    let (bob, bob_token) = app.user("bob").await;
+    app.requested(&ada, &bob).await;
+    app.requested(&cem, &bob).await;
+    let (_, body) = app.call("GET", "/api/notifications", &bob_token).await;
+    let newest = body["items"][0]["id"].as_str().unwrap().to_owned();
+    app.call(
+        "POST",
+        &format!("/api/notifications/{newest}/read"),
+        &bob_token,
+    )
+    .await;
+
+    let (status, body) = app
+        .call("GET", "/api/notifications?unread=true&page=0", &bob_token)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(body["items"][0]["text"], "Match request from ada");
+    assert_eq!(body["unread"], 1);
+
+    let (_, all) = app
+        .call("GET", "/api/notifications?unread=false", &bob_token)
+        .await;
+    assert_eq!(all["items"].as_array().unwrap().len(), 2);
+
+    let (status, body) = app
+        .call("GET", "/api/notifications?unread=yes", &bob_token)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "validation");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn someone_elses_unknown_or_malformed_id_is_not_found(db: PgPool) {
     let app = TestApp::new(db);
     let (ada, ada_token) = app.user("ada").await;

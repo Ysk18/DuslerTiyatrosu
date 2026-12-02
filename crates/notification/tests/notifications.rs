@@ -469,6 +469,49 @@ async fn opening_a_notification_marks_it_read_and_lowers_the_counter(db: PgPool)
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn the_unread_list_pages_only_unread_notifications(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem, dan) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+        h.account("dan").await,
+    );
+    for requester in [&bob, &cem, &dan] {
+        h.handle(DomainEvent::MatchRequested {
+            requester: requester.id,
+            target: ada.id,
+        })
+        .await;
+    }
+    let items = h.list(&ada).await;
+    h.notifications.mark_read(&ada, items[1].id).await.unwrap();
+
+    let page = h.notifications.list_unread(&ada, 0).await.unwrap();
+
+    let texts: Vec<&str> = page.items.iter().map(|item| item.text.as_str()).collect();
+    assert_eq!(texts, ["Match request from dan", "Match request from bob"]);
+    assert!(page.items.iter().all(|item| !item.read));
+    assert_eq!(page.unread, 2);
+    assert!(
+        h.notifications
+            .list_unread(&ada, 1)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert!(
+        h.notifications
+            .list_unread(&bob, 0)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn someone_elses_or_an_unknown_notification_is_not_found(db: PgPool) {
     let h = harness(&db);
     let (ada, bob) = (h.account("ada").await, h.account("bob").await);
