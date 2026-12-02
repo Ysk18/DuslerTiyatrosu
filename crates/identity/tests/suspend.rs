@@ -209,7 +209,11 @@ async fn a_suspended_user_cannot_be_suspended_again(db: PgPool) {
     let moderator = staff(&db, Role::Moderator).await;
     let admin = staff(&db, Role::Admin).await;
     let ada = testing::user(&db).await;
+    // At the database's precision (microseconds), so the stored end compares equal.
     let end = now(&clock) + Duration::days(3);
+    let end = end
+        .replace_nanosecond(end.nanosecond() / 1000 * 1000)
+        .unwrap();
     svc.suspend(&moderator, ada, REASON, Some(end))
         .await
         .unwrap();
