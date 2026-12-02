@@ -35,8 +35,14 @@ admin and moderation screens (web only).
   `POST /api/auth/refresh` on startup and on `401`, single-flight across tabs with
   `navigator.locks.request('solaris-refresh', …)` (rotation is strict). `403 account_suspended`
   → suspended screen; `403 email_not_verified` → offer resend; `429` → honour `Retry-After`.
-  `/verify-email` and `/reset-password` read the token from `location.hash`. WebSocket: get a
-  ticket from `POST /api/auth/ws-ticket`, then open `/ws?ticket=…`.
+  `/verify-email` and `/reset-password` read the token from `location.hash`.
+- Live updates (WBS-16.6): the app has **one** WebSocket, in `src/api/live.ts`; a screen never
+  opens its own. Listen with `useLive({ frame, resync })` (or `listen()` outside React): it is
+  open while the user is signed in and a screen listens, gets its ticket from
+  `POST /api/auth/ws-ticket` and follows the close codes and reconnect waits of
+  `crates/realtime/CLAUDE.md`. Frames are best effort: in `resync`, reload over REST what the
+  screen shows. Frame `data` types come from the contract. Tests replace `WebSocket` with
+  `fakeSockets()` from `src/test/fakeSocket.ts`.
 - Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR).
 - Everything in the bundle is public: `VITE_*` variables are not secrets.
 - Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
