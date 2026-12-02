@@ -1,0 +1,271 @@
+import type { Schemas } from '@solaris/api-types';
+import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { api } from '../../api/client.ts';
+import { endSession, logOut, setUser, useCurrentUser } from '../../api/session.ts';
+import {
+  DeleteAccountDialog,
+  LogOutEverywhereDialog,
+  PasswordDialog,
+  UsernameDialog,
+} from './AccountDialogs.tsx';
+import { leaveForHome } from './leave.ts';
+import { copy } from './rules.ts';
+import { buttonStyles } from './styles.ts';
+import Toast from './Toast.tsx';
+
+type Me = Schemas['Me'];
+type Open = 'username' | 'password' | 'log-out-everywhere' | 'delete' | null;
+
+/**
+ * W-ACCOUNT-01 · Account (Settings): e-mail (read-only), username, password, sessions and
+ * account deletion. Passkeys and Google (W-ACCOUNT-03, the Google rows) are not shown yet.
+ */
+export default function AccountPage() {
+  const me = useCurrentUser();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState<Open>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [settingPassword, setSettingPassword] = useState(false);
+  const clearToast = useCallback(() => setToast(null), []);
+  const adminHelpId = useId();
+
+  // The session's copy may be older than a change made in another tab or device.
+  useEffect(() => {
+    const controller = new AbortController();
+    api<Me>('/api/auth/me', { signal: controller.signal })
+      .then(setUser)
+      .catch(() => {
+        // The session's copy stays; a refused session is handled by the API client.
+      });
+    return () => controller.abort();
+  }, []);
+
+  if (!me) {
+    return (
+      <p role="status" className="py-8 text-neutral-400">
+        Loading…
+      </p>
+    );
+  }
+
+  async function sendPasswordLink(email: string) {
+    setSettingPassword(true);
+    try {
+      await api('/api/auth/password/forgot', { method: 'POST', body: { email } });
+      setToast("We'll e-mail you a link to set a password.");
+    } catch {
+      setToast(copy.failed);
+    } finally {
+      setSettingPassword(false);
+    }
+  }
+
+  async function leave() {
+    await leaveForHome(navigate);
+    await logOut();
+  }
+
+  const isAdmin = me.role === 'admin';
+  const close = () => setOpen(null);
+
+  return (
+    <section data-testid="W-ACCOUNT-01" className="flex flex-col gap-6">
+      <h1 className="text-4xl font-extrabold uppercase">Account</h1>
+
+      <Group title="SIGN-IN">
+        <Row
+          label="E-mail"
+          value={
+            <span className="flex flex-wrap items-center gap-2">
+              <span data-testid="W-ACCOUNT-01.email">{me.email}</span>
+              <span className="rounded-full bg-emerald-950 px-2 py-0.5 font-mono text-[10px] tracking-widest text-emerald-300">
+                VERIFIED
+              </span>
+            </span>
+          }
+          help="Your e-mail can't be changed."
+        />
+        <Row
+          label="Username"
+          value={<span data-testid="W-ACCOUNT-01.username">@{me.username}</span>}
+          action={
+            <button
+              type="button"
+              data-testid="W-ACCOUNT-01.change-username"
+              onClick={() => setOpen('username')}
+              className={buttonStyles.small}
+            >
+              Change
+            </button>
+          }
+        />
+        {me.has_password ? (
+          <Row
+            label="Password"
+            action={
+              <button
+                type="button"
+                data-testid="W-ACCOUNT-01.change-password"
+                onClick={() => setOpen('password')}
+                className={buttonStyles.small}
+              >
+                Change password
+              </button>
+            }
+          />
+        ) : (
+          <Row
+            label="Password"
+            value="Not set"
+            help="We'll e-mail you a link to set a password."
+            action={
+              <button
+                type="button"
+                data-testid="W-ACCOUNT-01.set-password"
+                disabled={settingPassword}
+                onClick={() => void sendPasswordLink(me.email)}
+                className={`${buttonStyles.small} border-0 bg-rose-700 text-white hover:bg-rose-600`}
+              >
+                Set a password
+              </button>
+            }
+          />
+        )}
+      </Group>
+
+      <Group title="SESSIONS">
+        <Row
+          label="Log out"
+          value="This browser"
+          action={
+            <button
+              type="button"
+              data-testid="W-ACCOUNT-01.log-out"
+              onClick={() => void leave()}
+              className={buttonStyles.small}
+            >
+              Log out
+            </button>
+          }
+        />
+        <Row
+          label="Log out of all devices"
+          value="Including this browser"
+          danger
+          action={
+            <button
+              type="button"
+              data-testid="W-ACCOUNT-01.log-out-everywhere"
+              onClick={() => setOpen('log-out-everywhere')}
+              className={buttonStyles.danger}
+            >
+              Log out everywhere
+            </button>
+          }
+        />
+      </Group>
+
+      <Group title="DELETE ACCOUNT">
+        <Row
+          label="Delete account"
+          danger
+          help={isAdmin ? <span id={adminHelpId}>{copy.adminCannotDelete}</span> : undefined}
+          action={
+            <button
+              type="button"
+              data-testid="W-ACCOUNT-01.delete-account"
+              aria-disabled={isAdmin}
+              aria-describedby={isAdmin ? adminHelpId : undefined}
+              onClick={() => {
+                if (!isAdmin) setOpen('delete');
+              }}
+              className={buttonStyles.danger}
+            >
+              Delete account
+            </button>
+          }
+        />
+      </Group>
+
+      {open === 'username' && (
+        <UsernameDialog
+          current={me.username}
+          onClose={close}
+          onSaved={(changed) => {
+            setUser(changed);
+            close();
+            setToast('Saved.');
+          }}
+        />
+      )}
+      {open === 'password' && (
+        <PasswordDialog
+          onClose={close}
+          onChanged={() => {
+            close();
+            setToast('Password changed. Other devices were logged out.');
+          }}
+        />
+      )}
+      {open === 'log-out-everywhere' && (
+        <LogOutEverywhereDialog
+          onClose={close}
+          onDone={async () => {
+            await leaveForHome(navigate);
+            endSession();
+          }}
+        />
+      )}
+      {open === 'delete' && (
+        <DeleteAccountDialog
+          me={me}
+          onClose={close}
+          onDeleted={async () => {
+            await leaveForHome(navigate, { accountDeleted: true });
+            endSession();
+          }}
+        />
+      )}
+      {toast && <Toast testId="W-ACCOUNT-01.toast" message={toast} onDone={clearToast} />}
+    </section>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="font-mono text-xs tracking-widest text-neutral-400">{title}</h2>
+      <ul className="divide-y divide-neutral-950 overflow-hidden rounded-2xl bg-neutral-900">
+        {children}
+      </ul>
+    </section>
+  );
+}
+
+function Row({
+  label,
+  value,
+  help,
+  action,
+  danger = false,
+}: {
+  label: string;
+  value?: ReactNode;
+  help?: ReactNode;
+  action?: ReactNode;
+  danger?: boolean;
+}) {
+  return (
+    <li className="flex flex-col gap-2 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className={`font-medium ${danger ? 'text-orange-300' : ''}`}>{label}</span>
+          {value && <span className="text-sm text-neutral-400">{value}</span>}
+        </div>
+        {action}
+      </div>
+      {help && <p className="text-xs text-neutral-400">{help}</p>}
+    </li>
+  );
+}

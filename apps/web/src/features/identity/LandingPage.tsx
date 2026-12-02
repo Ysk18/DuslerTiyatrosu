@@ -1,4 +1,6 @@
-import { Link } from 'react-router';
+import { useCallback, useState } from 'react';
+import { Link, useLocation } from 'react-router';
+import Toast from './Toast.tsx';
 import { PosterWall } from './parts.tsx';
 import { buttonStyles, linkStyle } from './styles.ts';
 
@@ -27,8 +29,17 @@ const FEATURES = [
  * app is not in the stores.
  */
 export default function LandingPage() {
+  const location = useLocation();
+  const [deleted, setDeleted] = useState(
+    (location.state as { accountDeleted?: unknown } | null)?.accountDeleted === true,
+  );
+  const hideDeleted = useCallback(() => setDeleted(false), []);
+
   return (
     <section data-testid="W-AUTH-01" className="flex flex-1 flex-col gap-12 py-8">
+      {deleted && (
+        <Toast testId="W-AUTH-01.toast" message="Your account was deleted." onDone={hideDeleted} />
+      )}
       <div className="relative grid items-center gap-8 lg:grid-cols-2">
         <div className="flex flex-col gap-5">
           <p className="font-mono text-xs tracking-widest text-rose-300">A SOCIAL FILM PLATFORM</p>
