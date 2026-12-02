@@ -9,12 +9,14 @@
 use std::{collections::HashSet, sync::Arc};
 
 use kernel::{Actor, AppError, Role, UserId};
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
     config::Clock,
-    store::{blocks, suspensions},
+    store::{blocks, privacy, suspensions},
 };
 
 /// The six privacy sections of a profile (FR-02.3).
@@ -39,12 +41,37 @@ impl Scope {
     ];
 }
 
-/// Who may see a section (authz-policy stores one per `Scope`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Who may see a section: everyone (guests included), the owner and their mutual matches, or
+/// the owner only. Ordered from the most open to the strictest, so `max` is the stricter.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum PrivacyLevel {
     Public,
     MatchesOnly,
     Private,
+}
+
+impl PrivacyLevel {
+    /// The value of `identity.privacy_level`.
+    pub(crate) fn as_db(self) -> &'static str {
+        match self {
+            PrivacyLevel::Public => "public",
+            PrivacyLevel::MatchesOnly => "matches_only",
+            PrivacyLevel::Private => "private",
+        }
+    }
+
+    /// From `identity.privacy_level`; the enum allows nothing else, and anything unexpected is
+    /// read as the strictest level (fails closed).
+    pub(crate) fn from_db(value: &str) -> Self {
+        match value {
+            "public" => PrivacyLevel::Public,
+            "matches_only" => PrivacyLevel::MatchesOnly,
+            _ => PrivacyLevel::Private,
+        }
+    }
 }
 
 /// Cheap to clone; get it with `IdentityService::policy()`.
@@ -152,8 +179,14 @@ impl AccessPolicy {
     }
 
     /// Users who turned off "Use my ratings for film twins" (FR-02.12): recommender leaves them
-    /// out of everyone else's twins, suggestions and shared favorites. Empty until authz-policy.
+    /// out of everyone else's twins, suggestions and shared favorites, and still computes their
+    /// own (one-way).
     pub async fn twin_opt_outs(&self) -> Result<HashSet<UserId>, AppError> {
-        Ok(HashSet::new())
+        let mut conn = self.db.acquire().await?;
+        Ok(privacy::twin_opt_outs(&mut conn)
+            .await?
+            .into_iter()
+            .map(UserId)
+            .collect())
     }
 }

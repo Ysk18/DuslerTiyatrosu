@@ -144,6 +144,18 @@ pub fn parse_country(raw: &str) -> Result<Country, AppError> {
     Ok(Country(code))
 }
 
+/// The level that applies to a section: the stricter of its own and the profile's (FR-02.4).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "AccessPolicy uses it from --policy-rules on")
+)]
+pub fn effective_level(
+    section: crate::PrivacyLevel,
+    profile: crate::PrivacyLevel,
+) -> crate::PrivacyLevel {
+    section.max(profile)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

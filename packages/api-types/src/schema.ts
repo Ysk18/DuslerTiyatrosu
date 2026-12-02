@@ -942,6 +942,30 @@ export interface paths {
     patch: operations['change_country'];
     trace?: never;
   };
+  '/api/users/me/privacy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The caller's privacy levels and "Use my ratings for film twins"; a new account has every
+     *     level `public` and the switch on.
+     */
+    get: operations['privacy'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Changes the fields given and answers all settings. The stricter of a section's level and the
+     *     profile's level applies everywhere from the next request.
+     */
+    patch: operations['change_privacy'];
+    trace?: never;
+  };
   '/api/users/me/username': {
     parameters: {
       query?: never;
@@ -1396,6 +1420,41 @@ export interface components {
        *     platform's app on it where it can (FR-05.9).
        */
       search_url: string;
+    };
+    /** @description A change of privacy settings: only the fields given change. */
+    PrivacyChange: {
+      diary?: components['schemas']['PrivacyLevel'] | null;
+      lists?: components['schemas']['PrivacyLevel'] | null;
+      profile?: components['schemas']['PrivacyLevel'] | null;
+      reviews?: components['schemas']['PrivacyLevel'] | null;
+      stats?: components['schemas']['PrivacyLevel'] | null;
+      use_ratings_for_twins?: boolean | null;
+      watchlist?: components['schemas']['PrivacyLevel'] | null;
+    };
+    /**
+     * @description Who may see a section: everyone (guests included), the owner and their mutual matches, or
+     *     the owner only. Ordered from the most open to the strictest, so `max` is the stricter.
+     * @enum {string}
+     */
+    PrivacyLevel: 'public' | 'matches_only' | 'private';
+    /**
+     * @description Who may see the profile and each of its sections, and whether the user's ratings make them
+     *     visible to others as a film twin. The stricter of a section's level and `profile` applies.
+     */
+    PrivacySettings: {
+      diary: components['schemas']['PrivacyLevel'];
+      lists: components['schemas']['PrivacyLevel'];
+      /** @description The whole profile (the lobby). */
+      profile: components['schemas']['PrivacyLevel'];
+      reviews: components['schemas']['PrivacyLevel'];
+      /** @description The yearly statistics. */
+      stats: components['schemas']['PrivacyLevel'];
+      /**
+       * @description "Use my ratings for film twins" (FR-02.12). Off: the user is missing from other users'
+       *     twin lists, match suggestions and shared favorites, and still gets their own.
+       */
+      use_ratings_for_twins: boolean;
+      watchlist: components['schemas']['PrivacyLevel'];
     };
     /** @description A film in a profile list: enough for a poster card. */
     ProfileFilmCard: {
@@ -4140,6 +4199,78 @@ export interface operations {
       };
       /** @description `validation`: not a supported country */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  privacy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The current settings */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PrivacySettings'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_privacy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PrivacyChange'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PrivacySettings'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: an unknown level or field */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
         headers: {
           [name: string]: unknown;
         };
