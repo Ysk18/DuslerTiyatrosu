@@ -67,6 +67,9 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `sweep_ws_tickets()` is called by the hourly job.
 - `IdentityService::usernames(&[UserId]) -> HashMap<UserId, String>`: current names for the
   `*_name` snapshots of ADR 0020 and for showing names; ids without an account are missing.
+- `IdentityService::user_id_by_username(&str) -> UserId`: the reverse, for links that carry a
+  username (a visited cinema, FR-07.8); verified accounts only, any case, `NotFound` otherwise.
+  Check what the viewer may see with `AccessPolicy` afterwards.
 - `KeyedLimit`, `Quota`, `ClientIp`, `TrustedProxies`: the rate limiter for every crate (usage
   below). Identity's own rules: `RateLimiter` / `Rule`. JSON request bodies: `kernel::JsonBody` (ADR 0022).
 - `mail::{Mailer, Mail, SmtpMailer, MemoryMailer}`; `jobs::cleanup`; `Operator` (first Admin,
