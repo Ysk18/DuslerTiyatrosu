@@ -70,6 +70,7 @@ fn spawn_hourly_jobs(state: &AppState) {
     let moderation = state.moderation.clone();
     let verification = state.verification.clone();
     let screenings = state.screenings.clone();
+    let profile = state.profile.clone();
     tokio::spawn(async move {
         let mut every_hour = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
         loop {
@@ -81,6 +82,12 @@ fn spawn_hourly_jobs(state: &AppState) {
             moderation::jobs::hourly(&moderation);
             verification.retain_recent();
             screenings::jobs::hourly(&screenings);
+            profile.retain_recent();
+            // Photo files no profile names (replaced, failed, deleted accounts; SEC-ID-09).
+            match profile.sweep_photos().await {
+                Ok(removed) => tracing::info!(removed, "profile photo clean-up"),
+                Err(error) => tracing::warn!(%error, "profile photo clean-up failed"),
+            }
         }
     });
 }

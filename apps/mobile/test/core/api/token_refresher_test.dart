@@ -24,6 +24,7 @@ Map<String, Object?> tokenResponse({String? refreshToken = 'new-refresh'}) => {
     'google_linked': false,
     'has_password': true,
     'passkey_count': 0,
+    'country': 'TR',
   },
 };
 
