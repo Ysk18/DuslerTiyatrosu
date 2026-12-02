@@ -1,8 +1,8 @@
 //! HTTP routes of the profile area (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`).
 //! `services/api` mounts them under `/api`. Handlers only translate HTTP to use cases.
 //!
-//! - Own data (`Actor`): ratings, watchlist, diary entries, reviews and favorites. Every write counts
-//!   against the per-user write limit first (SEC-PROF-01).
+//! - Own data (`Actor`): ratings, watchlist, diary entries, reviews, favorites, photo, display
+//!   name and bio. Every write counts against the per-user write limit first (SEC-PROF-01).
 //! - Visiting (`Option<Actor>`): the lobby, diary and watchlist of a username, behind identity's
 //!   privacy check; hidden or unknown is `404`.
 //!
@@ -26,8 +26,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    DiaryItem, EntryChange, FilmCard, FilmReviews, FilmState, ListSummary, ListTexts, ListView,
-    Lobby, LogFilm, Page, ProfileService, ShelfFilm, ShelfSort, YearStats,
+    About, DiaryItem, EntryChange, FilmCard, FilmReviews, FilmState, ListSummary, ListTexts,
+    ListView, Lobby, LogFilm, Page, ProfileService, ShelfFilm, ShelfSort, YearStats,
 };
 use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
 
@@ -46,6 +46,7 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         write_review,
         delete_review,
         set_favorites,
+        set_about,
         film_state,
         lobby,
         set_photo,
@@ -70,6 +71,8 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         LogFilmRequest,
         EditEntryRequest,
         FavoritesRequest,
+        AboutRequest,
+        AboutDto,
         LoggedEntry,
         ReviewRequest,
         ReviewDto,
@@ -116,6 +119,7 @@ pub fn router(service: ProfileService) -> Router {
             put(write_review).delete(delete_review),
         )
         .route("/profiles/me/favorites", put(set_favorites))
+        .route("/profiles/me/about", put(set_about))
         .route("/profiles/me/films/{film_id}", get(film_state))
         .route(
             "/profiles/me/photo",
@@ -494,6 +498,59 @@ pub(crate) async fn set_favorites(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AboutRequest {
+    /// 1–50 characters on one line, after surrounding spaces are removed.
+    display_name: String,
+    /// At most 300 characters, line breaks allowed; `null` or blank removes the bio.
+    #[serde(default)]
+    bio: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AboutDto {
+    /// As stored: without surrounding spaces.
+    display_name: String,
+    /// `null`: no bio.
+    bio: Option<String>,
+}
+
+impl From<About> for AboutDto {
+    fn from(about: About) -> Self {
+        Self {
+            display_name: about.display_name,
+            bio: about.bio,
+        }
+    }
+}
+
+/// Sets the caller's display name and bio (FR-07.3), replacing both. They pass the content
+/// filter first; a refusal stores nothing and keeps the previous texts.
+#[utoipa::path(
+    put,
+    path = "/api/profiles/me/about",
+    tag = "profile",
+    security(("bearer" = [])),
+    request_body = AboutRequest,
+    responses(
+        (status = 200, description = "Saved; the texts as the lobby shows them", body = AboutDto),
+        (status = 401, description = "`unauthorized`"),
+        (status = 422, description = "`validation`: an empty or too long display name, a too long bio, special characters, or a text the content filter blocks"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn set_about(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    JsonBody(body): JsonBody<AboutRequest>,
+) -> Result<Json<AboutDto>, AppError> {
+    service.check_write_limit(actor.id)?;
+    let about = service
+        .set_about(actor.id, &body.display_name, body.bio.as_deref())
+        .await?;
+    Ok(Json(about.into()))
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FilmStateDto {
     /// The caller's current rating in stars.
@@ -560,6 +617,10 @@ impl From<FilmCard> for ProfileFilmCard {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LobbyDto {
     username: String,
+    /// `null` until the owner sets one: show the username alone.
+    display_name: Option<String>,
+    /// `null`: no bio. May hold line breaks.
+    bio: Option<String>,
     /// At most four, in the owner's order.
     favorites: Vec<ProfileFilmCard>,
     /// `null`: no photo, show the default image. Otherwise the photo is at
@@ -572,6 +633,8 @@ impl From<Lobby> for LobbyDto {
     fn from(lobby: Lobby) -> Self {
         Self {
             username: lobby.username,
+            display_name: lobby.display_name,
+            bio: lobby.bio,
             favorites: lobby.favorites.into_iter().map(Into::into).collect(),
             photo_version: lobby.photo_version,
         }

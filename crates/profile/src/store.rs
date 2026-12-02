@@ -851,3 +851,53 @@ pub async fn named_photo_keys(db: &PgPool, keys: &[String]) -> Result<Vec<String
         .fetch_all(db)
         .await
 }
+
+/// `user`'s display name and bio; `None` when they have set neither.
+pub async fn about_of(
+    db: &PgPool,
+    user: UserId,
+) -> Result<Option<(String, Option<String>)>, sqlx::Error> {
+    sqlx::query_as("SELECT display_name, bio FROM profile.about WHERE user_id = $1")
+        .bind(user)
+        .fetch_optional(db)
+        .await
+}
+
+/// Sets `user`'s display name and bio (`None`: no bio), replacing the old ones.
+pub async fn set_about(
+    db: &PgPool,
+    user: UserId,
+    display_name: &str,
+    bio: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO profile.about (user_id, display_name, bio)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id) DO UPDATE
+         SET display_name = EXCLUDED.display_name, bio = EXCLUDED.bio, updated_at = now()",
+    )
+    .bind(user)
+    .bind(display_name)
+    .bind(bio)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Removes `user`'s display name, bio and photo row together (moderation's removal of a
+/// profile, K5) and returns the photo's object key, so its file can be removed. Twice, or a
+/// user without them, changes nothing.
+pub async fn clear_profile(db: &PgPool, user: UserId) -> Result<Option<String>, sqlx::Error> {
+    let mut tx = db.begin().await?;
+    sqlx::query("DELETE FROM profile.about WHERE user_id = $1")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    let photo =
+        sqlx::query_scalar("DELETE FROM profile.photos WHERE user_id = $1 RETURNING object_key")
+            .bind(user)
+            .fetch_optional(&mut *tx)
+            .await?;
+    tx.commit().await?;
+    Ok(photo)
+}

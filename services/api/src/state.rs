@@ -13,7 +13,8 @@ use screenings::ScreeningsService;
 use sqlx::PgPool;
 
 use crate::adapters::{
-    ModerationTextScreen, ProfileListSource, ProfileRatingsSource, ProfileReviewSource,
+    ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileRatingsSource,
+    ProfileReviewSource,
 };
 
 /// Every service of the application, built once at startup.
@@ -64,7 +65,12 @@ impl AppState {
             catalog.clone(),
             Arc::new(ModerationTextScreen::new(moderation.clone())),
         );
-        // Reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no cycle.
+        // Profiles, reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no
+        // cycle. A photo store set later with `with_photo_store` must be set before this.
+        moderation.set_source(
+            ContentKind::User,
+            Arc::new(ProfileAboutSource::new(profile.about_source())),
+        );
         moderation.set_source(
             ContentKind::Review,
             Arc::new(ProfileReviewSource::new(profile.review_source())),

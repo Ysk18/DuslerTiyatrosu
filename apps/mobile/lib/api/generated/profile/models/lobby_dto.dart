@@ -4,6 +4,12 @@ import 'profile_film_card.dart';
 
 class LobbyDto {
   const LobbyDto({
+    /// `null`: no bio. May hold line breaks.
+    this.bio,
+
+    /// `null` until the owner sets one: show the username alone.
+    this.displayName,
+
     /// At most four, in the owner's order.
     required this.favorites,
 
@@ -16,6 +22,8 @@ class LobbyDto {
   });
 
   factory LobbyDto.fromJson(Map<String, Object?> json) => LobbyDto(
+    bio: json.containsKey("bio") ? json["bio"] as String? : null,
+    displayName: json.containsKey("display_name") ? json["display_name"] as String? : null,
     favorites: (json["favorites"] as List<Object?>)
         .map((item) => ProfileFilmCard.fromJson(item as Map<String, Object?>))
         .toList(),
@@ -27,6 +35,12 @@ class LobbyDto {
     },
   );
 
+  /// `null`: no bio. May hold line breaks.
+  final String? bio;
+
+  /// `null` until the owner sets one: show the username alone.
+  final String? displayName;
+
   /// At most four, in the owner's order.
   final List<ProfileFilmCard> favorites;
 
@@ -37,13 +51,21 @@ class LobbyDto {
 
   final String username;
 
-  static const _knownKeys = <String>{"favorites", "photo_version", "username"};
+  static const _knownKeys = <String>{
+    "bio",
+    "display_name",
+    "favorites",
+    "photo_version",
+    "username",
+  };
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    if (this.bio != null) "bio": this.bio,
+    if (this.displayName != null) "display_name": this.displayName,
     "favorites": this.favorites.map((item) => item.toJson()).toList(),
     if (this.photoVersion != null) "photo_version": this.photoVersion,
     "username": this.username,

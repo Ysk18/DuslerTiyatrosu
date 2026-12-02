@@ -582,6 +582,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/profiles/me/about': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Sets the caller's display name and bio (FR-07.3), replacing both. They pass the content
+     *     filter first; a refusal stores nothing and keeps the previous texts.
+     */
+    put: operations['set_about'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/profiles/me/favorites': {
     parameters: {
       query?: never;
@@ -903,6 +923,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    AboutDto: {
+      /** @description `null`: no bio. */
+      bio?: string | null;
+      /** @description As stored: without surrounding spaces. */
+      display_name: string;
+    };
+    AboutRequest: {
+      /** @description At most 300 characters, line breaks allowed; `null` or blank removes the bio. */
+      bio?: string | null;
+      /** @description 1–50 characters on one line, after surrounding spaces are removed. */
+      display_name: string;
+    };
     ActedFilmDto: {
       character?: string | null;
       film: components['schemas']['FilmCardDto'];
@@ -1165,6 +1197,10 @@ export interface components {
       page: number;
     };
     LobbyDto: {
+      /** @description `null`: no bio. May hold line breaks. */
+      bio?: string | null;
+      /** @description `null` until the owner sets one: show the username alone. */
+      display_name?: string | null;
       /** @description At most four, in the owner's order. */
       favorites: components['schemas']['ProfileFilmCard'][];
       /**
@@ -3077,6 +3113,51 @@ export interface operations {
       };
       /** @description `not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  set_about: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AboutRequest'];
+      };
+    };
+    responses: {
+      /** @description Saved; the texts as the lobby shows them */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AboutDto'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: an empty or too long display name, a too long bio, special characters, or a text the content filter blocks */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
         headers: {
           [name: string]: unknown;
         };
