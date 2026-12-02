@@ -304,3 +304,85 @@ async fn a_decision_closes_the_item_once_and_only_staff_decide(db: PgPool) {
     let (_, page) = app.get("/api/moderation/queue", Some(&moderator)).await;
     assert_eq!(page["items"], json!([]));
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_history_routes_follow_the_role_matrix(db: PgPool) {
+    // FR-15.8, FR-15.10; design section 6.
+    let app = TestApp::new(db);
+    let (ada, user) = app.user("ada", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+    let (_, admin) = app.user("burak", Role::Admin).await;
+    let message = app.message_by(ada);
+    let user_history = format!("/api/moderation/users/{}/decisions", ada.0);
+    let content_history = format!("/api/moderation/content/message/{message}/history");
+
+    for (token, expected) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some(&user), StatusCode::FORBIDDEN),
+        (Some(&moderator), StatusCode::OK),
+        (Some(&admin), StatusCode::OK),
+    ] {
+        let token = token.map(String::as_str);
+        for uri in [&user_history, &content_history] {
+            let (status, body) = app.get(uri, token).await;
+            assert_eq!(status, expected, "{uri} as {token:?}: {body}");
+        }
+    }
+
+    let unknown_user = format!("/api/moderation/users/{}/decisions", Uuid::now_v7());
+    let (status, body) = app.get(&unknown_user, Some(&moderator)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let unknown_kind = format!("/api/moderation/content/poem/{message}/history");
+    let (status, body) = app.get(&unknown_kind, Some(&moderator)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "validation");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn histories_show_the_decision_and_the_reporter_only_reviewed(db: PgPool) {
+    // D7: staff see the decision; the reporter sees "reviewed" and nothing else.
+    let app = TestApp::new(db);
+    let (ada, _) = app.user("ada", Role::User).await;
+    let (_, bob) = app.user("bob", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+    let message = app.message_by(ada);
+    app.report(&bob, spam(message)).await;
+    let (_, page) = app.get("/api/moderation/queue", Some(&moderator)).await;
+    let uri = format!(
+        "/api/moderation/queue/{}/decision",
+        page["items"][0]["id"].as_str().unwrap()
+    );
+    let remove = r#"{"action": "remove", "reason": "spam", "details": "Ticket spam."}"#;
+    let (status, body) = post_raw(&app, &uri, Some(&moderator), remove).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, page) = app
+        .get(
+            &format!("/api/moderation/users/{}/decisions", ada.0),
+            Some(&moderator),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["decisions"][0]["decision"]["action"], "remove");
+    assert_eq!(page["decisions"][0]["target"]["id"], json!(message));
+    assert_eq!(page["next"], Value::Null);
+
+    let (status, history) = app
+        .get(
+            &format!("/api/moderation/content/message/{message}/history"),
+            Some(&moderator),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{history}");
+    assert_eq!(history[0]["decision"]["decided_by_name"], "deniz");
+
+    let (status, mine) = app.get("/api/reports/mine", Some(&bob)).await;
+    assert_eq!(status, StatusCode::OK, "{mine}");
+    assert_eq!(mine["reports"][0]["status"], "reviewed");
+    let text = mine.to_string();
+    for hidden in ["deniz", "Ticket spam", "remove"] {
+        assert!(!text.contains(hidden), "{hidden} leaked: {text}");
+    }
+    let (status, _) = app.get("/api/reports/mine", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
