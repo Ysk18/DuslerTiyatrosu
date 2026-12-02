@@ -17,6 +17,12 @@ export default function Layout() {
             Solaris
           </Link>
           {/* Feature owners add their top-level links here as their pages land. */}
+          <Link
+            to="/coming-soon"
+            className="text-sm font-semibold whitespace-nowrap hover:text-neutral-300"
+          >
+            Coming soon
+          </Link>
           <SearchBox />
         </nav>
       </header>
