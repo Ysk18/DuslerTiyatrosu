@@ -75,6 +75,7 @@ pub async fn page(
     db: &PgPool,
     recipient: Uuid,
     hidden: &[Uuid],
+    unread_only: bool,
     limit: i64,
     offset: i64,
 ) -> sqlx::Result<Vec<Row>> {
@@ -82,12 +83,14 @@ pub async fn page(
         "SELECT {COLUMNS}
            FROM notification.notifications
           WHERE recipient_id = $1 AND (actor_id IS NULL OR actor_id <> ALL($2))
+            AND (NOT $3 OR read_at IS NULL)
           ORDER BY updated_at DESC, id DESC
-          LIMIT $3 OFFSET $4"
+          LIMIT $4 OFFSET $5"
     );
     sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(recipient)
         .bind(hidden)
+        .bind(unread_only)
         .bind(limit)
         .bind(offset)
         .fetch_all(db)

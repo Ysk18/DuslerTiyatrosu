@@ -535,7 +535,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4). */
+    /**
+     * The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4);
+     *     with `unread=true` only the unread ones.
+     */
     get: operations['list_notifications'];
     put?: never;
     post?: never;
@@ -2907,6 +2910,8 @@ export interface operations {
       query?: {
         /** @description The page, from 0; 20 notifications each. */
         page?: number;
+        /** @description `true`: only the unread notifications (the "Unread" tab). */
+        unread?: boolean;
       };
       header?: never;
       path?: never;
@@ -2930,7 +2935,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: `page` is not a number from 0 */
+      /** @description `validation`: `page` is not a number from 0, or `unread` not `true` or `false` */
       422: {
         headers: {
           [name: string]: unknown;

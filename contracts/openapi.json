@@ -1357,7 +1357,7 @@
     "/api/notifications": {
       "get": {
         "tags": ["notification"],
-        "summary": "The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4).",
+        "summary": "The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4);\nwith `unread=true` only the unread ones.",
         "operationId": "list_notifications",
         "parameters": [
           {
@@ -1369,6 +1369,15 @@
               "type": "integer",
               "format": "int32",
               "minimum": 0
+            }
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "description": "`true`: only the unread notifications (the \"Unread\" tab).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -1387,7 +1396,7 @@
             "description": "`unauthorized`"
           },
           "422": {
-            "description": "`validation`: `page` is not a number from 0"
+            "description": "`validation`: `page` is not a number from 0, or `unread` not `true` or `false`"
           }
         },
         "security": [

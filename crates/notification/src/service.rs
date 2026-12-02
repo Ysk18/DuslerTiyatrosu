@@ -182,8 +182,27 @@ impl NotificationService {
     /// One page of `actor`'s notifications, newest first, with the unread counter (FR-12.4).
     /// Notifications caused by a user blocked with `actor` are left out (FR-12.5).
     pub async fn list(&self, actor: &Actor, page: u32) -> Result<NotificationPage, AppError> {
+        self.page(actor, page, false).await
+    }
+
+    /// Like `list`, with only the unread notifications: the "Unread" tab (W-NOTIF-02).
+    pub async fn list_unread(
+        &self,
+        actor: &Actor,
+        page: u32,
+    ) -> Result<NotificationPage, AppError> {
+        self.page(actor, page, true).await
+    }
+
+    async fn page(
+        &self,
+        actor: &Actor,
+        page: u32,
+        unread_only: bool,
+    ) -> Result<NotificationPage, AppError> {
         let hidden = self.hidden(actor.id).await?;
-        let rows = store::page(&self.db, actor.id.0, &hidden, PAGE, i64::from(page) * PAGE).await?;
+        let offset = i64::from(page) * PAGE;
+        let rows = store::page(&self.db, actor.id.0, &hidden, unread_only, PAGE, offset).await?;
         let unread = store::unread(&self.db, actor.id.0, &hidden).await?;
         Ok(NotificationPage {
             items: self.views(rows).await?,
