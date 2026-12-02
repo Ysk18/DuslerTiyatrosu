@@ -1,5 +1,5 @@
 import { errorFromResponse, networkError } from './errors.ts';
-import { getAccessToken, refreshSession } from './session.ts';
+import { getAccessToken, markSuspended, refreshSession } from './session.ts';
 
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -37,7 +37,12 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
       throw refreshFailure;
     }
   }
-  if (!response.ok) throw await errorFromResponse(response);
+  if (!response.ok) {
+    const error = await errorFromResponse(response);
+    // Suspended while using the app, or at login: the suspended screen replaces the app.
+    if (error.code === 'account_suspended') markSuspended();
+    throw error;
+  }
   if (response.status === 204) return undefined as T;
   if (options.answer === 'blob') return (await response.blob()) as T;
   return (await response.json()) as T;
