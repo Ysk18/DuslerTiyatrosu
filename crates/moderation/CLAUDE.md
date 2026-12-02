@@ -54,6 +54,14 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   suspension (FR-15.7), word lists and blocked domains in
   the database (FR-15.2, FR-15.9), linked content and its job (FR-15.4).
 
+## Web screens
+
+`apps/web/src/features/moderation/` (WBS-15.2): the queue with the item panel and the remove
+dialog at `/moderation` (W-MOD-01, W-MOD-02), and the histories at `/moderation/users/:userId`
+(W-MOD-04) and `/moderation/content/:kind/:contentId` (W-MOD-05). Offensive text and spoilers
+are veiled until revealed. Not built yet: the suspend dialog (W-MOD-03, waits for identity), the
+keyboard shortcuts, word lists, domains and flag-only settings (W-MOD-06 to 08, FR-15.9).
+
 ## Rules for this area
 
 - Keep `Filter` pure and fast: it runs synchronously on every message and review.
