@@ -6,14 +6,13 @@ use std::collections::{HashMap, HashSet};
 use identity::{IdentityService, VerificationService};
 use kernel::{Actor, AppError, DomainEvent, UserId};
 use realtime::{Envelope, Hub, Topic};
-use serde_json::json;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::domain::{
-    self, CONTENT_KINDS, KEEP_DAYS, NotificationKind, NotificationPage, NotificationUser,
-    NotificationView, PAGE, UnreadCount,
+    self, CONTENT_KINDS, KEEP_DAYS, NotificationFrame, NotificationKind, NotificationPage,
+    NotificationReadFrame, NotificationUser, NotificationView, PAGE, UnreadCount,
 };
 use crate::store::{self, NewRow, Row};
 
@@ -229,7 +228,10 @@ impl NotificationService {
         self.push(
             actor.id,
             "notification.read",
-            json!({ "id": id, "unread": unread }),
+            &NotificationReadFrame {
+                id: Some(id),
+                unread,
+            },
         );
         Ok(())
     }
@@ -240,7 +242,10 @@ impl NotificationService {
         self.push(
             actor.id,
             "notification.read",
-            json!({ "id": null, "unread": 0 }),
+            &NotificationReadFrame {
+                id: None,
+                unread: 0,
+            },
         );
         Ok(())
     }
@@ -300,7 +305,10 @@ impl NotificationService {
         self.push(
             notice.recipient,
             kind,
-            json!({ "notification": view, "unread": unread }),
+            &NotificationFrame {
+                notification: view,
+                unread,
+            },
         );
         Ok(())
     }
@@ -361,13 +369,18 @@ impl NotificationService {
             .collect()
     }
 
-    fn push(&self, user: UserId, kind: &str, data: serde_json::Value) {
-        self.hub.publish(
-            Topic::User(user),
-            Envelope {
-                kind: kind.into(),
-                data,
-            },
-        );
+    fn push(&self, user: UserId, kind: &str, data: &impl serde::Serialize) {
+        match serde_json::to_value(data) {
+            Ok(data) => {
+                self.hub.publish(
+                    Topic::User(user),
+                    Envelope {
+                        kind: kind.into(),
+                        data,
+                    },
+                );
+            }
+            Err(error) => tracing::error!(%error, kind, "could not serialize a notification frame"),
+        }
     }
 }

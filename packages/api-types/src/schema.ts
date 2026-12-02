@@ -1151,6 +1151,15 @@ export interface components {
       target: components['schemas']['ContentRef'];
     };
     /**
+     * @description The data of `notification.created` (a new notification) and `notification.updated` (a
+     *     private message combined into an unread one), sent to `Topic::User` (FR-12.3).
+     */
+    NotificationFrame: {
+      notification: components['schemas']['NotificationView'];
+      /** Format: int64 */
+      unread: number;
+    };
+    /**
      * @description What a notification is about (FR-12.1). The client picks the icon from it.
      * @enum {string}
      */
@@ -1174,6 +1183,16 @@ export interface components {
     /** @description One page of the list with the unread counter (FR-12.4). */
     NotificationPage: {
       items: components['schemas']['NotificationView'][];
+      /** Format: int64 */
+      unread: number;
+    };
+    /**
+     * @description The data of `notification.read`: `id` was opened, or every notification when `null` ("Mark
+     *     all as read"); sent to all the user's connections so every bell follows (FR-12.9).
+     */
+    NotificationReadFrame: {
+      /** Format: uuid */
+      id?: string | null;
       /** Format: int64 */
       unread: number;
     };
