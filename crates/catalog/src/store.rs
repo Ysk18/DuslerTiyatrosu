@@ -449,6 +449,272 @@ async fn replace_film_providers(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------------------------
+// "Coming Soon" (WBS-6.1)
+// ---------------------------------------------------------------------------------------------
+
+/// Writes tonight's "Coming Soon" list in one transaction (design §4.2) and returns the number
+/// of films it added to the film list:
+///
+/// - films not in the list yet are inserted and tracked with `added_by_sync`; films already
+///   there keep their row as it is (the refresh updates it);
+/// - tonight's films are `listed`, every other tracked film is not;
+/// - a film the sync did not add stops being tracked once its date (Turkish, else primary) has
+///   passed, or when it has no date at all.
+pub async fn save_upcoming_list(
+    db: &PgPool,
+    films: &[FilmRow],
+    today: time::Date,
+) -> sqlx::Result<u64> {
+    let mut tx = db.begin().await?;
+    let ids: Vec<i64> = films.iter().map(|f| f.id).collect();
+    let genre_ids: Vec<String> = films
+        .iter()
+        .map(|f| {
+            let ids: Vec<String> = f.genre_ids.iter().map(i32::to_string).collect();
+            format!("{{{}}}", ids.join(","))
+        })
+        .collect();
+
+    let added: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO catalog.films
+             (id, title, original_title, release_date, poster_path, genre_ids,
+              popularity, vote_average, vote_count)
+         SELECT id, title, original_title, release_date::date, poster_path,
+                genre_ids::integer[], popularity, vote_average, vote_count
+         FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[],
+                     $6::text[], $7::real[], $8::real[], $9::integer[])
+              AS t(id, title, original_title, release_date, poster_path, genre_ids,
+                   popularity, vote_average, vote_count)
+         ON CONFLICT (id) DO NOTHING
+         RETURNING id",
+    )
+    .bind(&ids)
+    .bind(films.iter().map(|f| f.title.clone()).collect::<Vec<_>>())
+    .bind(
+        films
+            .iter()
+            .map(|f| f.original_title.clone())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        films
+            .iter()
+            .map(|f| f.release_date.clone())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        films
+            .iter()
+            .map(|f| f.poster_path.clone())
+            .collect::<Vec<_>>(),
+    )
+    .bind(genre_ids)
+    .bind(films.iter().map(|f| f.popularity).collect::<Vec<_>>())
+    .bind(
+        films
+            .iter()
+            .map(|f| f.vote_average.clamp(0.0, 10.0))
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        films
+            .iter()
+            .map(|f| f.vote_count.max(0))
+            .collect::<Vec<_>>(),
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
+    sqlx::query("UPDATE catalog.upcoming_films SET listed = false WHERE listed")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO catalog.upcoming_films (film_id, listed, added_by_sync, last_listed_on)
+         SELECT id, true, id = ANY($2), $3 FROM UNNEST($1::bigint[]) AS t(id)
+         ON CONFLICT (film_id) DO UPDATE SET
+             listed = true,
+             last_listed_on = EXCLUDED.last_listed_on",
+    )
+    .bind(&ids)
+    .bind(&added)
+    .bind(today)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "DELETE FROM catalog.upcoming_films u
+         WHERE NOT u.listed
+           AND NOT u.added_by_sync
+           AND coalesce(
+                   (SELECT r.release_date FROM catalog.releases_tr r WHERE r.film_id = u.film_id),
+                   (SELECT f.release_date FROM catalog.films f WHERE f.id = u.film_id),
+                   '-infinity'::date
+               ) < $1",
+    )
+    .bind(today)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(added.len() as u64)
+}
+
+/// `(id, title, original_title, poster_path, genre names, date, the date is Turkish)` of a film
+/// on "Coming Soon".
+pub type UpcomingRow = (
+    i64,
+    String,
+    String,
+    Option<String>,
+    Vec<String>,
+    time::Date,
+    bool,
+);
+
+/// Tonight's "Coming Soon" films whose date (Turkish, else primary) is `today` or later,
+/// nearest first, then the most popular (design §7). Reads only the database (NFR-21).
+pub async fn upcoming_films(
+    db: &PgPool,
+    today: time::Date,
+    genre: Option<i32>,
+    limit: i64,
+    offset: i64,
+) -> sqlx::Result<Vec<UpcomingRow>> {
+    sqlx::query_as(
+        "SELECT f.id, f.title, f.original_title, f.poster_path,
+                ARRAY(SELECT g.name
+                      FROM unnest(f.genre_ids) WITH ORDINALITY AS u(genre_id, ord)
+                      JOIN catalog.genres g ON g.id = u.genre_id
+                      ORDER BY u.ord),
+                coalesce(r.release_date, f.release_date) AS day,
+                r.release_date IS NOT NULL
+         FROM catalog.upcoming_films u
+         JOIN catalog.films f ON f.id = u.film_id
+         LEFT JOIN catalog.releases_tr r ON r.film_id = f.id
+         WHERE u.listed
+           AND coalesce(r.release_date, f.release_date) >= $1
+           AND ($2::integer IS NULL OR $2 = ANY (f.genre_ids))
+         ORDER BY day, f.popularity DESC, f.id
+         LIMIT $3 OFFSET $4",
+    )
+    .bind(today)
+    .bind(genre)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+}
+
+/// Records a release reminder for every film released on `today` (its Turkish date, else its
+/// primary date) that has none yet, and returns those films (FR-06.7, FR-06.8). One statement,
+/// so two runs at once cannot both claim a film.
+pub async fn claim_release_reminders(db: &PgPool, today: time::Date) -> sqlx::Result<Vec<i64>> {
+    sqlx::query_scalar(
+        "INSERT INTO catalog.release_reminders (film_id, release_date)
+         SELECT r.film_id, r.release_date
+         FROM catalog.releases_tr r
+         WHERE r.release_date = $1
+         UNION ALL
+         SELECT f.id, f.release_date
+         FROM catalog.films f
+         WHERE f.release_date = $1
+           AND NOT EXISTS (SELECT 1 FROM catalog.releases_tr r WHERE r.film_id = f.id)
+         ON CONFLICT (film_id) DO NOTHING
+         RETURNING film_id",
+    )
+    .bind(today)
+    .fetch_all(db)
+    .await
+}
+
+/// `(film_id, date (Turkish, else primary), last_listed_on, vote_count)` of the films the
+/// upcoming sync added that are off tonight's list: the clean-up's candidates (design §5).
+pub async fn unlisted_added_films(
+    db: &PgPool,
+) -> sqlx::Result<Vec<(i64, Option<time::Date>, time::Date, i32)>> {
+    sqlx::query_as(
+        "SELECT u.film_id, coalesce(r.release_date, f.release_date), u.last_listed_on,
+                f.vote_count
+         FROM catalog.upcoming_films u
+         JOIN catalog.films f ON f.id = u.film_id
+         LEFT JOIN catalog.releases_tr r ON r.film_id = f.id
+         WHERE NOT u.listed AND u.added_by_sync
+         ORDER BY u.film_id",
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// Stops tracking a film; it stays in the catalogue.
+pub async fn stop_tracking(db: &PgPool, film: i64) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM catalog.upcoming_films WHERE film_id = $1")
+        .bind(film)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Deletes a film the upcoming sync added, with its details, credits, providers, Turkish date
+/// and tracking row (`CASCADE`), and the people left without credits, in one transaction.
+/// Returns `false` and changes nothing when another area uses the film: every key from another
+/// area to `catalog.films` is `ON DELETE RESTRICT` (SEC-CAT-04).
+pub async fn delete_unused_film(db: &PgPool, film: i64) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let people: Vec<i64> =
+        sqlx::query_scalar("SELECT DISTINCT person_id FROM catalog.credits WHERE film_id = $1")
+            .bind(film)
+            .fetch_all(&mut *tx)
+            .await?;
+
+    let deleted = sqlx::query("DELETE FROM catalog.films WHERE id = $1")
+        .bind(film)
+        .execute(&mut *tx)
+        .await;
+    match deleted {
+        Ok(_) => {}
+        Err(error)
+            if error
+                .as_database_error()
+                .is_some_and(|e| e.is_foreign_key_violation()) =>
+        {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        Err(error) => return Err(error),
+    }
+
+    sqlx::query(
+        "DELETE FROM catalog.people p
+         WHERE p.id = ANY($1)
+           AND NOT EXISTS (SELECT 1 FROM catalog.credits c WHERE c.person_id = p.id)",
+    )
+    .bind(&people)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// `(film_id, added_by_sync)` of every film the upcoming sync refreshes.
+pub async fn tracked_upcoming_films(db: &PgPool) -> sqlx::Result<Vec<(i64, bool)>> {
+    sqlx::query_as("SELECT film_id, added_by_sync FROM catalog.upcoming_films ORDER BY film_id")
+        .fetch_all(db)
+        .await
+}
+
+/// Whether an upcoming sync succeeded in the last `hours` hours.
+pub async fn upcoming_synced_within(db: &PgPool, hours: i32) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM catalog.import_runs
+             WHERE kind = 'upcoming' AND status = 'succeeded'
+               AND finished_at > now() - make_interval(hours => $1))",
+    )
+    .bind(hours)
+    .fetch_one(db)
+    .await
+}
+
 /// Records the start of an importer run (FR-05.1).
 pub async fn start_import_run(db: &PgPool, kind: &str) -> sqlx::Result<Uuid> {
     let id = Uuid::now_v7();
@@ -484,4 +750,278 @@ pub async fn finish_import_run(
     .execute(db)
     .await?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Film API reads (WBS-5.2)
+// ---------------------------------------------------------------------------------------------
+
+/// Columns of a film card, read from `catalog.films f`, in [`CardRow`] order.
+const CARD_COLUMNS: &str = "f.id, f.title, f.original_title,
+        extract(year FROM f.release_date)::integer,
+        f.poster_path,
+        ARRAY(SELECT g.name
+              FROM unnest(f.genre_ids) WITH ORDINALITY AS u(genre_id, ord)
+              JOIN catalog.genres g ON g.id = u.genre_id
+              ORDER BY u.ord)";
+
+/// `(id, title, original_title, release_year, poster_path, genre names)`
+pub type CardRow = (
+    i64,
+    String,
+    String,
+    Option<i32>,
+    Option<String>,
+    Vec<String>,
+);
+
+/// A film card with the person's character: [`CardRow`] plus `character`.
+pub type ActedRow = (
+    i64,
+    String,
+    String,
+    Option<i32>,
+    Option<String>,
+    Vec<String>,
+    Option<String>,
+);
+
+/// Bound filters of a film search; `pattern` is `domain::contains_pattern(text)`.
+pub struct FilmSearchRows<'a> {
+    pub text: Option<&'a str>,
+    pub pattern: Option<&'a str>,
+    pub genres: &'a [i32],
+    pub year_from: Option<i32>,
+    pub year_to: Option<i32>,
+    pub director: Option<i64>,
+    pub actor: Option<i64>,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+/// Films matching a search and every filter. With text, substring matches come first, then
+/// the closest titles (trigram similarity), then the most popular; without text, the most
+/// popular first.
+pub async fn search_films(db: &PgPool, search: &FilmSearchRows<'_>) -> sqlx::Result<Vec<CardRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {CARD_COLUMNS}
+         FROM catalog.films f
+         WHERE ($1::text IS NULL
+                OR f.title ILIKE $2 OR f.original_title ILIKE $2
+                OR f.title % $1 OR f.original_title % $1)
+           AND f.genre_ids @> $3::integer[]
+           AND ($4::integer IS NULL OR f.release_date >= make_date($4, 1, 1))
+           AND ($5::integer IS NULL OR f.release_date < make_date($5 + 1, 1, 1))
+           AND ($6::bigint IS NULL OR EXISTS (
+                SELECT 1 FROM catalog.credits c
+                WHERE c.film_id = f.id AND c.person_id = $6
+                  AND c.kind = 'crew' AND c.job = 'Director'))
+           AND ($7::bigint IS NULL OR EXISTS (
+                SELECT 1 FROM catalog.credits c
+                WHERE c.film_id = f.id AND c.person_id = $7 AND c.kind = 'cast'))
+         ORDER BY
+           CASE WHEN $1::text IS NULL THEN 0
+                ELSE (f.title ILIKE $2 OR f.original_title ILIKE $2)::integer END DESC,
+           CASE WHEN $1::text IS NULL THEN 0
+                ELSE greatest(similarity(f.title, $1), similarity(f.original_title, $1)) END DESC,
+           f.popularity DESC, f.id
+         LIMIT $8 OFFSET $9"
+    )))
+    .bind(search.text)
+    .bind(search.pattern)
+    .bind(search.genres)
+    .bind(search.year_from)
+    .bind(search.year_to)
+    .bind(search.director)
+    .bind(search.actor)
+    .bind(search.limit)
+    .bind(search.offset)
+    .fetch_all(db)
+    .await
+}
+
+/// `(id, name, profile_path, known_for_department)`
+pub type PersonCardRow = (i64, String, Option<String>, Option<String>);
+
+/// People whose name contains `text` or is close to it, best match first.
+pub async fn search_people(
+    db: &PgPool,
+    text: &str,
+    pattern: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<PersonCardRow>> {
+    sqlx::query_as(
+        "SELECT p.id, p.name, p.profile_path, p.known_for_department
+         FROM catalog.people p
+         WHERE p.name ILIKE $2 OR p.name % $1
+         ORDER BY (p.name ILIKE $2) DESC, similarity(p.name, $1) DESC, p.popularity DESC, p.id
+         LIMIT $3",
+    )
+    .bind(text)
+    .bind(pattern)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
+pub async fn genres(db: &PgPool) -> sqlx::Result<Vec<(i32, String)>> {
+    sqlx::query_as("SELECT id, name FROM catalog.genres ORDER BY name, id")
+        .fetch_all(db)
+        .await
+}
+
+/// `(the film is in the catalogue, its details are stored)`
+pub async fn film_state(db: &PgPool, film: i64) -> sqlx::Result<(bool, bool)> {
+    sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM catalog.films WHERE id = $1),
+                EXISTS (SELECT 1 FROM catalog.film_details WHERE film_id = $1)",
+    )
+    .bind(film)
+    .fetch_one(db)
+    .await
+}
+
+/// `(overview, backdrop_path)` of a film with stored details.
+pub async fn film_details(
+    db: &PgPool,
+    film: i64,
+) -> sqlx::Result<Option<(String, Option<String>)>> {
+    sqlx::query_as("SELECT overview, backdrop_path FROM catalog.film_details WHERE film_id = $1")
+        .bind(film)
+        .fetch_optional(db)
+        .await
+}
+
+/// `(person id, name, character, profile_path)`
+pub type CastRow = (i64, String, Option<String>, Option<String>);
+
+/// The main cast of a film, in billing order.
+pub async fn film_cast(db: &PgPool, film: i64, limit: i64) -> sqlx::Result<Vec<CastRow>> {
+    sqlx::query_as(
+        "SELECT p.id, p.name, c.character, p.profile_path
+         FROM catalog.credits c
+         JOIN catalog.people p ON p.id = c.person_id
+         WHERE c.film_id = $1 AND c.kind = 'cast'
+         ORDER BY c.position, p.id
+         LIMIT $2",
+    )
+    .bind(film)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
+/// Names of the providers that offer `film` in `country`, in any way.
+pub async fn film_provider_names(
+    db: &PgPool,
+    film: i64,
+    country: &str,
+) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT pr.name
+         FROM catalog.film_providers fp
+         JOIN catalog.providers pr ON pr.id = fp.provider_id
+         WHERE fp.film_id = $1 AND fp.country = $2
+         ORDER BY pr.name",
+    )
+    .bind(film)
+    .bind(country)
+    .fetch_all(db)
+    .await
+}
+
+/// Records that a film page was opened: `last_viewed_at` of non-permanent details moves at most
+/// once a day, so the clean-up keeps films people still open (FR-05.14).
+pub async fn touch_film_view(db: &PgPool, film: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE catalog.film_details SET last_viewed_at = now()
+         WHERE film_id = $1 AND NOT permanent AND last_viewed_at < now() - interval '1 day'",
+    )
+    .bind(film)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// `(id, name, biography, profile_path, birthday, deathday, details fetched)`; dates as
+/// `YYYY-MM-DD`.
+pub type PersonPageRow = (
+    i64,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    bool,
+);
+
+pub async fn person(db: &PgPool, id: i64) -> sqlx::Result<Option<PersonPageRow>> {
+    sqlx::query_as(
+        "SELECT id, name, biography, profile_path,
+                to_char(birthday, 'YYYY-MM-DD'), to_char(deathday, 'YYYY-MM-DD'),
+                details_fetched_at IS NOT NULL
+         FROM catalog.people WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Stores what the person page fetched from TMDB; dates are `YYYY-MM-DD` or `None`.
+pub async fn save_person_details(
+    db: &PgPool,
+    id: i64,
+    biography: &str,
+    birthday: Option<&str>,
+    deathday: Option<&str>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE catalog.people
+         SET biography = $2, birthday = $3::date, deathday = $4::date, details_fetched_at = now()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(biography)
+    .bind(birthday)
+    .bind(deathday)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Most films one filmography group lists.
+const FILMOGRAPHY_LIMIT: i64 = 300;
+
+/// Films the person directed, newest release first.
+pub async fn person_directed(db: &PgPool, person: i64) -> sqlx::Result<Vec<CardRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {CARD_COLUMNS}
+         FROM catalog.films f
+         WHERE EXISTS (SELECT 1 FROM catalog.credits c
+                       WHERE c.film_id = f.id AND c.person_id = $1
+                         AND c.kind = 'crew' AND c.job = 'Director')
+         ORDER BY f.release_date DESC NULLS LAST, f.id
+         LIMIT {FILMOGRAPHY_LIMIT}"
+    )))
+    .bind(person)
+    .fetch_all(db)
+    .await
+}
+
+/// Films the person acted in, newest release first, with their first-billed character.
+pub async fn person_acted(db: &PgPool, person: i64) -> sqlx::Result<Vec<ActedRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {CARD_COLUMNS},
+                (SELECT c.character FROM catalog.credits c
+                 WHERE c.film_id = f.id AND c.person_id = $1 AND c.kind = 'cast'
+                 ORDER BY c.position LIMIT 1)
+         FROM catalog.films f
+         WHERE EXISTS (SELECT 1 FROM catalog.credits c
+                       WHERE c.film_id = f.id AND c.person_id = $1 AND c.kind = 'cast')
+         ORDER BY f.release_date DESC NULLS LAST, f.id
+         LIMIT {FILMOGRAPHY_LIMIT}"
+    )))
+    .bind(person)
+    .fetch_all(db)
+    .await
 }

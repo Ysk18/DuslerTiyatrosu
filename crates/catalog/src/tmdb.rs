@@ -1,6 +1,9 @@
 //! TMDB API client: the only code that talks to TMDB. Requests are throttled to TMDB's rate
-//! limit, and "too many requests" and server errors are retried. The API key is sent only to
-//! TMDB and never logged (reqwest errors are stripped of their URL, which holds the key).
+//! limit, and "too many requests" and server errors are retried.
+//!
+//! The access token (TMDB's "API Read Access Token") is sent only to TMDB, in a sensitive
+//! `Authorization: Bearer` header, never in a URL. It is redacted from `Debug`, and reqwest
+//! errors are stripped of their URL before they are logged or stored (SEC-82).
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -15,6 +18,8 @@ pub const DEFAULT_BASE_URL: &str = "https://api.themoviedb.org/3";
 /// Titles, overviews and genre names are asked in Turkish; TMDB falls back to the original.
 pub const LANGUAGE: &str = "tr-TR";
 const MAX_ATTEMPTS: u32 = 5;
+/// Longest wait before a retry, whatever `Retry-After` asks for.
+const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum TmdbError {
@@ -35,14 +40,15 @@ impl TmdbError {
 
 impl From<reqwest::Error> for TmdbError {
     fn from(error: reqwest::Error) -> Self {
-        // The URL carries the API key in its query string.
+        // URLs never carry the token, but keep them out of errors anyway.
         Self::Http(error.without_url())
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TmdbConfig {
-    pub api_key: String,
+    /// TMDB's API Read Access Token. Secret: redacted from `Debug`.
+    pub access_token: String,
     pub base_url: String,
     /// Upper bound of requests per second (TMDB allows around 50; we stay well below).
     pub requests_per_second: u32,
@@ -50,10 +56,21 @@ pub struct TmdbConfig {
     pub retry_base_delay: Duration,
 }
 
+impl std::fmt::Debug for TmdbConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TmdbConfig")
+            .field("access_token", &"[redacted]")
+            .field("base_url", &self.base_url)
+            .field("requests_per_second", &self.requests_per_second)
+            .field("retry_base_delay", &self.retry_base_delay)
+            .finish()
+    }
+}
+
 impl TmdbConfig {
-    pub fn new(api_key: impl Into<String>) -> Self {
+    pub fn new(access_token: impl Into<String>) -> Self {
         Self {
-            api_key: api_key.into(),
+            access_token: access_token.into(),
             base_url: DEFAULT_BASE_URL.to_owned(),
             requests_per_second: 20,
             retry_base_delay: Duration::from_secs(1),
@@ -133,6 +150,36 @@ impl TmdbClient {
         self.get("/discover/movie", &params).await
     }
 
+    /// One page of `/discover/movie` for "Coming Soon" (design §3): most popular first, with no
+    /// vote or runtime filter, since films that are not out yet have neither.
+    pub async fn discover_upcoming(
+        &self,
+        query: &UpcomingQuery,
+        page: u32,
+    ) -> Result<DiscoverPage, TmdbError> {
+        let mut params = vec![
+            ("include_adult", "false".to_owned()),
+            ("include_video", "false".to_owned()),
+            ("sort_by", "popularity.desc".to_owned()),
+            ("page", page.to_string()),
+        ];
+        match &query.region {
+            // With `region`, the release date filters use that country's dates; `3|2` returns
+            // the theatrical date, else the limited theatrical one (TMDB's discover reference).
+            Some(region) => params.extend([
+                ("region", region.clone()),
+                ("with_release_type", "3|2".to_owned()),
+                ("release_date.gte", query.from_date.clone()),
+                ("release_date.lte", query.to_date.clone()),
+            ]),
+            None => params.extend([
+                ("primary_release_date.gte", query.from_date.clone()),
+                ("primary_release_date.lte", query.to_date.clone()),
+            ]),
+        }
+        self.get("/discover/movie", &params).await
+    }
+
     /// A film with its credits, watch providers and release dates, in one request.
     pub async fn movie(&self, id: i64) -> Result<MovieDetails, TmdbError> {
         let params = [(
@@ -140,6 +187,11 @@ impl TmdbClient {
             "credits,watch/providers,release_dates".to_owned(),
         )];
         self.get(&format!("/movie/{id}"), &params).await
+    }
+
+    /// A person's biography and dates, for the person page (FR-05.4).
+    pub async fn person(&self, id: i64) -> Result<PersonDetails, TmdbError> {
+        self.get(&format!("/person/{id}"), &[]).await
     }
 
     async fn get<T: DeserializeOwned>(
@@ -155,10 +207,8 @@ impl TmdbClient {
             let response = self
                 .http
                 .get(&url)
-                .query(&[
-                    ("api_key", self.config.api_key.as_str()),
-                    ("language", LANGUAGE),
-                ])
+                .bearer_auth(&self.config.access_token)
+                .query(&[("language", LANGUAGE)])
                 .query(params)
                 .send()
                 .await?;
@@ -180,13 +230,19 @@ impl TmdbClient {
                 });
             }
 
-            let wait = retry_after(&response).unwrap_or(delay);
+            let wait = retry_wait(retry_after(&response), delay);
             tracing::warn!(%status, path, attempt, ?wait, "TMDB request failed, retrying");
             sleep(wait).await;
             delay *= 2;
         }
         unreachable!("the last attempt always returns")
     }
+}
+
+/// How long to wait before the next attempt: TMDB's `Retry-After` if it sent one, otherwise the
+/// backoff delay, and never more than [`MAX_RETRY_WAIT`].
+fn retry_wait(retry_after: Option<Duration>, backoff: Duration) -> Duration {
+    retry_after.unwrap_or(backoff).min(MAX_RETRY_WAIT)
 }
 
 fn retry_after(response: &reqwest::Response) -> Option<Duration> {
@@ -208,6 +264,16 @@ pub struct DiscoverQuery {
     pub min_runtime_minutes: u32,
     /// ISO 639-1 language of the original film, e.g. `tr`.
     pub original_language: Option<String>,
+    pub from_date: String,
+    pub to_date: String,
+}
+
+/// Filters of one "Coming Soon" discover query (design §3). Dates are `YYYY-MM-DD`.
+#[derive(Debug, Clone)]
+pub struct UpcomingQuery {
+    /// `Some("TR")`: theatrical releases in that country, by their date there. `None`: films by
+    /// their primary release date.
+    pub region: Option<String>,
     pub from_date: String,
     pub to_date: String,
 }
@@ -255,6 +321,23 @@ pub struct DiscoverFilm {
 #[derive(Debug, Deserialize)]
 pub struct MovieDetails {
     pub id: i64,
+    // The film-list columns, so a refresh can update the film's row (upcoming sync, §4.1).
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub original_title: Option<String>,
+    #[serde(default)]
+    pub release_date: Option<String>,
+    #[serde(default)]
+    pub poster_path: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<Genre>,
+    #[serde(default)]
+    pub popularity: f32,
+    #[serde(default)]
+    pub vote_average: f32,
+    #[serde(default)]
+    pub vote_count: i32,
     #[serde(default)]
     pub overview: Option<String>,
     #[serde(default)]
@@ -377,4 +460,46 @@ pub struct ReleaseDate {
     pub release_date: String,
     #[serde(rename = "type")]
     pub kind: i16,
+}
+
+/// `/person/{id}`: the fields of the person page that the film credits do not carry.
+#[derive(Debug, Deserialize)]
+pub struct PersonDetails {
+    pub id: i64,
+    #[serde(default)]
+    pub biography: Option<String>,
+    #[serde(default)]
+    pub birthday: Option<String>,
+    #[serde(default)]
+    pub deathday: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retry_wait_uses_retry_after_and_caps_it() {
+        let backoff = Duration::from_secs(2);
+        assert_eq!(retry_wait(None, backoff), backoff);
+        assert_eq!(
+            retry_wait(Some(Duration::from_secs(5)), backoff),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            retry_wait(Some(Duration::from_secs(86_400)), backoff),
+            MAX_RETRY_WAIT
+        );
+        assert_eq!(retry_wait(None, Duration::from_secs(600)), MAX_RETRY_WAIT);
+    }
+
+    #[test]
+    fn debug_never_shows_the_access_token() {
+        let config = TmdbConfig::new("very-secret-token");
+        let client = TmdbClient::new(config.clone()).unwrap();
+        for text in [format!("{config:?}"), format!("{client:?}")] {
+            assert!(!text.contains("very-secret-token"), "{text}");
+            assert!(text.contains("[redacted]"), "{text}");
+        }
+    }
 }

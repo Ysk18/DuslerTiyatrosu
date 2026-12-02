@@ -1,0 +1,227 @@
+import type { Schemas } from '@solaris/api-types';
+import { Link, useParams } from 'react-router';
+import { formatRuntime, parseId, tmdbImage, useApi } from './data.ts';
+import { LoadFailed, Loading, NothingHere, TmdbAttribution } from './parts.tsx';
+
+type FilmPageDto = Schemas['FilmPageDto'];
+type FilmInfo = Schemas['FilmInfoDto'];
+type FilmDetails = Schemas['FilmDetailsDto'];
+
+/**
+ * The film page (W-FILM-01; FR-05.3, FR-05.7, FR-05.8, FR-05.11, FR-05.14, UC-05.1): the film,
+ * its directors, facts, overview and cast, "Where to watch" with a search link per platform, and
+ * the TMDB attribution. Public: guests see Turkey's platforms, the API's default.
+ */
+export default function FilmPage() {
+  const { id } = useParams();
+  const filmId = parseId(id);
+  const [film, retry] = useApi<FilmPageDto>(filmId === null ? null : `/api/films/${filmId}`);
+
+  switch (film.status) {
+    case 'loading':
+      return <Loading />;
+    case 'not-found':
+      return <NothingHere />;
+    case 'error':
+      return <LoadFailed retry={retry} />;
+    case 'ok':
+      return <Film page={film.data} />;
+  }
+}
+
+function Film({ page }: { page: FilmPageDto }) {
+  const { film, details } = page;
+  const backdrop = tmdbImage(details?.backdrop_path, 'w1280');
+
+  return (
+    <article className="pb-12">
+      <header className="relative -mx-4 overflow-hidden">
+        {backdrop && (
+          <img
+            src={backdrop}
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover opacity-40"
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-b from-neutral-950/30 via-neutral-950/70 to-neutral-950" />
+        <div className="relative flex flex-col gap-6 px-4 pt-16 pb-6 sm:flex-row sm:items-end">
+          <Poster film={film} />
+          <div className="space-y-2">
+            <h1 className="text-4xl font-black tracking-tight uppercase sm:text-6xl">
+              {film.title}
+            </h1>
+            {film.directors.length > 0 && (
+              <p className="text-neutral-300">
+                Directed by{' '}
+                {film.directors.map((director, index) => (
+                  <span key={director.id}>
+                    {index > 0 && ', '}
+                    <Link
+                      to={`/person/${director.id}`}
+                      className="font-semibold text-rose-400 underline underline-offset-4 hover:text-rose-300"
+                    >
+                      {director.name}
+                    </Link>
+                  </span>
+                ))}
+              </p>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-8">
+          <Facts film={film} />
+          {details ? (
+            <>
+              {details.overview && (
+                <p className="max-w-prose text-lg leading-relaxed text-neutral-200">
+                  {details.overview}
+                </p>
+              )}
+              <Cast cast={details.cast} />
+            </>
+          ) : (
+            <p className="rounded-lg border border-neutral-800 bg-neutral-900 p-4 text-neutral-300">
+              The overview, cast and where to watch can't be loaded right now. Try again later.
+            </p>
+          )}
+        </div>
+        <aside className="space-y-6">{details && <WhereToWatch details={details} />}</aside>
+      </div>
+
+      <TmdbAttribution />
+    </article>
+  );
+}
+
+function Poster({ film }: { film: FilmInfo }) {
+  const poster = tmdbImage(film.poster_path, 'w342');
+  if (!poster) {
+    return (
+      <div className="flex aspect-[2/3] w-40 shrink-0 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 p-3 text-center font-bold text-neutral-300 sm:w-56">
+        {film.title}
+      </div>
+    );
+  }
+  return (
+    <img
+      src={poster}
+      alt={`${film.title} poster`}
+      className="aspect-[2/3] w-40 shrink-0 rounded-lg object-cover shadow-2xl sm:w-56"
+    />
+  );
+}
+
+function Facts({ film }: { film: FilmInfo }) {
+  const facts: [string, string][] = [];
+  if (film.release_year != null) facts.push(['Year', String(film.release_year)]);
+  if (film.runtime_minutes != null) facts.push(['Runtime', formatRuntime(film.runtime_minutes)]);
+  if (film.genres.length > 0) facts.push(['Genres', film.genres.join(', ')]);
+  if (film.original_title && film.original_title !== film.title) {
+    facts.push(['Original title', film.original_title]);
+  }
+  return (
+    <ul
+      aria-label="Film facts"
+      className="flex flex-wrap gap-x-10 gap-y-4 rounded-lg border border-neutral-800 bg-neutral-900 px-4 py-3"
+    >
+      {facts.map(([label, value]) => (
+        <li key={label}>
+          <span className="block font-mono text-xs tracking-widest text-neutral-400 uppercase">
+            {label}
+          </span>
+          <span className="font-semibold">{value}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Cast({ cast }: { cast: FilmDetails['cast'] }) {
+  if (cast.length === 0) return null;
+  return (
+    <section aria-labelledby="cast-heading">
+      <h2 id="cast-heading" className="mb-3 text-2xl font-black uppercase">
+        Cast
+      </h2>
+      <ul className="flex gap-4 overflow-x-auto pb-2">
+        {cast.map((member) => {
+          const photo = tmdbImage(member.profile_path, 'w185');
+          return (
+            <li key={member.id} className="w-28 shrink-0">
+              <Link to={`/person/${member.id}`} className="group block space-y-1">
+                {photo ? (
+                  <img
+                    src={photo}
+                    alt=""
+                    className="aspect-[2/3] w-full rounded-md object-cover group-hover:opacity-80"
+                  />
+                ) : (
+                  <span className="block aspect-[2/3] w-full rounded-md bg-neutral-800" />
+                )}
+                <span className="block text-sm font-semibold group-hover:underline">
+                  {member.name}
+                </span>
+              </Link>
+              {member.character && (
+                <span className="block text-xs text-neutral-400">{member.character}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** One colour per platform key for its badge, until the platforms' own logos are added. */
+const PLATFORM_COLORS: Record<string, string> = {
+  netflix: 'bg-red-700',
+  prime_video: 'bg-sky-700',
+  disney_plus: 'bg-indigo-800',
+  apple_tv: 'bg-neutral-600',
+  hbo_max: 'bg-violet-800',
+};
+
+/**
+ * "Where to watch" in Turkey (FR-05.7, FR-05.8): one row per platform, opening the platform's
+ * website on a search for the film in a new tab. Hidden without platforms (FR-05.11).
+ */
+function WhereToWatch({ details }: { details: FilmDetails }) {
+  if (details.platforms.length === 0) return null;
+  return (
+    <section
+      aria-labelledby="where-heading"
+      className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900 p-4"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 id="where-heading" className="text-xl font-black uppercase">
+          Where to watch
+        </h2>
+        <span className="text-sm text-neutral-400">Turkey</span>
+      </div>
+      <ul className="space-y-2">
+        {details.platforms.map((platform) => (
+          <li key={platform.key}>
+            <a
+              href={platform.search_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${platform.name}, search opens in a new tab`}
+              className="flex items-center gap-3 rounded-md px-2 py-2 font-semibold hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-rose-400"
+            >
+              <span
+                aria-hidden="true"
+                className={`size-8 shrink-0 rounded-md ${PLATFORM_COLORS[platform.key] ?? 'bg-neutral-700'}`}
+              />
+              {platform.name}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p className="font-mono text-xs text-neutral-400">Where to watch data by JustWatch</p>
+    </section>
+  );
+}

@@ -42,6 +42,7 @@
 /.devcontainer/                     @akifdundar
 /infra/                             @akifdundar
 /scripts/                           @akifdundar
+/tests/acceptance/                  @cigdemahmet27
 
 # Design (WBS-16.5, whole team; ADR 0019). Each owner reviews their area's screens.
 /design/                            @eemreyazc @Ysk18 @tahacali @akifdundar @cigdemahmet27 @itu-itis23-ciftcia22

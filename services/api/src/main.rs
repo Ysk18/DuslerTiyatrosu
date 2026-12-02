@@ -35,7 +35,21 @@ async fn main() -> anyhow::Result<()> {
 
     let mailer = SmtpMailer::new(&config.smtp_url, &config.mail_from)
         .map_err(|error| anyhow::anyhow!("mail settings: {error}"))?;
-    let state = AppState::new(db, config.identity, Arc::new(mailer));
+    let mut state = AppState::new(db, config.identity, Arc::new(mailer));
+    // Film and person pages fetch missing details from TMDB when they are opened (FR-05.14).
+    // Without a token they show only what is stored, as when TMDB is down (NFR-21).
+    match api::config::tmdb_access_token() {
+        Ok(token) => {
+            let tmdb = catalog::TmdbClient::new(catalog::TmdbConfig::new(token))
+                .map_err(|error| anyhow::anyhow!("TMDB client: {error}"))?;
+            state.catalog = state
+                .catalog
+                .with_tmdb(tmdb, catalog::OnDemandFetch::default());
+        }
+        Err(_) => {
+            tracing::warn!("TMDB_ACCESS_TOKEN is not set: film pages show only stored details")
+        }
+    }
     api::jobs::spawn(&state);
     spawn_hourly_jobs(&state);
 
@@ -55,6 +69,7 @@ fn spawn_hourly_jobs(state: &AppState) {
     let identity = state.identity.clone();
     let moderation = state.moderation.clone();
     let verification = state.verification.clone();
+    let profile = state.profile.clone();
     tokio::spawn(async move {
         let mut every_hour = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
         loop {
@@ -65,6 +80,12 @@ fn spawn_hourly_jobs(state: &AppState) {
             }
             moderation::jobs::hourly(&moderation);
             verification.retain_recent();
+            profile.retain_recent();
+            // Photo files no profile names (replaced, failed, deleted accounts; SEC-ID-09).
+            match profile.sweep_photos().await {
+                Ok(removed) => tracing::info!(removed, "profile photo clean-up"),
+                Err(error) => tracing::warn!(%error, "profile photo clean-up failed"),
+            }
         }
     });
 }

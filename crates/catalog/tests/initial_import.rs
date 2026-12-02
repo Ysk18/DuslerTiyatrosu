@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{method, path, query_param},
+    matchers::{header, method, path, query_param, query_param_is_missing},
 };
 
 const API_KEY: &str = "test-key";
@@ -132,7 +132,11 @@ async fn imports_the_film_list_and_the_permanent_details(db: PgPool) {
     mock_turkish_list(&server, json!([film(265177, "Kış Uykusu", 5.0, "tr")])).await;
     Mock::given(method("GET"))
         .and(path("/discover/movie"))
-        .and(query_param("api_key", API_KEY))
+        .and(header(
+            "Authorization",
+            format!("Bearer {API_KEY}").as_str(),
+        ))
+        .and(query_param_is_missing("api_key"))
         .and(query_param("vote_count.gte", "20"))
         .and(query_param("with_runtime.gte", "40"))
         .and(query_param("include_adult", "false"))
@@ -404,4 +408,25 @@ async fn a_film_whose_details_fail_does_not_stop_the_import(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(details, vec![265177]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_network_error_never_records_or_shows_the_token(db: PgPool) {
+    // Nothing listens on this port, so the request fails before any HTTP status.
+    let mut config = TmdbConfig::new(API_KEY);
+    config.base_url = "http://127.0.0.1:9".to_owned();
+    config.retry_base_delay = Duration::from_millis(1);
+    let tmdb = TmdbClient::new(config).unwrap();
+
+    let error = initial_import(&db, &tmdb, &options()).await.unwrap_err();
+    for text in [error.to_string(), format!("{error:?}")] {
+        assert!(!text.contains(API_KEY), "{text}");
+    }
+
+    let stored: String =
+        sqlx::query_scalar("SELECT error FROM catalog.import_runs WHERE status = 'failed'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert!(!stored.contains(API_KEY), "{stored}");
 }

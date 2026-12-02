@@ -250,7 +250,10 @@ mod tests {
         twins.iter().map(|t| t.user).collect()
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn the_first_run_fits_and_runs_without_changes_do_nothing(db: PgPool) {
         let ratings = Live::default();
         let service = service(&db, &ratings);
@@ -276,7 +279,10 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn twin_lists_come_from_the_fitted_model(db: PgPool) {
         let service = service(&db, &Live::new(four_users()));
         service.recompute_twins().await.unwrap();
@@ -294,7 +300,10 @@ mod tests {
     }
 
     /// D7: a new rating changes the lists at once, without a refit.
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn a_logged_rating_changes_the_lists_at_once(db: PgPool) {
         let ratings = Live::new(four_users());
         let service = service(&db, &ratings);
@@ -320,7 +329,10 @@ mod tests {
 
     /// Risk 12, fix B: a rating whose event was dropped reaches the model at the next due refit,
     /// even if nobody rates again.
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn a_rating_whose_event_was_dropped_is_in_the_next_due_refit(db: PgPool) {
         let ratings = Live::new(four_users());
         let service = service(&db, &ratings);
@@ -352,7 +364,10 @@ mod tests {
     }
 
     /// A failed run keeps the missed-events note for the next one.
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn a_failed_run_keeps_the_missed_events_note(db: PgPool) {
         let service =
             RecommenderService::new(db.clone(), EventBus::default(), Arc::new(Unavailable));
@@ -362,7 +377,10 @@ mod tests {
     }
 
     /// D6: a refit happens only when ratings changed and the last fit is an hour old.
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn the_model_is_refitted_hourly_and_only_after_a_change(db: PgPool) {
         let ratings = Live::new(four_users());
         let service = service(&db, &ratings);
@@ -393,7 +411,10 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn a_failed_run_keeps_the_model_and_the_marks(db: PgPool) {
         let working = service(&db, &Live::new(four_users()));
         working.recompute_twins().await.unwrap();
@@ -412,12 +433,15 @@ mod tests {
         assert_eq!(store::take_dirty_users(&db).await.unwrap(), [user(2)]);
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn a_user_without_ratings_leaves_every_list(db: PgPool) {
         let ratings = Live::new(four_users());
         let service = service(&db, &ratings);
         service.recompute_twins().await.unwrap();
-        assert!(ids(&twins(&service, 1).await).contains(&user(3)));
+        assert!(ids(&twins(&service, 4).await).contains(&user(3)));
 
         ratings.set(user(3), None);
         rating_logged(&service, 3).await.unwrap();
@@ -434,7 +458,10 @@ mod tests {
     }
 
     /// After a restart (or on another instance) the stored model is used; nothing is refitted.
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn a_new_instance_answers_from_the_stored_model(db: PgPool) {
         let first = service(&db, &Live::new(four_users()));
         first.recompute_twins().await.unwrap();
@@ -449,7 +476,10 @@ mod tests {
     /// Risk 7: the same `RatingLogged` arriving twice marks the user once.
     ///
     /// Protects: FR-09.1, the kernel event rule (handlers are harmless when an event repeats).
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn only_rating_events_mark_a_user(db: PgPool) {
         let service = service(&db, &Live::new(four_users()));
         let other = DomainEvent::UserSuspended { user: user(1) };
@@ -486,7 +516,10 @@ mod tests {
     /// never lost.
     ///
     /// Protects: FR-09.1 ("scores are refreshed after each run of the job").
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn a_rating_logged_during_a_refit_is_folded_in_after_it(db: PgPool) {
         let before = four_users();
         let mut after = before.clone();
@@ -511,7 +544,10 @@ mod tests {
 
     /// A fold-in computed against a model that was replaced meanwhile (a refit on another
     /// instance) is refused by the store and done again on the new model, not lost.
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn a_fold_in_racing_a_refit_is_redone_on_the_new_model(db: PgPool) {
         let ratings = Live::new(four_users());
         let this = service(&db, &ratings);
@@ -560,7 +596,10 @@ mod tests {
 
     /// Risk 13: during a refit every list is answered whole from the old model; the new model
     /// replaces it at once. (Before part 6 lists were rewritten row by row in the store.)
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn lists_are_answered_whole_from_the_old_model_during_a_refit(db: PgPool) {
         let first = service(&db, &Live::new(four_users()));
         first.recompute_twins().await.unwrap();
@@ -590,6 +629,10 @@ mod tests {
         running.await.unwrap().unwrap();
 
         assert!(service.engine_version().unwrap() > old);
-        assert_ne!(twins(&service, 1).await[0].user, user(2), "new model");
+        // User 2 now has the opposite taste, so they are no twin of user 1 in the new model.
+        assert!(
+            !ids(&twins(&service, 1).await).contains(&user(2)),
+            "new model"
+        );
     }
 }

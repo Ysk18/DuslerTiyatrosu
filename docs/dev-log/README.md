@@ -6,16 +6,19 @@ problem. Write an entry when a session changes the repository's setup or uncover
 
 File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 
-| Date       | Entry                                                                                                 |
-| ---------- | ----------------------------------------------------------------------------------------------------- |
-| 2026-11-22 | [Chat backend: a reference cycle through moderation sources](2026-11-22-chat-backend-source-cycle.md) |
-| 2026-11-19 | [Moderation queue](2026-11-19-moderation-queue.md)                                                    |
-| 2026-11-19 | [Identity auth core](2026-11-19-identity-auth-core.md)                                                |
-| 2026-11-19 | [The Flutter app shell](2026-11-19-flutter-shell.md)                                                  |
-| 2026-11-19 | [Identity auth recovery](2026-11-19-identity-auth-recovery.md)                                        |
-| 2026-11-15 | [The design hand-off](2026-11-15-design-handoff.md)                                                   |
-| 2026-11-14 | [Recommender scalable engine](2026-11-14-recommender-scalable-engine.md)                              |
-| 2026-11-08 | [Dev container volume clone failed on macOS](2026-11-08-devcontainer-volume-mount.md)                 |
-| 2026-11-07 | [Identity authentication design](2026-11-07-identity-auth-design.md)                                  |
-| 2026-11-06 | [Aligning the repository with the Project Plan](2026-11-06-plan-alignment.md)                         |
-| 2026-10-17 | [Repository bootstrap](2026-10-17-repository-bootstrap.md)                                            |
+| Date       | Entry                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------ |
+| 2026-11-28 | [Parallel `#[sqlx::test]` tests waited 30 s for a connection](2026-11-28-sqlx-test-pool-starvation.md) |
+| 2026-11-26 | [Acceptance tests: the UI automation framework in `tests/acceptance/`](2026-11-26-acceptance-tests.md) |
+| 2026-11-25 | [CI ran out of disk space in the Rust job](2026-11-25-ci-disk-space.md)                                |
+| 2026-11-22 | [Chat backend: a reference cycle through moderation sources](2026-11-22-chat-backend-source-cycle.md)  |
+| 2026-11-19 | [Moderation queue](2026-11-19-moderation-queue.md)                                                     |
+| 2026-11-19 | [Identity auth core](2026-11-19-identity-auth-core.md)                                                 |
+| 2026-11-19 | [The Flutter app shell](2026-11-19-flutter-shell.md)                                                   |
+| 2026-11-19 | [Identity auth recovery](2026-11-19-identity-auth-recovery.md)                                         |
+| 2026-11-15 | [The design hand-off](2026-11-15-design-handoff.md)                                                    |
+| 2026-11-14 | [Recommender scalable engine](2026-11-14-recommender-scalable-engine.md)                               |
+| 2026-11-08 | [Dev container volume clone failed on macOS](2026-11-08-devcontainer-volume-mount.md)                  |
+| 2026-11-07 | [Identity authentication design](2026-11-07-identity-auth-design.md)                                   |
+| 2026-11-06 | [Aligning the repository with the Project Plan](2026-11-06-plan-alignment.md)                          |
+| 2026-10-17 | [Repository bootstrap](2026-10-17-repository-bootstrap.md)                                             |
