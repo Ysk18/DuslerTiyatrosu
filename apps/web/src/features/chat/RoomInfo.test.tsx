@@ -251,7 +251,7 @@ test('a member leaves after confirming and goes back to the list', async () => {
   const user = userEvent.setup();
   const router = renderAt('/rooms/r-club');
 
-  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+  await user.click(await within(await info()).findByRole('button', { name: 'Leave room' }));
   const dialog = screen.getByRole('dialog', { name: 'Leave Slow Cinema Club?' });
   await user.click(within(dialog).getByRole('button', { name: 'Leave' }));
 
@@ -265,7 +265,7 @@ test('the owner is told who becomes the owner', async () => {
   renderAt('/rooms/r-club');
   await screen.findByRole('list', { name: 'Members' });
 
-  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+  await user.click(await within(await info()).findByRole('button', { name: 'Leave room' }));
 
   expect(screen.getByRole('dialog', { name: 'Leave Slow Cinema Club?' })).toHaveTextContent(
     'deniz will become the owner, as the longest-standing room moderator.',
@@ -284,7 +284,7 @@ test('without a room moderator the longest-standing member becomes the owner', a
   renderAt('/rooms/r-club');
   await screen.findByRole('list', { name: 'Members' });
 
-  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+  await user.click(await within(await info()).findByRole('button', { name: 'Leave room' }));
 
   expect(screen.getByRole('dialog')).toHaveTextContent(
     'cem will become the owner, as the longest-standing member.',
@@ -300,7 +300,7 @@ test('the last member is told the room will be closed', async () => {
   renderAt('/rooms/r-club');
   await screen.findByRole('list', { name: 'Members' });
 
-  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+  await user.click(await within(await info()).findByRole('button', { name: 'Leave room' }));
 
   expect(screen.getByRole('dialog')).toHaveTextContent('The room will be closed.');
 });
