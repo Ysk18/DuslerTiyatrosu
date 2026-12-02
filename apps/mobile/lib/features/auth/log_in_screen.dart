@@ -35,8 +35,14 @@ class LogInScreen extends StatefulWidget {
 }
 
 class _LogInScreenState extends State<LogInScreen> {
+  // Prefilled only when the session ended without the user's choice (expired, or logged out of
+  // all devices), never after logging out or deleting the account.
   late final _email = TextEditingController(
-    text: widget.session.lastEmail ?? '',
+    text: switch (widget.session.ended) {
+      SessionEnd.expired ||
+      SessionEnd.loggedOutEverywhere => widget.session.lastEmail ?? '',
+      _ => '',
+    },
   );
   final _password = TextEditingController();
   final _passwordFocus = FocusNode();
@@ -105,6 +111,16 @@ class _LogInScreenState extends State<LogInScreen> {
             _passwordError = sentence(failure.message);
         }
       });
+    } on Object {
+      // Not an API answer: a login answer without a refresh token, or the phone's secure storage
+      // failing. Nothing is shown about the cause; the user can try again.
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Something went wrong on the way. Try again.'),
+        ),
+      );
     }
   }
 
