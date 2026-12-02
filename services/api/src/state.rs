@@ -78,7 +78,7 @@ impl AppState {
             ),
             identity,
             verification,
-            profile: ProfileService::new(db.clone()),
+            profile: ProfileService::new(db.clone(), events.clone()),
             moderation,
             recommender,
             notification: NotificationService::new(db.clone()),
