@@ -479,3 +479,168 @@ async fn a_review_passes_the_filter_and_shows_with_its_spoiler_mark(db: PgPool) 
     let (_, diary) = app.get("/api/profiles/ada/diary", None).await;
     assert_eq!(diary["entries"][0]["review"], Value::Null);
 }
+
+/// FR-07.6 over HTTP: each watched film once, sorted as asked; a bad sort is `422`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_shelves_list_each_watched_film_once(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    for (film, day, rating) in [
+        (ARRIVAL, "2026-01-01", json!(5)),
+        (DUNE, "2026-02-01", json!(3)),
+        (ARRIVAL, "2026-03-01", Value::Null),
+    ] {
+        let (status, body) = app
+            .call(
+                Method::POST,
+                "/api/diary",
+                Some(&ada),
+                Some(json!({"film_id": film, "watched_on": day, "rating": rating})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    let (status, shelves) = app.get("/api/profiles/ada/shelves", None).await;
+    assert_eq!(status, StatusCode::OK, "{shelves}");
+    let films: Vec<&Value> = shelves["films"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| &item["film"]["id"])
+        .collect();
+    assert_eq!(films, vec![&json!(ARRIVAL), &json!(DUNE)]);
+    assert_eq!(shelves["films"][0]["last_watched"], "2026-03-01");
+    assert_eq!(shelves["films"][0]["rating"], 5.0);
+
+    let (_, by_release) = app
+        .get("/api/profiles/ada/shelves?sort=release&year=2026", None)
+        .await;
+    assert_eq!(by_release["films"][0]["film"]["id"], DUNE);
+
+    assert_error(
+        &app.get("/api/profiles/ada/shelves?sort=title", None).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation",
+    );
+}
+
+/// FR-07.7 over HTTP: create, add, refuse a second add, reorder, show and delete a list; only
+/// the owner changes it.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_list_is_built_and_shown_over_http(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+
+    let (status, created) = app
+        .call(
+            Method::POST,
+            "/api/lists",
+            Some(&ada),
+            Some(json!({"title": "Rainy Sunday films", "description": "Calm ones."})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let list = created["id"].as_str().unwrap().to_owned();
+    let films_uri = format!("/api/lists/{list}/films");
+
+    for film in [DUNE, ARRIVAL] {
+        let added = app
+            .call(
+                Method::POST,
+                &films_uri,
+                Some(&ada),
+                Some(json!({"film_id": film})),
+            )
+            .await;
+        assert_eq!(added.0, StatusCode::NO_CONTENT, "{}", added.1);
+    }
+    let twice = app
+        .call(
+            Method::POST,
+            &films_uri,
+            Some(&ada),
+            Some(json!({"film_id": DUNE})),
+        )
+        .await;
+    assert_error(&twice, StatusCode::CONFLICT, "conflict");
+    let bobs = app
+        .call(
+            Method::POST,
+            &films_uri,
+            Some(&bob),
+            Some(json!({"film_id": DUNE})),
+        )
+        .await;
+    assert_error(&bobs, StatusCode::NOT_FOUND, "not_found");
+
+    let reordered = app
+        .call(
+            Method::PUT,
+            &format!("/api/lists/{list}/order"),
+            Some(&ada),
+            Some(json!({"films": [ARRIVAL, DUNE]})),
+        )
+        .await;
+    assert_eq!(reordered.0, StatusCode::NO_CONTENT, "{}", reordered.1);
+    let bad_order = app
+        .call(
+            Method::PUT,
+            &format!("/api/lists/{list}/order"),
+            Some(&ada),
+            Some(json!({"films": [ARRIVAL]})),
+        )
+        .await;
+    assert_error(&bad_order, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+
+    let (status, shown) = app.get(&format!("/api/lists/{list}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert_eq!(shown["username"], "ada");
+    assert_eq!(shown["title"], "Rainy Sunday films");
+    assert_eq!(shown["films"][0]["id"], ARRIVAL);
+    assert_eq!(shown["films"][1]["id"], DUNE);
+
+    let (status, lists) = app.get("/api/profiles/ada/lists", None).await;
+    assert_eq!(status, StatusCode::OK, "{lists}");
+    assert_eq!(lists["lists"][0]["film_count"], 2);
+    assert_eq!(lists["lists"][0]["preview"][0]["id"], ARRIVAL);
+
+    let removed = app
+        .call(
+            Method::DELETE,
+            &format!("{films_uri}/{ARRIVAL}"),
+            Some(&ada),
+            None,
+        )
+        .await;
+    assert_eq!(removed.0, StatusCode::NO_CONTENT, "{}", removed.1);
+    let deleted = app
+        .call(
+            Method::DELETE,
+            &format!("/api/lists/{list}"),
+            Some(&ada),
+            None,
+        )
+        .await;
+    assert_eq!(deleted.0, StatusCode::NO_CONTENT, "{}", deleted.1);
+    assert_error(
+        &app.get(&format!("/api/lists/{list}"), None).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+    assert_error(
+        &app.get("/api/lists/not-a-uuid", None).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+    let blocked = app
+        .call(
+            Method::POST,
+            "/api/lists",
+            Some(&ada),
+            Some(json!({"title": "free films at http://site.example"})),
+        )
+        .await;
+    assert_error(&blocked, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+}

@@ -13,7 +13,7 @@ use recommender::RecommenderService;
 use screenings::ScreeningsService;
 use sqlx::PgPool;
 
-use crate::adapters::{ModerationTextScreen, ProfileReviewSource};
+use crate::adapters::{ModerationTextScreen, ProfileListSource, ProfileReviewSource};
 
 /// Every service of the application, built once at startup.
 ///
@@ -63,10 +63,14 @@ impl AppState {
             catalog.clone(),
             Arc::new(ModerationTextScreen::new(moderation.clone())),
         );
-        // Reviews (FR-08.3, FR-15.6). The source holds no `ProfileService`, so no cycle.
+        // Reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no cycle.
         moderation.set_source(
             ContentKind::Review,
             Arc::new(ProfileReviewSource::new(profile.review_source())),
+        );
+        moderation.set_source(
+            ContentKind::List,
+            Arc::new(ProfileListSource::new(profile.list_source())),
         );
         Self {
             screenings: ScreeningsService::new(

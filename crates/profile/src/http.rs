@@ -23,7 +23,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::{DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, ProfileService};
+use crate::{
+    DiaryItem, EntryChange, FilmCard, FilmState, ListSummary, ListTexts, ListView, Lobby, LogFilm,
+    Page, ProfileService, ShelfFilm, ShelfSort,
+};
 
 /// OpenAPI description of the profile routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
@@ -43,7 +46,16 @@ use crate::{DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, P
         film_state,
         lobby,
         diary,
+        shelves,
         watchlist,
+        create_list,
+        change_list,
+        delete_list,
+        add_to_list,
+        remove_from_list,
+        reorder_list,
+        list,
+        lists,
     ),
     components(schemas(
         RateRequest,
@@ -59,6 +71,15 @@ use crate::{DiaryItem, EntryChange, FilmCard, FilmState, Lobby, LogFilm, Page, P
         DiaryEntryDto,
         DiaryPageDto,
         WatchlistPageDto,
+        ShelfFilmDto,
+        ShelvesPageDto,
+        ListRequest,
+        CreatedList,
+        AddFilmRequest,
+        ListOrderRequest,
+        ListDto,
+        ListSummaryDto,
+        ListsPageDto,
     ))
 )]
 pub struct ApiDoc;
@@ -81,7 +102,20 @@ pub fn router(service: ProfileService) -> Router {
         .route("/profiles/me/films/{film_id}", get(film_state))
         .route("/profiles/{username}", get(lobby))
         .route("/profiles/{username}/diary", get(diary))
+        .route("/profiles/{username}/shelves", get(shelves))
         .route("/profiles/{username}/watchlist", get(watchlist))
+        .route("/profiles/{username}/lists", get(lists))
+        .route("/lists", axum::routing::post(create_list))
+        .route(
+            "/lists/{list_id}",
+            get(list).put(change_list).delete(delete_list),
+        )
+        .route("/lists/{list_id}/films", axum::routing::post(add_to_list))
+        .route(
+            "/lists/{list_id}/films/{film_id}",
+            axum::routing::delete(remove_from_list),
+        )
+        .route("/lists/{list_id}/order", put(reorder_list))
         .with_state(service)
 }
 
@@ -637,6 +671,84 @@ pub(crate) async fn diary(
     Ok(Json(page.into()))
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ShelvesQuery {
+    /// `watched` (default, latest watch first), `rating` (highest first, unrated last) or
+    /// `release` (newest first, unknown last).
+    sort: Option<String>,
+    /// Only films watched in this year.
+    year: Option<i32>,
+    /// 1–100, default 1; 30 films per page.
+    page: Option<u32>,
+}
+
+/// A film on the shelves: watched at least once.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShelfFilmDto {
+    film: ProfileFilmCard,
+    /// The latest watch date in the chosen year, or ever.
+    #[schema(format = Date)]
+    last_watched: String,
+    /// The owner's current rating in stars.
+    rating: Option<f32>,
+}
+
+impl From<ShelfFilm> for ShelfFilmDto {
+    fn from(item: ShelfFilm) -> Self {
+        Self {
+            film: item.film.into(),
+            last_watched: item.last_watched,
+            rating: item.rating,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShelvesPageDto {
+    films: Vec<ShelfFilmDto>,
+    page: u32,
+    has_more: bool,
+}
+
+/// The shelves of a cinema (FR-07.6): each watched film once. They show the diary, so they
+/// follow the diary's privacy. Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}/shelves",
+    tag = "profile",
+    params(("username" = String, Path, description = "Any case"), ShelvesQuery),
+    responses(
+        (status = 200, description = "One page of the shelves", body = ShelvesPageDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, or the diary is hidden"),
+        (status = 422, description = "`validation`: bad sort, year or page"),
+    )
+)]
+pub(crate) async fn shelves(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+    query: Result<Query<ShelvesQuery>, QueryRejection>,
+) -> Result<Json<ShelvesPageDto>, AppError> {
+    let Query(query) = query.map_err(bad_query)?;
+    let sort = ShelfSort::parse(query.sort.as_deref())?;
+    let page = service
+        .visible_shelves(
+            actor.as_ref(),
+            &username,
+            sort,
+            query.year,
+            query.page.unwrap_or(1),
+        )
+        .await?;
+    Ok(Json(ShelvesPageDto {
+        films: page.items.into_iter().map(Into::into).collect(),
+        page: page.page,
+        has_more: page.has_more,
+    }))
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct WatchlistPageDto {
     /// Most recently added first.
@@ -670,6 +782,334 @@ pub(crate) async fn watchlist(
         .await?;
     Ok(Json(WatchlistPageDto {
         films: page.items.into_iter().map(Into::into).collect(),
+        page: page.page,
+        has_more: page.has_more,
+    }))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Custom lists (FR-07.7)
+// ---------------------------------------------------------------------------------------------
+
+type ListPath = Result<Path<Uuid>, PathRejection>;
+type ListFilmPath = Result<Path<(Uuid, i64)>, PathRejection>;
+
+fn list_id(path: ListPath) -> Result<Uuid, AppError> {
+    let Path(id) = path.map_err(|_| AppError::NotFound)?;
+    Ok(id)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ListRequest {
+    /// 1–100 characters; passes the content filter with the description.
+    title: String,
+    /// At most 1000 characters; empty or missing means none.
+    description: Option<String>,
+}
+
+impl From<ListRequest> for ListTexts {
+    fn from(request: ListRequest) -> Self {
+        Self {
+            title: request.title,
+            description: request.description,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CreatedList {
+    id: Uuid,
+}
+
+/// Creates a custom list (FR-07.7); at most 100 per user.
+#[utoipa::path(
+    post,
+    path = "/api/lists",
+    tag = "profile",
+    security(("bearer" = [])),
+    request_body = ListRequest,
+    responses(
+        (status = 201, description = "Created", body = CreatedList),
+        (status = 401, description = "`unauthorized`"),
+        (status = 422, description = "`validation`: bad or blocked texts, or 100 lists already"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn create_list(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    JsonBody(body): JsonBody<ListRequest>,
+) -> Result<(StatusCode, Json<CreatedList>), AppError> {
+    service.check_write_limit(actor.id)?;
+    let id = service.create_list(actor.id, body.into()).await?;
+    Ok((StatusCode::CREATED, Json(CreatedList { id })))
+}
+
+/// Changes the title and description of one of the caller's lists.
+#[utoipa::path(
+    put,
+    path = "/api/lists/{list_id}",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("list_id" = Uuid, Path, description = "List id")),
+    request_body = ListRequest,
+    responses(
+        (status = 204, description = "Changed"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not the caller's list"),
+        (status = 409, description = "`conflict`: a moderator removed the list"),
+        (status = 422, description = "`validation`: bad or blocked texts"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn change_list(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    list_path: ListPath,
+    JsonBody(body): JsonBody<ListRequest>,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service
+        .change_list(actor.id, list_id(list_path)?, body.into())
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes one of the caller's lists with its films.
+#[utoipa::path(
+    delete,
+    path = "/api/lists/{list_id}",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("list_id" = Uuid, Path, description = "List id")),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not the caller's list"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn delete_list(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    list_path: ListPath,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service.delete_list(actor.id, list_id(list_path)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AddFilmRequest {
+    film_id: i64,
+}
+
+/// Adds a film at the end of one of the caller's lists; a film already on it is refused.
+#[utoipa::path(
+    post,
+    path = "/api/lists/{list_id}/films",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("list_id" = Uuid, Path, description = "List id")),
+    request_body = AddFilmRequest,
+    responses(
+        (status = 204, description = "Added"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not the caller's list, or not a film"),
+        (status = 409, description = "`conflict`: already on the list, or the list was removed"),
+        (status = 422, description = "`validation`: the list holds 500 films"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn add_to_list(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    list_path: ListPath,
+    JsonBody(body): JsonBody<AddFilmRequest>,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service
+        .add_to_list(actor.id, list_id(list_path)?, FilmId(body.film_id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes a film off one of the caller's lists; one that is not on it is fine.
+#[utoipa::path(
+    delete,
+    path = "/api/lists/{list_id}/films/{film_id}",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(
+        ("list_id" = Uuid, Path, description = "List id"),
+        ("film_id" = i64, Path, description = "TMDB movie id"),
+    ),
+    responses(
+        (status = 204, description = "Not on the list now"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not the caller's list"),
+        (status = 409, description = "`conflict`: the list was removed"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn remove_from_list(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    path: ListFilmPath,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    let Path((list, film)) = path.map_err(|_| AppError::NotFound)?;
+    service
+        .remove_from_list(actor.id, list, FilmId(film))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ListOrderRequest {
+    /// Every film of the list exactly once, in the new order.
+    films: Vec<i64>,
+}
+
+/// Puts the films of one of the caller's lists in a new order.
+#[utoipa::path(
+    put,
+    path = "/api/lists/{list_id}/order",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("list_id" = Uuid, Path, description = "List id")),
+    request_body = ListOrderRequest,
+    responses(
+        (status = 204, description = "Reordered"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not the caller's list"),
+        (status = 409, description = "`conflict`: the list was removed"),
+        (status = 422, description = "`validation`: not exactly the list's films"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn reorder_list(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    list_path: ListPath,
+    JsonBody(body): JsonBody<ListOrderRequest>,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    let films: Vec<FilmId> = body.films.into_iter().map(FilmId).collect();
+    service
+        .reorder_list(actor.id, list_id(list_path)?, &films)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ListDto {
+    id: Uuid,
+    /// The owner.
+    username: String,
+    title: String,
+    description: Option<String>,
+    /// One page of the films, in the owner's order.
+    films: Vec<ProfileFilmCard>,
+    page: u32,
+    has_more: bool,
+}
+
+impl From<ListView> for ListDto {
+    fn from(view: ListView) -> Self {
+        Self {
+            id: view.id,
+            username: view.username,
+            title: view.title,
+            description: view.description,
+            films: view.films.items.into_iter().map(Into::into).collect(),
+            page: view.films.page,
+            has_more: view.films.has_more,
+        }
+    }
+}
+
+/// A list with one page of its films (FR-07.7, FR-07.8). Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/lists/{list_id}",
+    tag = "profile",
+    params(("list_id" = Uuid, Path, description = "List id"), PageQuery),
+    responses(
+        (status = 200, description = "The list", body = ListDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such list, or it is hidden"),
+        (status = 422, description = "`validation`: bad page"),
+    )
+)]
+pub(crate) async fn list(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    list_path: ListPath,
+    query: Result<Query<PageQuery>, QueryRejection>,
+) -> Result<Json<ListDto>, AppError> {
+    let Query(query) = query.map_err(bad_query)?;
+    let view = service
+        .visible_list(actor.as_ref(), list_id(list_path)?, query.page.unwrap_or(1))
+        .await?;
+    Ok(Json(view.into()))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ListSummaryDto {
+    id: Uuid,
+    title: String,
+    description: Option<String>,
+    film_count: i64,
+    /// The first four films, for the poster preview.
+    preview: Vec<ProfileFilmCard>,
+}
+
+impl From<ListSummary> for ListSummaryDto {
+    fn from(summary: ListSummary) -> Self {
+        Self {
+            id: summary.id,
+            title: summary.title,
+            description: summary.description,
+            film_count: summary.film_count,
+            preview: summary.preview.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ListsPageDto {
+    /// Newest first.
+    lists: Vec<ListSummaryDto>,
+    page: u32,
+    has_more: bool,
+}
+
+/// The lists of a cinema (FR-07.7, FR-07.8), newest first. Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}/lists",
+    tag = "profile",
+    params(("username" = String, Path, description = "Any case"), PageQuery),
+    responses(
+        (status = 200, description = "One page of lists", body = ListsPageDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, or the lists are hidden"),
+        (status = 422, description = "`validation`: bad page"),
+    )
+)]
+pub(crate) async fn lists(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+    query: Result<Query<PageQuery>, QueryRejection>,
+) -> Result<Json<ListsPageDto>, AppError> {
+    let Query(query) = query.map_err(bad_query)?;
+    let page = service
+        .visible_lists(actor.as_ref(), &username, query.page.unwrap_or(1))
+        .await?;
+    Ok(Json(ListsPageDto {
+        lists: page.items.into_iter().map(Into::into).collect(),
         page: page.page,
         has_more: page.has_more,
     }))
