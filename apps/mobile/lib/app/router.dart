@@ -8,6 +8,7 @@ import '../features/auth/suspended_screen.dart';
 import '../features/auth/welcome_screen.dart';
 import '../features/diary/diary_screen.dart';
 import '../features/diary/log_film_screen.dart';
+import '../features/diary/stats_screen.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
 import 'app_shell.dart';
@@ -99,6 +100,14 @@ GoRouter buildRouter(SessionController session) {
         parentNavigatorKey: root,
         builder: (context, state) =>
             DiaryScreen(username: state.uri.queryParameters['user']),
+      ),
+      GoRoute(
+        path: Routes.stats,
+        parentNavigatorKey: root,
+        builder: (context, state) => StatsScreen(
+          username: state.uri.queryParameters['user'],
+          year: int.tryParse(state.uri.queryParameters['year'] ?? ''),
+        ),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),

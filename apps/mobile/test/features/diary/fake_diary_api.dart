@@ -129,3 +129,38 @@ Map<String, Object?> diaryPage(
   int page = 1,
   bool hasMore = false,
 }) => {'entries': entries, 'has_more': hasMore, 'page': page};
+
+Map<String, Object?> yearStats(
+  int year, {
+  int films = 0,
+  int viewings = 0,
+  int minutes = 0,
+  int withoutRuntime = 0,
+  Map<int, int> months = const {},
+  Map<double, int> ratings = const {},
+  int unrated = 0,
+  List<(String, int)> genres = const [],
+  List<(String, int)> directors = const [],
+}) => {
+  'year': year,
+  'films': films,
+  'viewings': viewings,
+  'minutes_watched': minutes,
+  'viewings_without_runtime': withoutRuntime,
+  'per_month': [
+    for (var month = 1; month <= 12; month++)
+      {'month': month, 'viewings': months[month] ?? 0},
+  ],
+  'ratings': [
+    for (var step = 1; step <= 10; step++)
+      {'stars': step / 2, 'films': ratings[step / 2] ?? 0},
+  ],
+  'unrated_films': unrated,
+  'genres': [
+    for (final (name, count) in genres) {'name': name, 'films': count},
+  ],
+  'directors': [
+    for (final (index, (name, count)) in directors.indexed)
+      {'id': index + 1, 'name': name, 'films': count},
+  ],
+};
