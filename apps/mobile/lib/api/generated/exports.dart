@@ -31,6 +31,8 @@ export 'catalog/models/person_page_dto.dart';
 export 'catalog/models/platform_dto.dart';
 export 'catalog/models/upcoming_film_dto.dart';
 export 'catalog/models/upcoming_films_dto.dart';
+export 'models/notification_frame.dart';
+export 'models/notification_read_frame.dart';
 export 'moderation/models/content_kind.dart';
 export 'moderation/models/content_ref.dart';
 export 'moderation/models/new_report.dart';
