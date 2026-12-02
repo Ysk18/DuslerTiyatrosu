@@ -1,6 +1,7 @@
 //! Use cases of the chat area. Design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`
 //! (and the room contract design for `ensure_member`, `members` and `post_card`).
 
+mod conversations;
 mod limits;
 mod members;
 mod messages;
@@ -15,6 +16,7 @@ use identity::{IdentityService, VerificationService};
 use kernel::{AppError, EventBus, MessageId, RoomId, UserId};
 use moderation::ModerationService;
 use realtime::{Envelope, Hub, Topic};
+use recommender::RecommenderService;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -34,12 +36,14 @@ pub struct ChatService {
     identity: IdentityService,
     /// The blue tick: public rooms (FR-03.6) and names (FR-03.4).
     verification: VerificationService,
+    /// Matches: a private conversation opens only between matched users (FR-11.12).
+    recommender: RecommenderService,
     limits: Limits,
 }
 
 impl ChatService {
-    /// `events`, `moderation`, `hub`, `identity` and `verification` are the shared ones of
-    /// `services/api` (design D10).
+    /// `events`, `moderation`, `hub`, `identity`, `verification` and `recommender` are the
+    /// shared ones of `services/api` (design D10).
     pub fn new(
         db: PgPool,
         events: EventBus,
@@ -47,6 +51,7 @@ impl ChatService {
         hub: Hub,
         identity: IdentityService,
         verification: VerificationService,
+        recommender: RecommenderService,
     ) -> Self {
         Self {
             db,
@@ -55,6 +60,7 @@ impl ChatService {
             hub,
             identity,
             verification,
+            recommender,
             limits: Limits::new(),
         }
     }
