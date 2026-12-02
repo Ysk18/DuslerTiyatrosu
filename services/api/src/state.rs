@@ -1,10 +1,9 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use catalog::CatalogService;
 use chat::{ChatService, MessageSource, RoomSource};
 use identity::{IdentityService, VerificationService, config::IdentityConfig, mail::Mailer};
-use kernel::{EventBus, UserId};
+use kernel::EventBus;
 use moderation::{ContentKind, ModerationService};
 use notification::NotificationService;
 use profile::ProfileService;
@@ -13,7 +12,9 @@ use recommender::RecommenderService;
 use screenings::ScreeningsService;
 use sqlx::PgPool;
 
-use crate::adapters::{ModerationTextScreen, ProfileListSource, ProfileReviewSource};
+use crate::adapters::{
+    ModerationTextScreen, ProfileListSource, ProfileRatingsSource, ProfileReviewSource,
+};
 
 /// Every service of the application, built once at startup.
 ///
@@ -81,19 +82,18 @@ impl AppState {
                 // Until recommender has group suggestions (NFR-22 fallback, screenings C3).
                 Arc::new(screenings::PopularFilms::new(catalog.clone())),
             ),
-            profile,
             identity,
             verification: VerificationService::new(db.clone()),
             moderation,
-            // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
-            // adapter over `profile` replaces this empty source.
+            // Ratings and watched films come from profile (recommender D10).
             recommender: RecommenderService::new(
                 db.clone(),
                 events.clone(),
-                Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
+                Arc::new(ProfileRatingsSource::new(profile.clone())),
             )
             // Popular films for the fallback of every recommendation list (FR-10.4).
             .with_popular(Arc::new(catalog.clone())),
+            profile,
             notification: NotificationService::new(db.clone()),
             catalog,
             chat,
