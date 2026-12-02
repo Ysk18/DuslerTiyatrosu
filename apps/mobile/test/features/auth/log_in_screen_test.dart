@@ -1,0 +1,267 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:solaris/app/routes.dart';
+import 'package:solaris/app/screen_ids.dart';
+import 'package:solaris/core/session/session_controller.dart';
+import 'package:solaris/core/session/token_store.dart';
+
+import '../../support/accounts.dart';
+import '../../support/app.dart';
+
+const _id = ScreenIds.logIn;
+
+/// Opens Log in from Welcome.
+Future<TestApp> _openLogIn(WidgetTester tester, Handler handler) async {
+  final app = await TestApp.pump(tester, handler: handler);
+  await tester.tap(byId('${ScreenIds.welcome}.log-in'));
+  await tester.pumpAndSettle();
+  expect(byId(_id), findsOneWidget);
+  return app;
+}
+
+Future<void> _fillAndSubmit(
+  WidgetTester tester, {
+  String email = 'ece@solaris.test',
+  String password = 'popcorn-and-tea',
+}) async {
+  await tester.enterText(byId('$_id.email'), email);
+  await tester.enterText(byId('$_id.password'), password);
+  await tester.tap(byId('$_id.log-in'));
+  await tester.pump();
+}
+
+void main() {
+  testWidgets('M-AUTH-04: logging in stores the session and opens Home', (
+    tester,
+  ) async {
+    final app = await _openLogIn(tester, (_) => json(200, tokenJson()));
+    expect(find.text('Log in'), findsWidgets);
+    expect(find.text('WELCOME BACK'), findsOneWidget);
+
+    await _fillAndSubmit(tester);
+    await tester.pumpAndSettle();
+
+    final login = app.to('/api/auth/login').single;
+    expect(TestApp.body(login), {
+      'email': 'ece@solaris.test',
+      'password': 'popcorn-and-tea',
+    });
+    expect(
+      await app.store.read(),
+      const Tokens(accessToken: 'access-1', refreshToken: 'refresh-1'),
+    );
+    expect(byId(ScreenIds.home), findsOneWidget);
+  });
+
+  testWidgets(
+    'M-AUTH-04.wrong-e-mail-or-password: one message, the password is kept',
+    (tester) async {
+      final app = await _openLogIn(
+        tester,
+        (_) => apiError(401, 'unauthorized'),
+      );
+      await _fillAndSubmit(tester, password: 'wrong-password');
+      await tester.pumpAndSettle();
+
+      expect(byId('$_id.password-error'), findsOneWidget);
+      expect(find.text('E-mail or password is incorrect.'), findsOneWidget);
+      expect(find.text('wrong-password'), findsOneWidget);
+      expect(app.session.status, SessionStatus.signedOut);
+    },
+  );
+
+  testWidgets(
+    'M-AUTH-04.e-mail-not-verified: resend leads to Check your inbox',
+    (tester) async {
+      final app = await _openLogIn(tester, (request) {
+        if (request.path == '/api/auth/verify-email/resend') return accepted();
+        return apiError(403, 'email_not_verified');
+      });
+      await _fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      expect(byId('$_id.e-mail-not-verified'), findsOneWidget);
+      expect(find.text('Verify your e-mail first'), findsOneWidget);
+      expect(find.text('We sent a link to ece@solaris.test.'), findsOneWidget);
+
+      await tester.tap(byId('$_id.resend'));
+      await tester.pumpAndSettle();
+
+      expect(TestApp.body(app.to('/api/auth/verify-email/resend').single), {
+        'email': 'ece@solaris.test',
+      });
+      expect(byId(ScreenIds.checkInbox), findsOneWidget);
+      expect(find.textContaining('ece@solaris.test'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'M-AUTH-04.too-many-attempts: the button counts down from Retry-After',
+    (tester) async {
+      final app = await _openLogIn(tester, (_) => rateLimited(42));
+      await _fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      expect(byId('$_id.too-many-attempts'), findsOneWidget);
+      expect(find.text('Too many attempts'), findsOneWidget);
+      expect(find.text('Try again in 0:42'), findsOneWidget);
+
+      await tester.tap(byId('$_id.log-in'));
+      await tester.pump();
+      expect(app.to('/api/auth/login'), hasLength(1), reason: 'disabled');
+
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Try again in 0:40'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 40));
+      expect(find.text('Log in'), findsWidgets);
+      await tester.tap(byId('$_id.log-in'));
+      await tester.pumpAndSettle();
+      expect(app.to('/api/auth/login'), hasLength(2));
+    },
+  );
+
+  testWidgets('M-AUTH-04.network-error: banner, typed values kept', (
+    tester,
+  ) async {
+    await _openLogIn(tester, offline);
+    await _fillAndSubmit(tester);
+    await tester.pumpAndSettle();
+
+    expect(byId('$_id.network-error'), findsOneWidget);
+    expect(find.text('No connection'), findsOneWidget);
+    expect(
+      find.text("We couldn't reach Solaris. Check your network and try again."),
+      findsOneWidget,
+    );
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('ece@solaris.test'), findsOneWidget);
+    expect(find.text('popcorn-and-tea'), findsOneWidget);
+  });
+
+  testWidgets(
+    'M-AUTH-04.logging-in: fields are read-only and a second tap sends nothing',
+    (tester) async {
+      final answer = Completer<void>();
+      final app = await _openLogIn(tester, (_) async {
+        await answer.future;
+        return json(200, tokenJson());
+      });
+      await _fillAndSubmit(tester);
+
+      expect(find.text('Logging in'), findsOneWidget);
+      final email = tester.widget<TextField>(
+        find.descendant(
+          of: byId('$_id.email'),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(email.readOnly, isTrue);
+
+      await tester.tap(byId('$_id.log-in'));
+      await tester.pump();
+
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(app.to('/api/auth/login'), hasLength(1));
+      expect(byId(ScreenIds.home), findsOneWidget);
+    },
+  );
+
+  testWidgets('a malformed e-mail is caught before any request', (
+    tester,
+  ) async {
+    final app = await _openLogIn(tester, (_) => json(200, tokenJson()));
+    await _fillAndSubmit(tester, email: 'ece@itu');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter an e-mail like name@example.com'), findsOneWidget);
+    expect(app.adapter.requests, isEmpty);
+  });
+
+  testWidgets('the password can be shown and hidden', (tester) async {
+    await _openLogIn(tester, (_) => json(200, tokenJson()));
+    TextField field() => tester.widget<TextField>(
+      find.descendant(
+        of: byId('$_id.password'),
+        matching: find.byType(TextField),
+      ),
+    );
+    expect(field().obscureText, isTrue);
+    await tester.tap(byId('$_id.show-password'));
+    await tester.pump();
+    expect(field().obscureText, isFalse);
+  });
+
+  testWidgets('a suspended account is sent to M-AUTH-08', (tester) async {
+    await _openLogIn(tester, (_) => apiError(403, 'account_suspended'));
+    await _fillAndSubmit(tester);
+    await tester.pumpAndSettle();
+    expect(byId(ScreenIds.suspended), findsOneWidget);
+  });
+
+  testWidgets('Forgot password? and Create account are linked', (tester) async {
+    await _openLogIn(tester, (_) => json(200, tokenJson()));
+    await tester.enterText(byId('$_id.email'), 'ece@solaris.test');
+    await tester.tap(byId('$_id.forgot-password'));
+    await tester.pumpAndSettle();
+    expect(byId(ScreenIds.forgotPassword), findsOneWidget);
+    // The e-mail typed on Log in is carried over.
+    expect(find.text('ece@solaris.test'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(byId('$_id.create-account'));
+    await tester.pumpAndSettle();
+    expect(byId(ScreenIds.createAccount), findsOneWidget);
+  });
+
+  testWidgets(
+    'M-AUTH-04.session-expired: a rejected session lands here with the e-mail',
+    (tester) async {
+      final app = await TestApp.pump(
+        tester,
+        handler: (_) => json(200, tokenJson()),
+      );
+      await tester.tap(byId('${ScreenIds.welcome}.log-in'));
+      await tester.pumpAndSettle();
+      await _fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+      expect(byId(ScreenIds.home), findsOneWidget);
+
+      await app.session.expire();
+      await tester.pumpAndSettle();
+
+      expect(byId(_id), findsOneWidget);
+      expect(byId('$_id.session-expired'), findsOneWidget);
+      expect(find.text("You've been logged out"), findsOneWidget);
+      expect(
+        find.text(
+          'Your session ended, or you logged out on another device. '
+          'Log in again to continue.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('ece@solaris.test'), findsOneWidget);
+      expect(byId('$_id.back'), findsNothing);
+    },
+  );
+
+  testWidgets('after logging out everywhere, Log in shows no banner', (
+    tester,
+  ) async {
+    final app = await TestApp.pump(
+      tester,
+      handler: (_) => json(200, tokenJson()),
+      stored: storedTokens,
+    );
+    await app.session.end(SessionEnd.loggedOutEverywhere);
+    await tester.pumpAndSettle();
+
+    expect(byId(_id), findsOneWidget);
+    expect(byId('$_id.session-expired'), findsNothing);
+    expect(Routes.public, contains(Routes.logIn));
+  });
+}

@@ -4,6 +4,12 @@ abstract final class Routes {
   static const welcome = '/welcome';
   static const logIn = '/login';
   static const createAccount = '/register';
+
+  /// M-AUTH-07; the e-mail typed on Log in comes as `extra` (a `String`).
+  static const forgotPassword = '/login/forgot';
+
+  /// M-AUTH-03; the e-mail comes as `extra` (a `CheckInbox`), never in the path.
+  static const checkInbox = '/inbox';
   static const suspended = '/suspended';
   static const home = '/home';
   static const search = '/search';
@@ -20,5 +26,11 @@ abstract final class Routes {
   static String personOf(int id) => '/person/$id';
 
   /// Reachable without a session.
-  static const public = {welcome, logIn, createAccount};
+  static const public = {
+    welcome,
+    logIn,
+    createAccount,
+    forgotPassword,
+    checkInbox,
+  };
 }

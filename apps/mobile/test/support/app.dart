@@ -1,0 +1,90 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:solaris/api/generated/solaris_api.dart';
+import 'package:solaris/app/app.dart';
+import 'package:solaris/app/app_scope.dart';
+import 'package:solaris/core/session/session_controller.dart';
+import 'package:solaris/core/session/token_store.dart';
+
+import '../core/api/fake_http.dart';
+
+export '../core/api/fake_http.dart';
+
+const storedTokens = Tokens(accessToken: 'access', refreshToken: 'refresh');
+
+Finder byId(String id) => find.byKey(ValueKey(id));
+
+/// The whole app (router, session, screens) with an API that answers from the handler.
+class TestApp {
+  TestApp._(this.session, this.adapter, this.store);
+
+  /// Pumps the app, restores the session from [stored] and settles on the first screen.
+  static Future<TestApp> pump(
+    WidgetTester tester, {
+    required Handler handler,
+    Tokens? stored,
+  }) async {
+    final store = MemoryTokenStore(stored);
+    final adapter = FakeAdapter(handler);
+    final dio = Dio(BaseOptions(baseUrl: 'http://api.test'))
+      ..httpClientAdapter = adapter;
+    final session = SessionController(store, auth: AuthClient(dio));
+    await tester.pumpWidget(
+      AppScope(
+        session: session,
+        api: SolarisApi(dio),
+        child: SolarisApp(session: session),
+      ),
+    );
+    await session.restore();
+    await tester.pumpAndSettle();
+    return TestApp._(session, adapter, store);
+  }
+
+  final SessionController session;
+  final FakeAdapter adapter;
+  final MemoryTokenStore store;
+
+  /// The requests to [path], in order.
+  List<RequestOptions> to(String path) =>
+      adapter.requests.where((request) => request.path == path).toList();
+
+  /// The JSON body of a request.
+  static Map<String, Object?> body(RequestOptions request) =>
+      jsonDecode(request.data as String) as Map<String, Object?>;
+
+  /// Goes to [location] through the app's router.
+  Future<void> go(WidgetTester tester, String location, {Object? extra}) async {
+    final context = tester.element(find.byType(Scaffold).first);
+    GoRouter.of(context).go(location, extra: extra);
+    await tester.pumpAndSettle();
+  }
+}
+
+/// `204 No Content`.
+ResponseBody noContent() => ResponseBody.fromString('', 204);
+
+/// `202 Accepted` with no body.
+ResponseBody accepted() => ResponseBody.fromString('', 202);
+
+/// A request that never reached the API.
+Never offline(RequestOptions request) => throw DioException.connectionError(
+  requestOptions: request,
+  reason: 'offline',
+);
+
+/// `429 rate_limited` with `Retry-After: <seconds>`.
+ResponseBody rateLimited(int seconds) => ResponseBody.fromString(
+  jsonEncode({
+    'error': {'code': 'rate_limited', 'message': 'too many requests'},
+  }),
+  429,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+    'retry-after': ['$seconds'],
+  },
+);
