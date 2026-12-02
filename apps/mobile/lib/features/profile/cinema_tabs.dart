@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../api/generated/profile/models/diary_entry_dto.dart';
 import '../../api/generated/profile/models/list_summary_dto.dart';
 import '../../api/generated/profile/models/profile_film_card.dart';
 import '../../api/generated/profile/models/shelf_film_dto.dart';
 import '../../app/app_scope.dart';
+import '../../app/routes.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import 'owner_sheets.dart';
 import 'profile_parts.dart';
 
 /// What every tab of a cinema gets.
@@ -270,40 +273,104 @@ class WatchlistTab extends CinemaTab {
   }
 }
 
-/// The owner's lists, newest first, each with its first posters (FR-07.7).
-class ListsTab extends CinemaTab {
-  const ListsTab({super.key, required super.screen, required super.username});
+/// The owner's lists, newest first, each with its first posters (FR-07.7). A list opens its
+/// page; the owner also makes new ones. The tab is read again when a list page closes.
+class ListsTab extends StatefulWidget {
+  const ListsTab({
+    super.key,
+    required this.screen,
+    required this.username,
+    required this.own,
+  });
+
+  final String screen;
+  final String username;
+  final bool own;
+
+  @override
+  State<ListsTab> createState() => _ListsTabState();
+}
+
+class _ListsTabState extends State<ListsTab> {
+  /// Bumped after a list page closes, so the lists are read again.
+  var _version = 0;
+
+  Future<void> _open(String id) async {
+    await context.push(Routes.list(id));
+    if (mounted) setState(() => _version += 1);
+  }
+
+  Future<void> _create() async {
+    final api = AppScope.of(context).api.profile;
+    String? created;
+    final saved = await editListTexts(
+      context,
+      heading: 'New list',
+      save: (texts) async => created = (await api.createList(body: texts)).id,
+    );
+    final id = created;
+    if (saved && id != null && mounted) await _open(id);
+  }
 
   @override
   Widget build(BuildContext context) {
     final api = AppScope.of(context).api.profile;
-    return PagedSection<ListSummaryDto>(
-      screen: screen,
-      hiddenText: privateText,
-      fetch: (page) async {
-        final answer = await api.lists(username: username, page: page);
-        return PageOf(answer.lists, hasMore: answer.hasMore);
-      },
-      empty: const EmptyState(
-        title: 'No lists yet',
-        text: 'Make lists for any mood, theme or friend.',
-      ),
-      builder: (context, items) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final summary in items)
-            _ListCard(screen: screen, summary: summary),
-        ],
-      ),
+    final screen = widget.screen;
+    final username = widget.username;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.own)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TestId(
+              '$screen.new-list',
+              child: FilledButton.icon(
+                onPressed: _create,
+                icon: const Icon(Icons.add),
+                label: const Text('New list'),
+              ),
+            ),
+          ),
+        PagedSection<ListSummaryDto>(
+          key: ValueKey(_version),
+          screen: screen,
+          hiddenText: '$username keeps this section private.',
+          fetch: (page) async {
+            final answer = await api.lists(username: username, page: page);
+            return PageOf(answer.lists, hasMore: answer.hasMore);
+          },
+          empty: const EmptyState(
+            title: 'No lists yet',
+            text: 'Make lists for any mood, theme or friend.',
+          ),
+          builder: (context, items) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final summary in items)
+                _ListCard(
+                  screen: screen,
+                  summary: summary,
+                  onTap: () => _open(summary.id),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
 class _ListCard extends StatelessWidget {
-  const _ListCard({required this.screen, required this.summary});
+  const _ListCard({
+    required this.screen,
+    required this.summary,
+    required this.onTap,
+  });
 
   final String screen;
   final ListSummaryDto summary;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -315,43 +382,50 @@ class _ListCard extends StatelessWidget {
       '$screen.list-${summary.id}',
       child: Card(
         margin: const EdgeInsets.only(bottom: SolarisSpacing.s3),
-        child: Padding(
-          padding: const EdgeInsets.all(SolarisSpacing.s3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (summary.preview.isNotEmpty)
-                ExcludeSemantics(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      const gap = SolarisSpacing.s2;
-                      final width = (constraints.maxWidth - gap * 3) / 4;
-                      return Row(
-                        children: [
-                          for (final (n, film)
-                              in summary.preview.take(4).indexed) ...[
-                            if (n > 0) const SizedBox(width: gap),
-                            ProfilePoster(film: film, width: width),
-                          ],
-                        ],
-                      );
-                    },
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Semantics(
+            button: true,
+            child: Padding(
+              padding: const EdgeInsets.all(SolarisSpacing.s3),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (summary.preview.isNotEmpty)
+                    ExcludeSemantics(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          const gap = SolarisSpacing.s2;
+                          final width = (constraints.maxWidth - gap * 3) / 4;
+                          return Row(
+                            children: [
+                              for (final (n, film)
+                                  in summary.preview.take(4).indexed) ...[
+                                if (n > 0) const SizedBox(width: gap),
+                                ProfilePoster(film: film, width: width),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  const SizedBox(height: SolarisSpacing.s2),
+                  Text(summary.title, style: text.titleSmall),
+                  if (description != null && description.isNotEmpty)
+                    Text(
+                      description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: palette.textSecondary),
+                    ),
+                  Text(
+                    count == 1 ? '1 film' : '$count films',
+                    style: TextStyle(color: palette.textSecondary),
                   ),
-                ),
-              const SizedBox(height: SolarisSpacing.s2),
-              Text(summary.title, style: text.titleSmall),
-              if (description != null && description.isNotEmpty)
-                Text(
-                  description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: palette.textSecondary),
-                ),
-              Text(
-                count == 1 ? '1 film' : '$count films',
-                style: TextStyle(color: palette.textSecondary),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
