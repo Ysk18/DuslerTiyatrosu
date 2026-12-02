@@ -260,21 +260,25 @@ mod tests {
 
     #[test]
     fn a_review_shows_its_viewing_only_with_the_authors_diary() {
-        let date = || "2026-11-01".to_owned();
-        // SEC-PROF-10: the date and the rating of the log belong to the diary.
-        assert_eq!(shown_viewing(false, false, date(), Some(4.5)), (None, None));
+        let viewing = |rating: Option<f32>, rewatch: bool| Viewing {
+            watched_on: "2026-11-01".to_owned(),
+            rating,
+            rewatch,
+        };
+        // SEC-PROF-10: the date, the log's rating and the rewatch mark belong to the diary.
+        assert_eq!(shown_viewing(false, false, viewing(Some(4.5), true)), None);
         assert_eq!(
-            shown_viewing(true, false, date(), Some(4.5)),
-            (Some(date()), Some(4.5))
+            shown_viewing(true, false, viewing(Some(4.5), true)),
+            Some(viewing(Some(4.5), true))
         );
         assert_eq!(
-            shown_viewing(true, false, date(), None),
-            (Some(date()), None)
+            shown_viewing(true, false, viewing(None, false)),
+            Some(viewing(None, false))
         );
         // The author always sees their own.
         assert_eq!(
-            shown_viewing(false, true, date(), Some(2.0)),
-            (Some(date()), Some(2.0))
+            shown_viewing(false, true, viewing(Some(2.0), true)),
+            Some(viewing(Some(2.0), true))
         );
     }
 

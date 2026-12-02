@@ -311,7 +311,8 @@ fn reviews_of_a_blocked_user_are_missing() {
     todo!()
 }
 
-/// SEC-PROF-10: the watch date and the log's rating belong to the diary, so the film page shows
+/// SEC-PROF-10: the watch date, the log's rating and the rewatch mark belong to the diary, so the
+/// film page shows
 /// them when the viewer may see the author's diary. Until authz-policy every diary is visible
 /// to guests and users, except a suspended author's, whose reviews are hidden anyway.
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -327,10 +328,12 @@ async fn a_review_shows_its_viewing_when_the_diary_is_visible(db: PgPool) {
         let review = &page.reviews.items[0];
         assert_eq!(review.watched_on.as_deref(), Some("2026-11-01"));
         assert_eq!(review.rating, Some(4.5));
+        assert_eq!(review.rewatch, Some(false));
     }
 }
 
-/// SEC-PROF-10: the author always sees the date and rating of their own review, whatever their
+/// SEC-PROF-10: the author always sees the date, rating and rewatch mark of their own review,
+/// whatever their
 /// own diary level.
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_author_sees_the_viewing_of_their_own_review(db: PgPool) {
@@ -344,6 +347,7 @@ async fn the_author_sees_the_viewing_of_their_own_review(db: PgPool) {
     assert_eq!(review.text, "Mine.");
     assert_eq!(review.watched_on.as_deref(), Some("2026-11-01"));
     assert_eq!(review.rating, Some(3.0));
+    assert_eq!(review.rewatch, Some(false));
 }
 
 /// SEC-PROF-10 (Akif's review on #113, Q1): the author's reviews are public and their diary
@@ -352,7 +356,7 @@ async fn the_author_sees_the_viewing_of_their_own_review(db: PgPool) {
 #[ignore = "needs identity's AccessPolicy (authz-policy): no privacy levels are stored yet"]
 fn a_private_diary_hides_the_viewing_of_a_public_review() {
     // With reviews `public` and diary `private`, a guest and another user get the review's text
-    // and spoiler mark with `watched_on` and `rating` `None`; with diary `matches only`, only a
+    // and spoiler mark with `watched_on`, `rating` and `rewatch` `None`; with diary `matches only`, only a
     // match gets them; the author and staff always do. `film_reviews` already asks
     // `visible_owners(viewer, authors, Scope::Diary)` once for the page's authors.
     todo!()
