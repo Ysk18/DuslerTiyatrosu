@@ -1,0 +1,197 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { Schemas } from '@solaris/api-types';
+import { posterUrl, type FilmCard, type Loaded, type ToastMessage } from './data.ts';
+
+/** A film poster (`C-POSTER`): the image, or the title on a frame when there is none. */
+export function Poster({ film, className = '' }: { film: FilmCard; className?: string }) {
+  const url = posterUrl(film.poster_path);
+  const frame = `aspect-[2/3] w-full rounded-md border border-neutral-800 bg-neutral-900 ${className}`;
+  return url ? (
+    <img src={url} alt={film.title} loading="lazy" className={`${frame} object-cover`} />
+  ) : (
+    <div
+      role="img"
+      aria-label={film.title}
+      className={`${frame} flex items-center justify-center overflow-hidden p-1 text-center text-xs [overflow-wrap:anywhere] text-neutral-300 sm:p-2`}
+    >
+      {film.title}
+    </div>
+  );
+}
+
+/** The title and year under a poster. */
+export function FilmCaption({ film }: { film: FilmCard }) {
+  return (
+    <p className="mt-1 truncate text-sm" title={film.title}>
+      <span aria-hidden="true">{film.title}</span>
+      {film.release_year != null && (
+        <span className="text-neutral-400"> · {film.release_year}</span>
+      )}
+    </p>
+  );
+}
+
+/** A rating in stars (0.5–5), read by screen readers as "4.5 stars". */
+export function Stars({ rating }: { rating: number }) {
+  return (
+    <span aria-label={`${rating} stars`} className="font-mono text-amber-300">
+      ★ {rating}
+    </span>
+  );
+}
+
+/**
+ * A review (FR-08.3). A spoiler review stays hidden until the reader chooses to show it.
+ */
+export function ReviewText({ review }: { review: Schemas['ReviewDto'] }) {
+  const [shown, setShown] = useState(!review.spoiler);
+  if (!shown) {
+    return (
+      <p className="flex items-center gap-3 text-sm text-neutral-400">
+        <span>Contains spoilers</span>
+        <button
+          type="button"
+          onClick={() => setShown(true)}
+          className="rounded border border-neutral-600 px-2 py-0.5 text-neutral-200 hover:bg-neutral-800"
+        >
+          Show spoiler
+        </button>
+      </p>
+    );
+  }
+  return <p className="text-sm whitespace-pre-line text-neutral-200">{review.text}</p>;
+}
+
+/** A grid of posters that adapts from 360 px phones to desktop. */
+export function PosterGrid({ children }: { children: ReactNode }) {
+  return <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">{children}</ul>;
+}
+
+export function EmptyState({ title, text }: { title: string; text?: string }) {
+  return (
+    <div className="py-10 text-center">
+      <p className="font-semibold">{title}</p>
+      {text && <p className="mt-1 text-sm text-neutral-400">{text}</p>}
+    </div>
+  );
+}
+
+/**
+ * The common states of a read: loading, private or missing, failed (with Try again), or the
+ * content.
+ */
+export function LoadState<T>({
+  loaded,
+  hiddenText,
+  retry,
+  children,
+}: {
+  loaded: Loaded<T>;
+  hiddenText: string;
+  retry: () => void;
+  children: (data: T) => ReactNode;
+}) {
+  switch (loaded.status) {
+    case 'loading':
+      return (
+        <p role="status" className="py-10 text-center text-neutral-400">
+          Loading…
+        </p>
+      );
+    case 'hidden':
+      return <EmptyState title={hiddenText} />;
+    case 'failed':
+      return (
+        <div className="py-10 text-center">
+          <p>Couldn&apos;t load this. Check your connection.</p>
+          <button
+            type="button"
+            onClick={retry}
+            className="mt-2 rounded border border-neutral-600 px-3 py-1 hover:bg-neutral-800"
+          >
+            Try again
+          </button>
+        </div>
+      );
+    case 'ready':
+      return <>{children(loaded.data)}</>;
+  }
+}
+
+export function LoadMore({ onClick, busy }: { onClick: () => void; busy: boolean }) {
+  return (
+    <div className="py-6 text-center">
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={busy}
+        className="rounded border border-neutral-600 px-4 py-1.5 hover:bg-neutral-800 disabled:opacity-50"
+      >
+        {busy ? 'Loading…' : 'Load more'}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * A modal dialog (`C-DIALOG`): a sheet on phones, centred on wider screens. Escape or the
+ * backdrop closes it; focus moves into it when it opens and back when it closes.
+ */
+export function Dialog({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const titleId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const first = box.current?.querySelector<HTMLElement>(
+      'input, textarea, select, button:not([data-close])',
+    );
+    first?.focus();
+    return () => previous?.focus();
+  }, []);
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') onClose();
+        }}
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-xl border border-neutral-800 bg-neutral-900 p-5 sm:rounded-xl"
+      >
+        <h2 id={titleId} className="mb-4 text-lg font-semibold">
+          {title}
+        </h2>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Shows the current toast, read out politely by screen readers. */
+export function Toast({ toast }: { toast: ToastMessage | null }) {
+  if (!toast) return null;
+  return (
+    <p
+      role="status"
+      key={toast.id}
+      className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-sm rounded-lg bg-neutral-100 px-4 py-2 text-center text-sm text-neutral-950 shadow-lg"
+    >
+      {toast.text}
+    </p>
+  );
+}
