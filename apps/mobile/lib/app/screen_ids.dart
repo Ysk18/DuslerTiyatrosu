@@ -13,6 +13,9 @@ abstract final class ScreenIds {
   static const myCinema = 'M-PROFILE-02';
   static const notifications = 'M-NOTIF-01';
 
+  // Diary (WBS-8.3).
+  static const logFilm = 'M-DIARY-01';
+
   static const all = [
     launch,
     notFound,
@@ -25,5 +28,6 @@ abstract final class ScreenIds {
     rooms,
     myCinema,
     notifications,
+    logFilm,
   ];
 }

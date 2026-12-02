@@ -1,0 +1,88 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:solaris/api/generated/solaris_api.dart';
+import 'package:solaris/app/app_scope.dart';
+import 'package:solaris/core/session/session_controller.dart';
+import 'package:solaris/core/session/token_store.dart';
+import 'package:solaris/theme/solaris_theme.dart';
+
+import '../../core/api/fake_http.dart';
+
+/// Answers `"<METHOD> <path>"` with a JSON body (`201` for a POST, else `200`), a
+/// [ResponseBody], or `null` for `204`.
+typedef FakeRoute = Object? Function(RequestOptions request);
+
+/// A fake Solaris API for the diary screens: every call is recorded as `"<METHOD> <path>"` (with
+/// the query, if any, in [queries]), and an unknown call answers `404 not_found`.
+class FakeDiaryApi {
+  FakeDiaryApi([Map<String, FakeRoute>? routes]) : routes = routes ?? {};
+
+  final Map<String, FakeRoute> routes;
+  final calls = <String>[];
+  final queries = <Map<String, dynamic>>[];
+  final bodies = <String, Object?>{};
+
+  late final _adapter = FakeAdapter((request) {
+    final key = '${request.method} ${request.path}';
+    calls.add(key);
+    queries.add(request.queryParameters);
+    bodies[key] = request.data;
+    final route = routes[key];
+    if (route == null) return apiError(404, 'not_found', 'Not found.');
+    final answer = route(request);
+    if (answer is ResponseBody) return answer;
+    if (answer == null) return ResponseBody.fromString('', 204);
+    return json(request.method == 'POST' ? 201 : 200, answer);
+  });
+
+  SolarisApi get api {
+    final dio = Dio(BaseOptions(baseUrl: 'http://solaris.test'));
+    dio.httpClientAdapter = _adapter;
+    return SolarisApi(dio);
+  }
+
+  /// Shows [screen] with this API, as the app does (theme, `AppScope`).
+  Future<void> pump(
+    WidgetTester tester,
+    Widget screen, {
+    Size size = const Size(360, 800),
+    double textScale = 1,
+  }) async {
+    tester.view.physicalSize = size * tester.view.devicePixelRatio;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      AppScope(
+        session: SessionController(MemoryTokenStore(null)),
+        api: api,
+        child: MaterialApp(
+          theme: SolarisTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: screen,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+}
+
+Finder byId(String id) => find.byKey(ValueKey(id));
+
+Map<String, Object?> film(int id, String title, [int? year]) => {
+  'id': id,
+  'title': title,
+  'original_title': title,
+  'release_year': year,
+  'poster_path': null,
+  'genres': <String>[],
+};
+
+Map<String, Object?> filmPage(List<Map<String, Object?>> films) => {
+  'films': films,
+  'has_more': false,
+  'page': 1,
+};

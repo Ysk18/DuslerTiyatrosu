@@ -11,6 +11,9 @@ abstract final class Routes {
   static const profile = '/profile';
   static const notifications = '/notifications';
 
+  /// Log a film (M-DIARY-01); `extra` may carry the film as a `FilmCardDto`.
+  static const logFilm = '/log';
+
   /// Reachable without a session.
   static const public = {welcome, logIn, createAccount};
 }
