@@ -2700,7 +2700,7 @@
       "FilmReviewDto": {
         "type": "object",
         "description": "A review on the film page. With `spoiler`, show the text only after the reader chooses to.",
-        "required": ["id", "username", "text", "spoiler", "watched_on", "rewatch"],
+        "required": ["id", "username", "text", "spoiler"],
         "properties": {
           "id": {
             "type": "string",
@@ -2709,10 +2709,11 @@
           "rating": {
             "type": ["number", "null"],
             "format": "float",
-            "description": "The rating given in that log, in stars."
+            "description": "The rating given in that log, in stars; `null` when not rated, or when the caller may\nnot see the author's diary."
           },
           "rewatch": {
-            "type": "boolean"
+            "type": ["boolean", "null"],
+            "description": "Whether that log is a rewatch; `null` when the caller may not see the author's diary."
           },
           "spoiler": {
             "type": "boolean"
@@ -2725,9 +2726,9 @@
             "description": "The author; their cinema is `GET /api/profiles/{username}`."
           },
           "watched_on": {
-            "type": "string",
+            "type": ["string", "null"],
             "format": "date",
-            "description": "The viewing the review belongs to."
+            "description": "The viewing the review belongs to; `null` when the caller may not see the author's\ndiary (the date is diary data). The author always gets it."
           }
         }
       },

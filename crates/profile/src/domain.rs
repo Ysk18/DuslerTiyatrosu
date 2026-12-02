@@ -38,6 +38,24 @@ pub fn stars_from_half(half_stars: i16) -> f32 {
     f32::from(half_stars) / 2.0
 }
 
+/// The diary data of the log a review belongs to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Viewing {
+    /// `YYYY-MM-DD`.
+    pub watched_on: String,
+    /// The rating given in that log, in stars.
+    pub rating: Option<f32>,
+    pub rewatch: bool,
+}
+
+/// What a film page shows of the viewing a review belongs to (FR-08.7, SEC-PROF-10): the watch
+/// date, the log's rating and the rewatch mark are diary data, so they are shown only when the
+/// viewer may see the author's diary (`diary_visible`) or wrote the review (`own`); otherwise
+/// none of them. The review's text is governed by the reviews level instead.
+pub fn shown_viewing(diary_visible: bool, own: bool, viewing: Viewing) -> Option<Viewing> {
+    (diary_visible || own).then_some(viewing)
+}
+
 /// A watch date must be written as `YYYY-MM-DD`. Whether the day exists (`2026-02-30`) and
 /// whether it is in the future are checked by the database, which knows the calendar and today.
 pub fn check_date_format(date: &str) -> Result<(), AppError> {
@@ -240,6 +258,30 @@ pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), App
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_review_shows_its_viewing_only_with_the_authors_diary() {
+        let viewing = |rating: Option<f32>, rewatch: bool| Viewing {
+            watched_on: "2026-11-01".to_owned(),
+            rating,
+            rewatch,
+        };
+        // SEC-PROF-10: the date, the log's rating and the rewatch mark belong to the diary.
+        assert_eq!(shown_viewing(false, false, viewing(Some(4.5), true)), None);
+        assert_eq!(
+            shown_viewing(true, false, viewing(Some(4.5), true)),
+            Some(viewing(Some(4.5), true))
+        );
+        assert_eq!(
+            shown_viewing(true, false, viewing(None, false)),
+            Some(viewing(None, false))
+        );
+        // The author always sees their own.
+        assert_eq!(
+            shown_viewing(false, true, viewing(Some(2.0), true)),
+            Some(viewing(Some(2.0), true))
+        );
+    }
 
     #[test]
     fn the_review_window_covers_the_last_page_and_one_more() {

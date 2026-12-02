@@ -72,7 +72,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   SEC-PROF-11): the average of the current ratings without suspended users
   (`AccessPolicy::suspended_now`, one query; privacy does not matter) and its count, and a
   page of 30 reviews newest first with author username, spoiler mark, the log's watch date and
-  rating. Reads only the newest `domain::REVIEW_WINDOW` review ids, keeps the authors
+  rating and rewatch mark. These three are diary data: `None` unless `visible_owners(Scope::Diary)`
+  (one call for the page's authors) allows the author or the viewer wrote the review
+  (`domain::shown_viewing`). Reads only the newest `domain::REVIEW_WINDOW` review ids, keeps the authors
   `visible_owners(Scope::Reviews)` minus `blocked_with(viewer)` allows, and reads that page's
   texts by id; removed reviews are missing for everyone; unknown film is `NotFound`.
 - `ProfileService::film_state(user, film)`: the caller's rating and watchlist mark.

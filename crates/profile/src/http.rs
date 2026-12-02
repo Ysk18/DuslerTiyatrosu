@@ -1085,12 +1085,15 @@ pub struct FilmReviewDto {
     username: String,
     text: String,
     spoiler: bool,
-    /// The viewing the review belongs to.
+    /// The viewing the review belongs to; `null` when the caller may not see the author's
+    /// diary (the date is diary data). The author always gets it.
     #[schema(format = Date)]
-    watched_on: String,
-    /// The rating given in that log, in stars.
+    watched_on: Option<String>,
+    /// The rating given in that log, in stars; `null` when not rated, or when the caller may
+    /// not see the author's diary.
     rating: Option<f32>,
-    rewatch: bool,
+    /// Whether that log is a rewatch; `null` when the caller may not see the author's diary.
+    rewatch: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

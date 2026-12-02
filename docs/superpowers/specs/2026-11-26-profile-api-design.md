@@ -165,7 +165,11 @@ rewatch}], page, has_more}`. It sits next to catalog's `GET /api/films/{id}`; th
 - **Reviews:** newest written first (`reviews.created_at`), 30 per page, pages 1–100. Each
   carries the author's username (for the link to their cinema, FR-07.8), the spoiler mark (the
   apps blur the text until "Show", FR-08.3), and the watch date and rating of the log it belongs
-  to.
+  to, and its rewatch mark. **The date, rating and rewatch mark are diary data (review of
+  #113, 2026-12-02):** they are sent only
+  when the viewer may also see the author's diary (`visible_owners(viewer, page authors,
+Scope::Diary)`, one call per request) or wrote the review, otherwise `null`. Guests count as
+  visitors; the text still follows the reviews level. SEC-PROF-10.
 - **Who sees what:** the service reads the ids and authors of the film's newest
   `REVIEW_WINDOW` (3001) reviews that are not removed, keeps the authors
   `AccessPolicy::visible_owners(viewer, authors, Scope::Reviews)` returns (privacy levels,

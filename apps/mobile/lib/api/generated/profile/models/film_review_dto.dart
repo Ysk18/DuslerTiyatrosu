@@ -5,28 +5,32 @@ class FilmReviewDto {
   const FilmReviewDto({
     required this.id,
 
-    /// The rating given in that log, in stars.
+    /// The rating given in that log, in stars; `null` when not rated, or when the caller may
+    /// not see the author's diary.
     this.rating,
-    required this.rewatch,
+
+    /// Whether that log is a rewatch; `null` when the caller may not see the author's diary.
+    this.rewatch,
     required this.spoiler,
     required this.text,
 
     /// The author; their cinema is `GET /api/profiles/{username}`.
     required this.username,
 
-    /// The viewing the review belongs to.
-    required this.watchedOn,
+    /// The viewing the review belongs to; `null` when the caller may not see the author's
+    /// diary (the date is diary data). The author always gets it.
+    this.watchedOn,
     this.additionalProperties = const {},
   });
 
   factory FilmReviewDto.fromJson(Map<String, Object?> json) => FilmReviewDto(
     id: json["id"] as String,
     rating: json.containsKey("rating") ? json["rating"] as num? : null,
-    rewatch: json["rewatch"] as bool,
+    rewatch: json.containsKey("rewatch") ? json["rewatch"] as bool? : null,
     spoiler: json["spoiler"] as bool,
     text: json["text"] as String,
     username: json["username"] as String,
-    watchedOn: json["watched_on"] as String,
+    watchedOn: json.containsKey("watched_on") ? json["watched_on"] as String? : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -35,10 +39,12 @@ class FilmReviewDto {
 
   final String id;
 
-  /// The rating given in that log, in stars.
+  /// The rating given in that log, in stars; `null` when not rated, or when the caller may
+  /// not see the author's diary.
   final num? rating;
 
-  final bool rewatch;
+  /// Whether that log is a rewatch; `null` when the caller may not see the author's diary.
+  final bool? rewatch;
 
   final bool spoiler;
 
@@ -47,8 +53,9 @@ class FilmReviewDto {
   /// The author; their cinema is `GET /api/profiles/{username}`.
   final String username;
 
-  /// The viewing the review belongs to.
-  final String watchedOn;
+  /// The viewing the review belongs to; `null` when the caller may not see the author's
+  /// diary (the date is diary data). The author always gets it.
+  final String? watchedOn;
 
   static const _knownKeys = <String>{
     "id",
@@ -67,10 +74,10 @@ class FilmReviewDto {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     "id": this.id,
     if (this.rating != null) "rating": this.rating,
-    "rewatch": this.rewatch,
+    if (this.rewatch != null) "rewatch": this.rewatch,
     "spoiler": this.spoiler,
     "text": this.text,
     "username": this.username,
-    "watched_on": this.watchedOn,
+    if (this.watchedOn != null) "watched_on": this.watchedOn,
   };
 }
