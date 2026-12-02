@@ -61,21 +61,46 @@ class _TwinsScreenState extends State<TwinsScreen> {
     }
   }
 
-  /// After a button: requests and matches are read again; the twin list keeps its order.
+  /// Counts reloads, so an older answer never replaces a newer one.
+  int _reloads = 0;
+
+  /// After a button: requests and matches are read again, and every twin row takes its relation
+  /// from them (a 409 or a change on another device included). The twin list keeps its order.
   Future<void> _reloadRelations() async {
     final api = _api;
+    final reload = ++_reloads;
     try {
-      final requests = await api.matches.matchRequests();
-      final matches = await api.matches.matchList();
-      if (!mounted) return;
+      final answers = await Future.wait([
+        api.matches.matchRequests(),
+        api.matches.matchList(),
+      ]);
+      if (!mounted || reload != _reloads) return;
+      final requests = answers[0] as MatchRequests;
+      final matches = answers[1] as MatchList;
       setState(() {
         _requests = requests;
         _matches = matches;
+        _changed
+          ..clear()
+          ..addAll(_relationsFrom(requests, matches));
       });
     } on DioException {
       // The lists stay as they were; the next visit reads them again.
     }
   }
+
+  /// Every twin's relation from the request and match lists; anyone in none of them is `none`.
+  Map<String, Relation> _relationsFrom(
+    MatchRequests requests,
+    MatchList matches,
+  ) => {
+    for (final twin in _twins?.twins ?? const <TwinCard>[])
+      twin.user.id: Relation.none,
+    for (final entry in requests.sent) entry.user.id: Relation.requestSent,
+    for (final entry in requests.received)
+      entry.user.id: Relation.requestReceived,
+    for (final entry in matches.matches) entry.user.id: Relation.matched,
+  };
 
   void _relationChanged(UserCard user, Relation relation) {
     setState(() => _changed[user.id] = relation);
@@ -311,10 +336,13 @@ class _UserRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            RelationButton(
-              user: user,
-              relation: relation,
-              onChanged: onChanged,
+            // Flexible, so a long failure message wraps instead of overflowing the row.
+            Flexible(
+              child: RelationButton(
+                user: user,
+                relation: relation,
+                onChanged: onChanged,
+              ),
             ),
           ],
         ),

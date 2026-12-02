@@ -100,6 +100,59 @@ void main() {
     );
   });
 
+  testWidgets('after a conflict the twin row catches up with the lists (409)', (
+    tester,
+  ) async {
+    // Matched with deniz on the web; the twin list here was read before that.
+    final routes = lists(twins: twinList([twin('deniz')]));
+    var matched = matchList([]);
+    routes['GET /api/matches'] = (_) => matched;
+    routes['POST /api/matches/requests'] = (_) {
+      matched = matchList(['deniz']);
+      return apiError(409, 'conflict', 'Already matched.');
+    };
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen());
+
+    await tester.tap(byId('C-RELATION-BUTTON.send'));
+    await tester.pumpAndSettle();
+
+    expect(byId('C-RELATION-BUTTON.matched'), findsOneWidget);
+    expect(byId('C-RELATION-BUTTON.send'), findsNothing);
+  });
+
+  testWidgets('a request withdrawn elsewhere shows as none after a reload', (
+    tester,
+  ) async {
+    // deniz's request to us was withdrawn on the web; cem's request is new.
+    final routes = lists(
+      twins: twinList([
+        twin('deniz', relation: 'request_received'),
+        twin('cem'),
+      ]),
+      requestLists: requests(received: ['deniz']),
+    );
+    routes['POST /api/matches/requests'] = (_) {
+      routes['GET /api/matches/requests'] = (_) => requests(sent: ['cem']);
+      return {'outcome': 'requested'};
+    };
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen());
+
+    await tester.tap(byId('C-RELATION-BUTTON.send'));
+    await tester.pumpAndSettle();
+
+    final denizRow = find.byKey(const ValueKey('twin-u-deniz'));
+    expect(
+      find.descendant(of: denizRow, matching: byId('C-RELATION-BUTTON.send')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: denizRow, matching: byId('C-RELATION-BUTTON.accept')),
+      findsNothing,
+    );
+  });
+
   testWidgets('withdrawing a request asks first', (tester) async {
     final routes = lists(
       twins: twinList([twin('deniz', relation: 'request_sent')]),
