@@ -152,6 +152,7 @@ is committed.
 | Security rules | `crates/identity/tests/`                           | table of block × privacy × match × role     |
 | HTTP           | `services/api/tests/`                              | `tower::ServiceExt::oneshot`                |
 | Contract       | CI                                                 | contract and types regenerated and compared |
+| Web unit       | `apps/web/src/**/*.test.ts(x)`, next to the code   | Vitest + jsdom + Testing Library (ADR 0018) |
 | End to end     | web: Playwright, mobile: Flutter integration tests | WBS-17.2                                    |
 
 ## 10. Growing later

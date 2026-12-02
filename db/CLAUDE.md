@@ -19,6 +19,46 @@ Schema and sample data. Production database: PostgreSQL 17 on Supabase (see
   `citext` for e-mails and usernames, explicit `ON DELETE` behaviour.
 - Add the indexes the area's queries need in the same migration.
 
+## Foreign keys
+
+- **To `catalog.films(id)`: `ON DELETE RESTRICT`.** Catalog never deletes film rows, so an
+  accidental delete fails instead of silently removing users' data (issue #49). One exception:
+  catalog's upcoming clean-up deletes films its "Coming Soon" sync added and nobody uses (WBS-6.1,
+  design `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md` §5). It relies on
+  this rule: a film that a rating, watchlist, diary entry or night points at cannot be deleted,
+  so it stays. Never use `CASCADE` or `SET NULL` for a film key, and give every column that
+  stores a film id its key; a film id without one is not protected.
+- **To `identity.users(id)` (ADR 0020):** deleting an account deletes the user row at once, so
+  every user column gets its key in the migration that adds the column, and chooses one of:
+  - `ON DELETE CASCADE` for the user's own data (ratings, watchlist, matches, taste vectors,
+    chat messages): the database removes it with the account.
+  - `ON DELETE SET NULL` on a nullable column, plus a `<column>_name` snapshot of the username,
+    for records of what the user did to someone else (report snapshots, `decided_by`,
+    `revoked_by`, `suspended_by`). The record stays and reads "<name> (deleted)", so nobody can
+    erase evidence by deleting their account. Pair checks follow the name column, not the key:
+    `CHECK ((decided_at IS NULL) = (decided_by IS NULL))` would block the delete. Examples:
+    `identity.verification_requests`, `moderation.reports`.
+    The snapshot is needed only when the name is shown on a screen or kept as evidence (admin
+    and moderation decisions). A column that the app only writes and never shows takes
+    `SET NULL` without it, and the migration that adds a screen showing the name adds the
+    snapshot. Example: chat's `removed_by`, `created_by` and `deleted_by` (#78).
+  - `ON DELETE SET NULL` also for a row shared with others that must outlive its creator (a
+    chat room, FR-11.7): `CASCADE` would delete it for everyone.
+- **Index every user column that gets a foreign key**, in the same migration, unless it is the
+  first column of an existing primary key or index. Deleting an account looks up every row that
+  points at the user; without an index on, for example, `chat.messages (author_id)`, that is a
+  scan of the whole table. This includes columns like `removed_by`, `created_by` and
+  `deleted_by`.
+
+## Functions
+
+- Write `SET search_path = ''` on every function and name everything with its schema
+  (`chat.rooms`, `pg_catalog.to_char`). Then no object created later in another schema can take
+  the place of one the function uses, and Supabase's database linter stays quiet.
+- Keep the default `SECURITY INVOKER`; `SECURITY DEFINER` needs a review by the `db/` owner.
+- Mark volatility honestly (`IMMUTABLE` only when the result can never change for the same
+  input). A wrong `IMMUTABLE` on a function used in an index can give wrong query results.
+
 ## Seed data (`db/seed/`)
 
 Plain SQL loaded in file name order by `yarn db:reset` after all migrations, so every member has

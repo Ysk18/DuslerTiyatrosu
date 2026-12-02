@@ -1,7 +1,7 @@
 //! Initial TMDB import (WBS-5.1): fills the film catalogue once.
 //!
 //! `yarn catalog:import` (or `cargo run -p api --bin catalog_import`). Needs `DATABASE_URL` and
-//! `TMDB_API_KEY`; applies the migrations first. Safe to run again: it updates what is there.
+//! `TMDB_ACCESS_TOKEN` (TMDB's API Read Access Token); applies the migrations first. Safe to run again: it updates what is there.
 
 use anyhow::Context;
 use catalog::{ImportOptions, TmdbClient, TmdbConfig};
@@ -17,7 +17,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
-    let api_key = api::config::tmdb_api_key()?;
+    let access_token = api::config::tmdb_access_token()?;
 
     let db = PgPoolOptions::new()
         .max_connections(10)
@@ -29,8 +29,8 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("failed to run database migrations")?;
 
-    let tmdb =
-        TmdbClient::new(TmdbConfig::new(api_key)).context("failed to build the TMDB client")?;
+    let tmdb = TmdbClient::new(TmdbConfig::new(access_token))
+        .context("failed to build the TMDB client")?;
     let report = catalog::initial_import(&db, &tmdb, &ImportOptions::default()).await?;
     println!(
         "films: {}, details: {}, details failed: {}, people: {}",

@@ -107,6 +107,15 @@ impl RatingMatrix {
         self.offsets[user + 1] - self.offsets[user]
     }
 
+    /// Number of users who rated each film, by film index.
+    pub fn film_raters(&self) -> Vec<u32> {
+        let mut raters = vec![0_u32; self.films.len()];
+        for &film in &self.columns {
+            raters[film] += 1;
+        }
+        raters
+    }
+
     /// Number of ratings of all users.
     pub fn len(&self) -> usize {
         self.ratings.len()
