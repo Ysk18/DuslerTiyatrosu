@@ -78,6 +78,7 @@ class _CheckInboxScreenState extends State<CheckInboxScreen> {
       } else {
         await auth.resendVerification(body: ResendRequest(email: _email));
       }
+      if (!mounted) return;
       _cooldown.start(resendCooldown);
     } on DioException catch (error) {
       if (!mounted) return;

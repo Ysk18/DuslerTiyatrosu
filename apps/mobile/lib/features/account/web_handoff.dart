@@ -29,7 +29,8 @@ Future<void> openStatsOnWeb(
   final base = webBaseUrl ?? ApiConfig.webBaseUrl();
   try {
     final handoff = await api.auth.webHandoff();
-    final opened = await openLink(statsOnWebUri(base, handoff.code));
+    final uri = statsOnWebUri(base, handoff.code);
+    final opened = await openLink(uri).catchError((Object _) => false);
     if (!opened) {
       messenger.showSnackBar(
         const SnackBar(content: Text("Couldn't open the browser.")),
@@ -70,12 +71,15 @@ class _OpenStatsOnWebButtonState extends State<OpenStatsOnWebButton> {
   Future<void> _open() async {
     if (_busy) return;
     setState(() => _busy = true);
-    await openStatsOnWeb(
-      context,
-      webBaseUrl: widget.webBaseUrl,
-      openLink: widget.openLink,
-    );
-    if (mounted) setState(() => _busy = false);
+    try {
+      await openStatsOnWeb(
+        context,
+        webBaseUrl: widget.webBaseUrl,
+        openLink: widget.openLink,
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override

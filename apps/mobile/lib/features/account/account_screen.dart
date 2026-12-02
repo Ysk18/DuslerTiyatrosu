@@ -76,16 +76,12 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
-  Future<void> _delete(Me me) async {
-    final deleted = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => DeleteAccountSheet(hasPassword: me.hasPassword),
-    );
-    if (deleted == true && mounted) {
-      await AppScope.of(context).session.end(SessionEnd.deleted);
-    }
-  }
+  /// The sheet deletes the account and ends the session itself.
+  Future<void> _delete(Me me) => showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    builder: (context) => DeleteAccountSheet(hasPassword: me.hasPassword),
+  );
 
   @override
   Widget build(BuildContext context) {

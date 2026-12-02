@@ -498,8 +498,10 @@ String sentence(String message) {
 
 /// A wait as `m:ss` ("Try again in 0:42").
 String formatWait(Duration wait) {
+  String two(int n) => n.toString().padLeft(2, '0');
   final seconds = wait.inSeconds;
-  return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+  if (seconds < 3600) return '${seconds ~/ 60}:${two(seconds % 60)}';
+  return '${seconds ~/ 3600}:${two(seconds % 3600 ~/ 60)}:${two(seconds % 60)}';
 }
 
 /// Counts a wait down once a second; [remaining] is zero when it is over.

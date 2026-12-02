@@ -165,6 +165,7 @@ class SessionController extends ChangeNotifier {
   Future<void> markSuspended() async {
     await _store.clear();
     _me = null;
+    _ended = null;
     _set(SessionStatus.suspended);
   }
 

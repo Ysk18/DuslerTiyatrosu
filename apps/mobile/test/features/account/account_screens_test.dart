@@ -609,8 +609,10 @@ void main() {
       );
       await tester.enterText(byId('$_username.username'), 'ece_films');
       await tester.tap(byId('$_username.save'));
-      await tester.pump();
-      await tester.pump();
+      // Short pumps let the request finish before the countdown's first tick.
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       expect(find.text('Try again in 4:00:00'), findsOneWidget);
     });
   });
