@@ -8,7 +8,9 @@ class FilmReviewDto {
     /// The rating given in that log, in stars; `null` when not rated, or when the caller may
     /// not see the author's diary.
     this.rating,
-    required this.rewatch,
+
+    /// Whether that log is a rewatch; `null` when the caller may not see the author's diary.
+    this.rewatch,
     required this.spoiler,
     required this.text,
 
@@ -24,7 +26,7 @@ class FilmReviewDto {
   factory FilmReviewDto.fromJson(Map<String, Object?> json) => FilmReviewDto(
     id: json["id"] as String,
     rating: json.containsKey("rating") ? json["rating"] as num? : null,
-    rewatch: json["rewatch"] as bool,
+    rewatch: json.containsKey("rewatch") ? json["rewatch"] as bool? : null,
     spoiler: json["spoiler"] as bool,
     text: json["text"] as String,
     username: json["username"] as String,
@@ -41,7 +43,8 @@ class FilmReviewDto {
   /// not see the author's diary.
   final num? rating;
 
-  final bool rewatch;
+  /// Whether that log is a rewatch; `null` when the caller may not see the author's diary.
+  final bool? rewatch;
 
   final bool spoiler;
 
@@ -71,7 +74,7 @@ class FilmReviewDto {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     "id": this.id,
     if (this.rating != null) "rating": this.rating,
-    "rewatch": this.rewatch,
+    if (this.rewatch != null) "rewatch": this.rewatch,
     "spoiler": this.spoiler,
     "text": this.text,
     "username": this.username,

@@ -1045,7 +1045,8 @@ export interface components {
        *     not see the author's diary.
        */
       rating?: number | null;
-      rewatch: boolean;
+      /** @description Whether that log is a rewatch; `null` when the caller may not see the author's diary. */
+      rewatch?: boolean | null;
       spoiler: boolean;
       text: string;
       /** @description The author; their cinema is `GET /api/profiles/{username}`. */

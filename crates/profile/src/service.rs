@@ -166,7 +166,8 @@ pub struct FilmReview {
     /// The rating given in that log, in stars; `None` when not rated or when the viewer may not
     /// see the author's diary.
     pub rating: Option<f32>,
-    pub rewatch: bool,
+    /// Whether that log is a rewatch; `None` when the viewer may not see the author's diary.
+    pub rewatch: Option<bool>,
 }
 
 /// The film page's Solaris data (FR-08.7): the average rating and a page of the reviews the
@@ -1182,8 +1183,8 @@ impl ProfileService {
     /// The film page's average Solaris rating and one page of its reviews, newest first
     /// (FR-08.7). A review is shown only when `viewer` may see its author's reviews
     /// (`Scope::Reviews`: privacy, suspension) and no block stands between them (FR-02.6);
-    /// removed reviews (FR-15.6) are shown to nobody. The watch date and rating of a review are
-    /// diary data: they come only when `viewer` may also see the author's diary
+    /// removed reviews (FR-15.6) are shown to nobody. The watch date, rating and rewatch mark of
+    /// a review are diary data: they come only when `viewer` may also see the author's diary
     /// (`Scope::Diary`, one policy call for the page's authors) or wrote it (SEC-PROF-10). The
     /// average counts every current rating
     /// except those of suspended users, without a privacy check (see
@@ -1247,7 +1248,8 @@ impl ProfileService {
         author_ids.sort_unstable_by_key(|author| author.0);
         author_ids.dedup();
         let names = self.identity.usernames(&author_ids).await?;
-        // The date and rating are diary data: one more policy call over the page's authors.
+        // The date, rating and rewatch mark are diary data: one more policy call over the
+        // page's authors.
         let diary_visible = policy
             .visible_owners(viewer, &author_ids, Scope::Diary)
             .await?;
@@ -1257,12 +1259,19 @@ impl ProfileService {
             .filter_map(|id| {
                 let (id, author, text, spoiler, watched_on, half_stars, rewatch) =
                     rows.remove(id)?;
-                let (watched_on, rating) = domain::shown_viewing(
+                let viewing = domain::shown_viewing(
                     diary_visible.contains(&author),
                     viewer.is_some_and(|viewer| viewer.id == author),
-                    watched_on,
-                    half_stars.map(domain::stars_from_half),
+                    domain::Viewing {
+                        watched_on,
+                        rating: half_stars.map(domain::stars_from_half),
+                        rewatch,
+                    },
                 );
+                let (watched_on, rating, rewatch) = match viewing {
+                    Some(v) => (Some(v.watched_on), v.rating, Some(v.rewatch)),
+                    None => (None, None, None),
+                };
                 Some(FilmReview {
                     id,
                     author,

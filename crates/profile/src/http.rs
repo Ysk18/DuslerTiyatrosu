@@ -1092,7 +1092,8 @@ pub struct FilmReviewDto {
     /// The rating given in that log, in stars; `null` when not rated, or when the caller may
     /// not see the author's diary.
     rating: Option<f32>,
-    rewatch: bool,
+    /// Whether that log is a rewatch; `null` when the caller may not see the author's diary.
+    rewatch: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
