@@ -141,6 +141,12 @@ describe('requests', () => {
     await expect(api('/api/lists/l1', { method: 'DELETE' })).resolves.toBeUndefined();
   });
 
+  test('a 202 answer without a body (register, resend, forgot) gives undefined', async () => {
+    fakeApi({ 'POST /api/auth/register': () => new Response(null, { status: 202 }) });
+
+    await expect(api('/api/auth/register', { method: 'POST', body: {} })).resolves.toBeUndefined();
+  });
+
   test('only relative /api paths are allowed', async () => {
     fakeApi({});
 
