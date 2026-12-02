@@ -4,12 +4,14 @@ use std::sync::Arc;
 
 use api::{
     AppState,
-    adapters::{ModerationTextScreen, ProfileRatingsSource, ProfileReviewSource},
+    adapters::{
+        ModerationTextScreen, ProfileListSource, ProfileRatingsSource, ProfileReviewSource,
+    },
 };
 use identity::mail::MemoryMailer;
 use kernel::{Actor, AppError, FilmId, Role, SessionId, UserId};
 use moderation::{ContentSnapshot, ContentSource, ModerationService};
-use profile::{LogFilm, ProfileText, TextScreen};
+use profile::{ListTexts, LogFilm, ProfileText, TextScreen};
 use recommender::RatingsSource;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -144,4 +146,49 @@ async fn the_recommender_reads_ratings_and_watched_films_from_profile(db: PgPool
     assert_eq!(source.ratings_of(&[user]).await.unwrap()[&user].len(), 1);
     let watched = source.watched_films(&[user]).await.unwrap();
     assert!(watched[&user].contains(&FilmId(1)) && watched[&user].contains(&FilmId(2)));
+}
+
+/// Moderation reads and removes custom lists through profile (K5, FR-15.6).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn moderation_reads_and_removes_lists_through_profile(db: PgPool) {
+    let mailer = Arc::new(MemoryMailer::default());
+    let state = AppState::new(db, identity::testing::test_config(), mailer.clone());
+    let user = identity::testing::register_and_verify(
+        &state.identity,
+        &mailer,
+        "ada@solaris.test",
+        "ada",
+        "correct horse battery staple",
+    )
+    .await;
+    let list = state
+        .profile
+        .create_list(
+            user,
+            ListTexts {
+                title: "Reported".to_owned(),
+                description: None,
+            },
+        )
+        .await
+        .unwrap();
+    let source = ProfileListSource::new(state.profile.list_source());
+    let moderator = Actor {
+        id: UserId(Uuid::now_v7()),
+        role: Role::Moderator,
+        session: SessionId(Uuid::now_v7()),
+    };
+
+    assert_eq!(
+        source.snapshot(&moderator, list).await.unwrap(),
+        ContentSnapshot {
+            author: user,
+            text: "Reported".to_owned()
+        }
+    );
+    source.remove(list).await.unwrap();
+    assert!(matches!(
+        source.snapshot(&moderator, list).await,
+        Err(AppError::NotFound)
+    ));
 }

@@ -83,3 +83,31 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
   only the database and identity, not `ProfileService`, so no reference cycle forms
   (`tests/state_drop.rs`).
 - **Later:** the film page's reviews and average (FR-08.7).
+
+## 7. Shelves (FR-07.6)
+
+- `GET /api/profiles/{username}/shelves?sort=watched|rating|release&year=&page=`: each film the
+  owner logged once, with its latest watch date (in `year` when given) and the current rating.
+- The shelves show the diary, so they follow `Scope::Diary`.
+- `watched` (default) and `rating` (unrated last) sort and page in SQL. The release year is
+  catalog's, so `release` reads the owner's watched films, sorts them by catalog's year (unknown
+  last) and cuts the page in memory. The read is bounded by the owner's own diary, which the
+  write limit (SEC-PROF-01) keeps from growing fast.
+
+## 8. Custom lists (FR-07.7)
+
+- **Storage:** `profile.lists` (title 1–100, description up to 1000 or none, `removed_at`) and
+  `profile.list_films` (primary key `(list_id, film_id)`, so a film is on a list once; `position`
+  from 1, gaps allowed after a removal; film key `RESTRICT` with its index).
+- **Routes:** `POST /api/lists` → `201 {id}`; `PUT|DELETE /api/lists/{list_id}`;
+  `POST /api/lists/{list_id}/films {film_id}` (a second add is `409`);
+  `DELETE /api/lists/{list_id}/films/{film_id}`; `PUT /api/lists/{list_id}/order {films}`
+  (exactly the list's films, each once); `GET /api/lists/{list_id}?page=` and
+  `GET /api/profiles/{username}/lists?page=` (each list with its first four films).
+- **Rules:** only the owner changes a list (`404` otherwise); texts pass `TextScreen` as one text
+  (title, blank line, description); at most 100 lists per user and 500 films per list (SEC-PROF-05);
+  a user's list changes are serialized with an advisory lock, so limits and positions hold under
+  concurrent requests. Visitors need `Scope::Lists`.
+- **Moderation (K5):** `profile::ListSource` adapted as `ProfileListSource` for
+  `ContentKind::List`. A removed list is hidden from everyone, `409` for changes, and the owner can
+  still delete it.

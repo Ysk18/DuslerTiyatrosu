@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use async_trait::async_trait;
 use kernel::{Actor, AppError, FilmId, UserId};
 use moderation::{ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService};
-use profile::{ProfileService, ProfileText, ReviewSource, TextScreen};
+use profile::{ListSource, ProfileService, ProfileText, ReviewSource, TextScreen};
 use recommender::{Ratings, RatingsSource};
 use uuid::Uuid;
 
@@ -103,5 +103,30 @@ impl RatingsSource for ProfileRatingsSource {
         users: &[UserId],
     ) -> Result<HashMap<UserId, HashSet<FilmId>>, AppError> {
         self.profile.watched_films(users).await
+    }
+}
+
+/// Moderation's `ContentSource` for custom lists (`ContentKind::List`, K5), over profile's
+/// [`ListSource`].
+#[derive(Clone)]
+pub struct ProfileListSource {
+    lists: ListSource,
+}
+
+impl ProfileListSource {
+    pub fn new(lists: ListSource) -> Self {
+        Self { lists }
+    }
+}
+
+#[async_trait]
+impl ContentSource for ProfileListSource {
+    async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
+        let (author, text) = self.lists.snapshot(viewer, id).await?;
+        Ok(ContentSnapshot { author, text })
+    }
+
+    async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        self.lists.remove(id).await
     }
 }
