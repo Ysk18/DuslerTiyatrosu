@@ -5,7 +5,8 @@ use std::sync::Arc;
 use api::{
     AppState,
     adapters::{
-        ModerationTextScreen, ProfileListSource, ProfileRatingsSource, ProfileReviewSource,
+        ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileRatingsSource,
+        ProfileReviewSource,
     },
 };
 use identity::mail::MemoryMailer;
@@ -191,4 +192,81 @@ async fn moderation_reads_and_removes_lists_through_profile(db: PgPool) {
         source.snapshot(&moderator, list).await,
         Err(AppError::NotFound)
     ));
+}
+
+/// Moderation reads a whole profile and removes its display name, bio and photo together
+/// through profile (K5, `ContentKind::User`, FR-15.6); the account stays visible.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn moderation_reads_and_clears_profiles_through_profile(db: PgPool) {
+    let mailer = Arc::new(MemoryMailer::default());
+    let state = AppState::new(db.clone(), identity::testing::test_config(), mailer.clone());
+    let user = identity::testing::register_and_verify(
+        &state.identity,
+        &mailer,
+        "ada@solaris.test",
+        "ada",
+        "correct horse battery staple",
+    )
+    .await;
+    let source = ProfileAboutSource::new(state.profile.about_source());
+    let moderator = Actor {
+        id: UserId(Uuid::now_v7()),
+        role: Role::Moderator,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let visitor = Actor {
+        id: UserId(Uuid::now_v7()),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let empty = ContentSnapshot {
+        author: user,
+        text: "Display name: (none)\nBio: (none)\nPhoto: (none)".to_owned(),
+    };
+
+    // Nothing set yet: the account can still be reported as a whole.
+    assert_eq!(source.snapshot(&visitor, user.0).await.unwrap(), empty);
+
+    state
+        .profile
+        .set_about(user, "Ada", Some("Night films."))
+        .await
+        .unwrap();
+    state
+        .profile
+        .set_photo(user, &profile::photo_samples::png(64, 64, "x"))
+        .await
+        .unwrap();
+    assert_eq!(
+        source.snapshot(&moderator, user.0).await.unwrap(),
+        ContentSnapshot {
+            author: user,
+            text: "Display name: Ada\nBio: Night films.\nPhoto: set".to_owned()
+        }
+    );
+
+    source.remove(user.0).await.unwrap();
+    source.remove(user.0).await.unwrap();
+    assert_eq!(source.snapshot(&moderator, user.0).await.unwrap(), empty);
+    let lobby = state.profile.lobby(None, "ada").await.unwrap();
+    assert_eq!(
+        (lobby.display_name, lobby.bio, lobby.photo_version),
+        (None, None, None)
+    );
+    assert!(matches!(
+        state.profile.visible_photo(Some(&moderator), "ada").await,
+        Err(AppError::NotFound)
+    ));
+
+    // Unknown and hidden users are not found, except by staff for a hidden one.
+    assert!(matches!(
+        source.snapshot(&moderator, Uuid::now_v7()).await,
+        Err(AppError::NotFound)
+    ));
+    identity::testing::suspend(&db, user).await;
+    assert!(matches!(
+        source.snapshot(&visitor, user.0).await,
+        Err(AppError::NotFound)
+    ));
+    assert!(source.snapshot(&moderator, user.0).await.is_ok());
 }

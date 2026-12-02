@@ -2,7 +2,7 @@
 //! reads the viewings from the diary and the film data (runtime, genres, directors) from
 //! catalog; everything here is plain arithmetic, so the hand-calculated test values are exact.
 //!
-//! Rules (profile API design §9):
+//! Rules (profile API design §10):
 //! - A viewing belongs to the year of its watch date (`watched_on`), not to the day it was logged.
 //! - `films` counts each film once, however often it was watched that year; `viewings` counts
 //!   every diary entry, so a rewatch adds a viewing but not a film.
