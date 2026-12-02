@@ -69,7 +69,7 @@ void main() {
     });
 
     expect(
-      find.text('Couldn’t load this. Check your connection.'),
+      find.text("Couldn't load this. Check your connection."),
       findsOneWidget,
     );
     await tester.tap(byId('M-PROFILE-01.try-again'));

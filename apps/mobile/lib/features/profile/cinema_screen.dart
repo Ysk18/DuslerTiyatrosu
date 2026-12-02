@@ -1,0 +1,266 @@
+import 'package:flutter/material.dart';
+
+import '../../api/generated/profile/models/lobby_dto.dart';
+import '../../app/app_scope.dart';
+import '../../app/screen_ids.dart';
+import '../../core/test_id.dart';
+import '../../theme/solaris_theme.dart';
+import '../../theme/tokens.g.dart';
+import '../system/not_found_screen.dart';
+import 'cinema_tabs.dart';
+import 'profile_parts.dart';
+import 'profile_photo.dart';
+
+/// The username of the signed-in user, or `null` when it can't be read (the cinema then
+/// shows as it does to any visitor).
+Future<String?> signedInUsername(BuildContext context) =>
+    AppScope.of(context).api.auth
+        .me()
+        .then<String?>((me) => me.username)
+        .catchError((Object _) => null);
+
+/// Someone's cinema at `/u/:username` (M-PROFILE-01 visited, M-PROFILE-02 when it is the
+/// signed-in user's own).
+class CinemaScreen extends StatefulWidget {
+  const CinemaScreen({super.key, required this.username});
+
+  final String username;
+
+  @override
+  State<CinemaScreen> createState() => _CinemaScreenState();
+}
+
+class _CinemaScreenState extends State<CinemaScreen> {
+  Future<String?>? _viewer;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _viewer ??= signedInUsername(context);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      CinemaView(username: widget.username, viewer: _viewer!);
+}
+
+enum _Status { loading, hidden, failed, ready }
+
+/// A cinema (FR-07.1, FR-07.6, FR-07.8, FR-07.9): the lobby with the photo and the four
+/// favorite frames, then the Watched shelf, Diary, Watchlist and Lists as tabs. Every section
+/// answers `404` when it is private, so each tab says so on its own; a hidden lobby is the
+/// not-found screen (FR-02.5).
+class CinemaView extends StatefulWidget {
+  const CinemaView({
+    super.key,
+    required this.username,
+    required this.viewer,
+    this.actions = const [],
+  });
+
+  final String username;
+
+  /// The signed-in user's username; the cinema is theirs when it matches.
+  final Future<String?> viewer;
+
+  /// App bar actions (the bell on the Profile tab).
+  final List<Widget> actions;
+
+  @override
+  State<CinemaView> createState() => _CinemaViewState();
+}
+
+class _CinemaViewState extends State<CinemaView> {
+  static const _tabs = [
+    ('watched', 'Watched'),
+    ('diary', 'Diary'),
+    ('watchlist', 'Watchlist'),
+    ('lists', 'Lists'),
+  ];
+
+  static const _favoriteFrames = 4;
+
+  var _status = _Status.loading;
+  LobbyDto? _lobby;
+  var _own = false;
+  var _tab = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_lobby == null && _status == _Status.loading) _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _status = _Status.loading);
+    final api = AppScope.of(context).api.profile;
+    try {
+      final lobby = await api.lobby(username: widget.username);
+      final viewer = await widget.viewer;
+      if (!mounted) return;
+      setState(() {
+        _lobby = lobby;
+        _own =
+            viewer != null &&
+            viewer.toLowerCase() == lobby.username.toLowerCase();
+        _status = _Status.ready;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _status = isNotFound(error) ? _Status.hidden : _Status.failed,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lobby = _lobby;
+    if (_status == _Status.hidden) return const NotFoundScreen();
+    final id = _own ? ScreenIds.myCinema : ScreenIds.visitedCinema;
+    return TestId(
+      id,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_own ? 'My cinema' : 'Cinema'),
+          actions: widget.actions,
+        ),
+        body: switch (_status) {
+          _Status.ready when lobby != null => _cinema(context, id, lobby),
+          _Status.failed => FailedLoad(id: '$id.try-again', retry: _load),
+          _ => const LoadingLine(),
+        },
+      ),
+    );
+  }
+
+  Widget _cinema(BuildContext context, String id, LobbyDto lobby) {
+    final text = Theme.of(context).textTheme;
+    final username = lobby.username;
+    return ListView(
+      padding: const EdgeInsets.all(SolarisSpacing.s4),
+      children: [
+        Row(
+          children: [
+            ProfilePhoto(
+              id: '$id.photo',
+              username: username,
+              version: lobby.photoVersion,
+            ),
+            const SizedBox(width: SolarisSpacing.s4),
+            Expanded(
+              child: TestId(
+                '$id.name',
+                child: Text('$username’s cinema', style: text.headlineSmall),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: SolarisSpacing.s6),
+        Semantics(
+          header: true,
+          child: Text(
+            'NOW SHOWING · FAVORITES',
+            style: SolarisText.monoS.copyWith(
+              color: context.palette.textSecondary,
+            ),
+          ),
+        ),
+        const SizedBox(height: SolarisSpacing.s3),
+        _favorites(context, id, lobby),
+        const SizedBox(height: SolarisSpacing.s6),
+        _tabBar(id),
+        const SizedBox(height: SolarisSpacing.s4),
+        _panel(id, username),
+      ],
+    );
+  }
+
+  Widget _tabBar(String id) => DefaultTabController(
+    length: _tabs.length,
+    initialIndex: _tab,
+    child: TabBar(
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      onTap: (index) => setState(() => _tab = index),
+      tabs: [
+        for (final (key, label) in _tabs)
+          TestId('$id.tab-$key', child: Tab(text: label)),
+      ],
+    ),
+  );
+
+  Widget _panel(String id, String username) {
+    final key = ValueKey('$username-${_tabs[_tab].$1}');
+    return switch (_tab) {
+      1 => DiaryTab(key: key, screen: id, username: username),
+      2 => WatchlistTab(key: key, screen: id, username: username),
+      3 => ListsTab(key: key, screen: id, username: username),
+      _ => ShelvesTab(key: key, screen: id, username: username),
+    };
+  }
+
+  Widget _favorites(BuildContext context, String id, LobbyDto lobby) =>
+      LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = SolarisSpacing.s2;
+          final width =
+              (constraints.maxWidth - gap * (_favoriteFrames - 1)) /
+              _favoriteFrames;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var n = 0; n < _favoriteFrames; n++) ...[
+                if (n > 0) const SizedBox(width: gap),
+                SizedBox(
+                  width: width,
+                  child: TestId(
+                    '$id.favorite-${n + 1}',
+                    child: n < lobby.favorites.length
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ProfilePoster(
+                                film: lobby.favorites[n],
+                                width: width,
+                              ),
+                              FilmCaption(film: lobby.favorites[n]),
+                            ],
+                          )
+                        : _EmptyFrame(width: width),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      );
+}
+
+class _EmptyFrame extends StatelessWidget {
+  const _EmptyFrame({required this.width});
+
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      width: width,
+      height: width / SolarisSize.posterRatio,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(SolarisSpacing.s1),
+      decoration: BoxDecoration(
+        border: Border.all(color: palette.outlineSubtle),
+        borderRadius: BorderRadius.circular(SolarisRadius.poster),
+      ),
+      child: Text(
+        'Empty frame',
+        textAlign: TextAlign.center,
+        overflow: TextOverflow.fade,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: palette.textTertiary),
+      ),
+    );
+  }
+}

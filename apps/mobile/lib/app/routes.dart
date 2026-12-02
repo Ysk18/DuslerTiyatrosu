@@ -11,6 +11,10 @@ abstract final class Routes {
   static const profile = '/profile';
   static const notifications = '/notifications';
 
+  /// Anyone's cinema (T-07); the signed-in user's own is also [profile].
+  static String cinema(String username) =>
+      '/u/${Uri.encodeComponent(username)}';
+
   /// Reachable without a session.
   static const public = {welcome, logIn, createAccount};
 }
