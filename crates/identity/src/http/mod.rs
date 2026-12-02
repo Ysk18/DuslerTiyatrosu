@@ -7,6 +7,7 @@ use crate::IdentityService;
 
 pub(crate) mod auth;
 pub(crate) mod blocks;
+pub(crate) mod privacy;
 pub(crate) mod transport;
 pub(crate) mod users;
 
@@ -35,6 +36,8 @@ pub(crate) mod users;
         blocks::blocked_users,
         blocks::block,
         blocks::unblock,
+        privacy::privacy,
+        privacy::change_privacy,
     ),
     components(schemas(
         auth::RegisterRequest,
@@ -56,6 +59,9 @@ pub(crate) mod users;
         crate::UserRole,
         crate::BlockedPage,
         crate::BlockedUser,
+        crate::PrivacySettings,
+        crate::PrivacyChange,
+        crate::PrivacyLevel,
     ))
 )]
 pub struct ApiDoc;
@@ -66,5 +72,6 @@ pub fn router(service: IdentityService) -> Router {
         .merge(auth::router())
         .merge(users::router())
         .merge(blocks::router())
+        .merge(privacy::router())
         .with_state(service)
 }

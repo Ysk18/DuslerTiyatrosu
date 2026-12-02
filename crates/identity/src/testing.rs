@@ -13,7 +13,7 @@ use std::net::IpAddr;
 use kernel::{Actor, ActorResolver, Role, UserId};
 
 use crate::{
-    IdentityService, RegisterInput,
+    IdentityService, PrivacyLevel, RegisterInput, Scope,
     config::{Clock, IdentityConfig, PublicBaseUrl, SecretBytes},
     mail::{Mail, MemoryMailer},
     store::users,
@@ -141,6 +141,42 @@ pub async fn block(db: &PgPool, blocker: UserId, blocked: UserId) {
     .execute(db)
     .await
     .expect("insert a block");
+}
+
+/// Sets the level of one privacy section of `user` directly, as the privacy route would (no
+/// rate limit).
+pub async fn set_privacy(db: &PgPool, user: UserId, scope: Scope, level: PrivacyLevel) {
+    let column = match scope {
+        Scope::Profile => "profile",
+        Scope::Diary => "diary",
+        Scope::Reviews => "reviews",
+        Scope::Lists => "lists",
+        Scope::Watchlist => "watchlist",
+        Scope::Stats => "stats",
+    };
+    // Only the constant column name is formatted in; the values are bind parameters.
+    let sql = format!(
+        "INSERT INTO identity.privacy_settings (user_id, {column}) VALUES ($1, $2::identity.privacy_level)
+         ON CONFLICT (user_id) DO UPDATE SET {column} = $2::identity.privacy_level"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(user.0)
+        .bind(level.as_db())
+        .execute(db)
+        .await
+        .expect("set a privacy level");
+}
+
+/// Turns off "Use my ratings for film twins" for `user` directly (FR-02.12).
+pub async fn opt_out_of_twins(db: &PgPool, user: UserId) {
+    sqlx::query(
+        "INSERT INTO identity.privacy_settings (user_id, use_ratings_for_twins) VALUES ($1, false)
+         ON CONFLICT (user_id) DO UPDATE SET use_ratings_for_twins = false",
+    )
+    .bind(user.0)
+    .execute(db)
+    .await
+    .expect("opt out of film twins");
 }
 
 /// Gives `user` a role directly, until admin-api adds the route. Takes effect on the next request.

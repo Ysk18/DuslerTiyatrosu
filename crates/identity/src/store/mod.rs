@@ -3,6 +3,7 @@
 
 pub(crate) mod blocks;
 pub(crate) mod email_tokens;
+pub(crate) mod privacy;
 pub(crate) mod sessions;
 pub(crate) mod suspensions;
 pub(crate) mod users;

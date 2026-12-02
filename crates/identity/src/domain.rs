@@ -144,6 +144,18 @@ pub fn parse_country(raw: &str) -> Result<Country, AppError> {
     Ok(Country(code))
 }
 
+/// The level that applies to a section: the stricter of its own and the profile's (FR-02.4).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "AccessPolicy uses it from --policy-rules on")
+)]
+pub fn effective_level(
+    section: crate::PrivacyLevel,
+    profile: crate::PrivacyLevel,
+) -> crate::PrivacyLevel {
+    section.max(profile)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,6 +316,30 @@ mod tests {
                 message(parse_country(raw).map(drop)),
                 "choose one of the supported countries",
                 "{raw:?}"
+            );
+        }
+    }
+
+    /// FR-02.4: the stricter of the section's level and the profile's level applies.
+    #[test]
+    fn effective_level_is_the_stricter() {
+        use crate::PrivacyLevel::{MatchesOnly, Private, Public};
+        let cases = [
+            (Public, Public, Public),
+            (Public, MatchesOnly, MatchesOnly),
+            (Public, Private, Private),
+            (MatchesOnly, Public, MatchesOnly),
+            (MatchesOnly, MatchesOnly, MatchesOnly),
+            (MatchesOnly, Private, Private),
+            (Private, Public, Private),
+            (Private, MatchesOnly, Private),
+            (Private, Private, Private),
+        ];
+        for (section, profile, expected) in cases {
+            assert_eq!(
+                effective_level(section, profile),
+                expected,
+                "{section:?} under {profile:?}"
             );
         }
     }
