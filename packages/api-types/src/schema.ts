@@ -3147,7 +3147,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The image */
+      /** @description The image; `Cache-Control: private, no-cache` with the version as `ETag` */
       200: {
         headers: {
           [name: string]: unknown;
@@ -3157,6 +3157,13 @@ export interface operations {
           'image/png': components['schemas']['PhotoFile'];
           'image/webp': components['schemas']['PhotoFile'];
         };
+      };
+      /** @description `If-None-Match` names the current version; sent only after the privacy check */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description `unauthorized`: an invalid token (no token is fine) */
       401: {
