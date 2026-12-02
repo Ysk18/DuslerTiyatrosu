@@ -386,3 +386,43 @@ async fn histories_show_the_decision_and_the_reporter_only_reviewed(db: PgPool) 
     let (status, _) = app.get("/api/reports/mine", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+/// FR-02.8 for a user (`ContentKind::User`, K5): the report reaches the queue with the
+/// profile's texts instead of failing with `Internal`; reporting oneself or an unknown user is
+/// refused.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_reported_user_reaches_the_queue_with_their_profile(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, ada_token) = app.user("ada", Role::User).await;
+    let (_, bob) = app.user("bob", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+    app.state
+        .profile
+        .set_about(ada, "Ada", Some("Buy followers."))
+        .await
+        .unwrap();
+    let target = |id: Uuid| json!({"target": {"kind": "user", "id": id}, "reason": "spam"});
+
+    let (status, body) = app.report(&bob, target(ada.0)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (status, page) = app
+        .get("/api/moderation/queue?kind=user", Some(&moderator))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let item = &page["items"][0];
+    assert_eq!(item["target"], json!({"kind": "user", "id": ada.0}));
+    assert_eq!(item["author_name"], "ada");
+    let uri = format!("/api/moderation/queue/{}", item["id"].as_str().unwrap());
+    let (status, detail) = app.get(&uri, Some(&moderator)).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert!(
+        detail.to_string().contains("Buy followers."),
+        "the profile's texts are kept with the report: {detail}"
+    );
+
+    let (status, body) = app.report(&ada_token, target(ada.0)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = app.report(&bob, target(Uuid::now_v7())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}

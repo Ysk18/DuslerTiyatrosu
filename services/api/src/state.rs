@@ -1,10 +1,9 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use catalog::CatalogService;
 use chat::{ChatService, MessageSource, RoomSource};
 use identity::{IdentityService, VerificationService, config::IdentityConfig, mail::Mailer};
-use kernel::{EventBus, UserId};
+use kernel::EventBus;
 use moderation::{ContentKind, ModerationService};
 use notification::NotificationService;
 use profile::ProfileService;
@@ -12,6 +11,11 @@ use realtime::Hub;
 use recommender::RecommenderService;
 use screenings::ScreeningsService;
 use sqlx::PgPool;
+
+use crate::adapters::{
+    ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileRatingsSource,
+    ProfileReviewSource,
+};
 
 /// Every service of the application, built once at startup.
 ///
@@ -41,7 +45,7 @@ impl AppState {
     /// `identity::testing::test_config()`.
     pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
         let events = EventBus::default();
-        let catalog = CatalogService::new(db.clone());
+        let catalog = CatalogService::new(db.clone()).with_events(events.clone());
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
         let moderation =
@@ -55,6 +59,27 @@ impl AppState {
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        let profile = ProfileService::new(
+            db.clone(),
+            events.clone(),
+            identity.clone(),
+            catalog.clone(),
+            Arc::new(ModerationTextScreen::new(moderation.clone())),
+        );
+        // Profiles, reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no
+        // cycle. A photo store set later with `with_photo_store` must be set before this.
+        moderation.set_source(
+            ContentKind::User,
+            Arc::new(ProfileAboutSource::new(profile.about_source())),
+        );
+        moderation.set_source(
+            ContentKind::Review,
+            Arc::new(ProfileReviewSource::new(profile.review_source())),
+        );
+        moderation.set_source(
+            ContentKind::List,
+            Arc::new(ProfileListSource::new(profile.list_source())),
+        );
         Self {
             screenings: ScreeningsService::new(
                 db.clone(),
@@ -66,17 +91,16 @@ impl AppState {
             ),
             identity,
             verification: VerificationService::new(db.clone()),
-            profile: ProfileService::new(db.clone()),
             moderation,
-            // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
-            // adapter over `profile` replaces this empty source.
+            // Ratings and watched films come from profile (recommender D10).
             recommender: RecommenderService::new(
                 db.clone(),
                 events.clone(),
-                Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
+                Arc::new(ProfileRatingsSource::new(profile.clone())),
             )
             // Popular films for the fallback of every recommendation list (FR-10.4).
             .with_popular(Arc::new(catalog.clone())),
+            profile,
             notification: NotificationService::new(db.clone()),
             catalog,
             chat,
