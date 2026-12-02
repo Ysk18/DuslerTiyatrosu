@@ -1796,7 +1796,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The image",
+            "description": "The image; `Cache-Control: private, no-cache` with the version as `ETag`",
             "content": {
               "image/jpeg": {
                 "schema": {
@@ -1814,6 +1814,9 @@
                 }
               }
             }
+          },
+          "304": {
+            "description": "`If-None-Match` names the current version; sent only after the privacy check"
           },
           "401": {
             "description": "`unauthorized`: an invalid token (no token is fine)"
