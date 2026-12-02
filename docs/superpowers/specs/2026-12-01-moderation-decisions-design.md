@@ -133,18 +133,33 @@ pub async fn suspend(
 
 ## 5. Notices (with @tahacali)
 
-- **Removal:** `ContentRemoved { author, kind, id, reason }` exists. `reason` is the reason's
-  name; `notification` shows it with the details (FR-12.2, "a removal notice also names the
-  reason").
-- **Report reviewed:** a new kernel variant (allowed by ADR 0016):
+- **Removal:** `ContentRemoved { author, kind, id, reason }` exists. Moderation builds `reason`
+  as one readable sentence from the reason and the details ("Spam. Ticket spam.",
+  `removal_notice`), and `notification` shows it as it is after its own text (FR-12.2, "a
+  removal notice also names the reason"; agreed on #105 and #124). The kernel event stays as it
+  is.
+- **Report reviewed:** a new kernel variant (allowed by ADR 0016), one per item (agreed with
+  @tahacali on #124):
 
   ```rust
   /// Staff closed a queue item; its reporters learn only that it was reviewed (FR-15.8, FR-12.1).
   ReportsReviewed { item: Uuid, reporters: Vec<UserId> },
   ```
 
-  `notification` creates one "Your report was reviewed" notice per reporter. A reporter who
-  deleted their account is left out (their `reporter_id` is `NULL`).
+  - Published after commit with the item's live reporters in the order they reported. A
+    reporter who deleted their account is left out (their `reporter_id` is `NULL`); an item
+    nobody reported (a filter flag only) publishes nothing.
+  - `notification` creates one "Your report was reviewed" notice per reporter, keyed
+    `report_reviewed:<item>`, so a second delivery creates nothing (FR-12.6). The text is fixed:
+    no actor and no reason.
+  - **The notice never links to the reported content** (D7). Opening the content would tell
+    the reporter the decision through a "not found" page, and `ContentRemoved` deletes the
+    notices whose target is the removed content. Its target is the queue item
+    (`target_kind = "report"`, `target_id = item`), and the apps open the reporter's own list
+    (`GET /api/reports/mine`), where it shows as `reviewed`.
+  - The two events have different recipients and targets, so their order does not matter.
+  - Moderation publishes the event (this PR); notification's `report_reviewed` kind comes in
+    @tahacali's follow-up once #105 is on `develop`.
 
 ## 6. Service and routes
 
