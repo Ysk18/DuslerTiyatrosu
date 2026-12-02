@@ -19,10 +19,17 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 
 ## Owns
 
-- Schema `catalog` (tables: films, film_details, people, credits, genres, providers, film_providers, releases_tr, import_runs). Migrations: `db/migrations/*_catalog_*.sql`.
+- Schema `catalog` (tables: films, film_details, people, credits, genres, providers, film_providers, releases_tr, import_runs, upcoming_films, release_reminders). Migrations: `db/migrations/*_catalog_*.sql`.
 - Routes: `/api/films/*`, `/api/people/*`, `/api/releases/*`
-- Jobs: initial TMDB import (`initial_import`, run once with `yarn catalog:import`), TMDB sync
-  (nightly), release reminders (daily → `ReleaseUpcoming`)
+- Jobs: initial TMDB import (`initial_import`, run once with `yarn catalog:import`); upcoming
+  sync (`upcoming_sync`, once a day through `CatalogService::sync_upcoming_if_due`, checked every
+  hour by `services/api`): tonight's "Coming Soon" list (the 50 most popular Turkish theatrical
+  releases and the world's 50 most popular films of the next 30 days), a refresh of every
+  tracked film, then `upcoming_cleanup` (films it added and nobody uses: 7 days off the list
+  before their release, or 30 days after it; SEC-CAT-04) (design
+  `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md`);
+  release reminders (`publish_release_reminders`, every hour → one `ReleaseUpcoming` per film
+  on its release day, `catalog.release_reminders`); general nightly TMDB sync (planned)
 - Events: publishes `ReleaseUpcoming`
 
 ## Public API
@@ -44,6 +51,13 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   Video, Disney+, Apple TV and HBO Max, one icon each with a search link, no stream / rent /
   buy groups (`domain::Platform`). The country comes from the client (`?country=`, default
   `TR`); identity stores each user's country (#75).
+- "Coming Soon" (WBS-6.1): `upcoming(query pairs, today)` behind the public route
+  `GET /api/releases/upcoming?genre=&page=`: tonight's list from today (Istanbul,
+  `today_in_istanbul()`) on, by the Turkish date when known (`turkish_date`), else the primary
+  date, nearest first, 20 per page. Reads only the database (NFR-21).
+- `CatalogService::with_events(bus)`: `services/api` passes the shared `EventBus`, so other
+  areas receive `ReleaseUpcoming`; catalog decides only when a reminder is due (FR-06.7), the
+  watchlist (profile) and the notification (notification) are not catalog's.
 - `CatalogService::with_tmdb(client, OnDemandFetch)` turns on the on-demand fetches;
   `services/api/src/main.rs` does it when `TMDB_ACCESS_TOKEN` is set.
 
@@ -63,7 +77,11 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 ## Film list and details
 
 - `films` is the film list (~100k films: title, year, poster, genres, votes). It is never
-  deleted; search, genre and year filters and film cards read only this table.
+  deleted, with one exception: a film the upcoming sync added (`upcoming_films.added_by_sync`)
+  that left "Coming Soon" and that nobody uses (design
+  `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md` §5). Every other
+  area's key to `films` is `ON DELETE RESTRICT`, so a used film cannot be deleted. Search,
+  genre and year filters and film cards read only this table.
 - `film_details` holds full details; `credits` and `film_providers` hang off it and go with it
   (`ON DELETE CASCADE`). A film has details exactly when it has a `film_details` row.
 - `permanent = true` for the top films, Turkish films and every film the nightly sync adds

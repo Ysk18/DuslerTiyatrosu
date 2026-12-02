@@ -23,4 +23,20 @@ impl IdentityService {
             .map(|(id, name)| (UserId(id), name))
             .collect())
     }
+
+    /// The account behind a public username, for links like a visited cinema (FR-07.8).
+    /// `NotFound` when no verified account has that name; the caller still checks what the
+    /// viewer may see with [`crate::AccessPolicy`].
+    pub async fn user_id_by_username(&self, username: &str) -> Result<UserId, AppError> {
+        let username = username.trim();
+        // Not a possible username (3–30 characters, `domain::parse_username`): no query.
+        if !(3..=30).contains(&username.len()) {
+            return Err(AppError::NotFound);
+        }
+        let mut conn = self.inner.db.acquire().await?;
+        users::verified_id_by_username(&mut conn, username)
+            .await?
+            .map(UserId)
+            .ok_or(AppError::NotFound)
+    }
 }
