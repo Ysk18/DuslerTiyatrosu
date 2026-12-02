@@ -29,6 +29,10 @@ One row per recipient in `notification.notifications`:
   their account (ADR 0020), so a notification about it has nothing left to open.
 - **No text column (B3):** the text is written when the list is read, from the kind, the
   actor's current username and `count` (`domain::text`). A renamed user shows the new name.
+  The wording follows `design/copy.md` (NOTIFICATIONS, #56 question 30), for example "Match
+  request from {name}" and "Your review was removed because it broke the community rules.",
+  followed by moderation's reason. Rows that name a room, night or event there say "a room",
+  "a Movie Night" here, because the events carry no names (section 3).
 - **No IP, no message body:** a notification stores ids only, plus the removal reason the
   author must see (NFR-12).
 
@@ -47,13 +51,21 @@ read_at IS NULL`. A partial unique index allows one unread row per key:
      read, the next message starts a new one.
    - Every other kind: the conflict does nothing. An event without its own id (an
      appointment, a screening notice) that repeats while the first notification is unread is
-     the same news; once read, a new one is created.
+     the same news; once read, a new one is created. This is intended: a second
+     `night_changed` or `vote_reminder` for the same night while the first is unread adds no
+     row, sends no live frame and does not move the time. `ScreeningNotice` has no id of its
+     own, so a second change cannot be told apart from the same event delivered twice
+     (FR-12.6), and the notice only opens the night, which shows its current time. Moving
+     `updated_at` like `direct_message` would need an id in the event.
 3. **Deliver (FR-12.3):** after the insert, publish to `Topic::User(recipient)`:
    `notification.created` (or `notification.updated` when combined) with
    `{ "notification": NotificationView, "unread": n }`. An offline user finds it in the list.
 
 A lagged subscription loses the events it missed (logged). The in-process bus has no outbox;
-delivery of the action itself never depends on it.
+delivery of the action itself never depends on it. A missed `RoomMemberLeft`,
+`RoomMemberRemoved` or `RoomClosed` leaves a former member the room's old notices until the
+90-day clean-up. They carry no room content and the room checks membership when opened, so the
+risk is low (SEC-NOTIF-02).
 
 ## 3. Kinds and their events (B1, B4)
 
@@ -84,6 +96,10 @@ ScreeningNotice { kind: &'static str, room: RoomId, target: Uuid, recipients: Ve
   verification decisions (FR-03.3, FR-03.5; @Ysk18, verified accounts V10), "your report was
   reviewed" (FR-15.8; @itu-itis23-ciftcia22), release reminders (FR-06.7; @akifdundar), spoiler
   marks (FR-11.17; @tahacali).
+- **For the kernel owners:** `ScreeningNotice.kind` is a `&'static str` (screenings J2 as
+  agreed), so a typo in screenings only shows as a warning in the log here. A small
+  `kernel::ScreeningNoticeKind` enum would catch it at compile time; worth doing before more
+  kinds are added.
 - **Room names are not in the events,** so the texts say "a room" and the client shows the
   room once the link opens it.
 
@@ -99,6 +115,8 @@ ScreeningNotice { kind: &'static str, room: RoomId, target: Uuid, recipients: Ve
   `ContentRemoved` deletes the notifications whose target is that content. A missed event
   leaves a stale notification whose link answers "not found", because every target checks
   access itself; it shows nothing the recipient did not already receive.
+- **`ContentRemoved` has no publisher yet:** moderation does not publish it on `develop` today,
+  so `content_removed` notices and the rule above run only in tests until it does (#124).
 
 ## 5. Reading (UC-12.2, FR-12.4)
 
@@ -108,6 +126,11 @@ ScreeningNotice { kind: &'static str, room: RoomId, target: Uuid, recipients: Ve
 | `GET /api/notifications/unread`     | `{ "unread": n }` for the bell                                        |
 | `POST /api/notifications/{id}/read` | `204`; someone else's or a hidden id is `404`                         |
 | `POST /api/notifications/read-all`  | `204`                                                                 |
+
+Pages are offsets over `updated_at DESC`. A combined message notice that moves to the top
+shifts the later pages by one, so a client that loads the next page afterwards can see a row
+twice or miss one. Accepted for now: clients key rows by `id`, and a reload starts from page 0.
+A keyset cursor (`before=<updated_at, id>`) replaces it if a client scrolls endlessly.
 
 Marking read publishes `notification.read` `{ "id": <id or null for all>, "unread": n }` to the
 user's other connections, so every bell follows (FR-12.9). `NotificationView`:
@@ -122,5 +145,5 @@ than 90 days before `now`; the hourly job in `services/api` calls it.
 ## 7. Abuse (`/CLAUDE.md`)
 
 Users never create notifications directly: every one comes from an action that has its own
-limit (30 messages a minute, match requests, moderation). A busy conversation is one
+limit (30 messages a minute, 30 match requests a day with #94, moderation). A busy conversation is one
 notification with a counter, lists are paged, and rows expire after 90 days.
