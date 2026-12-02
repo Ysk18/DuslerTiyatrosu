@@ -53,7 +53,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `note_events_missed()` (the event
   channel dropped events), `RECOMPUTE_EVERY`.
 - `RatingsSource` has `all_ratings()` (for a refit), `ratings_of(users)` (for a fold-in; it
-  must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10).
+  must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10). `services/api` wires
+  `ProfileRatingsSource` (`src/adapters.rs`), which reads all three from `ProfileService`.
 - Implements `identity::RelationshipLookup`; wiring it into identity in `services/api/src/state.rs`
   waits for identity's access policy.
 - Movie Nights (for `screenings`, which checks the participants): `group_suggestions(participants,

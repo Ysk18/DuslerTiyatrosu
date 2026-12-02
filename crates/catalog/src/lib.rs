@@ -11,9 +11,13 @@ mod tmdb;
 
 pub use domain::{
     ActedFilm, CastMember, Director, FilmCard, FilmCards, FilmDetails, FilmPage, FilmSummary,
-    Genre, OnDemandFetch, PersonCard, PersonPage, Platform, PlatformLink,
+    Genre, OnDemandFetch, PersonCard, PersonPage, Platform, PlatformLink, UpcomingFilm,
+    UpcomingFilms,
 };
 pub use http::{ApiDoc, router};
-pub use jobs::{ImportError, ImportOptions, ImportReport, initial_import};
+pub use jobs::{
+    CleanupReport, ImportError, ImportOptions, ImportReport, UpcomingReport, initial_import,
+    today_in_istanbul, upcoming_cleanup, upcoming_sync,
+};
 pub use service::CatalogService;
 pub use tmdb::{TmdbClient, TmdbConfig, TmdbError};

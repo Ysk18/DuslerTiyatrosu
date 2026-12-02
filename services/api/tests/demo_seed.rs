@@ -7,7 +7,11 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use kernel::{EventBus, FilmId, UserId};
+use std::sync::Arc;
+
+use api::AppState;
+use identity::{mail::MemoryMailer, testing};
+use kernel::{FilmId, UserId};
 use profile::ProfileService;
 use recommender::taste::TasteModel;
 use sqlx::PgPool;
@@ -64,11 +68,18 @@ fn everyone() -> Vec<UserId> {
         .collect()
 }
 
+/// The profile service as the app builds it.
+fn profile(db: &PgPool) -> ProfileService {
+    AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    )
+    .profile
+}
+
 async fn ratings(db: &PgPool) -> HashMap<UserId, HashMap<FilmId, f32>> {
-    ProfileService::new(db.clone(), EventBus::default())
-        .all_ratings()
-        .await
-        .expect("ratings")
+    profile(db).all_ratings().await.expect("ratings")
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -84,7 +95,7 @@ async fn every_demo_account_has_ratings(db: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn every_rated_film_is_in_the_diary_and_the_watchlist_is_unwatched(db: PgPool) {
     load_seed(&db).await;
-    let profile = ProfileService::new(db.clone(), EventBus::default());
+    let profile = profile(&db);
     let ratings = ratings(&db).await;
     for user in everyone() {
         let rated: HashSet<FilmId> = ratings[&user].keys().copied().collect();
