@@ -113,7 +113,9 @@ pub const CONTENT_KINDS: [&str; 7] = [
 ];
 
 /// The short text of a notification (FR-12.2), written when it is read (design B3). `actor` is
-/// the current username of the user who caused it.
+/// the current username of the user who caused it. The wording follows the hand-off's
+/// `design/copy.md` (NOTIFICATIONS, #56), except where it names a room, night or event: the
+/// events carry no names (design §3).
 pub fn text(
     kind: NotificationKind,
     actor: Option<&str>,
@@ -123,8 +125,8 @@ pub fn text(
 ) -> String {
     let actor = actor.unwrap_or("Someone");
     match kind {
-        NotificationKind::MatchRequested => format!("{actor} sent you a match request"),
-        NotificationKind::MatchApproved => format!("You and {actor} are now a match"),
+        NotificationKind::MatchRequested => format!("Match request from {actor}"),
+        NotificationKind::MatchApproved => format!("{actor} accepted your match request"),
         NotificationKind::DirectMessage if count > 1 => {
             format!("{count} new messages from {actor}")
         }
@@ -138,9 +140,11 @@ pub fn text(
             };
             match detail {
                 Some(reason) if !reason.is_empty() => {
-                    format!("Your {what} was removed by moderation: {reason}")
+                    format!(
+                        "Your {what} was removed because it broke the community rules. {reason}"
+                    )
                 }
-                _ => format!("Your {what} was removed by moderation"),
+                _ => format!("Your {what} was removed because it broke the community rules."),
             }
         }
         NotificationKind::NightCreated => "A new Movie Night was planned in your room".into(),
@@ -267,15 +271,21 @@ mod tests {
             Some("Spam."),
         );
         let profile = text(NotificationKind::ContentRemoved, None, 1, "user", None);
-        assert_eq!(night, "Your movie night was removed by moderation: Spam.");
-        assert_eq!(profile, "Your profile was removed by moderation");
+        assert_eq!(
+            night,
+            "Your movie night was removed because it broke the community rules. Spam."
+        );
+        assert_eq!(
+            profile,
+            "Your profile was removed because it broke the community rules."
+        );
     }
 
     #[test]
     fn a_missing_actor_reads_as_someone() {
         assert_eq!(
             text(NotificationKind::MatchRequested, None, 1, "user", None),
-            "Someone sent you a match request"
+            "Match request from Someone"
         );
     }
 

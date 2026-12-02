@@ -33,7 +33,7 @@ async fn a_match_request_notifies_only_its_target(db: PgPool) {
     assert_eq!(items.len(), 1);
     let item = &items[0];
     assert_eq!(item.kind, NotificationKind::MatchRequested);
-    assert_eq!(item.text, "ada sent you a match request");
+    assert_eq!(item.text, "Match request from ada");
     let actor = item.actor.as_ref().unwrap();
     assert_eq!((actor.id, actor.username.as_str()), (ada.id, "ada"));
     assert!(!actor.verified);
@@ -61,7 +61,7 @@ async fn an_approved_match_notifies_the_user_who_asked_first(db: PgPool) {
 
     let items = h.list(&ada).await;
     assert_eq!(kinds(&items), vec![NotificationKind::MatchApproved]);
-    assert_eq!(items[0].text, "You and bob are now a match");
+    assert_eq!(items[0].text, "bob accepted your match request");
     assert_eq!(items[0].target_id, bob.id.0);
     assert!(h.list(&bob).await.is_empty());
 }
@@ -135,7 +135,7 @@ async fn removed_content_notifies_its_author_with_the_reason(db: PgPool) {
     assert_eq!(kinds(&items), vec![NotificationKind::ContentRemoved]);
     assert_eq!(
         items[0].text,
-        "Your review was removed by moderation: Spoilers without a warning."
+        "Your review was removed because it broke the community rules. Spoilers without a warning."
     );
     assert_eq!(
         (items[0].target_kind.as_str(), items[0].target_id),
