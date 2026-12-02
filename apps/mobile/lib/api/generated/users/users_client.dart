@@ -5,12 +5,53 @@ import 'dart:convert' as convert;
 import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 
 import '../auth/models/me.dart' as models show Me;
+import 'models/change_country_request.dart' as models show ChangeCountryRequest;
 import 'models/change_username_request.dart' as models show ChangeUsernameRequest;
 
 class UsersClient {
   UsersClient(this._transport);
 
   final Dio _transport;
+
+  /// Changes the country of "Where to watch" (FR-05.10). Every account starts with `TR`.
+  Future<models.Me> changeCountry({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required models.ChangeCountryRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PATCH",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/users/me/country",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.Me.fromJson(response.data as Map<String, Object?>);
+  }
 
   /// Changes the public username; the old one is free at once.
   Future<models.Me> changeUsername({

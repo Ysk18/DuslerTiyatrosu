@@ -884,6 +884,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/users/me/country': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Changes the country of "Where to watch" (FR-05.10). Every account starts with `TR`. */
+    patch: operations['change_country'];
+    trace?: never;
+  };
   '/api/users/me/username': {
     parameters: {
       query?: never;
@@ -953,6 +970,13 @@ export interface components {
       id: number;
       name: string;
       profile_path?: string | null;
+    };
+    ChangeCountryRequest: {
+      /**
+       * @description One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.
+       * @example DE
+       */
+      country: string;
     };
     ChangePasswordRequest: {
       current_password: string;
@@ -1237,6 +1261,12 @@ export interface components {
     };
     /** @description The logged-in user's own account (spec §9.1). */
     Me: {
+      /**
+       * @description The country of "Where to watch": an ISO 3166-1 alpha-2 code, `TR` for a new account
+       *     (FR-05.10). Clients pass it to `GET /api/films/{id}?country=`.
+       * @example TR
+       */
+      country: string;
       /** Format: date-time */
       created_at: string;
       email: string;
@@ -3902,6 +3932,44 @@ export interface operations {
       };
       /** @description `rate_limited`: more than 20 reports in an hour, with `Retry-After` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_country: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangeCountryRequest'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Me'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not a supported country */
+      422: {
         headers: {
           [name: string]: unknown;
         };

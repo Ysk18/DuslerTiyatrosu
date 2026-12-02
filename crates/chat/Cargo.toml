@@ -32,3 +32,4 @@ test-util = ["identity/test-util"]
 chat = { workspace = true, features = ["test-util"] }
 identity = { workspace = true, features = ["test-util"] }
 tokio.workspace = true
+tracing-test = { workspace = true, features = ["no-env-filter"] }

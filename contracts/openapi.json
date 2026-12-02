@@ -2284,6 +2284,46 @@
         ]
       }
     },
+    "/api/users/me/country": {
+      "patch": {
+        "tags": ["users"],
+        "summary": "Changes the country of \"Where to watch\" (FR-05.10). Every account starts with `TR`.",
+        "operationId": "change_country",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCountryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: not a supported country"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/users/me/username": {
       "patch": {
         "tags": ["users"],
@@ -2487,6 +2527,17 @@
           },
           "profile_path": {
             "type": ["string", "null"]
+          }
+        }
+      },
+      "ChangeCountryRequest": {
+        "type": "object",
+        "required": ["country"],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.",
+            "example": "DE"
           }
         }
       },
@@ -3144,9 +3195,15 @@
           "has_password",
           "google_linked",
           "passkey_count",
-          "created_at"
+          "created_at",
+          "country"
         ],
         "properties": {
+          "country": {
+            "type": "string",
+            "description": "The country of \"Where to watch\": an ISO 3166-1 alpha-2 code, `TR` for a new account\n(FR-05.10). Clients pass it to `GET /api/films/{id}?country=`.",
+            "example": "TR"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
