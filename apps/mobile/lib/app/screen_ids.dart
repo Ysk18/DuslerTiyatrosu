@@ -14,6 +14,12 @@ abstract final class ScreenIds {
   static const rooms = 'M-CHAT-01';
   static const myCinema = 'M-PROFILE-02';
   static const notifications = 'M-NOTIF-01';
+  static const settings = 'M-SETTINGS-01';
+  static const region = 'M-SETTINGS-02';
+  static const account = 'M-ACCOUNT-01';
+  static const changeUsername = 'M-ACCOUNT-02';
+  static const changePassword = 'M-ACCOUNT-03';
+  static const setPassword = 'M-ACCOUNT-04';
   static const film = 'M-FILM-01';
   static const searchFilters = 'M-SEARCH-01';
   static const person = 'M-PERSON-01';
@@ -32,6 +38,12 @@ abstract final class ScreenIds {
     rooms,
     myCinema,
     notifications,
+    settings,
+    region,
+    account,
+    changeUsername,
+    changePassword,
+    setPassword,
     film,
     searchFilters,
     person,

@@ -3,6 +3,12 @@ import 'package:go_router/go_router.dart';
 
 import '../core/session/session_controller.dart';
 import '../core/widgets/placeholder_screen.dart';
+import '../features/account/account_screen.dart';
+import '../features/account/change_password_screen.dart';
+import '../features/account/change_username_screen.dart';
+import '../features/account/region_screen.dart';
+import '../features/account/set_password_screen.dart';
+import '../features/account/settings_screen.dart';
 import '../features/auth/check_inbox_screen.dart';
 import '../features/auth/create_account_screen.dart';
 import '../features/auth/forgot_password_screen.dart';
@@ -47,20 +53,41 @@ String? redirectFor(SessionStatus status, String path, {SessionEnd? ended}) =>
 GoRouter buildRouter(SessionController session) {
   final root = GlobalKey<NavigatorState>(debugLabel: 'root');
 
-  GoRoute tab(String path, String id, String title, String workItem) => GoRoute(
+  // The router moves only when the login state or the reason a session ended changes. A new
+  // copy of the account (`updateMe`) must not refresh it: the refresh re-reads the location
+  // asynchronously and would put back a screen that was just popped.
+  final routing = ValueNotifier((session.status, session.ended));
+  session.addListener(() => routing.value = (session.status, session.ended));
+
+  GoRoute tab(
+    String path,
+    String id,
+    String title,
+    String workItem, {
+    bool settings = false,
+  }) => GoRoute(
     path: path,
     builder: (context, state) => PlaceholderScreen(
       id: id,
       title: title,
       workItem: workItem,
-      actions: [BellButton(screenId: id)],
+      actions: [
+        if (settings) SettingsButton(screenId: id),
+        BellButton(screenId: id),
+      ],
     ),
+  );
+
+  GoRoute above(String path, Widget Function() screen) => GoRoute(
+    path: path,
+    parentNavigatorKey: root,
+    builder: (context, state) => screen(),
   );
 
   return GoRouter(
     navigatorKey: root,
     initialLocation: Routes.launch,
-    refreshListenable: session,
+    refreshListenable: routing,
     redirect: (context, state) =>
         redirectFor(session.status, state.uri.path, ended: session.ended),
     errorBuilder: (context, state) => const NotFoundScreen(),
@@ -107,6 +134,12 @@ GoRouter buildRouter(SessionController session) {
           workItem: 'WBS-12.3',
         ),
       ),
+      above(Routes.settings, SettingsScreen.new),
+      above(Routes.account, AccountScreen.new),
+      above(Routes.changeUsername, ChangeUsernameScreen.new),
+      above(Routes.changePassword, ChangePasswordScreen.new),
+      above(Routes.setPassword, SetPasswordScreen.new),
+      above(Routes.region, RegionScreen.new),
       GoRoute(
         path: Routes.film,
         parentNavigatorKey: root,
@@ -138,7 +171,13 @@ GoRouter buildRouter(SessionController session) {
           ),
           StatefulShellBranch(
             routes: [
-              tab(Routes.profile, ScreenIds.myCinema, 'My cinema', 'WBS-7.3'),
+              tab(
+                Routes.profile,
+                ScreenIds.myCinema,
+                'My cinema',
+                'WBS-7.3',
+                settings: true,
+              ),
             ],
           ),
         ],

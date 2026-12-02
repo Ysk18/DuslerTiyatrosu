@@ -17,6 +17,14 @@ abstract final class Routes {
   static const profile = '/profile';
   static const notifications = '/notifications';
 
+  /// Settings (M-SETTINGS-01) and its screens, above the tabs.
+  static const settings = '/settings';
+  static const account = '/settings/account';
+  static const changeUsername = '/settings/account/username';
+  static const changePassword = '/settings/account/password';
+  static const setPassword = '/settings/account/set-password';
+  static const region = '/settings/region';
+
   /// The film page of a TMDB film id (M-FILM-01).
   static const film = '/film/:id';
   static String filmOf(int id) => '/film/$id';
