@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/app/app.dart';
 import 'package:solaris/app/app_scope.dart';
+import 'package:solaris/core/api/api_client.dart';
+import 'package:solaris/core/api/token_refresher.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
 
@@ -18,7 +20,9 @@ const storedTokens = Tokens(accessToken: 'access', refreshToken: 'refresh');
 
 Finder byId(String id) => find.byKey(ValueKey(id));
 
-/// The whole app (router, session, screens) with an API that answers from the handler.
+/// The whole app (router, session, screens) with an API that answers from the handler. The
+/// clients are the app's own (`createDio` with the auth interceptor and the token refresher,
+/// `createBaseDio` for log in, log out and refresh); only the network is fake.
 class TestApp {
   TestApp._(this.session, this.adapter, this.store);
 
@@ -30,9 +34,16 @@ class TestApp {
   }) async {
     final store = MemoryTokenStore(stored);
     final adapter = FakeAdapter(handler);
-    final dio = Dio(BaseOptions(baseUrl: 'http://api.test'))
-      ..httpClientAdapter = adapter;
-    final session = SessionController(store, auth: AuthClient(dio));
+    const baseUrl = 'http://api.test';
+    final sessionless = AuthClient(
+      createBaseDio(baseUrl: baseUrl)..httpClientAdapter = adapter,
+    );
+    final session = SessionController(store, auth: sessionless);
+    final dio = createDio(
+      baseUrl: baseUrl,
+      session: session,
+      refresher: ApiTokenRefresher(sessionless),
+    )..httpClientAdapter = adapter;
     await tester.pumpWidget(
       AppScope(
         session: session,
