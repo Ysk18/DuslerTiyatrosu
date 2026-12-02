@@ -59,6 +59,7 @@ export const me: Schemas['Me'] = {
   has_password: true,
   google_linked: false,
   passkey_count: 0,
+  country: 'TR',
   created_at: '2026-11-01T10:00:00Z',
 };
 

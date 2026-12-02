@@ -19,7 +19,10 @@ export default function HomePage() {
   }, []);
 
   return (
-    <section className="flex flex-1 flex-col items-center justify-center gap-6 py-16">
+    <section
+      data-testid="W-HOME-01"
+      className="flex flex-1 flex-col items-center justify-center gap-6 py-16"
+    >
       <motion.h1
         className="text-5xl font-bold tracking-tight"
         initial={{ opacity: 0, y: -12 }}
@@ -28,7 +31,7 @@ export default function HomePage() {
       >
         Solaris
       </motion.h1>
-      <p className="text-neutral-400">
+      <p data-testid="W-HOME-01.api-status" className="text-neutral-400">
         API: {state.kind === 'loading' && 'checking...'}
         {state.kind === 'error' && <span className="text-red-400">unreachable</span>}
         {state.kind === 'ok' && (
