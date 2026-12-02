@@ -29,3 +29,11 @@ fn a_suspended_users_messages_are_hidden() {
     // FR-02.10: hidden from everyone except Moderators and Admins.
     todo!()
 }
+
+#[test]
+#[ignore = "needs identity's AccessPolicy (authz-policy)"]
+fn a_conversation_cannot_be_opened_across_a_block() {
+    // FR-11.12, FR-02.6: `open_conversation` answers `NotFound` in both directions of a block,
+    // even between matched users; `ensure_not_blocked` already runs and is `Ok` until then.
+    todo!()
+}
