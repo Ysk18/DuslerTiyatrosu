@@ -1488,14 +1488,15 @@ pub struct ListSource {
 
 impl ListSource {
     /// The owner and texts (title, a blank line, the description) of a list, as `viewer` may
-    /// see it: `NotFound` when it does not exist, was removed, or is hidden from `viewer`.
+    /// see it in moderation (a staff tool: staff see every list, others only what they may
+    /// browse): `NotFound` when it does not exist, was removed, or is hidden from `viewer`.
     pub async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<(UserId, String), AppError> {
         let (owner, title, description) = store::list_info(&self.db, id)
             .await
             .map_err(AppError::internal)?
             .ok_or(AppError::NotFound)?;
         self.policy
-            .ensure_can_view(Some(viewer), owner, Scope::Lists)
+            .ensure_can_view_in_tools(viewer, owner, Scope::Lists)
             .await?;
         let text = match description {
             Some(description) => format!("{title}\n\n{description}"),
@@ -1524,12 +1525,13 @@ pub struct AboutSource {
 
 impl AboutSource {
     /// The user and the text of their profile ([`domain::about_snapshot`]), as `viewer` may see
-    /// the lobby (`Scope::Profile`): `NotFound` for an unknown or hidden user. A profile with
+    /// the lobby (`Scope::Profile`) in moderation (a staff tool: staff see every profile):
+    /// `NotFound` for an unknown or hidden user. A profile with
     /// nothing set still has a snapshot: a user can be reported for the account as a whole.
     pub async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<(UserId, String), AppError> {
         let user = UserId(id);
         self.policy
-            .ensure_can_view(Some(viewer), user, Scope::Profile)
+            .ensure_can_view_in_tools(viewer, user, Scope::Profile)
             .await?;
         let about = store::about_of(&self.db, user)
             .await
@@ -1577,15 +1579,16 @@ pub struct ReviewSource {
 }
 
 impl ReviewSource {
-    /// The author and text of a review, as `viewer` may see it: `NotFound` when it does not
-    /// exist, was removed, or the author's reviews are hidden from `viewer`.
+    /// The author and text of a review, as `viewer` may see it in moderation (a staff tool:
+    /// staff see every review): `NotFound` when it does not exist, was removed, or the author's
+    /// reviews are hidden from `viewer`.
     pub async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<(UserId, String), AppError> {
         let (author, text) = store::review_snapshot(&self.db, id)
             .await
             .map_err(AppError::internal)?
             .ok_or(AppError::NotFound)?;
         self.policy
-            .ensure_can_view(Some(viewer), author, Scope::Reviews)
+            .ensure_can_view_in_tools(viewer, author, Scope::Reviews)
             .await?;
         Ok((author, text))
     }

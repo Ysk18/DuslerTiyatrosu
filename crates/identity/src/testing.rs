@@ -2,6 +2,7 @@
 //! Enabled with the `test-util` feature: add
 //! `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use kernel::EventBus;
@@ -13,7 +14,7 @@ use std::net::IpAddr;
 use kernel::{Actor, ActorResolver, Role, UserId};
 
 use crate::{
-    IdentityService, PrivacyLevel, RegisterInput, Scope,
+    IdentityService, PrivacyLevel, RegisterInput, RelationshipLookup, Scope,
     config::{Clock, IdentityConfig, PublicBaseUrl, SecretBytes},
     mail::{Mail, MemoryMailer},
     store::users,
@@ -177,6 +178,33 @@ pub async fn opt_out_of_twins(db: &PgPool, user: UserId) {
     .execute(db)
     .await
     .expect("opt out of film twins");
+}
+
+/// A match lookup for tests: the pairs added are matched, in either order. Bind it with
+/// `svc.bind_relationships(Arc::new(matches.clone()))`, then `add` pairs at any time (clones
+/// share them).
+#[derive(Clone, Default)]
+pub struct Matches(Arc<Mutex<HashSet<(UserId, UserId)>>>);
+
+impl Matches {
+    /// Matches `a` and `b` (a mutual, approved match).
+    pub fn add(&self, a: UserId, b: UserId) {
+        self.0
+            .lock()
+            .expect("matches lock")
+            .insert((a.min(b), a.max(b)));
+    }
+}
+
+#[async_trait::async_trait]
+impl RelationshipLookup for Matches {
+    async fn are_matched(&self, a: UserId, b: UserId) -> Result<bool, kernel::AppError> {
+        Ok(self
+            .0
+            .lock()
+            .expect("matches lock")
+            .contains(&(a.min(b), a.max(b))))
+    }
 }
 
 /// Gives `user` a role directly, until admin-api adds the route. Takes effect on the next request.

@@ -277,7 +277,8 @@ async fn a_removed_review_is_missing(db: PgPool) {
     }
 }
 
-/// FR-02.10: a suspended author's reviews are hidden from guests and users, not from staff.
+/// FR-02.10: a suspended author's reviews are hidden from guests, users and staff on the film
+/// page (FR-02.4: staff see hidden content only in the moderation and admin tools).
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_suspended_authors_reviews_are_missing(db: PgPool) {
     let service = setup(&db).await;
@@ -288,17 +289,12 @@ async fn a_suspended_authors_reviews_are_missing(db: PgPool) {
     suspend(&db, ada).await;
 
     let visitor = actor(new_user(&db).await, Role::User);
-    for viewer in [None, Some(&visitor)] {
+    let moderator = actor(new_user(&db).await, Role::Moderator);
+    for viewer in [None, Some(&visitor), Some(&moderator)] {
         let page = service.film_reviews(viewer, DUNE, 1).await.unwrap();
         assert_eq!(texts(&page.reviews.items), vec!["Visible."]);
         assert!(!page.reviews.has_more);
     }
-    let moderator = actor(new_user(&db).await, Role::Moderator);
-    let page = service
-        .film_reviews(Some(&moderator), DUNE, 1)
-        .await
-        .unwrap();
-    assert_eq!(page.reviews.items.len(), 2);
 }
 
 #[test]

@@ -1,5 +1,5 @@
-//! `AccessPolicy`, first version (identity auth spec §11.2): every signature exists; suspension
-//! is real; blocks, privacy levels and the film-twins opt-out arrive with authz-policy.
+//! `AccessPolicy` (identity auth spec §11.2): suspension and the defaults. Blocks are in
+//! `blocks.rs`, privacy settings in `privacy.rs`, and every combination in `policy_table.rs`.
 
 mod common;
 
@@ -73,15 +73,23 @@ async fn suspended_owner_is_hidden_from_users_and_anonymous(db: PgPool) {
     }
 }
 
+/// FR-02.4, decision 6: staff see a suspended user's content in the moderation and admin tools
+/// only; browsing the site they are hidden from it like anyone.
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn suspended_owner_is_visible_to_moderators(db: PgPool) {
+async fn suspended_owner_is_visible_to_moderators_only_in_tools(db: PgPool) {
     let w = world(&db).await;
     suspend(&db, w.ada.id.0).await;
-    w.svc
-        .policy()
-        .ensure_can_view(Some(&w.moderator), w.ada.id, Scope::Reviews)
+    let policy = w.svc.policy();
+    policy
+        .ensure_can_view_in_tools(&w.moderator, w.ada.id, Scope::Reviews)
         .await
         .unwrap();
+    assert!(matches!(
+        policy
+            .ensure_can_view(Some(&w.moderator), w.ada.id, Scope::Reviews)
+            .await,
+        Err(AppError::NotFound)
+    ));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -134,8 +142,8 @@ async fn visible_owners_filters_suspended_owners(db: PgPool) {
         .unwrap();
     assert_eq!(
         seen,
-        HashSet::from([w.ada.id, w.baran.id]),
-        "staff see suspended users too"
+        HashSet::from([w.ada.id]),
+        "staff browsing are hidden from suspended users too"
     );
     assert!(
         policy

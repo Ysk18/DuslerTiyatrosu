@@ -1,11 +1,11 @@
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use kernel::EventBus;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use crate::{
-    AccountDeletionStep,
+    AccountDeletionStep, RelationshipLookup,
     config::{Clock, IdentityConfig, SystemClock},
     mail::{Mail, Mailer, recipient_domain},
     rate_limit::RateLimiter,
@@ -48,7 +48,14 @@ pub(crate) struct Inner {
     /// Other areas' parts of account deletion, in registration order (ADR 0023). Shared by
     /// every clone of the service, so a step registered later reaches them all.
     pub(crate) deletion_steps: Arc<RwLock<Vec<Arc<dyn AccountDeletionStep>>>>,
+    /// recommender's matches for the `matches_only` level, bound once at startup
+    /// ([`IdentityService::bind_relationships`]); shared by every clone. Empty: `matches_only`
+    /// behaves like `private`.
+    pub(crate) relationships: Relationships,
 }
+
+/// The late-bound match lookup (identity auth spec §11.2).
+pub(crate) type Relationships = Arc<OnceLock<Arc<dyn RelationshipLookup>>>;
 
 impl IdentityService {
     pub fn new(
@@ -69,6 +76,7 @@ impl IdentityService {
                 ws_tickets: codes::SingleUseCodes::default(),
                 handoff_codes: codes::SingleUseCodes::default(),
                 deletion_steps: Arc::default(),
+                relationships: Arc::default(),
             }),
         }
     }
@@ -90,6 +98,17 @@ impl IdentityService {
             .unwrap_or_else(PoisonError::into_inner)
             .push(step);
         self
+    }
+
+    /// Binds recommender's match lookup for the `matches_only` privacy level (spec §11.2).
+    /// `services/api/src/state.rs` calls it once, after recommender is built; every clone of the
+    /// service, also one made earlier, uses it. A second call is ignored (and logged). The
+    /// lookup must not hold this service (or one holding it): the reference cycle would keep
+    /// the state alive (`services/api/tests/state_drop.rs`).
+    pub fn bind_relationships(&self, lookup: Arc<dyn RelationshipLookup>) {
+        if self.inner.relationships.set(lookup).is_err() {
+            tracing::warn!("identity: the relationship lookup is already bound; ignored");
+        }
     }
 
     /// The registered deletion steps, copied so no lock is held across an `await`.
@@ -114,6 +133,7 @@ impl IdentityService {
             ws_tickets: shared.ws_tickets.clone(),
             handoff_codes: shared.handoff_codes.clone(),
             deletion_steps: shared.deletion_steps.clone(),
+            relationships: shared.relationships.clone(),
         });
         change(&mut inner);
         Self {
@@ -142,7 +162,11 @@ impl IdentityService {
 
     /// Block, privacy and suspension rules for other areas (spec §11.2).
     pub fn policy(&self) -> crate::AccessPolicy {
-        crate::AccessPolicy::new(self.inner.db.clone(), self.inner.clock.clone())
+        crate::AccessPolicy::new(
+            self.inner.db.clone(),
+            self.inner.clock.clone(),
+            self.inner.relationships.clone(),
+        )
     }
 
     /// The configuration the service was built with.

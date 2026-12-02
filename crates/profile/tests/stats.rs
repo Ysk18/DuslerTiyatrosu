@@ -278,10 +278,11 @@ async fn an_unknown_username_is_not_found(db: PgPool) {
     ));
 }
 
-/// A suspended owner's statistics are hidden from visitors and anonymous viewers (FR-02.10),
-/// but not from themselves or a moderator.
+/// A suspended owner's statistics are hidden from visitors, anonymous viewers and staff browsing
+/// the site (FR-02.10; FR-02.4: staff see hidden content only in the moderation and admin
+/// tools), but not from themselves.
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn a_suspended_owner_is_not_found_except_by_themselves_and_staff(db: PgPool) {
+async fn a_suspended_owner_is_not_found_except_by_themselves(db: PgPool) {
     let service = setup(&db).await;
     let owner = new_user(&db).await;
     let visitor = new_user(&db).await;
@@ -301,19 +302,18 @@ async fn a_suspended_owner_is_not_found_except_by_themselves_and_staff(db: PgPoo
     );
 
     suspend(&db, owner).await;
-    for viewer in [None, Some(&visitor)] {
+    let moderator = actor(moderator, Role::Moderator);
+    for viewer in [None, Some(&visitor), Some(&moderator)] {
         assert!(matches!(
             service.visible_stats(viewer, &name, 2025).await,
             Err(AppError::NotFound)
         ));
     }
-    for viewer in [actor(owner, Role::User), actor(moderator, Role::Moderator)] {
-        let stats = service
-            .visible_stats(Some(&viewer), &name, 2025)
-            .await
-            .unwrap();
-        assert_eq!(stats.films, 3);
-    }
+    let stats = service
+        .visible_stats(Some(&actor(owner, Role::User)), &name, 2025)
+        .await
+        .unwrap();
+    assert_eq!(stats.films, 3);
 }
 
 #[test]
