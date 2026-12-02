@@ -1,14 +1,1187 @@
-use sqlx::PgPool;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+use catalog::CatalogService;
+use identity::{AccessPolicy, IdentityService, KeyedLimit, Quota, Scope};
+use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, UserId};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::{ProfileText, TextScreen, domain, domain::Stars, store};
+
+/// A film to log in the diary (FR-08.1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LogFilm {
+    pub film: FilmId,
+    /// `YYYY-MM-DD`, at most tomorrow in UTC (the app sends the user's local today by default).
+    pub watched_on: String,
+    /// 0.5–5 stars in half-star steps; it also becomes the current rating of the film.
+    pub rating: Option<f32>,
+    pub rewatch: bool,
+}
+
+/// The new values of a diary entry (FR-08.4). The film of an entry does not change.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntryChange {
+    pub watched_on: String,
+    pub rating: Option<f32>,
+    pub rewatch: bool,
+}
+
+/// One viewing in a diary.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiaryEntry {
+    pub id: Uuid,
+    pub film: FilmId,
+    /// `YYYY-MM-DD`.
+    pub watched_on: String,
+    /// The rating given in this log, if any.
+    pub rating: Option<f32>,
+    pub rewatch: bool,
+    /// The review of this viewing (FR-08.3), unless there is none, a moderator removed it, or
+    /// the viewer may not see the owner's reviews.
+    pub review: Option<Review>,
+}
+
+/// A review of a diary entry (FR-08.3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Review {
+    pub id: Uuid,
+    pub text: String,
+    /// The apps keep the text hidden until the reader chooses to show it.
+    pub spoiler: bool,
+}
+
+/// A film as profile lists show it (D4 of the profile API design): enough for a poster card.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilmCard {
+    pub id: FilmId,
+    pub title: String,
+    pub release_year: Option<i32>,
+    /// TMDB image path (`/abc.jpg`); clients build the image URL.
+    pub poster_path: Option<String>,
+}
+
+/// One page of a list, [`domain::PAGE_SIZE`] items at most.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub page: u32,
+    pub has_more: bool,
+}
+
+/// A diary entry with its film, as a visitor's diary shows it (FR-08.5).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiaryItem {
+    pub entry: DiaryEntry,
+    pub film: FilmCard,
+}
+
+/// A film on the shelves (FR-07.6): watched at least once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShelfFilm {
+    pub film: FilmCard,
+    /// The latest watch date (`YYYY-MM-DD`) in the chosen year, or ever.
+    pub last_watched: String,
+    /// The owner's current rating in stars.
+    pub rating: Option<f32>,
+}
+
+/// The texts of a new or changed list (FR-07.7).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListTexts {
+    /// 1–100 characters.
+    pub title: String,
+    /// At most 1000 characters; empty means none.
+    pub description: Option<String>,
+}
+
+/// A list in a cinema's list of lists.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListSummary {
+    pub id: Uuid,
+    pub title: String,
+    pub description: Option<String>,
+    pub film_count: i64,
+    /// The first four films, for the poster preview.
+    pub preview: Vec<FilmCard>,
+}
+
+/// One list with a page of its films.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListView {
+    pub id: Uuid,
+    pub owner: UserId,
+    pub username: String,
+    pub title: String,
+    pub description: Option<String>,
+    /// In the owner's order.
+    pub films: Page<FilmCard>,
+}
+
+/// The cinema lobby (FR-07.1): what this part can show of it so far.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lobby {
+    pub user: UserId,
+    pub username: String,
+    /// In the owner's order, at most four.
+    pub favorites: Vec<FilmCard>,
+}
+
+/// The caller's own state of one film, for the buttons of a film page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FilmState {
+    /// The current rating in stars.
+    pub rating: Option<f32>,
+    pub on_watchlist: bool,
+}
 
 /// Use cases of the profile area. Other crates reach profile data only through this type.
 #[derive(Clone)]
 pub struct ProfileService {
-    #[expect(dead_code, reason = "read by the first use case (WBS-7.1)")]
     db: PgPool,
+    events: EventBus,
+    identity: IdentityService,
+    catalog: CatalogService,
+    /// Moderation's filter for reviews, names, bios and list texts (FR-15.1).
+    screen: Arc<dyn TextScreen>,
+    /// SEC-PROF-01: every profile write route counts here first.
+    write_limit: KeyedLimit,
 }
 
 impl ProfileService {
-    pub fn new(db: PgPool) -> Self {
-        Self { db }
+    pub fn new(
+        db: PgPool,
+        events: EventBus,
+        identity: IdentityService,
+        catalog: CatalogService,
+        screen: Arc<dyn TextScreen>,
+    ) -> Self {
+        Self {
+            db,
+            events,
+            identity,
+            catalog,
+            screen,
+            write_limit: KeyedLimit::new(
+                "profile_write_per_user",
+                Quota::per_minute(domain::WRITES_PER_MINUTE),
+            ),
+        }
+    }
+
+    /// Counts one write of `user` (SEC-PROF-01): every profile write route calls it before the
+    /// use case. `RateLimited` over [`domain::WRITES_PER_MINUTE`] writes a minute.
+    pub fn check_write_limit(&self, user: UserId) -> Result<(), AppError> {
+        self.write_limit.check(&user.0.to_string())
+    }
+
+    /// Every hour: forget idle rate-limit keys (identity's `KeyedLimit` rule).
+    pub fn retain_recent(&self) {
+        self.write_limit.retain_recent();
+    }
+
+    /// Sets `user`'s current rating of `film`, replacing an older one (FR-08.2), and publishes
+    /// `RatingLogged`.
+    ///
+    /// - `Validation`: not 0.5–5 stars in half-star steps; an older rating is kept.
+    /// - `NotFound`: the film is not in the catalogue.
+    pub async fn rate(&self, user: UserId, film: FilmId, stars: f32) -> Result<(), AppError> {
+        let stars = Stars::new(stars)?;
+        store::upsert_rating(&self.db, user, film, stars.half_stars())
+            .await
+            .map_err(unknown_film_is_not_found)?;
+        self.events
+            .publish(DomainEvent::RatingLogged { user, film });
+        Ok(())
+    }
+
+    /// Removes `user`'s rating of `film`. Removing a rating that does not exist is not an
+    /// error; `RatingLogged` is published only when a rating was removed.
+    pub async fn remove_rating(&self, user: UserId, film: FilmId) -> Result<(), AppError> {
+        let removed = store::delete_rating(&self.db, user, film)
+            .await
+            .map_err(AppError::internal)?;
+        if removed {
+            self.events
+                .publish(DomainEvent::RatingLogged { user, film });
+        }
+        Ok(())
+    }
+
+    /// `user`'s current rating of `film` in stars, if any. This is the user's own data: a
+    /// view of another user's ratings must pass identity's privacy check first.
+    pub async fn rating_of(&self, user: UserId, film: FilmId) -> Result<Option<f32>, AppError> {
+        let half_stars = store::rating(&self.db, user, film)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(half_stars.map(domain::stars_from_half))
+    }
+
+    /// Every user's ratings in stars, for the recommender's taste matching (T-09, T-10). Users
+    /// without ratings are left out. This is a bulk read for computing matches, not a view of
+    /// other users' ratings, so no privacy check applies.
+    pub async fn all_ratings(&self) -> Result<HashMap<UserId, HashMap<FilmId, f32>>, AppError> {
+        let rows = store::all_ratings(&self.db)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(group_by_user(rows))
+    }
+
+    /// The ratings of `users` in stars, for the recommender's fold-in of the users whose
+    /// ratings changed (T-09). Users without ratings are left out. A bulk read like
+    /// [`ProfileService::all_ratings`], so no privacy check applies.
+    pub async fn ratings_of(
+        &self,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, HashMap<FilmId, f32>>, AppError> {
+        if users.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = store::ratings_of(&self.db, users)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(group_by_user(rows))
+    }
+
+    /// The films each of `users` watched: rated, or logged in the diary (recommender D10), so
+    /// recommendations leave them out. Users who watched nothing are left out. A bulk read for
+    /// a user's own recommendations, like [`ProfileService::ratings_of`], so no privacy check
+    /// applies.
+    pub async fn watched_films(
+        &self,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, HashSet<FilmId>>, AppError> {
+        if users.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = store::watched_films(&self.db, users)
+            .await
+            .map_err(AppError::internal)?;
+        let mut watched: HashMap<UserId, HashSet<FilmId>> = HashMap::new();
+        for (user, film) in rows {
+            watched.entry(user).or_default().insert(film);
+        }
+        Ok(watched)
+    }
+
+    /// Adds `film` to `user`'s watchlist (FR-08.6). A film that is already on it keeps its
+    /// place.
+    ///
+    /// - `NotFound`: the film is not in the catalogue.
+    pub async fn add_to_watchlist(&self, user: UserId, film: FilmId) -> Result<(), AppError> {
+        store::add_to_watchlist(&self.db, user, film)
+            .await
+            .map_err(unknown_film_is_not_found)
+    }
+
+    /// Removes `film` from `user`'s watchlist. Removing a film that is not on it is not an
+    /// error.
+    pub async fn remove_from_watchlist(&self, user: UserId, film: FilmId) -> Result<(), AppError> {
+        store::remove_from_watchlist(&self.db, user, film)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// `user`'s watchlist, most recently added first, as the profile shows it (FR-07.5). This
+    /// is the user's own data: a view of another user's watchlist must pass identity's privacy
+    /// check (the watchlist section) first.
+    pub async fn watchlist(&self, user: UserId) -> Result<Vec<FilmId>, AppError> {
+        store::watchlist(&self.db, user, None, 0)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// Whether `film` is on `user`'s watchlist, e.g. to mark it as added (UC-06.1).
+    pub async fn is_on_watchlist(&self, user: UserId, film: FilmId) -> Result<bool, AppError> {
+        store::is_on_watchlist(&self.db, user, film)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// Every `(user, film)` pair where one of `films` is on the user's watchlist, for the daily
+    /// release reminders of T-06 (FR-06.7). A bulk read for a job, not a view of other users'
+    /// data, so no privacy check applies; the reminder goes to the watchlist's own owner.
+    pub async fn watchers(&self, films: &[FilmId]) -> Result<Vec<(UserId, FilmId)>, AppError> {
+        if films.is_empty() {
+            return Ok(Vec::new());
+        }
+        store::watchers(&self.db, films)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// Logs a viewing of `entry.film` in `user`'s diary (FR-08.1) and returns the entry's id.
+    /// A rating also becomes the user's current rating of the film (FR-08.2, `RatingLogged`
+    /// is published), unless a newer viewing of the film has a rating: a back-dated log keeps
+    /// the rating of the newer viewing. The film leaves the watchlist (FR-08.6). All or
+    /// nothing.
+    ///
+    /// - `Validation`: a bad rating, or a watch date that is malformed, does not exist or is
+    ///   later than tomorrow in UTC.
+    /// - `NotFound`: the film is not in the catalogue.
+    pub async fn log_film(&self, user: UserId, entry: LogFilm) -> Result<Uuid, AppError> {
+        let stars = entry.rating.map(Stars::new).transpose()?;
+        let half_stars = stars.map(Stars::half_stars);
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        check_watch_date(&mut tx, &entry.watched_on).await?;
+        let id = Uuid::now_v7();
+        store::insert_entry(
+            &mut *tx,
+            id,
+            user,
+            entry.film,
+            &entry.watched_on,
+            half_stars,
+            entry.rewatch,
+        )
+        .await
+        .map_err(unknown_film_is_not_found)?;
+        let rating_changed = rate_if_newest(&mut tx, user, entry.film, id, half_stars).await?;
+        store::remove_from_watchlist(&mut *tx, user, entry.film)
+            .await
+            .map_err(AppError::internal)?;
+        tx.commit().await.map_err(AppError::internal)?;
+        if rating_changed {
+            self.events.publish(DomainEvent::RatingLogged {
+                user,
+                film: entry.film,
+            });
+        }
+        Ok(id)
+    }
+
+    /// Changes one of `user`'s diary entries (FR-08.4) under the same rules as a log. A rating
+    /// becomes the current rating only if no newer viewing of the film has a rating, so
+    /// editing an older viewing keeps the rating of the newer one. Removing the rating from an
+    /// entry keeps the current one.
+    ///
+    /// - `NotFound`: `user` has no entry with this id (another user's entry included).
+    pub async fn edit_entry(
+        &self,
+        user: UserId,
+        id: Uuid,
+        change: EntryChange,
+    ) -> Result<(), AppError> {
+        let stars = change.rating.map(Stars::new).transpose()?;
+        let half_stars = stars.map(Stars::half_stars);
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        check_watch_date(&mut tx, &change.watched_on).await?;
+        let film = store::update_entry(
+            &mut *tx,
+            user,
+            id,
+            &change.watched_on,
+            half_stars,
+            change.rewatch,
+        )
+        .await
+        .map_err(AppError::internal)?
+        .ok_or(AppError::NotFound)?;
+        let rating_changed = rate_if_newest(&mut tx, user, film, id, half_stars).await?;
+        tx.commit().await.map_err(AppError::internal)?;
+        if rating_changed {
+            self.events
+                .publish(DomainEvent::RatingLogged { user, film });
+        }
+        Ok(())
+    }
+
+    /// Deletes one of `user`'s diary entries (FR-08.4). The current rating of the film stays.
+    ///
+    /// - `NotFound`: `user` has no entry with this id (another user's entry included).
+    pub async fn delete_entry(&self, user: UserId, id: Uuid) -> Result<(), AppError> {
+        let deleted = store::delete_entry(&self.db, user, id)
+            .await
+            .map_err(AppError::internal)?;
+        if deleted {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
+    }
+
+    /// `user`'s diary, newest viewing first, optionally limited to a year or a month of a year
+    /// (FR-08.5). This is the user's own data: a view of another user's diary must pass
+    /// identity's privacy check (the diary section) first.
+    ///
+    /// - `Validation`: a month without a year, or a month outside 1–12.
+    pub async fn diary(
+        &self,
+        user: UserId,
+        year: Option<i32>,
+        month: Option<u32>,
+    ) -> Result<Vec<DiaryEntry>, AppError> {
+        domain::check_period(year, month)?;
+        let month = month.map(|month| month as i32);
+        let rows = store::diary(&self.db, user, year, month, None, 0)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(rows.into_iter().map(entry).collect())
+    }
+
+    /// Replaces `user`'s favorite films with `films`, in this order (FR-07.2). Adding,
+    /// reordering and removing favorites all send the whole new list; the change is all or
+    /// nothing.
+    ///
+    /// - `Validation`: more than four films, or the same film twice.
+    /// - `NotFound`: a film is not in the catalogue.
+    pub async fn set_favorites(&self, user: UserId, films: &[FilmId]) -> Result<(), AppError> {
+        domain::check_favorites(films)?;
+        store::replace_favorites(&self.db, user, films)
+            .await
+            .map_err(unknown_film_is_not_found)
+    }
+
+    /// `user`'s favorite films in the chosen order. This is the user's own data: a view of
+    /// another user's lobby must pass identity's privacy check first (FR-07.8).
+    pub async fn favorites(&self, user: UserId) -> Result<Vec<FilmId>, AppError> {
+        store::favorites(&self.db, user)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// `user`'s own rating of `film` and whether it is on their watchlist.
+    pub async fn film_state(&self, user: UserId, film: FilmId) -> Result<FilmState, AppError> {
+        Ok(FilmState {
+            rating: self.rating_of(user, film).await?,
+            on_watchlist: self.is_on_watchlist(user, film).await?,
+        })
+    }
+
+    /// Writes the review of one of `user`'s diary entries, or replaces its text and spoiler mark
+    /// (FR-08.3). The text passes the content filter first; a blocked text stores nothing.
+    ///
+    /// - `NotFound`: `user` has no entry with this id.
+    /// - `Validation`: empty, longer than 5000 characters, or blocked by the filter.
+    /// - `Conflict`: a moderator removed the review of this entry.
+    pub async fn write_review(
+        &self,
+        user: UserId,
+        entry: Uuid,
+        text: &str,
+        spoiler: bool,
+    ) -> Result<(), AppError> {
+        let text = domain::review_text(text)?;
+        let id = match store::review_of_entry(&self.db, user, entry)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?
+        {
+            Some((_, true)) => return Err(removed_review()),
+            Some((id, false)) => id,
+            None => Uuid::now_v7(),
+        };
+        self.screen
+            .screen(user, ProfileText::Review(id), text)
+            .await?;
+        // The entry can be deleted meanwhile: its key is gone, so the entry is not found.
+        let written = store::upsert_review(&self.db, id, entry, text, spoiler)
+            .await
+            .map_err(unknown_film_is_not_found)?;
+        if written {
+            Ok(())
+        } else {
+            Err(removed_review())
+        }
+    }
+
+    /// Deletes the review of one of `user`'s entries; an entry without a review is fine.
+    ///
+    /// - `NotFound`: `user` has no entry with this id.
+    pub async fn delete_review(&self, user: UserId, entry: Uuid) -> Result<(), AppError> {
+        if store::delete_review(&self.db, user, entry)
+            .await
+            .map_err(AppError::internal)?
+        {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
+    }
+
+    /// Creates a custom list for `user` (FR-07.7) and returns its id. The texts pass the content
+    /// filter first.
+    ///
+    /// - `Validation`: a bad title or description, one blocked by the filter, or already
+    ///   [`domain::MAX_LISTS`] lists.
+    pub async fn create_list(&self, user: UserId, texts: ListTexts) -> Result<Uuid, AppError> {
+        let (title, description) = domain::list_texts(&texts.title, texts.description.as_deref())?;
+        let id = Uuid::now_v7();
+        self.screen_list(user, id, title, description).await?;
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        store::lock_user_lists(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        if store::count_lists(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?
+            >= domain::MAX_LISTS
+        {
+            return Err(AppError::Validation(format!(
+                "You can have at most {} lists.",
+                domain::MAX_LISTS
+            )));
+        }
+        store::insert_list(&mut tx, id, user, title, description)
+            .await
+            .map_err(AppError::internal)?;
+        tx.commit().await.map_err(AppError::internal)?;
+        Ok(id)
+    }
+
+    /// Changes the title and description of one of `user`'s lists.
+    ///
+    /// - `NotFound`: not their list. `Conflict`: a moderator removed it.
+    /// - `Validation`: bad texts, or blocked by the filter.
+    pub async fn change_list(
+        &self,
+        user: UserId,
+        list: Uuid,
+        texts: ListTexts,
+    ) -> Result<(), AppError> {
+        let (title, description) = domain::list_texts(&texts.title, texts.description.as_deref())?;
+        self.own_list(user, list).await?;
+        self.screen_list(user, list, title, description).await?;
+        if store::update_list(&self.db, list, title, description)
+            .await
+            .map_err(AppError::internal)?
+        {
+            Ok(())
+        } else {
+            Err(removed_list())
+        }
+    }
+
+    /// Deletes one of `user`'s lists with its films (a removed one too).
+    ///
+    /// - `NotFound`: not their list.
+    pub async fn delete_list(&self, user: UserId, list: Uuid) -> Result<(), AppError> {
+        if store::delete_list(&self.db, user, list)
+            .await
+            .map_err(AppError::internal)?
+        {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
+    }
+
+    /// Adds `film` after the last film of one of `user`'s lists.
+    ///
+    /// - `NotFound`: not their list, or not a film in the catalogue.
+    /// - `Conflict`: the film is already on the list (FR-07.7), or a moderator removed the list.
+    /// - `Validation`: the list already holds [`domain::MAX_LIST_FILMS`] films.
+    pub async fn add_to_list(
+        &self,
+        user: UserId,
+        list: Uuid,
+        film: FilmId,
+    ) -> Result<(), AppError> {
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        store::lock_user_lists(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        self.own_list_in(&mut tx, user, list).await?;
+        if store::count_list_films(&mut tx, list)
+            .await
+            .map_err(AppError::internal)?
+            >= domain::MAX_LIST_FILMS
+        {
+            return Err(AppError::Validation(format!(
+                "A list can hold at most {} films.",
+                domain::MAX_LIST_FILMS
+            )));
+        }
+        store::add_list_film(&mut tx, list, film)
+            .await
+            .map_err(|error| match &error {
+                sqlx::Error::Database(db_error) if db_error.is_unique_violation() => {
+                    AppError::Conflict("This film is already on the list.".to_owned())
+                }
+                _ => unknown_film_is_not_found(error),
+            })?;
+        tx.commit().await.map_err(AppError::internal)
+    }
+
+    /// Takes `film` off one of `user`'s lists; a film that is not on it is fine.
+    ///
+    /// - `NotFound`: not their list. `Conflict`: a moderator removed it.
+    pub async fn remove_from_list(
+        &self,
+        user: UserId,
+        list: Uuid,
+        film: FilmId,
+    ) -> Result<(), AppError> {
+        self.own_list(user, list).await?;
+        store::remove_list_film(&self.db, list, film)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// Puts the films of one of `user`'s lists in a new order.
+    ///
+    /// - `NotFound`: not their list. `Conflict`: a moderator removed it.
+    /// - `Validation`: `films` is not exactly the list's films, each once.
+    pub async fn reorder_list(
+        &self,
+        user: UserId,
+        list: Uuid,
+        films: &[FilmId],
+    ) -> Result<(), AppError> {
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        store::lock_user_lists(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        self.own_list_in(&mut tx, user, list).await?;
+        let current = store::list_films(&mut *tx, list, None, 0)
+            .await
+            .map_err(AppError::internal)?;
+        domain::check_reorder(&current, films)?;
+        store::set_list_order(&mut tx, list, films)
+            .await
+            .map_err(AppError::internal)?;
+        tx.commit().await.map_err(AppError::internal)
+    }
+
+    /// One page of the lists of `username`, newest first, each with its first four films
+    /// (FR-07.7, FR-07.8). Removed lists are left out.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their lists.
+    pub async fn visible_lists(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        page: u32,
+    ) -> Result<Page<ListSummary>, AppError> {
+        domain::check_page(page)?;
+        let owner = self.visible_owner(viewer, username, Scope::Lists).await?;
+        let rows = store::user_lists(&self.db, owner, domain::PAGE_SIZE + 1, domain::offset(page))
+            .await
+            .map_err(AppError::internal)?;
+        let (rows, has_more) = domain::split_page(rows);
+        let ids: Vec<Uuid> = rows.iter().map(|(id, _, _, _)| *id).collect();
+        let firsts = store::first_list_films(&self.db, &ids, 4)
+            .await
+            .map_err(AppError::internal)?;
+        let films: Vec<FilmId> = firsts.iter().map(|(_, film)| *film).collect();
+        let cards: HashMap<FilmId, FilmCard> = self
+            .cards(&films)
+            .await?
+            .into_iter()
+            .map(|card| (card.id, card))
+            .collect();
+        let items = rows
+            .into_iter()
+            .map(|(id, title, description, film_count)| ListSummary {
+                id,
+                title,
+                description,
+                film_count,
+                preview: firsts
+                    .iter()
+                    .filter(|(list, _)| *list == id)
+                    .filter_map(|(_, film)| cards.get(film).cloned())
+                    .collect(),
+            })
+            .collect();
+        Ok(Page {
+            items,
+            page,
+            has_more,
+        })
+    }
+
+    /// A list with one page of its films (FR-07.7, FR-07.8).
+    ///
+    /// - `NotFound`: no such list, a removed one, or `viewer` may not see its owner's lists.
+    pub async fn visible_list(
+        &self,
+        viewer: Option<&Actor>,
+        list: Uuid,
+        page: u32,
+    ) -> Result<ListView, AppError> {
+        domain::check_page(page)?;
+        let (owner, title, description) = store::list_info(&self.db, list)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?;
+        self.identity
+            .policy()
+            .ensure_can_view(viewer, owner, Scope::Lists)
+            .await?;
+        let username = self
+            .identity
+            .usernames(&[owner])
+            .await?
+            .remove(&owner)
+            .ok_or(AppError::NotFound)?;
+        let films = store::list_films(
+            &self.db,
+            list,
+            Some(domain::PAGE_SIZE + 1),
+            domain::offset(page),
+        )
+        .await
+        .map_err(AppError::internal)?;
+        let (films, has_more) = domain::split_page(films);
+        Ok(ListView {
+            id: list,
+            owner,
+            username,
+            title,
+            description,
+            films: Page {
+                items: self.cards(&films).await?,
+                page,
+                has_more,
+            },
+        })
+    }
+
+    /// How moderation reads and removes lists (K5); adapted like [`Self::review_source`].
+    pub fn list_source(&self) -> ListSource {
+        ListSource {
+            db: self.db.clone(),
+            policy: self.identity.policy(),
+        }
+    }
+
+    /// `NotFound` unless `list` is `user`'s; `Conflict` when a moderator removed it.
+    async fn own_list(&self, user: UserId, list: Uuid) -> Result<(), AppError> {
+        list_state(
+            store::own_list_removed(&self.db, user, list)
+                .await
+                .map_err(AppError::internal)?,
+        )
+    }
+
+    async fn own_list_in(
+        &self,
+        db: &mut PgConnection,
+        user: UserId,
+        list: Uuid,
+    ) -> Result<(), AppError> {
+        list_state(
+            store::own_list_removed(db, user, list)
+                .await
+                .map_err(AppError::internal)?,
+        )
+    }
+
+    /// A list's title and description pass the filter as one text.
+    async fn screen_list(
+        &self,
+        user: UserId,
+        list: Uuid,
+        title: &str,
+        description: Option<&str>,
+    ) -> Result<(), AppError> {
+        let text = match description {
+            Some(description) => format!("{title}\n\n{description}"),
+            None => title.to_owned(),
+        };
+        self.screen
+            .screen(user, ProfileText::List(list), &text)
+            .await
+    }
+
+    /// How moderation reads and removes reviews (K5); `services/api` adapts it to moderation's
+    /// `ContentSource`.
+    pub fn review_source(&self) -> ReviewSource {
+        ReviewSource {
+            db: self.db.clone(),
+            policy: self.identity.policy(),
+        }
+    }
+
+    /// The lobby of the cinema named `username` (FR-07.1, FR-07.8).
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their profile.
+    pub async fn lobby(&self, viewer: Option<&Actor>, username: &str) -> Result<Lobby, AppError> {
+        let owner = self.visible_owner(viewer, username, Scope::Profile).await?;
+        let username = self
+            .identity
+            .usernames(&[owner])
+            .await?
+            .remove(&owner)
+            .ok_or(AppError::NotFound)?;
+        let favorites = self.favorites(owner).await?;
+        Ok(Lobby {
+            user: owner,
+            username,
+            favorites: self.cards(&favorites).await?,
+        })
+    }
+
+    /// One page of the diary of `username` (FR-08.5), newest viewing first, optionally of a year
+    /// or a month of a year.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their diary.
+    /// - `Validation`: a bad period or page.
+    pub async fn visible_diary(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        year: Option<i32>,
+        month: Option<u32>,
+        page: u32,
+    ) -> Result<Page<DiaryItem>, AppError> {
+        domain::check_period(year, month)?;
+        domain::check_page(page)?;
+        let owner = self.visible_owner(viewer, username, Scope::Diary).await?;
+        let rows = store::diary(
+            &self.db,
+            owner,
+            year,
+            month.map(|month| month as i32),
+            Some(domain::PAGE_SIZE + 1),
+            domain::offset(page),
+        )
+        .await
+        .map_err(AppError::internal)?;
+        let (mut entries, has_more): (Vec<DiaryEntry>, bool) =
+            domain::split_page(rows.into_iter().map(entry).collect());
+        // Reviews are their own privacy section (FR-02.3): a visible diary can hide them.
+        let reviews_visible = self
+            .identity
+            .policy()
+            .visible_owners(viewer, &[owner], Scope::Reviews)
+            .await?
+            .contains(&owner);
+        if !reviews_visible {
+            entries.iter_mut().for_each(|entry| entry.review = None);
+        }
+        let films: Vec<FilmId> = entries.iter().map(|entry| entry.film).collect();
+        // A rewatched film appears more than once, so the cards are looked up, not taken.
+        let cards: HashMap<FilmId, FilmCard> = self
+            .cards(&films)
+            .await?
+            .into_iter()
+            .map(|card| (card.id, card))
+            .collect();
+        let items = entries
+            .into_iter()
+            .filter_map(|entry| {
+                let film = cards.get(&entry.film)?.clone();
+                Some(DiaryItem { entry, film })
+            })
+            .collect();
+        Ok(Page {
+            items,
+            page,
+            has_more,
+        })
+    }
+
+    /// One page of the shelves of `username` (FR-07.6): every film they logged once, sorted
+    /// by `sort`, optionally only films watched in `year`. The shelves show the diary, so they
+    /// follow its privacy section.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their diary.
+    /// - `Validation`: a bad year or page.
+    pub async fn visible_shelves(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        sort: domain::ShelfSort,
+        year: Option<i32>,
+        page: u32,
+    ) -> Result<Page<ShelfFilm>, AppError> {
+        domain::check_period(year, None)?;
+        domain::check_page(page)?;
+        let owner = self.visible_owner(viewer, username, Scope::Diary).await?;
+        let (rows, has_more) = match sort {
+            domain::ShelfSort::Watched | domain::ShelfSort::Rating => {
+                let rows = store::shelves(
+                    &self.db,
+                    owner,
+                    year,
+                    sort == domain::ShelfSort::Rating,
+                    Some(domain::PAGE_SIZE + 1),
+                    domain::offset(page),
+                )
+                .await
+                .map_err(AppError::internal)?;
+                domain::split_page(rows)
+            }
+            // The release year is catalog's: read every watched film (bounded by the owner's
+            // own diary), sort by it here, then cut the page.
+            domain::ShelfSort::Release => {
+                let rows = store::shelves(&self.db, owner, year, false, None, 0)
+                    .await
+                    .map_err(AppError::internal)?;
+                let films: Vec<FilmId> = rows.iter().map(|(film, _, _)| *film).collect();
+                let years: HashMap<FilmId, Option<i32>> = self
+                    .cards(&films)
+                    .await?
+                    .into_iter()
+                    .map(|card| (card.id, card.release_year))
+                    .collect();
+                let mut rows = rows;
+                rows.sort_by_key(|(film, last_watched, _)| {
+                    let year = years.get(film).copied().flatten();
+                    (
+                        std::cmp::Reverse(year.is_some()),
+                        std::cmp::Reverse(year),
+                        std::cmp::Reverse(last_watched.clone()),
+                        std::cmp::Reverse(film.0),
+                    )
+                });
+                let skip = usize::try_from(domain::offset(page)).unwrap_or(usize::MAX);
+                domain::split_page(
+                    rows.into_iter()
+                        .skip(skip)
+                        .take(domain::PAGE_SIZE as usize + 1)
+                        .collect(),
+                )
+            }
+        };
+        let films: Vec<FilmId> = rows.iter().map(|(film, _, _)| *film).collect();
+        let mut cards: HashMap<FilmId, FilmCard> = self
+            .cards(&films)
+            .await?
+            .into_iter()
+            .map(|card| (card.id, card))
+            .collect();
+        let items = rows
+            .into_iter()
+            .filter_map(|(film, last_watched, half_stars)| {
+                Some(ShelfFilm {
+                    film: cards.remove(&film)?,
+                    last_watched,
+                    rating: half_stars.map(domain::stars_from_half),
+                })
+            })
+            .collect();
+        Ok(Page {
+            items,
+            page,
+            has_more,
+        })
+    }
+
+    /// One page of the watchlist of `username` (FR-07.5, FR-08.6), most recently added first.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their watchlist.
+    /// - `Validation`: a bad page.
+    pub async fn visible_watchlist(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        page: u32,
+    ) -> Result<Page<FilmCard>, AppError> {
+        domain::check_page(page)?;
+        let owner = self
+            .visible_owner(viewer, username, Scope::Watchlist)
+            .await?;
+        let films = store::watchlist(
+            &self.db,
+            owner,
+            Some(domain::PAGE_SIZE + 1),
+            domain::offset(page),
+        )
+        .await
+        .map_err(AppError::internal)?;
+        let (films, has_more) = domain::split_page(films);
+        Ok(Page {
+            items: self.cards(&films).await?,
+            page,
+            has_more,
+        })
+    }
+
+    /// The user named `username` when `viewer` may see their `scope` (FR-07.8); `NotFound` for
+    /// an unknown name and for hidden content alike.
+    async fn visible_owner(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        scope: Scope,
+    ) -> Result<UserId, AppError> {
+        let owner = self.identity.user_id_by_username(username).await?;
+        self.identity
+            .policy()
+            .ensure_can_view(viewer, owner, scope)
+            .await?;
+        Ok(owner)
+    }
+
+    /// Cards of `films` in the same order. A film missing from the catalogue is left out (the
+    /// film keys are `RESTRICT`, so it cannot happen).
+    async fn cards(&self, films: &[FilmId]) -> Result<Vec<FilmCard>, AppError> {
+        let mut summaries = self.catalog.summaries(films).await?;
+        Ok(films
+            .iter()
+            .filter_map(|film| summaries.remove(film))
+            .map(|summary| FilmCard {
+                id: summary.id,
+                title: summary.title,
+                release_year: summary.release_year,
+                poster_path: summary.poster_path,
+            })
+            .collect())
+    }
+}
+
+/// A watch date must be well formed, a real day, and at most tomorrow in UTC, so a user east of
+/// UTC (Turkey is UTC+3) can log a film on their local today.
+/// Makes the rating of diary entry `id` the current rating of `film`, if it has one and no
+/// newer viewing of the film has a rating. Returns whether the current rating was set.
+async fn rate_if_newest(
+    db: &mut PgConnection,
+    user: UserId,
+    film: FilmId,
+    id: Uuid,
+    half_stars: Option<i16>,
+) -> Result<bool, AppError> {
+    let Some(half_stars) = half_stars else {
+        return Ok(false);
+    };
+    if store::newer_rated_viewing_exists(&mut *db, id)
+        .await
+        .map_err(AppError::internal)?
+    {
+        return Ok(false);
+    }
+    store::upsert_rating(&mut *db, user, film, half_stars)
+        .await
+        .map_err(AppError::internal)?;
+    Ok(true)
+}
+
+fn entry(
+    (id, film, watched_on, half_stars, rewatch, review_id, body, spoiler): store::EntryRow,
+) -> DiaryEntry {
+    DiaryEntry {
+        id,
+        film,
+        watched_on,
+        rating: half_stars.map(domain::stars_from_half),
+        rewatch,
+        review: review_id.zip(body).map(|(id, text)| Review {
+            id,
+            text,
+            spoiler: spoiler.unwrap_or(false),
+        }),
+    }
+}
+
+fn list_state(removed: Option<bool>) -> Result<(), AppError> {
+    match removed {
+        None => Err(AppError::NotFound),
+        Some(true) => Err(removed_list()),
+        Some(false) => Ok(()),
+    }
+}
+
+fn removed_list() -> AppError {
+    AppError::Conflict("A moderator removed this list, so it cannot be changed.".to_owned())
+}
+
+/// How moderation reads and removes lists (moderation contract K5, FR-15.6). Like
+/// [`ReviewSource`], it holds no `ProfileService`.
+#[derive(Clone)]
+pub struct ListSource {
+    db: PgPool,
+    policy: AccessPolicy,
+}
+
+impl ListSource {
+    /// The owner and texts (title, a blank line, the description) of a list, as `viewer` may
+    /// see it: `NotFound` when it does not exist, was removed, or is hidden from `viewer`.
+    pub async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<(UserId, String), AppError> {
+        let (owner, title, description) = store::list_info(&self.db, id)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?;
+        self.policy
+            .ensure_can_view(Some(viewer), owner, Scope::Lists)
+            .await?;
+        let text = match description {
+            Some(description) => format!("{title}\n\n{description}"),
+            None => title,
+        };
+        Ok((owner, text))
+    }
+
+    /// Hides the list from everyone (FR-15.6); twice, or an unknown id, is fine.
+    pub async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        store::remove_list(&self.db, id)
+            .await
+            .map_err(AppError::internal)
+    }
+}
+
+fn removed_review() -> AppError {
+    AppError::Conflict("A moderator removed this review, so it cannot be changed.".to_owned())
+}
+
+/// How moderation reads and removes reviews (moderation contract K5, FR-15.6). It holds only
+/// the database and the access policy, not a `ProfileService`: that holds moderation's filter,
+/// and moderation holds its sources, so the cycle would keep the whole state alive.
+#[derive(Clone)]
+pub struct ReviewSource {
+    db: PgPool,
+    policy: AccessPolicy,
+}
+
+impl ReviewSource {
+    /// The author and text of a review, as `viewer` may see it: `NotFound` when it does not
+    /// exist, was removed, or the author's reviews are hidden from `viewer`.
+    pub async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<(UserId, String), AppError> {
+        let (author, text) = store::review_snapshot(&self.db, id)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?;
+        self.policy
+            .ensure_can_view(Some(viewer), author, Scope::Reviews)
+            .await?;
+        Ok((author, text))
+    }
+
+    /// Hides the review from everyone (FR-15.6); twice, or an unknown id, is fine.
+    pub async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        store::remove_review(&self.db, id)
+            .await
+            .map_err(AppError::internal)
+    }
+}
+
+/// Groups `(user, film, half stars)` rows into each user's ratings in stars.
+fn group_by_user(rows: Vec<(UserId, FilmId, i16)>) -> HashMap<UserId, HashMap<FilmId, f32>> {
+    let mut by_user: HashMap<UserId, HashMap<FilmId, f32>> = HashMap::new();
+    for (user, film, half_stars) in rows {
+        by_user
+            .entry(user)
+            .or_default()
+            .insert(film, domain::stars_from_half(half_stars));
+    }
+    by_user
+}
+
+async fn check_watch_date(db: &mut PgConnection, date: &str) -> Result<(), AppError> {
+    domain::check_date_format(date)?;
+    match store::date_not_after_tomorrow(db, date).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(domain::future_date()),
+        Err(sqlx::Error::Database(error))
+            if matches!(error.code().as_deref(), Some("22007" | "22008")) =>
+        {
+            Err(domain::invalid_date())
+        }
+        Err(error) => Err(AppError::internal(error)),
+    }
+}
+
+/// A foreign key violation on `film_id` means the film is not in the catalogue.
+fn unknown_film_is_not_found(error: sqlx::Error) -> AppError {
+    match &error {
+        sqlx::Error::Database(db_error) if db_error.is_foreign_key_violation() => {
+            AppError::NotFound
+        }
+        _ => AppError::internal(error),
     }
 }

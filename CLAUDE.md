@@ -24,6 +24,7 @@ packages/api-types/  TypeScript types generated from the contract
 db/migrations/       sqlx migrations, the only place the schema changes
 db/seed/             sample data loaded by `yarn db:reset`
 infra/caddy/         reverse proxy (single entry point http://localhost:8080)
+infra/docker/        images for staging/production (api, web); infra/deploy/: the server stack
 tests/acceptance/    acceptance tests: Cucumber + Selenium + Appium, run on the host (ADR 0024)
 .devcontainer/       the development environment every member uses
 docs/                architecture, decisions, specs/plans, dev log, security register
@@ -206,7 +207,7 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
 - `cargo run -p api` runs the server (`default-run`); the contract printer is
   `--bin openapi`.
 - Raw strings containing `"#` need `r##"..."##`.
-- Crates that embed `db/migrations` (`identity`, `services/api`) have a `build.rs` with
+- Crates that embed `db/migrations` (`identity`, `catalog`, `services/api`) have a `build.rs` with
   `rerun-if-changed`; without it a new migration is not picked up until something else changes.
 - Bind `citext` comparisons as `$1::citext`; a plain `text` bind compares case-sensitively.
 - Postgres major version must match Supabase (17). Changing it needs a new volume name.

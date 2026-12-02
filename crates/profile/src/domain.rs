@@ -1,1 +1,414 @@
 //! Pure business rules of the profile area: plain Rust, no database, HTTP or async.
+
+use std::collections::HashSet;
+
+use kernel::{AppError, FilmId};
+
+/// A rating from 0.5 to 5 stars in half-star steps (FR-08.2), kept as a number of half stars
+/// (1–10) so that it is stored and compared without rounding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stars(u8);
+
+impl Stars {
+    /// Accepts 0.5, 1.0, …, 5.0 and refuses anything else with the reason.
+    pub fn new(stars: f32) -> Result<Self, AppError> {
+        let half_stars = stars * 2.0;
+        if half_stars.is_finite() && half_stars.fract() == 0.0 && (1.0..=10.0).contains(&half_stars)
+        {
+            // In 1..=10 and whole, so the cast is exact.
+            Ok(Self(half_stars as u8))
+        } else {
+            Err(AppError::Validation(
+                "A rating must be from 0.5 to 5 stars in half-star steps.".to_owned(),
+            ))
+        }
+    }
+
+    /// The stored form: 1 = 0.5 stars … 10 = 5 stars.
+    pub fn half_stars(self) -> i16 {
+        self.0.into()
+    }
+}
+
+/// Stars from the stored number of half stars.
+pub fn stars_from_half(half_stars: i16) -> f32 {
+    f32::from(half_stars) / 2.0
+}
+
+/// A watch date must be written as `YYYY-MM-DD`. Whether the day exists (`2026-02-30`) and
+/// whether it is in the future are checked by the database, which knows the calendar and today.
+pub fn check_date_format(date: &str) -> Result<(), AppError> {
+    let bytes = date.as_bytes();
+    let well_formed = bytes.len() == 10
+        && bytes.iter().enumerate().all(|(i, byte)| match i {
+            4 | 7 => *byte == b'-',
+            _ => byte.is_ascii_digit(),
+        });
+    if well_formed {
+        Ok(())
+    } else {
+        Err(invalid_date())
+    }
+}
+
+pub fn invalid_date() -> AppError {
+    AppError::Validation("The watch date must be a real day written as YYYY-MM-DD.".to_owned())
+}
+
+pub fn future_date() -> AppError {
+    AppError::Validation("The watch date cannot be in the future.".to_owned())
+}
+
+/// A diary filter: a month (1–12) only together with a year (FR-08.5).
+pub fn check_period(year: Option<i32>, month: Option<u32>) -> Result<(), AppError> {
+    match (year, month) {
+        (None, Some(_)) => Err(AppError::Validation(
+            "Choose a year to filter by month.".to_owned(),
+        )),
+        (_, Some(month)) if !(1..=12).contains(&month) => Err(AppError::Validation(
+            "The month must be from 1 to 12.".to_owned(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The lobby shows at most this many favorite films (FR-07.2): the four poster slots of the
+/// lobby design. The table does not check it, so changing it needs no migration.
+pub const MAX_FAVORITES: usize = 4;
+
+/// A new list of favorite films is valid when it has at most four films and none twice.
+pub fn check_favorites(films: &[FilmId]) -> Result<(), AppError> {
+    if films.len() > MAX_FAVORITES {
+        return Err(AppError::Validation(format!(
+            "You can choose at most {MAX_FAVORITES} favorite films."
+        )));
+    }
+    let mut seen = HashSet::new();
+    if !films.iter().all(|film| seen.insert(film)) {
+        return Err(AppError::Validation(
+            "A film can be a favorite only once.".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// SEC-PROF-01: profile writes per user per minute, all write routes together. A user logging a
+/// long watch history by hand stays far below it.
+pub const WRITES_PER_MINUTE: u32 = 60;
+
+/// Items per page of a profile list (diary, watchlist).
+pub const PAGE_SIZE: i64 = 30;
+
+/// The last page a list answers, so a request cannot ask the database to skip without end.
+pub const MAX_PAGE: u32 = 100;
+
+/// A page number from 1 to [`MAX_PAGE`].
+pub fn check_page(page: u32) -> Result<(), AppError> {
+    if (1..=MAX_PAGE).contains(&page) {
+        Ok(())
+    } else {
+        Err(AppError::Validation(format!(
+            "The page must be from 1 to {MAX_PAGE}."
+        )))
+    }
+}
+
+/// Rows to skip before `page` (1-based).
+pub fn offset(page: u32) -> i64 {
+    i64::from(page.saturating_sub(1)) * PAGE_SIZE
+}
+
+/// Splits rows read with one more than [`PAGE_SIZE`] into the page and whether another page
+/// follows.
+pub fn split_page<T>(mut rows: Vec<T>) -> (Vec<T>, bool) {
+    let has_more = rows.len() as i64 > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE as usize);
+    (rows, has_more)
+}
+
+/// The longest review (FR-08.3), in characters.
+pub const MAX_REVIEW_CHARS: usize = 5000;
+
+/// A review without surrounding spaces: 1 to [`MAX_REVIEW_CHARS`] characters.
+pub fn review_text(text: &str) -> Result<&str, AppError> {
+    let text = text.trim();
+    let chars = text.chars().count();
+    if chars == 0 {
+        Err(AppError::Validation(
+            "Write the review, or delete it instead.".to_owned(),
+        ))
+    } else if chars > MAX_REVIEW_CHARS {
+        Err(AppError::Validation(format!(
+            "A review can be at most {MAX_REVIEW_CHARS} characters."
+        )))
+    } else {
+        Ok(text)
+    }
+}
+
+/// How the shelves are sorted (FR-07.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShelfSort {
+    /// Most recently watched first.
+    #[default]
+    Watched,
+    /// Highest current rating first; unrated films last.
+    Rating,
+    /// Newest release first; films without a release year last.
+    Release,
+}
+
+impl ShelfSort {
+    /// `watched`, `rating` or `release`; nothing means `watched`.
+    pub fn parse(value: Option<&str>) -> Result<Self, AppError> {
+        match value.map(str::trim) {
+            None | Some("") | Some("watched") => Ok(Self::Watched),
+            Some("rating") => Ok(Self::Rating),
+            Some("release") => Ok(Self::Release),
+            Some(_) => Err(AppError::Validation(
+                "Sort the shelves by `watched`, `rating` or `release`.".to_owned(),
+            )),
+        }
+    }
+}
+
+/// Lists one user can have (abuse limit of FR-07.7).
+pub const MAX_LISTS: i64 = 100;
+
+/// Films one list can hold.
+pub const MAX_LIST_FILMS: i64 = 500;
+
+/// A list's title and optional description, trimmed: a title of 1–100 characters and a
+/// description of at most 1000 (empty means none).
+pub fn list_texts<'a>(
+    title: &'a str,
+    description: Option<&'a str>,
+) -> Result<(&'a str, Option<&'a str>), AppError> {
+    let title = title.trim();
+    if !(1..=100).contains(&title.chars().count()) {
+        return Err(AppError::Validation(
+            "A list title has 1 to 100 characters.".to_owned(),
+        ));
+    }
+    let description = description.map(str::trim).filter(|text| !text.is_empty());
+    if description.is_some_and(|text| text.chars().count() > 1000) {
+        return Err(AppError::Validation(
+            "A list description can be at most 1000 characters.".to_owned(),
+        ));
+    }
+    Ok((title, description))
+}
+
+/// A new order of a list is valid when it holds exactly the list's films, each once.
+pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), AppError> {
+    let current: HashSet<&FilmId> = current.iter().collect();
+    let mut seen = HashSet::new();
+    let same = new_order.len() == current.len()
+        && new_order
+            .iter()
+            .all(|film| current.contains(film) && seen.insert(film));
+    if same {
+        Ok(())
+    } else {
+        Err(AppError::Validation(
+            "Send every film of the list exactly once, in the new order.".to_owned(),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_texts_are_trimmed_and_bounded() {
+        assert_eq!(
+            list_texts("  Rainy Sunday  ", Some("  ")).unwrap(),
+            ("Rainy Sunday", None)
+        );
+        assert_eq!(
+            list_texts("T", Some(" Calm films ")).unwrap(),
+            ("T", Some("Calm films"))
+        );
+        assert!(list_texts(&"ç".repeat(100), Some(&"ş".repeat(1000))).is_ok());
+        for (title, description) in [
+            ("  ".to_owned(), None),
+            ("a".repeat(101), None),
+            ("Fine".to_owned(), Some("d".repeat(1001))),
+        ] {
+            assert!(matches!(
+                list_texts(&title, description.as_deref()),
+                Err(AppError::Validation(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn a_reorder_holds_every_film_of_the_list_once() {
+        let list = [FilmId(1), FilmId(2), FilmId(3)];
+        assert!(check_reorder(&list, &[FilmId(3), FilmId(1), FilmId(2)]).is_ok());
+        assert!(check_reorder(&[], &[]).is_ok());
+        for order in [
+            vec![FilmId(1), FilmId(2)],
+            vec![FilmId(1), FilmId(2), FilmId(2)],
+            vec![FilmId(1), FilmId(2), FilmId(4)],
+            vec![FilmId(1), FilmId(2), FilmId(3), FilmId(3)],
+        ] {
+            assert!(
+                matches!(check_reorder(&list, &order), Err(AppError::Validation(_))),
+                "{order:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn shelves_sort_by_watch_date_unless_told_otherwise() {
+        assert_eq!(ShelfSort::parse(None).unwrap(), ShelfSort::Watched);
+        assert_eq!(ShelfSort::parse(Some("")).unwrap(), ShelfSort::Watched);
+        assert_eq!(ShelfSort::parse(Some("rating")).unwrap(), ShelfSort::Rating);
+        assert_eq!(
+            ShelfSort::parse(Some(" release ")).unwrap(),
+            ShelfSort::Release
+        );
+        assert!(matches!(
+            ShelfSort::parse(Some("title")),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn a_review_is_trimmed_and_holds_1_to_5000_characters() {
+        assert_eq!(review_text("  Great.  ").unwrap(), "Great.");
+        // Characters, not bytes: 5000 Turkish letters of two bytes each are fine.
+        assert!(review_text(&"ğ".repeat(MAX_REVIEW_CHARS)).is_ok());
+        for text in ["", "   ", &"a".repeat(MAX_REVIEW_CHARS + 1)] {
+            assert!(
+                matches!(review_text(text), Err(AppError::Validation(_))),
+                "{} characters",
+                text.len()
+            );
+        }
+    }
+
+    #[test]
+    fn pages_run_from_one_to_the_last_page() {
+        assert!(check_page(1).is_ok());
+        assert!(check_page(MAX_PAGE).is_ok());
+        for page in [0, MAX_PAGE + 1] {
+            assert!(
+                matches!(check_page(page), Err(AppError::Validation(_))),
+                "{page}"
+            );
+        }
+        assert_eq!(offset(1), 0);
+        assert_eq!(offset(3), 2 * PAGE_SIZE);
+    }
+
+    #[test]
+    fn one_row_more_than_a_page_means_another_page_follows() {
+        let full: Vec<i64> = (0..PAGE_SIZE).collect();
+        assert_eq!(split_page(full.clone()), (full.clone(), false));
+        let mut more = full.clone();
+        more.push(PAGE_SIZE);
+        assert_eq!(split_page(more), (full, true));
+    }
+
+    const A: FilmId = FilmId(1);
+    const B: FilmId = FilmId(2);
+    const C: FilmId = FilmId(3);
+    const D: FilmId = FilmId(4);
+    const E: FilmId = FilmId(5);
+
+    #[test]
+    fn up_to_four_different_films_are_valid() {
+        for films in [&[][..], &[A], &[A, B, C, D]] {
+            assert!(check_favorites(films).is_ok(), "{films:?}");
+        }
+    }
+
+    #[test]
+    fn five_films_are_too_many() {
+        assert!(matches!(
+            check_favorites(&[A, B, C, D, E]),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn a_film_cannot_be_a_favorite_twice() {
+        assert!(matches!(
+            check_favorites(&[A, B, A]),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn every_half_star_from_half_to_five_is_a_rating() {
+        for half_stars in 1..=10i16 {
+            let stars = stars_from_half(half_stars);
+            assert_eq!(
+                Stars::new(stars).unwrap().half_stars(),
+                half_stars,
+                "{stars}"
+            );
+        }
+    }
+
+    #[test]
+    fn values_outside_the_range_or_between_half_stars_are_refused() {
+        for stars in [
+            0.0,
+            0.25,
+            0.49,
+            1.2,
+            3.3,
+            4.75,
+            5.5,
+            10.0,
+            -0.5,
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ] {
+            assert!(
+                matches!(Stars::new(stars), Err(AppError::Validation(_))),
+                "{stars} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn a_watch_date_is_written_as_year_month_day() {
+        assert!(check_date_format("2026-11-01").is_ok());
+        for date in [
+            "",
+            "2026-1-01",
+            "01.11.2026",
+            "2026/11/01",
+            "2026-11-01T20:00",
+            "2026-1a-01",
+        ] {
+            assert!(
+                matches!(check_date_format(date), Err(AppError::Validation(_))),
+                "{date:?} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn a_month_filter_needs_a_year_and_a_month_from_1_to_12() {
+        assert!(check_period(None, None).is_ok());
+        assert!(check_period(Some(2026), None).is_ok());
+        assert!(check_period(Some(2026), Some(12)).is_ok());
+        for (year, month) in [
+            (None, Some(11)),
+            (Some(2026), Some(0)),
+            (Some(2026), Some(13)),
+        ] {
+            assert!(
+                matches!(check_period(year, month), Err(AppError::Validation(_))),
+                "{year:?} {month:?} must be refused"
+            );
+        }
+    }
+}
