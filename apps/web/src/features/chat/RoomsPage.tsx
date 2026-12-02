@@ -64,6 +64,7 @@ function SignedInRooms() {
               row={open}
               meId={me.data.id}
               onRead={reloadRooms}
+              onChanged={reloadRooms}
               onLeft={() => {
                 reloadRooms();
                 navigate('/rooms');

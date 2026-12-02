@@ -15,10 +15,12 @@ interface Props {
   onRead: () => void;
   /** Called after the viewer left the room. */
   onLeft: () => void;
+  /** Called after the room's name or description changed, so the list shows them. */
+  onChanged: () => void;
 }
 
 /** The open room: its timeline and, beside it, its info pane (W-CHAT-07). */
-export default function RoomPane({ roomId, row, meId, onRead, onLeft }: Props) {
+export default function RoomPane({ roomId, row, meId, onRead, onLeft, onChanged }: Props) {
   const [details, reload] = useApiData<RoomDetails>(roomPath(roomId));
   const [infoOpen, setInfoOpen] = useState(false);
   // The owner's edit answers the changed room; it replaces the loaded one.
@@ -71,7 +73,10 @@ export default function RoomPane({ roomId, row, meId, onRead, onLeft }: Props) {
           name={name}
           other={row?.other}
           meId={meId}
-          onEdited={setEdited}
+          onEdited={(saved) => {
+            setEdited(saved);
+            onChanged();
+          }}
           onLeft={onLeft}
         />
       </aside>

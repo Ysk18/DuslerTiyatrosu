@@ -14,6 +14,8 @@ import {
   fakeApi,
   failure,
   filmClub,
+  type Handler,
+  held,
   json,
   me,
   noContent,
@@ -45,7 +47,7 @@ function renderAt(path: string) {
 }
 
 /** The answers of an open room where the viewer has `details.role`. */
-function room(routes: Record<string, (body: unknown) => Response>, details: Details = clubDetails) {
+function room(routes: Record<string, Handler>, details: Details = clubDetails) {
   return fakeApi({
     'GET /api/auth/me': json(me),
     'GET /api/rooms/mine': json([filmClub]),
@@ -207,9 +209,8 @@ test('the owner creates, copies and revokes invite codes', async () => {
 
   await user.click(within(list).getByRole('button', { name: 'Revoke ABCD2345' }));
   const dialog = screen.getByRole('dialog', { name: 'Revoke this code?' });
-  expect(dialog).toHaveTextContent(
-    'ABCD2345 will stop working at once. People already in the room stay.',
-  );
+  // The copy of the hand-off (copy.md, W-CHAT-04).
+  expect(dialog).toHaveTextContent("People who haven't joined yet can't use it.");
   await user.click(within(dialog).getByRole('button', { name: 'Revoke' }));
 
   await vi.waitFor(() => expect(within(list).queryByText('ABCD2345')).not.toBeInTheDocument());
@@ -250,7 +251,7 @@ test('a member leaves after confirming and goes back to the list', async () => {
   const user = userEvent.setup();
   const router = renderAt('/rooms/r-club');
 
-  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+  await user.click(await within(await info()).findByRole('button', { name: 'Leave room' }));
   const dialog = screen.getByRole('dialog', { name: 'Leave Slow Cinema Club?' });
   await user.click(within(dialog).getByRole('button', { name: 'Leave' }));
 
@@ -264,7 +265,7 @@ test('the owner is told who becomes the owner', async () => {
   renderAt('/rooms/r-club');
   await screen.findByRole('list', { name: 'Members' });
 
-  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+  await user.click(await within(await info()).findByRole('button', { name: 'Leave room' }));
 
   expect(screen.getByRole('dialog', { name: 'Leave Slow Cinema Club?' })).toHaveTextContent(
     'deniz will become the owner, as the longest-standing room moderator.',
@@ -283,7 +284,7 @@ test('without a room moderator the longest-standing member becomes the owner', a
   renderAt('/rooms/r-club');
   await screen.findByRole('list', { name: 'Members' });
 
-  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+  await user.click(await within(await info()).findByRole('button', { name: 'Leave room' }));
 
   expect(screen.getByRole('dialog')).toHaveTextContent(
     'cem will become the owner, as the longest-standing member.',
@@ -299,7 +300,7 @@ test('the last member is told the room will be closed', async () => {
   renderAt('/rooms/r-club');
   await screen.findByRole('list', { name: 'Members' });
 
-  await user.click(within(await info()).getByRole('button', { name: 'Leave room' }));
+  await user.click(await within(await info()).findByRole('button', { name: 'Leave room' }));
 
   expect(screen.getByRole('dialog')).toHaveTextContent('The room will be closed.');
 });
@@ -357,4 +358,114 @@ test('only the owner can edit the room', async () => {
   await screen.findByRole('list', { name: 'Members' });
 
   expect(screen.queryByRole('button', { name: 'Edit room' })).not.toBeInTheDocument();
+});
+
+// Review on #108
+
+test('New code creates one code however often it is clicked', async () => {
+  const created = held(json(invite('WXYZ6789'), 201));
+  const api = room({ 'POST /api/rooms/r-club/invites': created.handler });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  await screen.findByRole('list', { name: 'Invite codes' });
+
+  const button = screen.getByRole('button', { name: 'New code' });
+  await user.click(button);
+  expect(button).toBeDisabled();
+  await user.click(button);
+  created.release();
+
+  await vi.waitFor(() => expect(button).toBeEnabled());
+  expect(api.keys().filter((key) => key === 'POST /api/rooms/r-club/invites')).toHaveLength(1);
+});
+
+test('allowing a user back reads the removed users again from the first page', async () => {
+  const page = Array.from({ length: 50 }, (_, i) => ({
+    id: `u-r${i}`,
+    username: `removed${i}`,
+    verified: false,
+  }));
+  let removed = page;
+  const api = room({
+    'GET /api/rooms/r-club/removals?page=0': () => Response.json(removed.slice(0, 50)),
+    'GET /api/rooms/r-club/removals?page=1': () => Response.json(removed.slice(50)),
+    'DELETE /api/rooms/r-club/removals/u-r0': () => {
+      removed = removed.filter((user) => user.id !== 'u-r0');
+      return new Response(null, { status: 204 });
+    },
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  const list = await screen.findByRole('list', { name: 'Removed users' });
+
+  await user.click(within(list).getByRole('button', { name: 'Allow removed0 back' }));
+
+  await vi.waitFor(() =>
+    expect(api.keys().filter((key) => key.endsWith('removals?page=0'))).toHaveLength(2),
+  );
+  const again = await screen.findByRole('list', { name: 'Removed users' });
+  await vi.waitFor(() => expect(within(again).getAllByRole('listitem')).toHaveLength(49));
+  expect(within(again).queryByText('removed0')).not.toBeInTheDocument();
+});
+
+test('removed users that failed to load can be loaded again', async () => {
+  let fail = true;
+  room({
+    'GET /api/rooms/r-club/removals?page=0': () =>
+      fail
+        ? Response.json({ error: { code: 'internal', message: 'x' } }, { status: 500 })
+        : Response.json([cem]),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  const section = (await screen.findByRole('heading', { name: 'Removed users' })).closest(
+    'section',
+  );
+  if (!section) throw new Error('no removed users section');
+
+  fail = false;
+  await user.click(await within(section).findByRole('button', { name: 'Try again' }));
+
+  expect(await within(section).findByText('cem')).toBeInTheDocument();
+});
+
+test('the member count follows a removal', async () => {
+  let current = members;
+  room({
+    'GET /api/rooms/r-club/members': () => Response.json(current),
+    'DELETE /api/rooms/r-club/members/u-cem': () => {
+      current = members.filter((member) => member.user.id !== 'u-cem');
+      return new Response(null, { status: 204 });
+    },
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  expect(await within(await info()).findByText(/4 members/)).toBeInTheDocument();
+
+  await user.click(within(await memberRow('cem')).getByRole('button', { name: 'Remove cem' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+
+  expect(await within(await info()).findByText(/3 members/)).toBeInTheDocument();
+});
+
+test('the room list shows the new name after the owner renames the room', async () => {
+  let name = 'Slow Cinema Club';
+  room({
+    'GET /api/rooms/mine': () => Response.json([{ ...filmClub, name }]),
+    'PATCH /api/rooms/r-club': () => {
+      name = 'Slower Cinema Club';
+      return Response.json({ ...clubDetails, name });
+    },
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+
+  await user.click(within(await info()).getByRole('button', { name: 'Edit room' }));
+  const field = screen.getByRole('textbox', { name: 'Name' });
+  await user.clear(field);
+  await user.type(field, 'Slower Cinema Club');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  const list = await screen.findByRole('list', { name: 'Your rooms' });
+  expect(await within(list).findByText('Slower Cinema Club')).toBeInTheDocument();
 });

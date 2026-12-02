@@ -12,6 +12,7 @@ import {
   type RoomRole,
   errorText,
   kindLabel,
+  roomPath,
   useApiData,
 } from './data.ts';
 import { LoadFailed, Loading, Tick, UserName } from './parts.tsx';
@@ -38,10 +39,12 @@ export default function RoomInfo({ room, name, other, meId, onEdited, onLeft }: 
   const direct = room.kind === 'direct';
   const moderates = room.role === 'owner' || room.role === 'moderator';
   const [members, reloadMembers] = useApiData<Member[]>(
-    direct ? null : `/api/rooms/${room.id}/members`,
+    direct ? null : roomPath(room.id, '/members'),
   );
+  // The loaded member list is newer than the room's count after a removal or a leave.
+  const count = members.status === 'ready' ? members.data.length : room.members;
   const [editing, setEditing] = useState(false);
-  // Bumped after a removal, so the removed users are read again.
+  // Bumped after a removal or an allow, so the removed users are read again from page 0.
   const [removalsVersion, setRemovalsVersion] = useState(0);
 
   return (
@@ -65,7 +68,7 @@ export default function RoomInfo({ room, name, other, meId, onEdited, onLeft }: 
           <p className="text-sm text-neutral-400">
             {direct
               ? kindLabel(room.kind)
-              : `${kindLabel(room.kind)} · ${room.members} ${room.members === 1 ? 'member' : 'members'}`}
+              : `${kindLabel(room.kind)} · ${count} ${count === 1 ? 'member' : 'members'}`}
           </p>
           {room.role === 'owner' && !direct && <p className="text-sm">You own this room</p>}
           {room.role === 'moderator' && <p className="text-sm">You're a room moderator</p>}
@@ -104,7 +107,13 @@ export default function RoomInfo({ room, name, other, meId, onEdited, onLeft }: 
         </section>
       )}
 
-      {!direct && moderates && <Removals key={removalsVersion} roomId={room.id} />}
+      {!direct && moderates && (
+        <Removals
+          key={removalsVersion}
+          roomId={room.id}
+          onAllowed={() => setRemovalsVersion((v) => v + 1)}
+        />
+      )}
       {room.kind === 'private' && moderates && <Invites roomId={room.id} roomName={name} />}
 
       {!direct && members.status === 'ready' && (
@@ -148,7 +157,10 @@ function Members({
   async function setRole(user: ChatUser, role: RoomRole) {
     setError(null);
     try {
-      await api(`/api/rooms/${room.id}/members/${user.id}/role`, { method: 'PUT', body: { role } });
+      await api(roomPath(room.id, `/members/${encodeURIComponent(user.id)}/role`), {
+        method: 'PUT',
+        body: { role },
+      });
       onChanged();
     } catch (failure) {
       setError(errorText(failure));
@@ -159,7 +171,7 @@ function Members({
     setRemoving(null);
     setError(null);
     try {
-      await api(`/api/rooms/${room.id}/members/${user.id}`, { method: 'DELETE' });
+      await api(roomPath(room.id, `/members/${encodeURIComponent(user.id)}`), { method: 'DELETE' });
       onRemoved();
     } catch (failure) {
       setError(errorText(failure));
@@ -244,31 +256,39 @@ function Members({
   );
 }
 
-/** Removed users, 50 per page; the owner or a room moderator allows them back (FR-11.5). */
-function Removals({ roomId }: { roomId: string }) {
+/**
+ * Removed users, 50 per page; the owner or a room moderator allows them back (FR-11.5). After an
+ * allow the parent remounts this list from page 0: offset pages shift once a user leaves them.
+ */
+function Removals({ roomId, onAllowed }: { roomId: string; onAllowed: () => void }) {
   const [users, setUsers] = useState<ChatUser[] | null>(null);
   const [page, setPage] = useState(0);
   const [more, setMore] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    api<ChatUser[]>(`/api/rooms/${roomId}/removals?page=${page}`, { signal: controller.signal })
+    api<ChatUser[]>(roomPath(roomId, `/removals?page=${page}`), { signal: controller.signal })
       .then((found) => {
+        setLoadFailed(false);
         setUsers((current) => (page === 0 ? found : [...(current ?? []), ...found]));
         setMore(found.length === REMOVALS_PAGE);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setError("Couldn't load the removed users.");
+        if (!controller.signal.aborted) setLoadFailed(true);
       });
     return () => controller.abort();
-  }, [roomId, page]);
+  }, [roomId, page, attempt]);
 
   async function allow(user: ChatUser) {
     setError(null);
     try {
-      await api(`/api/rooms/${roomId}/removals/${user.id}`, { method: 'DELETE' });
-      setUsers((current) => current?.filter((u) => u.id !== user.id) ?? null);
+      await api(roomPath(roomId, `/removals/${encodeURIComponent(user.id)}`), {
+        method: 'DELETE',
+      });
+      onAllowed();
     } catch (failure) {
       setError(errorText(failure));
     }
@@ -279,7 +299,8 @@ function Removals({ roomId }: { roomId: string }) {
       <h3 id="removals-title" className="font-semibold">
         Removed users
       </h3>
-      {users === null && !error && <Loading />}
+      {users === null && !loadFailed && <Loading />}
+      {loadFailed && <LoadFailed retry={() => setAttempt((n) => n + 1)} />}
       {users?.length === 0 && <p className="text-sm text-neutral-400">Nobody was removed.</p>}
       {users && users.length > 0 && (
         <ul aria-label="Removed users" className="flex flex-col gap-1">
@@ -314,7 +335,8 @@ function Removals({ roomId }: { roomId: string }) {
 
 /** W-CHAT-04: the invite codes of a private room (FR-11.3), at most 10 active. */
 function Invites({ roomId, roomName }: { roomId: string; roomName: string }) {
-  const [invites, reload] = useApiData<Invite[]>(`/api/rooms/${roomId}/invites`);
+  const [invites, reload] = useApiData<Invite[]>(roomPath(roomId, '/invites'));
+  const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -326,12 +348,17 @@ function Invites({ roomId, roomName }: { roomId: string; roomName: string }) {
   }, [copied]);
 
   async function create() {
+    // One code per click: a double click must not use two of the 10 active codes.
+    if (creating) return;
+    setCreating(true);
     setError(null);
     try {
-      await api(`/api/rooms/${roomId}/invites`, { method: 'POST' });
+      await api(roomPath(roomId, '/invites'), { method: 'POST' });
       reload();
     } catch (failure) {
       setError(errorText(failure));
+    } finally {
+      setCreating(false);
     }
   }
 
@@ -350,7 +377,7 @@ function Invites({ roomId, roomName }: { roomId: string; roomName: string }) {
     setRevoking(null);
     setError(null);
     try {
-      await api(`/api/rooms/${roomId}/invites/${code}`, { method: 'DELETE' });
+      await api(roomPath(roomId, `/invites/${encodeURIComponent(code)}`), { method: 'DELETE' });
       reload();
     } catch (failure) {
       setError(errorText(failure));
@@ -363,7 +390,12 @@ function Invites({ roomId, roomName }: { roomId: string; roomName: string }) {
         <h3 id="invites-title" className="font-semibold">
           Invite codes
         </h3>
-        <button type="button" className={`${buttonStyles.secondary} ml-auto`} onClick={create}>
+        <button
+          type="button"
+          className={`${buttonStyles.secondary} ml-auto`}
+          onClick={create}
+          disabled={creating}
+        >
           New code
         </button>
       </div>
@@ -414,7 +446,7 @@ function Invites({ roomId, roomName }: { roomId: string; roomName: string }) {
       )}
       {revoking && (
         <Dialog title="Revoke this code?" onClose={() => setRevoking(null)}>
-          <p>{revoking} will stop working at once. People already in the room stay.</p>
+          <p>People who haven't joined yet can't use it.</p>
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -468,7 +500,7 @@ function Leave({
     setAsking(false);
     setError(null);
     try {
-      await api(`/api/rooms/${room.id}/leave`, { method: 'POST' });
+      await api(roomPath(room.id, '/leave'), { method: 'POST' });
       onLeft();
     } catch (failure) {
       setError(errorText(failure));
@@ -536,7 +568,7 @@ function EditRoom({
     setSaving(true);
     setError(null);
     try {
-      const saved = await api<RoomDetails>(`/api/rooms/${room.id}`, {
+      const saved = await api<RoomDetails>(roomPath(room.id), {
         method: 'PATCH',
         body: { name: trimmed, description: description.trim() || null },
       });
