@@ -19,7 +19,7 @@ export interface RequestOptions {
  * - `path` is relative and starts with `/api/` (same origin through Caddy, no CORS).
  * - Sends the access token while signed in. On `401` it refreshes the session once and retries
  *   once; routes under `/api/auth/` are never retried.
- * - Resolves to the parsed JSON (`undefined` for `204`), or a `Blob` with `answer: 'blob'`;
+ * - Resolves to the parsed JSON (`undefined` for `204` and other answers without a body), or a `Blob` with `answer: 'blob'`;
  *   rejects with an `ApiError`.
  *
  * Use the generated types for `T`, e.g. `api<Schemas['FilmDetail']>('/api/films/1')`.
@@ -45,7 +45,9 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   }
   if (response.status === 204) return undefined as T;
   if (options.answer === 'blob') return (await response.blob()) as T;
-  return (await response.json()) as T;
+  // `202 Accepted` (register, resend, forgot) has no body.
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 async function send(path: string, options: RequestOptions): Promise<Response> {
