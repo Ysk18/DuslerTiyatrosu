@@ -11,10 +11,11 @@ use uuid::Uuid;
 
 use crate::{
     domain::{
-        ContentKind, ContentRef, Decision, DecisionAction, DecisionInput, Filter, NewReport,
-        QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
-        REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, Verdict, check_decision,
-        distinct_in_order, removal_notice,
+        ContentKind, ContentRef, Decision, DecisionAction, DecisionInput, DecisionPage, Filter,
+        HISTORY_PAGE, HistoryEntry, ItemHistory, MyReport, MyReportPage, NewReport, QUEUE_PAGE,
+        QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
+        REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, ReportStatus, Verdict,
+        check_decision, distinct_in_order, removal_notice,
     },
     store::{self, DecisionRow, ItemRow, NewDecision, NewReportRow, Signal},
 };
@@ -349,6 +350,107 @@ impl ModerationService {
         decision(stored)
     }
 
+    /// The decisions about `user`'s content, newest first, 50 a page (FR-15.8, W-MOD-04).
+    /// Moderators and Admins only.
+    ///
+    /// - `NotFound`: no such account.
+    pub async fn user_history(
+        &self,
+        actor: &Actor,
+        user: UserId,
+        before: Option<Uuid>,
+    ) -> Result<DecisionPage, AppError> {
+        actor.require(Role::Moderator)?;
+        if !self.identity.usernames(&[user]).await?.contains_key(&user) {
+            return Err(AppError::NotFound);
+        }
+        let page = i64::try_from(HISTORY_PAGE).map_err(AppError::internal)?;
+        let mut rows =
+            store::decisions_about(&mut *self.db.acquire().await?, user.0, before, page + 1)
+                .await?;
+        let more = rows.len() > HISTORY_PAGE;
+        rows.truncate(HISTORY_PAGE);
+        let decisions = rows
+            .into_iter()
+            .map(|row| {
+                Ok(HistoryEntry {
+                    target: content_ref(&row.kind, row.target_id)?,
+                    author_name: row.author_name,
+                    text: row.text,
+                    decision: decision(row.decision)?,
+                })
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
+        let next = more
+            .then(|| decisions.last().map(|entry| entry.decision.id))
+            .flatten();
+        Ok(DecisionPage { decisions, next })
+    }
+
+    /// Every queue item of one content item, newest first, with its decision (W-MOD-05). At
+    /// most 50; a target reported more often than that shows its newest items. Moderators and
+    /// Admins only.
+    pub async fn content_history(
+        &self,
+        actor: &Actor,
+        target: ContentRef,
+    ) -> Result<Vec<ItemHistory>, AppError> {
+        actor.require(Role::Moderator)?;
+        let page = i64::try_from(HISTORY_PAGE).map_err(AppError::internal)?;
+        let mut conn = self.db.acquire().await?;
+        let rows = store::items_of_target(&mut conn, target.kind.as_str(), target.id, page).await?;
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.item.id).collect();
+        let mut decisions: HashMap<Uuid, DecisionRow> = store::decisions_of(&mut conn, &ids)
+            .await?
+            .into_iter()
+            .map(|row| (row.item_id, row))
+            .collect();
+        rows.into_iter()
+            .map(|row| {
+                Ok(ItemHistory {
+                    decision: decisions.remove(&row.item.id).map(decision).transpose()?,
+                    closed_at: row.closed_at,
+                    item: queue_item(row.item)?,
+                })
+            })
+            .collect()
+    }
+
+    /// The caller's own reports, newest first, 50 a page: open or reviewed, never the decision
+    /// (FR-15.8, D7). Any logged-in user.
+    pub async fn my_reports(
+        &self,
+        actor: &Actor,
+        before: Option<Uuid>,
+    ) -> Result<MyReportPage, AppError> {
+        let page = i64::try_from(HISTORY_PAGE).map_err(AppError::internal)?;
+        let mut rows =
+            store::reports_by(&mut *self.db.acquire().await?, actor.id.0, before, page + 1).await?;
+        let more = rows.len() > HISTORY_PAGE;
+        rows.truncate(HISTORY_PAGE);
+        let reports = rows
+            .into_iter()
+            .map(|row| {
+                Ok(MyReport {
+                    id: row.id,
+                    target: content_ref(&row.kind, row.target_id)?,
+                    reason: parse_report_reason(&row.reason)?,
+                    text: row.text,
+                    created_at: row.created_at,
+                    status: if row.reviewed {
+                        ReportStatus::Reviewed
+                    } else {
+                        ReportStatus::Open
+                    },
+                })
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
+        let next = more
+            .then(|| reports.last().map(|report| report.id))
+            .flatten();
+        Ok(MyReportPage { reports, next })
+    }
+
     /// Names of logged-in users: a missing account is an internal error.
     async fn names(&self, ids: &[UserId]) -> Result<HashMap<UserId, String>, AppError> {
         let names = self.identity.usernames(ids).await?;
@@ -414,6 +516,12 @@ fn queue_item(row: ItemRow) -> Result<QueueItem, AppError> {
         opened_at: row.opened_at,
         updated_at: row.updated_at,
     })
+}
+
+fn content_ref(kind: &str, id: Uuid) -> Result<ContentRef, AppError> {
+    let kind = ContentKind::parse(kind)
+        .ok_or_else(|| AppError::internal(format!("unknown content kind {kind}")))?;
+    Ok(ContentRef { kind, id })
 }
 
 fn parse_report_reason(name: &str) -> Result<ReportReason, AppError> {

@@ -631,6 +631,74 @@ pub struct Decision {
     pub decided_at: OffsetDateTime,
 }
 
+/// Decisions, items and reports per history page (FR-15.8).
+pub const HISTORY_PAGE: usize = 50;
+
+/// `before` is the `next` of the page before; without it, the newest page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HistoryQuery {
+    pub before: Option<Uuid>,
+}
+
+/// A decision with the content it was about, as staff read it in a user's history (W-MOD-04).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct HistoryEntry {
+    pub decision: Decision,
+    pub target: ContentRef,
+    /// The author's name when the item was opened; it outlives the account (ADR 0020).
+    pub author_name: String,
+    /// The content as it was when staff decided.
+    pub text: String,
+}
+
+/// One page of a user's history, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct DecisionPage {
+    pub decisions: Vec<HistoryEntry>,
+    /// Pass as `before` for the next (older) page; `null` on the last page.
+    pub next: Option<Uuid>,
+}
+
+/// One queue item of a content item, open or closed, with its decision (W-MOD-05).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ItemHistory {
+    pub item: QueueItem,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub closed_at: Option<OffsetDateTime>,
+    /// `null` while the item is open.
+    pub decision: Option<Decision>,
+}
+
+/// Where a report stands for its reporter (FR-15.8): never the decision itself (D7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportStatus {
+    Open,
+    Reviewed,
+}
+
+/// One of the caller's own reports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct MyReport {
+    pub id: Uuid,
+    pub target: ContentRef,
+    pub reason: ReportReason,
+    /// The content as the reporter saw it.
+    pub text: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    pub status: ReportStatus,
+}
+
+/// One page of the caller's reports, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct MyReportPage {
+    pub reports: Vec<MyReport>,
+    /// Pass as `before` for the next (older) page; `null` on the last page.
+    pub next: Option<Uuid>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

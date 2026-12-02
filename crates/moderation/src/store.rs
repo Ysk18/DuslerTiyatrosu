@@ -282,3 +282,121 @@ pub(crate) async fn decision_of(
         .fetch_optional(conn)
         .await
 }
+
+/// A decision with its item's target and copy (a user's history).
+#[derive(sqlx::FromRow)]
+pub(crate) struct UserDecisionRow {
+    #[sqlx(flatten)]
+    pub(crate) decision: DecisionRow,
+    pub(crate) kind: String,
+    pub(crate) target_id: Uuid,
+    pub(crate) author_name: String,
+    pub(crate) text: String,
+}
+
+/// Decisions on items by `author`, newest first, older than the decision `before` (exclusive).
+/// An unknown `before` gives no rows.
+pub(crate) async fn decisions_about(
+    conn: &mut PgConnection,
+    author: Uuid,
+    before: Option<Uuid>,
+    limit: i64,
+) -> Result<Vec<UserDecisionRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT d.id, d.item_id, d.action, d.reason, d.details, d.suspended_until,
+                d.decided_by, d.decided_by_name, d.decided_at,
+                i.kind, i.target_id, i.author_name, i.text
+           FROM moderation.decisions d
+           JOIN moderation.queue_items i ON i.id = d.item_id
+          WHERE i.author_id = $1
+            AND ($2::uuid IS NULL OR (d.decided_at, d.id) <
+                 (SELECT b.decided_at, b.id FROM moderation.decisions b WHERE b.id = $2))
+          ORDER BY d.decided_at DESC, d.id DESC
+          LIMIT $3",
+    )
+    .bind(author)
+    .bind(before)
+    .bind(limit)
+    .fetch_all(conn)
+    .await
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct HistoryItemRow {
+    #[sqlx(flatten)]
+    pub(crate) item: ItemRow,
+    pub(crate) closed_at: Option<OffsetDateTime>,
+}
+
+/// Every item of one target, newest first, at most `limit`.
+pub(crate) async fn items_of_target(
+    conn: &mut PgConnection,
+    kind: &str,
+    target_id: Uuid,
+    limit: i64,
+) -> Result<Vec<HistoryItemRow>, sqlx::Error> {
+    let sql = format!(
+        "SELECT {ITEM_COLUMNS}, i.closed_at
+           FROM moderation.queue_items i
+          WHERE i.kind = $1 AND i.target_id = $2
+          ORDER BY i.opened_at DESC, i.id DESC
+          LIMIT $3"
+    );
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(kind)
+        .bind(target_id)
+        .bind(limit)
+        .fetch_all(conn)
+        .await
+}
+
+/// The decisions of `items`, in no particular order.
+pub(crate) async fn decisions_of(
+    conn: &mut PgConnection,
+    items: &[Uuid],
+) -> Result<Vec<DecisionRow>, sqlx::Error> {
+    let sql =
+        format!("SELECT {DECISION_COLUMNS} FROM moderation.decisions WHERE item_id = ANY($1)");
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(items)
+        .fetch_all(conn)
+        .await
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct OwnReportRow {
+    pub(crate) id: Uuid,
+    pub(crate) kind: String,
+    pub(crate) target_id: Uuid,
+    pub(crate) reason: String,
+    pub(crate) text: String,
+    pub(crate) created_at: OffsetDateTime,
+    pub(crate) reviewed: bool,
+}
+
+/// `reporter`'s reports, newest first, older than their report `before` (exclusive). A
+/// `before` that is not theirs gives no rows.
+pub(crate) async fn reports_by(
+    conn: &mut PgConnection,
+    reporter: Uuid,
+    before: Option<Uuid>,
+    limit: i64,
+) -> Result<Vec<OwnReportRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT r.id, i.kind, i.target_id, r.reason, r.text, r.created_at,
+                i.closed_at IS NOT NULL AS reviewed
+           FROM moderation.reports r
+           JOIN moderation.queue_items i ON i.id = r.item_id
+          WHERE r.reporter_id = $1
+            AND ($2::uuid IS NULL OR (r.created_at, r.id) <
+                 (SELECT b.created_at, b.id FROM moderation.reports b
+                   WHERE b.id = $2 AND b.reporter_id = $1))
+          ORDER BY r.created_at DESC, r.id DESC
+          LIMIT $3",
+    )
+    .bind(reporter)
+    .bind(before)
+    .bind(limit)
+    .fetch_all(conn)
+    .await
+}
