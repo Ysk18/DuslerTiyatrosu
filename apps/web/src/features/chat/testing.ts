@@ -1,8 +1,8 @@
 import type { Schemas } from '@solaris/api-types';
 import { vi } from 'vitest';
 
-/** One answer of the fake API; it may read the request body. */
-type Handler = (body: unknown) => Response;
+/** One answer of the fake API; it may read the request body, and may wait (see `held`). */
+type Handler = (body: unknown) => Response | Promise<Response>;
 
 /**
  * A fake API for the chat tests: `fetch` answers from `routes` by "METHOD /path?query" and
@@ -35,6 +35,24 @@ export const json =
     Response.json(body, { status });
 
 export const noContent = () => () => new Response(null, { status: 204 });
+
+/**
+ * An answer that waits until `release()`: for requests that finish in a chosen order. The
+ * answer itself comes from `answer`, for example `json(page)`.
+ */
+export function held(answer: Handler) {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    handler: async (body: unknown) => {
+      await gate;
+      return answer(body);
+    },
+    release: () => release(),
+  };
+}
 
 export const failure =
   (status: number, code: string, message = code, headers: HeadersInit = {}) =>

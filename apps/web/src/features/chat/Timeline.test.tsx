@@ -14,6 +14,7 @@ import {
   fakeApi,
   failure,
   filmClub,
+  held,
   json,
   me,
   noContent,
@@ -124,6 +125,105 @@ test('loads older messages before the oldest one shown', async () => {
   expect(items[0]).toHaveTextContent('the very first');
   expect(api.keys()).toContain('GET /api/rooms/r-club/messages?before=p1');
   expect(screen.queryByRole('button', { name: 'Load older messages' })).not.toBeInTheDocument();
+});
+
+// Requests that finish in another order (review on #106)
+
+test('a message sent while older messages load stays in the timeline', async () => {
+  const page = Array.from({ length: 50 }, (_, i) => text(`p${50 - i}`, deniz, `message ${50 - i}`));
+  const older = held(json([text('p0', cem, 'the very first')]));
+  room({
+    'GET /api/rooms/r-club/messages': json(page),
+    'GET /api/rooms/r-club/messages?before=p1': older.handler,
+    'POST /api/rooms/r-club/messages': json(text('m5', ada, 'See you there'), 201),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  await timeline();
+
+  await user.click(screen.getByRole('button', { name: 'Load older messages' }));
+  await user.type(screen.getByRole('textbox', { name: 'Message' }), 'See you there{Enter}');
+  expect(
+    within(await timeline())
+      .getAllByRole('listitem')
+      .at(-1),
+  ).toHaveTextContent('See you there');
+  older.release();
+
+  await vi.waitFor(() =>
+    expect(
+      within(screen.getByRole('list', { name: 'Messages' })).getAllByRole('listitem'),
+    ).toHaveLength(52),
+  );
+  const items = within(await timeline()).getAllByRole('listitem');
+  expect(items[0]).toHaveTextContent('the very first');
+  expect(items.at(-1)).toHaveTextContent('See you there');
+});
+
+test('a delete that finishes after a send keeps the sent message', async () => {
+  const removal = held(noContent());
+  room({
+    'DELETE /api/rooms/r-club/messages/m1': removal.handler,
+    'POST /api/rooms/r-club/messages': json(text('m5', ada, 'See you there'), 201),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  const first = within(await timeline()).getAllByRole('listitem')[0];
+
+  await user.click(within(first).getByRole('button', { name: 'Delete message' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+  await user.type(screen.getByRole('textbox', { name: 'Message' }), 'See you there{Enter}');
+  await within(await timeline()).findByText('See you there');
+  removal.release();
+
+  await vi.waitFor(() =>
+    expect(
+      within(screen.getByRole('list', { name: 'Messages' })).getAllByRole('listitem')[0],
+    ).toHaveTextContent('Message deleted'),
+  );
+  expect(
+    within(await timeline())
+      .getAllByRole('listitem')
+      .at(-1),
+  ).toHaveTextContent('See you there');
+});
+
+test('a room id from the address stays one segment of the API path', async () => {
+  const api = fakeApi({
+    'GET /api/auth/me': json(me),
+    'GET /api/rooms/mine': json([filmClub]),
+  });
+
+  renderAt('/rooms/..%2Fauth%2Fme');
+
+  await vi.waitFor(() => expect(api.keys()).toContain('GET /api/rooms/..%2Fauth%2Fme'));
+  expect(api.keys().filter((key) => key.includes('/rooms/../'))).toEqual([]);
+});
+
+test('an older film search does not replace a newer one', async () => {
+  const card = (id: number, title: string) => ({ id, title, genres: [], directors: [] });
+  const first = held(json({ films: [card(1, 'Alien')] }));
+  room({
+    'GET /api/films?q=ali': first.handler,
+    'GET /api/films?q=aftersun': json({ films: [card(2, 'Aftersun')] }),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  await timeline();
+  await user.click(screen.getByRole('button', { name: 'Spoiler' }));
+  const search = screen.getByRole('searchbox', { name: 'Which film? (optional)' });
+
+  await user.type(search, 'ali');
+  await user.click(screen.getByRole('button', { name: 'Search films' }));
+  await user.clear(search);
+  await user.type(search, 'aftersun');
+  await user.click(screen.getByRole('button', { name: 'Search films' }));
+  expect(await screen.findByRole('button', { name: /Aftersun/ })).toBeInTheDocument();
+  first.release();
+
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(screen.queryByRole('button', { name: /Alien/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Aftersun/ })).toBeInTheDocument();
 });
 
 // Sending (FR-11.8, FR-11.11)
