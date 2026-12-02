@@ -545,7 +545,11 @@ class _EntryTile extends StatelessWidget {
             if (review != null)
               Padding(
                 padding: const EdgeInsets.only(top: SolarisSpacing.s2),
-                child: ReviewText(review: review, idPrefix: prefix),
+                child: ReviewText(
+                  text: review.text,
+                  spoiler: review.spoiler,
+                  idPrefix: prefix,
+                ),
               ),
             if (own)
               Wrap(

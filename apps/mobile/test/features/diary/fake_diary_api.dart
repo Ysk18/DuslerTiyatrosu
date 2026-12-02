@@ -164,3 +164,35 @@ Map<String, Object?> yearStats(
       {'id': index + 1, 'name': name, 'films': count},
   ],
 };
+
+Map<String, Object?> filmReview(
+  String id,
+  String username, {
+  String text = 'A fine film.',
+  bool spoiler = false,
+  num? rating,
+  String? watchedOn,
+  bool? rewatch,
+}) => {
+  'id': id,
+  'username': username,
+  'text': text,
+  'spoiler': spoiler,
+  'rating': rating,
+  'watched_on': watchedOn,
+  'rewatch': rewatch,
+};
+
+Map<String, Object?> reviewsPage(
+  List<Map<String, Object?>> reviews, {
+  num? average,
+  int count = 0,
+  int page = 1,
+  bool hasMore = false,
+}) => {
+  'average_rating': average,
+  'rating_count': count,
+  'reviews': reviews,
+  'page': page,
+  'has_more': hasMore,
+};
