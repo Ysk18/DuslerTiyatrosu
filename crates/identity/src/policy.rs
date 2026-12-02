@@ -1,10 +1,16 @@
 //! `AccessPolicy`: the single implementation of block, privacy and suspension rules (identity
 //! auth spec §11.2, ADR 0013). Hidden content answers `NotFound`, never `Forbidden`.
 //!
-//! **First version (auth-core):** all signatures exist so other areas call them in the right
-//! places now. Suspension is real (rules 1, 2 and 4); there are no block or privacy tables yet,
-//! so every section is `public`, nobody is blocked and nobody opted out of film twins.
-//! authz-policy makes them real without changing these signatures.
+//! Rules (authz-policy; `tests/policy_table.rs` checks every combination):
+//! 1. the owner always sees their own content;
+//! 2. staff (Moderator, Admin) see every existing user's content **only in the moderation and
+//!    admin tools**, through [`AccessPolicy::ensure_can_view_in_tools`]; browsing the site they
+//!    follow rules 3–5 like anyone (FR-02.4);
+//! 3. a suspended owner is hidden (FR-02.10);
+//! 4. a block in either direction hides (FR-02.6);
+//! 5. the stricter of the section's level and the profile's level applies: `public` everyone,
+//!    guests included; `matches_only` the mutual matches ([`crate::RelationshipLookup`], fails
+//!    closed until bound); `private` nobody else (FR-02.4).
 
 use std::{collections::HashSet, sync::Arc};
 
@@ -16,7 +22,9 @@ use uuid::Uuid;
 
 use crate::{
     config::Clock,
-    store::{blocks, privacy, suspensions},
+    domain::{Access, access, effective_level},
+    service::Relationships,
+    store::{blocks, policy, privacy, suspensions},
 };
 
 /// The six privacy sections of a profile (FR-02.3).
@@ -31,6 +39,18 @@ pub enum Scope {
 }
 
 impl Scope {
+    /// The column of `identity.privacy_settings` that holds this section's level.
+    fn column(self) -> &'static str {
+        match self {
+            Scope::Profile => "profile",
+            Scope::Diary => "diary",
+            Scope::Reviews => "reviews",
+            Scope::Lists => "lists",
+            Scope::Watchlist => "watchlist",
+            Scope::Stats => "stats",
+        }
+    }
+
     pub const ALL: [Scope; 6] = [
         Scope::Profile,
         Scope::Diary,
@@ -79,6 +99,7 @@ impl PrivacyLevel {
 pub struct AccessPolicy {
     db: PgPool,
     clock: Arc<dyn Clock>,
+    relationships: Relationships,
 }
 
 fn is_staff(viewer: Option<&Actor>) -> bool {
@@ -86,8 +107,12 @@ fn is_staff(viewer: Option<&Actor>) -> bool {
 }
 
 impl AccessPolicy {
-    pub(crate) fn new(db: PgPool, clock: Arc<dyn Clock>) -> Self {
-        Self { db, clock }
+    pub(crate) fn new(db: PgPool, clock: Arc<dyn Clock>, relationships: Relationships) -> Self {
+        Self {
+            db,
+            clock,
+            relationships,
+        }
     }
 
     /// Ok, or `NotFound` when `viewer` may not see `owner`'s content in `scope`.
@@ -108,31 +133,81 @@ impl AccessPolicy {
         }
     }
 
+    /// For the moderation and admin tools only (the queue, moderation's content sources, admin
+    /// screens; FR-02.4): staff see the content of every existing user whatever the privacy
+    /// level, block or suspension; anyone else gets exactly [`Self::ensure_can_view`]. `NotFound`
+    /// for an unknown owner. Never call it where staff browse the site like other users.
+    pub async fn ensure_can_view_in_tools(
+        &self,
+        viewer: &Actor,
+        owner: UserId,
+        scope: Scope,
+    ) -> Result<(), AppError> {
+        if !is_staff(Some(viewer)) {
+            return self.ensure_can_view(Some(viewer), owner, scope).await;
+        }
+        let mut conn = self.db.acquire().await?;
+        if policy::exists(&mut conn, owner.0).await? {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
+    }
+
     /// The subset of `owners` whose content in `scope` `viewer` may see (lists and feeds).
+    /// Unknown ids are left out. One query, plus one match lookup for the `matches_only` owners.
     pub async fn visible_owners(
         &self,
         viewer: Option<&Actor>,
         owners: &[UserId],
-        _scope: Scope,
+        scope: Scope,
     ) -> Result<HashSet<UserId>, AppError> {
         if owners.is_empty() {
             return Ok(HashSet::new());
         }
         let ids: Vec<Uuid> = owners.iter().map(|owner| owner.0).collect();
-        let mut conn = self.db.acquire().await?;
-        let viewer_id = viewer.map(|actor| actor.id.0);
-        let states =
-            suspensions::owners_state(&mut conn, &ids, viewer_id, self.clock.now()).await?;
-        let staff = is_staff(viewer);
-        Ok(states
-            .into_iter()
-            .filter(|(id, suspended, blocked)| {
-                // 1. own content; 2. staff see everything; 3. a block hides; 4. suspended users
-                // are hidden.
-                viewer_id == Some(*id) || staff || !(*suspended || *blocked)
-            })
-            .map(|(id, _, _)| UserId(id))
-            .collect())
+        let viewer_id = viewer.map(|actor| actor.id);
+        let facts = {
+            let mut conn = self.db.acquire().await?;
+            policy::owner_facts(
+                &mut conn,
+                &ids,
+                viewer_id.map(|id| id.0),
+                scope.column(),
+                self.clock.now(),
+            )
+            .await?
+        };
+        let mut visible = HashSet::new();
+        let mut if_matched = Vec::new();
+        for owner in facts {
+            let id = UserId(owner.id);
+            let level = effective_level(
+                PrivacyLevel::from_db(&owner.section),
+                PrivacyLevel::from_db(&owner.profile),
+            );
+            match access(
+                viewer_id == Some(id),
+                owner.suspended,
+                owner.blocked,
+                level,
+                viewer_id.is_none(),
+            ) {
+                Access::Visible => {
+                    visible.insert(id);
+                }
+                Access::Hidden => {}
+                Access::IfMatched => if_matched.push(id),
+            }
+        }
+        if let (Some(viewer), false) = (viewer_id, if_matched.is_empty()) {
+            // Fails closed: without a bound lookup nobody is matched.
+            if let Some(lookup) = self.relationships.get() {
+                let matched = lookup.matched_among(viewer, &if_matched).await?;
+                visible.extend(if_matched.into_iter().filter(|id| matched.contains(id)));
+            }
+        }
+        Ok(visible)
     }
 
     /// Blocked in either direction.

@@ -145,15 +145,44 @@ pub fn parse_country(raw: &str) -> Result<Country, AppError> {
 }
 
 /// The level that applies to a section: the stricter of its own and the profile's (FR-02.4).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "AccessPolicy uses it from --policy-rules on")
-)]
 pub fn effective_level(
     section: crate::PrivacyLevel,
     profile: crate::PrivacyLevel,
 ) -> crate::PrivacyLevel {
     section.max(profile)
+}
+
+/// What a viewer browsing the site may see of an owner's section (spec §11.2, rules 1 and 3–5;
+/// staff in the tools are handled before this).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Visible,
+    Hidden,
+    /// Visible only if the viewer and the owner are mutually matched (`matches_only`).
+    IfMatched,
+}
+
+/// The owner always sees their own; a suspended owner and a block in either direction hide;
+/// otherwise the effective level decides. A guest is never matched.
+pub fn access(
+    is_owner: bool,
+    owner_suspended: bool,
+    blocked: bool,
+    level: crate::PrivacyLevel,
+    is_guest: bool,
+) -> Access {
+    use crate::PrivacyLevel::{MatchesOnly, Private, Public};
+    if is_owner {
+        return Access::Visible;
+    }
+    if owner_suspended || blocked {
+        return Access::Hidden;
+    }
+    match level {
+        Public => Access::Visible,
+        MatchesOnly if !is_guest => Access::IfMatched,
+        MatchesOnly | Private => Access::Hidden,
+    }
 }
 
 #[cfg(test)]
