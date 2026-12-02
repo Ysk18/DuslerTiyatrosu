@@ -8,6 +8,7 @@ import RegisterPage from './RegisterPage.tsx';
 import RequireLogin from './RequireLogin.tsx';
 import ResetPasswordPage from './ResetPasswordPage.tsx';
 import SettingsLayout from './SettingsLayout.tsx';
+import StatsHandoffPage from './StatsHandoffPage.tsx';
 import VerifyEmailPage from './VerifyEmailPage.tsx';
 
 /**
@@ -22,6 +23,8 @@ export const identityRoutes: RouteObject[] = [
   { path: 'reset-password', element: <ResetPasswordPage /> },
   { path: 'register/check-inbox', element: <CheckInboxPage kind="verify" /> },
   { path: 'forgot-password/sent', element: <CheckInboxPage kind="reset" /> },
+  // The app opens the statistics here with a hand-off code (FR-01.20, spec section 8.6).
+  { path: 'stats', element: <StatsHandoffPage /> },
   {
     // Settings need a logged-in user; other areas add their sections as children here.
     path: 'settings',
