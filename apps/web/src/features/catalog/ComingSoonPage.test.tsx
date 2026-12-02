@@ -168,7 +168,7 @@ test('W-SOON-01: a failed first load offers to try again', async () => {
 
   open('/coming-soon');
 
-  expect(await screen.findByRole('heading', { name: 'Couldn’t load this.' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: "Couldn't load this." })).toBeInTheDocument();
   fetchMock.mockImplementation(async (input: RequestInfo | URL) =>
     Response.json(String(input) === '/api/genres' ? GENRES : page([NORTHBOUND])),
   );
