@@ -48,14 +48,7 @@ class DiaryEntryDto {
 
   final String watchedOn;
 
-  static const _knownKeys = <String>{
-    "film",
-    "id",
-    "rating",
-    "review",
-    "rewatch",
-    "watched_on",
-  };
+  static const _knownKeys = <String>{"film", "id", "rating", "review", "rewatch", "watched_on"};
 
   final Map<String, Object?> additionalProperties;
 

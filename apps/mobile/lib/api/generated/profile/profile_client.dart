@@ -3,8 +3,7 @@
 import 'dart:convert' as convert;
 import 'dart:typed_data' show Uint8List;
 
-import 'package:dio/dio.dart'
-    show Dio, Options, ResponseType, ResponseBody, CancelToken;
+import 'package:dio/dio.dart' show Dio, Options, ResponseType, ResponseBody, CancelToken;
 
 import 'models/add_film_request.dart' as models show AddFilmRequest;
 import 'models/created_list.dart' as models show CreatedList;
@@ -57,8 +56,7 @@ class ProfileClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/json",
       headers: {
-        for (final entry
-            in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
@@ -104,8 +102,7 @@ class ProfileClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/json",
       headers: {
-        for (final entry
-            in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
@@ -188,8 +185,7 @@ class ProfileClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/json",
       headers: {
-        for (final entry
-            in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
@@ -254,11 +250,7 @@ class ProfileClient {
     /// 1–100, default 1; 30 items per page.
     int? page,
   }) async {
-    if (const {
-      '',
-      '.',
-      '..',
-    }.contains(Uri.encodeComponent(filmId.toString()))) {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(filmId.toString()))) {
       throw ArgumentError('Invalid path segment.');
     }
     final _options = (options ?? Options()).copyWith(
@@ -274,9 +266,7 @@ class ProfileClient {
       queryParameters: <String, Object?>{if (page != null) "page": page},
       cancelToken: cancelToken,
     );
-    return models.FilmReviewsDto.fromJson(
-      response.data as Map<String, Object?>,
-    );
+    return models.FilmReviewsDto.fromJson(response.data as Map<String, Object?>);
   }
 
   /// Creates a custom list (FR-07.7); at most 100 per user.
@@ -304,8 +294,7 @@ class ProfileClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/json",
       headers: {
-        for (final entry
-            in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
@@ -382,8 +371,7 @@ class ProfileClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/json",
       headers: {
-        for (final entry
-            in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
@@ -466,8 +454,7 @@ class ProfileClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/json",
       headers: {
-        for (final entry
-            in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
@@ -508,11 +495,7 @@ class ProfileClient {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(listId))) {
       throw ArgumentError('Invalid path segment.');
     }
-    if (const {
-      '',
-      '.',
-      '..',
-    }.contains(Uri.encodeComponent(filmId.toString()))) {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(filmId.toString()))) {
       throw ArgumentError('Invalid path segment.');
     }
     final _options = (options ?? Options()).copyWith(
@@ -563,8 +546,7 @@ class ProfileClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/json",
       headers: {
-        for (final entry
-            in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
@@ -603,8 +585,7 @@ class ProfileClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/json",
       headers: {
-        for (final entry
-            in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
@@ -639,11 +620,7 @@ class ProfileClient {
     /// TMDB movie id
     required int filmId,
   }) async {
-    if (const {
-      '',
-      '.',
-      '..',
-    }.contains(Uri.encodeComponent(filmId.toString()))) {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(filmId.toString()))) {
       throw ArgumentError('Invalid path segment.');
     }
     final _options = (options ?? Options()).copyWith(
@@ -688,8 +665,7 @@ class ProfileClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/octet-stream",
       headers: {
-        for (final entry
-            in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
@@ -865,9 +841,7 @@ class ProfileClient {
       queryParameters: <String, Object?>{if (v != null) "v": v},
       cancelToken: cancelToken,
     );
-    return await (response.data as ResponseBody).stream
-        .expand((chunk) => chunk)
-        .toList();
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
   }
 
   /// The shelves of a cinema (FR-07.6): each watched film once. They show the diary, so they
@@ -910,9 +884,7 @@ class ProfileClient {
       },
       cancelToken: cancelToken,
     );
-    return models.ShelvesPageDto.fromJson(
-      response.data as Map<String, Object?>,
-    );
+    return models.ShelvesPageDto.fromJson(response.data as Map<String, Object?>);
   }
 
   /// The yearly statistics of a cinema (FR-08.8). They have their own privacy level (FR-02.3), so
@@ -975,9 +947,7 @@ class ProfileClient {
       queryParameters: <String, Object?>{if (page != null) "page": page},
       cancelToken: cancelToken,
     );
-    return models.WatchlistPageDto.fromJson(
-      response.data as Map<String, Object?>,
-    );
+    return models.WatchlistPageDto.fromJson(response.data as Map<String, Object?>);
   }
 
   /// Sets the caller's current rating of a film (FR-08.2).
@@ -1002,11 +972,7 @@ class ProfileClient {
     required int filmId,
     required models.RateRequest body,
   }) async {
-    if (const {
-      '',
-      '.',
-      '..',
-    }.contains(Uri.encodeComponent(filmId.toString()))) {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(filmId.toString()))) {
       throw ArgumentError('Invalid path segment.');
     }
     final _options = (options ?? Options()).copyWith(
@@ -1015,8 +981,7 @@ class ProfileClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/json",
       headers: {
-        for (final entry
-            in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
@@ -1051,11 +1016,7 @@ class ProfileClient {
     /// TMDB movie id
     required int filmId,
   }) async {
-    if (const {
-      '',
-      '.',
-      '..',
-    }.contains(Uri.encodeComponent(filmId.toString()))) {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(filmId.toString()))) {
       throw ArgumentError('Invalid path segment.');
     }
     final _options = (options ?? Options()).copyWith(
@@ -1093,11 +1054,7 @@ class ProfileClient {
     /// TMDB movie id
     required int filmId,
   }) async {
-    if (const {
-      '',
-      '.',
-      '..',
-    }.contains(Uri.encodeComponent(filmId.toString()))) {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(filmId.toString()))) {
       throw ArgumentError('Invalid path segment.');
     }
     final _options = (options ?? Options()).copyWith(
@@ -1135,11 +1092,7 @@ class ProfileClient {
     /// TMDB movie id
     required int filmId,
   }) async {
-    if (const {
-      '',
-      '.',
-      '..',
-    }.contains(Uri.encodeComponent(filmId.toString()))) {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(filmId.toString()))) {
       throw ArgumentError('Invalid path segment.');
     }
     final _options = (options ?? Options()).copyWith(

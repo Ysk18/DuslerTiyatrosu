@@ -6,11 +6,7 @@ import 'film_info_dto.dart';
 /// The film page. Show the TMDB attribution with it, and the JustWatch attribution under
 /// "Where to watch" (NFR-28).
 class FilmPageDto {
-  const FilmPageDto({
-    this.details,
-    required this.film,
-    this.additionalProperties = const {},
-  });
+  const FilmPageDto({this.details, required this.film, this.additionalProperties = const {}});
 
   factory FilmPageDto.fromJson(Map<String, Object?> json) => FilmPageDto(
     details: json.containsKey("details")

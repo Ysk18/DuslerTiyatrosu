@@ -21,11 +21,7 @@ class RecommendationsClient {
     /// TMDB movie id
     required int filmId,
   }) async {
-    if (const {
-      '',
-      '.',
-      '..',
-    }.contains(Uri.encodeComponent(filmId.toString()))) {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(filmId.toString()))) {
       throw ArgumentError('Invalid path segment.');
     }
     final _options = (options ?? Options()).copyWith(
@@ -36,15 +32,11 @@ class RecommendationsClient {
       validateStatus: (status) => status != null && (status == 200),
     );
     final response = await _transport.request<dynamic>(
-      "/api/recommendations/films/" +
-          Uri.encodeComponent(filmId.toString()) +
-          "/also-liked",
+      "/api/recommendations/films/" + Uri.encodeComponent(filmId.toString()) + "/also-liked",
       options: _options,
       cancelToken: cancelToken,
     );
-    return models.AlsoLikedFilms.fromJson(
-      response.data as Map<String, Object?>,
-    );
+    return models.AlsoLikedFilms.fromJson(response.data as Map<String, Object?>);
   }
 
   /// The caller's "For you" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too
@@ -79,8 +71,6 @@ class RecommendationsClient {
       options: _options,
       cancelToken: cancelToken,
     );
-    return models.Recommendations.fromJson(
-      response.data as Map<String, Object?>,
-    );
+    return models.Recommendations.fromJson(response.data as Map<String, Object?>);
   }
 }

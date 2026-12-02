@@ -8,16 +8,15 @@ class RegisterRequest {
     this.additionalProperties = const {},
   });
 
-  factory RegisterRequest.fromJson(Map<String, Object?> json) =>
-      RegisterRequest(
-        email: json["email"] as String,
-        password: json["password"] as String,
-        username: json["username"] as String,
-        additionalProperties: {
-          for (final entry in json.entries)
-            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-        },
-      );
+  factory RegisterRequest.fromJson(Map<String, Object?> json) => RegisterRequest(
+    email: json["email"] as String,
+    password: json["password"] as String,
+    username: json["username"] as String,
+    additionalProperties: {
+      for (final entry in json.entries)
+        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    },
+  );
 
   final String email;
 

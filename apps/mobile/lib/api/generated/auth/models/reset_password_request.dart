@@ -9,15 +9,14 @@ class ResetPasswordRequest {
     this.additionalProperties = const {},
   });
 
-  factory ResetPasswordRequest.fromJson(Map<String, Object?> json) =>
-      ResetPasswordRequest(
-        newPassword: json["new_password"] as String,
-        token: json["token"] as String,
-        additionalProperties: {
-          for (final entry in json.entries)
-            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-        },
-      );
+  factory ResetPasswordRequest.fromJson(Map<String, Object?> json) => ResetPasswordRequest(
+    newPassword: json["new_password"] as String,
+    token: json["token"] as String,
+    additionalProperties: {
+      for (final entry in json.entries)
+        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    },
+  );
 
   final String newPassword;
 

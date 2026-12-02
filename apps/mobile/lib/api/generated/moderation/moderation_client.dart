@@ -94,9 +94,7 @@ class ModerationClient {
       options: _options,
       cancelToken: cancelToken,
     );
-    return models.QueueItemDetail.fromJson(
-      response.data as Map<String, Object?>,
-    );
+    return models.QueueItemDetail.fromJson(response.data as Map<String, Object?>);
   }
 
   /// Reports a user or a content item (FR-02.8). Reporting the same target twice counts once.
@@ -124,8 +122,7 @@ class ModerationClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/json",
       headers: {
-        for (final entry
-            in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },

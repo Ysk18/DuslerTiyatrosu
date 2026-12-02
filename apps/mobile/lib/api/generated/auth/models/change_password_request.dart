@@ -7,15 +7,14 @@ class ChangePasswordRequest {
     this.additionalProperties = const {},
   });
 
-  factory ChangePasswordRequest.fromJson(Map<String, Object?> json) =>
-      ChangePasswordRequest(
-        currentPassword: json["current_password"] as String,
-        newPassword: json["new_password"] as String,
-        additionalProperties: {
-          for (final entry in json.entries)
-            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-        },
-      );
+  factory ChangePasswordRequest.fromJson(Map<String, Object?> json) => ChangePasswordRequest(
+    currentPassword: json["current_password"] as String,
+    newPassword: json["new_password"] as String,
+    additionalProperties: {
+      for (final entry in json.entries)
+        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    },
+  );
 
   final String currentPassword;
 
