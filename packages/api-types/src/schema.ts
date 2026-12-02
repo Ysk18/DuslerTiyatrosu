@@ -353,6 +353,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/films/{film_id}/reviews': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The film page's Solaris rating and reviews (FR-08.7), newest first. Reviews of hidden,
+     *     blocked or suspended authors and removed reviews are left out. Login is optional.
+     */
+    get: operations['film_reviews'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/films/{id}': {
     parameters: {
       query?: never;
@@ -790,6 +810,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/profiles/{username}/stats': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The yearly statistics of a cinema (FR-08.8). They have their own privacy level (FR-02.3), so
+     *     the owner can share the page (SC-08.1). Login is optional.
+     */
+    get: operations['stats'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/profiles/{username}/watchlist': {
     parameters: {
       query?: never;
@@ -924,6 +964,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/users/me/country': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Changes the country of "Where to watch" (FR-05.10). Every account starts with `TR`. */
+    patch: operations['change_country'];
+    trace?: never;
+  };
   '/api/users/me/username': {
     parameters: {
       query?: never;
@@ -993,6 +1050,13 @@ export interface components {
       id: number;
       name: string;
       profile_path?: string | null;
+    };
+    ChangeCountryRequest: {
+      /**
+       * @description One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.
+       * @example DE
+       */
+      country: string;
     };
     ChangePasswordRequest: {
       current_password: string;
@@ -1089,6 +1153,16 @@ export interface components {
       /** Format: int32 */
       page: number;
     };
+    DirectorCountDto: {
+      /** Format: int32 */
+      films: number;
+      /**
+       * Format: int64
+       * @description Catalog's person id (`GET /api/people/{id}`).
+       */
+      id: number;
+      name: string;
+    };
     DirectorDto: {
       /** Format: int64 */
       id: number;
@@ -1163,6 +1237,48 @@ export interface components {
       details?: components['schemas']['FilmDetailsDto'] | null;
       film: components['schemas']['FilmInfoDto'];
     };
+    /** @description A review on the film page. With `spoiler`, show the text only after the reader chooses to. */
+    FilmReviewDto: {
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: float
+       * @description The rating given in that log, in stars; `null` when not rated, or when the caller may
+       *     not see the author's diary.
+       */
+      rating?: number | null;
+      /** @description Whether that log is a rewatch; `null` when the caller may not see the author's diary. */
+      rewatch?: boolean | null;
+      spoiler: boolean;
+      text: string;
+      /** @description The author; their cinema is `GET /api/profiles/{username}`. */
+      username: string;
+      /**
+       * Format: date
+       * @description The viewing the review belongs to; `null` when the caller may not see the author's
+       *     diary (the date is diary data). The author always gets it.
+       */
+      watched_on?: string | null;
+    };
+    FilmReviewsDto: {
+      /**
+       * Format: float
+       * @description Average of the current ratings, in stars with two decimals; `null` without ratings.
+       *     Every rating counts, whatever the rater's privacy levels, also a single one, except the
+       *     ratings of suspended users.
+       */
+      average_rating?: number | null;
+      has_more: boolean;
+      /** Format: int32 */
+      page: number;
+      /**
+       * Format: int64
+       * @description The ratings in the average.
+       */
+      rating_count: number;
+      /** @description Newest first; only reviews the caller may see. */
+      reviews: components['schemas']['FilmReviewDto'][];
+    };
     FilmStateDto: {
       on_watchlist: boolean;
       /**
@@ -1173,6 +1289,11 @@ export interface components {
     };
     ForgotPasswordRequest: {
       email: string;
+    };
+    GenreCountDto: {
+      /** Format: int32 */
+      films: number;
+      name: string;
     };
     GenreDto: {
       /** Format: int32 */
@@ -1282,6 +1403,12 @@ export interface components {
     };
     /** @description The logged-in user's own account (spec §9.1). */
     Me: {
+      /**
+       * @description The country of "Where to watch": an ISO 3166-1 alpha-2 code, `TR` for a new account
+       *     (FR-05.10). Clients pass it to `GET /api/films/{id}?country=`.
+       * @example TR
+       */
+      country: string;
       /** Format: date-time */
       created_at: string;
       email: string;
@@ -1298,6 +1425,16 @@ export interface components {
       passkey_count: number;
       role: components['schemas']['UserRole'];
       username: string;
+    };
+    /** @description Viewings in one month. */
+    MonthCountDto: {
+      /**
+       * Format: int32
+       * @description 1–12.
+       */
+      month: number;
+      /** Format: int32 */
+      viewings: number;
     };
     /** @description One of the caller's own reports. */
     MyReport: {
@@ -1454,6 +1591,16 @@ export interface components {
        */
       stars: number;
     };
+    /** @description Films of the year with one current rating. */
+    RatingCountDto: {
+      /** Format: int32 */
+      films: number;
+      /**
+       * Format: float
+       * @description 0.5–5.
+       */
+      stars: number;
+    };
     /**
      * @description Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,
      *     `flagged_word`, `insecure_link`, `blocked_domain`.
@@ -1602,6 +1749,47 @@ export interface components {
       /** Format: int64 */
       expires_in: number;
       ticket: string;
+    };
+    /** @description The statistics of one year (FR-08.8). Every figure follows the watch date. */
+    YearStatsDto: {
+      /** @description At most 10, most films first. */
+      directors: components['schemas']['DirectorCountDto'][];
+      /**
+       * Format: int32
+       * @description Different films watched; a rewatch does not add a film.
+       */
+      films: number;
+      /** @description At most 10, most films first. */
+      genres: components['schemas']['GenreCountDto'][];
+      /**
+       * Format: int64
+       * @description Runtime of every viewing in minutes (divide by 60 for hours).
+       */
+      minutes_watched: number;
+      /** @description Twelve months, January first, each with its viewings. */
+      per_month: components['schemas']['MonthCountDto'][];
+      /**
+       * @description Ten half-star steps from 0.5 to 5, each with the films of the year that have that
+       *     current rating.
+       */
+      ratings: components['schemas']['RatingCountDto'][];
+      /**
+       * Format: int32
+       * @description Films of the year without a current rating.
+       */
+      unrated_films: number;
+      /**
+       * Format: int32
+       * @description Diary entries, rewatches included.
+       */
+      viewings: number;
+      /**
+       * Format: int32
+       * @description Viewings of films without a known runtime: when not 0, `minutes_watched` is a lower bound.
+       */
+      viewings_without_runtime: number;
+      /** Format: int32 */
+      year: number;
     };
   };
   responses: never;
@@ -2479,6 +2667,53 @@ export interface operations {
       };
     };
   };
+  film_reviews: {
+    parameters: {
+      query?: {
+        /** @description 1–100, default 1; 30 items per page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description TMDB film id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The average and one page of reviews */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmReviewsDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: the film is not in the catalogue */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   film: {
     parameters: {
       query?: {
@@ -2616,7 +2851,7 @@ export interface operations {
   list: {
     parameters: {
       query?: {
-        /** @description 1–100, default 1; 30 films per page. */
+        /** @description 1–100, default 1; 30 items per page. */
         page?: number;
       };
       header?: never;
@@ -3544,7 +3779,7 @@ export interface operations {
   lists: {
     parameters: {
       query?: {
-        /** @description 1–100, default 1; 30 films per page. */
+        /** @description 1–100, default 1; 30 items per page. */
         page?: number;
       };
       header?: never;
@@ -3691,10 +3926,57 @@ export interface operations {
       };
     };
   };
+  stats: {
+    parameters: {
+      query?: {
+        /** @description The year, 1–9999 (required). A year without viewings answers zeros. */
+        year?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Any case */
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The statistics of the year */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['YearStatsDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or the statistics are hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no year, or a year outside 1–9999 */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   watchlist: {
     parameters: {
       query?: {
-        /** @description 1–100, default 1; 30 films per page. */
+        /** @description 1–100, default 1; 30 items per page. */
         page?: number;
       };
       header?: never;
@@ -4014,6 +4296,44 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: `before` is not an id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_country: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangeCountryRequest'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Me'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not a supported country */
       422: {
         headers: {
           [name: string]: unknown;

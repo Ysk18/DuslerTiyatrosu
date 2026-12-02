@@ -128,6 +128,19 @@ impl AccessPolicy {
         Ok(suspensions::is_active(&mut conn, user.0, self.clock.now()).await?)
     }
 
+    /// Every user suspended now (FR-02.10). For aggregates that must leave suspended users
+    /// out without a check per user, such as a film's average rating (FR-08.7): the caller
+    /// excludes the set in its own query. It grows with moderation actions, not with a
+    /// feature's users.
+    pub async fn suspended_now(&self) -> Result<HashSet<UserId>, AppError> {
+        let mut conn = self.db.acquire().await?;
+        Ok(suspensions::active_users(&mut conn, self.clock.now())
+            .await?
+            .into_iter()
+            .map(UserId)
+            .collect())
+    }
+
     /// Users who turned off "Use my ratings for film twins" (FR-02.12): recommender leaves them
     /// out of everyone else's twins, suggestions and shared favorites. Empty until authz-policy.
     pub async fn twin_opt_outs(&self) -> Result<HashSet<UserId>, AppError> {

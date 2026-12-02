@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use catalog::CatalogService;
-use chat::{ChatService, MessageSource, RoomSource};
+use chat::{AccountDeletion, ChatService, MessageSource, RoomSource};
 use identity::{IdentityService, VerificationService, config::IdentityConfig, mail::Mailer};
 use kernel::EventBus;
 use moderation::{ContentKind, ModerationService};
@@ -59,6 +59,9 @@ impl AppState {
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
+        // private conversations close (ADR 0023, FR-11.7).
+        let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
         let profile = ProfileService::new(
             db.clone(),
             events.clone(),

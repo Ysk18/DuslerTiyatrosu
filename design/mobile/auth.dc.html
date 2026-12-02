@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;family=Roboto:wght@500&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..600,0..1,0&amp;display=block">
+<style>body{margin:0;background:#1a1414;color:#F5EDE7;font-family:'Instrument Sans',sans-serif;-webkit-font-smoothing:antialiased}a{color:#FF6A63}a:hover{color:#FF8F89}</style>
+<script src="anchors.js"></script>
+</helmet>
+<div style="padding:56px 56px 120px;display:flex;flex-direction:column;gap:72px;width:max-content">
+
+<header style="display:flex;flex-direction:column;gap:14px;max-width:820px">
+  <span style="font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">SOLARIS · AUTH AND ACCOUNT SECURITY · 360×800 · DARK</span>
+  <h1 style="margin:0;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:80px;line-height:.9;text-transform:uppercase">The lights go down</h1>
+  <p style="margin:0;font-size:16px;line-height:24px;color:#C5B7AF;text-wrap:pretty">Flows read left to right; red arrows are user actions. Every frame uses the tokens and components from the <a href="design-system.dc.html">Solaris design system</a>. Notes under each frame are for the Flutter build: keyboard types, autofill hints, server behaviour.</p>
+  <p style="margin:0;font-size:14px;line-height:21px;color:#9A8B84;text-wrap:pretty">Parts of the brief arrived cut off. I assumed: the username is the public handle, with no length shown in the copy. The password has no composition checklist, only the 0–4 estimator (3 or more required). Google accounts count as already verified. Verify and reset links open in the browser, and the new password is set on the web.</p>
+</header>
+
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="2">
+<section style="display:flex;flex-direction:column;gap:20px">
+  <div style="display:flex;align-items:baseline;gap:14px"><span style="font:600 11px 'IBM Plex Mono',monospace;padding:4px 8px;border-radius:4px;background:#F5EDE7;color:#0D0A0A">{{ r.key }}</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:36px;text-transform:uppercase">{{ r.title }}</span><span style="font-size:14px;color:#9A8B84">{{ r.desc }}</span></div>
+  <div style="display:flex;align-items:flex-start;gap:24px">
+  <sc-for list="{{ r.items }}" as="it" hint-placeholder-count="4">
+    <sc-if value="{{ it.isArrow }}">
+      <div style="width:136px;flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:400px">
+        <span style="font:500 11px/15px 'IBM Plex Mono',monospace;color:#C5B7AF;text-align:center;max-width:116px">{{ it.label }}</span>
+        <div style="display:flex;align-items:center;width:100%;padding:0 6px;box-sizing:border-box"><div style="flex:1;height:2px;background:#B3202B"></div><span class="material-symbols-rounded" style="font-size:22px;color:#B3202B;margin-left:-8px;font-variation-settings:'FILL' 1">play_arrow</span></div>
+      </div>
+    </sc-if>
+    <sc-if value="{{ it.isFrame }}">
+    <div style="flex:none;width:360px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:flex-start;gap:8px;min-height:36px"><span style="font:600 11px 'IBM Plex Mono',monospace;padding:3px 7px;border-radius:5px;background:#3A1417;color:#FF6A63;flex:none">{{ it.id }}</span><span style="font-size:13px;font-weight:600;line-height:18px;text-wrap:pretty;min-width:0">{{ it.frameTitle }}</span></div>
+      <div style="position:relative;width:360px;height:800px;background:#0D0A0A;border-radius:28px;overflow:hidden;box-shadow:0 0 0 8px #050404,0 24px 60px rgba(0,0,0,.6);display:flex;flex-direction:column">
+        <div style="height:24px;flex:none;padding:0 18px;display:flex;align-items:center;justify-content:space-between;font:600 12px 'Instrument Sans',sans-serif;position:relative;z-index:3"><span>21:04</span><span style="display:flex;gap:4px"><span class="material-symbols-rounded" style="font-size:16px">signal_cellular_alt</span><span class="material-symbols-rounded" style="font-size:16px">wifi</span><span class="material-symbols-rounded" style="font-size:16px">battery_full</span></span></div>
+        <div style="position:relative;flex:1;min-height:0;display:flex;flex-direction:column">
+
+<sc-if value="{{ it.isWelcome }}">
+<div style="flex:1;position:relative;overflow:hidden">
+  <div style="position:absolute;top:-40px;left:-30px;right:-30px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;opacity:.6;transform:rotate(-4deg)"><sc-for list="{{ it.wall }}" as="wp" hint-placeholder-count="24"><div style="aspect-ratio:2/3;border-radius:4px;background:{{ wp.bg }}"></div></sc-for></div>
+  <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(13,10,10,.25) 0%,rgba(13,10,10,.72) 36%,#0D0A0A 58%)"></div>
+  <div style="position:absolute;inset:0;background:radial-gradient(70% 42% at 50% -6%,rgba(255,228,200,.2),transparent 70%)"></div>
+  <div style="position:absolute;left:0;right:0;bottom:0;padding:0 20px 20px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:68px;line-height:60px;letter-spacing:.08em">SOLARIS</span><span style="font-size:16px;line-height:24px;color:#C5B7AF;max-width:290px">Your own small cinema. Log films, find your film twin, watch together.</span></div>
+    <sc-if value="{{ it.hasBanner }}"><div style="display:flex;gap:12px;padding:12px 14px;border-radius:12px;background:{{ it.banner.bg }};border:1px solid {{ it.banner.border }}"><span class="material-symbols-rounded" style="font-size:22px;color:{{ it.banner.color }}">{{ it.banner.icon }}</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:14px;font-weight:600;line-height:20px">{{ it.banner.title }}</span><span style="font-size:13px;line-height:18px;color:#C5B7AF">{{ it.banner.text }}</span></div></div></sc-if>
+    <div style="height:48px;border-radius:12px;background:#131314;border:1px solid #8E918F;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:12px;font:500 14px/20px Roboto,sans-serif;color:#E3E3E3"><span style="width:20px;height:20px;border-radius:50%;background:#FFFFFF;display:grid;place-items:center;font:700 12px Roboto,sans-serif;color:#4285F4" title="Official Google G asset goes here">G</span>Continue with Google<sc-if value="{{ it.g.spin }}"><span style="width:16px;height:16px;border-radius:50%;border:2px solid #E3E3E3;border-right-color:transparent;box-sizing:border-box"></span></sc-if></div>
+    <div style="height:48px;border-radius:12px;background:{{ it.wLogin.bg }};color:{{ it.wLogin.color }};border:{{ it.wLogin.border }};box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px">{{ it.wLogin.label }}</div>
+    <div style="height:48px;border-radius:12px;background:{{ it.wCreate.bg }};color:{{ it.wCreate.color }};border:{{ it.wCreate.border }};box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px">{{ it.wCreate.label }}</div>
+    <span style="font-size:12px;line-height:17px;color:#9A8B84;text-align:center;padding-top:4px">By continuing you agree to our <span style="color:#FF6A63;text-decoration:underline">Terms</span> and <span style="color:#FF6A63;text-decoration:underline">Privacy Policy</span>.</span>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isForm }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><sc-if value="{{ it.back }}"><div aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div></sc-if></div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:0 20px 8px;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;flex-direction:column;gap:4px"><span style="font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">{{ it.eyebrow }}</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:36px;line-height:36px;text-transform:uppercase">{{ it.title }}</span><sc-if value="{{ it.hasSub }}"><span style="font-size:14px;line-height:20px;color:#C5B7AF;text-wrap:pretty">{{ it.sub }}</span></sc-if></div>
+    <sc-if value="{{ it.hasBanner }}"><div role="alert" style="display:flex;gap:12px;padding:12px 14px;border-radius:12px;background:{{ it.banner.bg }};border:1px solid {{ it.banner.border }}"><span class="material-symbols-rounded" style="font-size:22px;color:{{ it.banner.color }}">{{ it.banner.icon }}</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:14px;font-weight:600;line-height:20px">{{ it.banner.title }}</span><span style="font-size:13px;line-height:18px;color:#C5B7AF">{{ it.banner.text }}</span><sc-if value="{{ it.banner.hasAction }}"><span style="height:40px;display:flex;align-items:center;font-weight:600;font-size:14px;color:#FF6A63;margin-bottom:-8px">{{ it.banner.action }}</span></sc-if></div></div></sc-if>
+    <sc-if value="{{ it.hasGoogle }}">
+      <div style="height:48px;flex:none;border-radius:12px;background:#131314;border:1px solid #8E918F;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:12px;font:500 14px/20px Roboto,sans-serif;color:#E3E3E3"><span style="width:20px;height:20px;border-radius:50%;background:#FFFFFF;display:grid;place-items:center;font:700 12px Roboto,sans-serif;color:#4285F4">G</span>Continue with Google</div>
+      <div style="display:flex;align-items:center;gap:12px;font-size:12px;color:#9A8B84"><div style="flex:1;height:1px;background:#3D302E"></div>or with e-mail<div style="flex:1;height:1px;background:#3D302E"></div></div>
+    </sc-if>
+    <sc-for list="{{ it.fields }}" as="fd" hint-placeholder-count="2">
+      <div style="display:flex;flex-direction:column;gap:6px;flex:none">
+        <span style="font-size:12px;line-height:16px;font-weight:600;color:{{ fd.labelColor }}">{{ fd.label }}</span>
+        <div style="height:52px;border-radius:12px;background:{{ fd.bg }};border:{{ fd.border }};box-sizing:border-box;display:flex;align-items:center;padding:{{ fd.pad }}">
+          <sc-if value="{{ fd.hasPrefix }}"><span style="font-size:15px;color:#9A8B84;margin-right:1px">{{ fd.prefix }}</span></sc-if>
+          <span style="flex:1;min-width:0;display:flex;align-items:center;font-size:15px;color:{{ fd.valueColor }};white-space:nowrap;overflow:hidden"><span style="overflow:hidden;text-overflow:ellipsis;letter-spacing:{{ fd.track }}">{{ fd.text }}</span><sc-if value="{{ fd.caret }}"><span style="width:2px;height:20px;background:#FF6A63;margin-left:1px;flex:none"></span></sc-if></span>
+          <sc-if value="{{ fd.spin }}"><span style="width:48px;height:48px;display:grid;place-items:center"><span style="width:18px;height:18px;border-radius:50%;border:2px solid #C5B7AF;border-right-color:transparent;box-sizing:border-box"></span></span></sc-if>
+          <sc-if value="{{ fd.hasTrail }}"><span style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:22px;color:{{ fd.trailColor }}">{{ fd.trailIcon }}</span></span></sc-if>
+        </div>
+        <sc-if value="{{ fd.meter }}"><div style="display:flex;align-items:center;gap:10px;padding-top:2px"><div style="flex:1;display:flex;gap:4px"><sc-for list="{{ fd.bars }}" as="b" hint-placeholder-count="4"><span style="flex:1;height:4px;border-radius:2px;background:{{ b.c }}"></span></sc-for></div><span style="font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.06em;color:{{ fd.meterColor }}">{{ fd.meterLabel }}</span></div></sc-if>
+        <sc-for list="{{ fd.helpers }}" as="hp" hint-placeholder-count="1"><span style="display:flex;align-items:flex-start;gap:6px;font-size:12px;line-height:16px;color:{{ hp.tcolor }}"><span class="material-symbols-rounded" style="font-size:16px;color:{{ hp.color }};flex:none">{{ hp.icon }}</span>{{ hp.text }}</span></sc-for>
+      </div>
+    </sc-for>
+    <sc-if value="{{ it.hasLinkRight }}"><span style="align-self:flex-end;height:48px;margin:-10px 0 -8px;display:flex;align-items:center;font-weight:600;font-size:14px;color:#FF6A63">{{ it.linkRight }}</span></sc-if>
+    <sc-if value="{{ it.hasChips }}"><div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:12px;font-weight:600;color:#C5B7AF">Available instead</span><div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{ it.chips }}" as="c" hint-placeholder-count="3"><span style="height:36px;margin:6px 0;padding:0 14px;border-radius:999px;border:1px solid #75645E;display:inline-flex;align-items:center;font-size:14px;font-weight:600">@{{ c }}</span></sc-for></div></div></sc-if>
+    <sc-if value="{{ it.hasMarquee }}"><div style="margin-top:8px;border-radius:14px;background:#161110;padding:20px 14px;display:flex;flex-direction:column;align-items:center;gap:12px;background-image:radial-gradient(80% 60% at 50% 0,rgba(179,32,43,.25),transparent)"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">YOUR CINEMA'S MARQUEE</span><div style="padding:12px 18px;border-radius:6px;background:#0D0A0A;border:3px dotted #F5EDE7;display:flex;flex-direction:column;align-items:center;gap:2px"><span style="font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.12em;color:#FF6A63">NOW OPEN</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:30px;line-height:30px;text-transform:uppercase">{{ it.marquee }}</span></div></div></sc-if>
+    <sc-if value="{{ it.hasTerms }}"><span style="font-size:12px;line-height:17px;color:#9A8B84">By creating an account you agree to our <span style="color:#FF6A63;text-decoration:underline">Terms</span> and <span style="color:#FF6A63;text-decoration:underline">Privacy Policy</span>.</span></sc-if>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isInbox }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><div aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div></div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:0 20px;display:flex;flex-direction:column;gap:18px">
+    <div style="display:flex;flex-direction:column;gap:6px"><span style="font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">{{ it.eyebrow }}</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:40px;line-height:38px;text-transform:uppercase">{{ it.title }}</span><span style="font-size:15px;line-height:22px;color:#C5B7AF;text-wrap:pretty">{{ it.text }}</span></div>
+    <div style="display:flex;border-radius:14px;background:#1F1817;box-shadow:0 2px 6px rgba(0,0,0,.45)">
+      <div style="flex:1;min-width:0;padding:16px;display:flex;flex-direction:column;gap:6px"><span style="font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">{{ it.ticket.kind }}</span><span style="font-weight:600;font-size:17px;line-height:22px;word-break:break-all">{{ it.ticket.email }}</span><span style="font-size:13px;color:#C5B7AF">{{ it.ticket.valid }}</span></div>
+      <div style="position:relative;width:0;border-left:2px dashed #3D302E;margin:14px 0"><div style="position:absolute;top:-24px;left:-11px;width:20px;height:20px;border-radius:50%;background:#0D0A0A"></div><div style="position:absolute;bottom:-24px;left:-11px;width:20px;height:20px;border-radius:50%;background:#0D0A0A"></div></div>
+      <div style="width:80px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:40px;line-height:36px">{{ it.ticket.big }}</span><span style="font:600 11px 'IBM Plex Mono',monospace;color:#C5B7AF">{{ it.ticket.unit }}</span></div>
+    </div>
+    <sc-for list="{{ it.tips }}" as="tp" hint-placeholder-count="2"><div style="display:flex;gap:10px;font-size:13px;line-height:19px;color:#C5B7AF"><span class="material-symbols-rounded" style="font-size:20px;color:#9A8B84;flex:none">{{ tp.icon }}</span>{{ tp.text }}</div></sc-for>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isSuspended }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:0 24px">
+  <div style="width:64px;height:64px;border-radius:50%;background:#1F1817;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:32px;color:#C5B7AF">do_not_disturb_on</span></div>
+  <span style="font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#C5B7AF">ACCOUNT SUSPENDED</span>
+  <span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:40px;line-height:38px;text-transform:uppercase">Your account is suspended</span>
+  <span style="font-size:15px;line-height:22px;color:#C5B7AF">While your account is suspended, you can't use Solaris.</span>
+  <sc-if value="{{ it.hasReason }}"><div style="padding:14px 16px;border-radius:12px;background:#161110;border:1px solid #3D302E;display:flex;flex-direction:column;gap:6px"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">REASON FROM THE SOLARIS TEAM</span><span style="font-size:15px;line-height:22px">{{ it.reason }}</span></div></sc-if>
+  <span style="font-size:14px;line-height:20px;color:#C5B7AF">Think this is a mistake? Write to <span style="color:#FF6A63;text-decoration:underline">support@solaris.app</span>.</span>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isHome }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 16px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:28px;letter-spacing:.08em;flex:1">SOLARIS</span><span role="button" aria-label="Notifications, 3 unread" style="position:relative;width:48px;height:48px;display:grid;place-items:center;flex:none"><span class="material-symbols-rounded" style="font-size:24px">notifications</span><span style="position:absolute;top:8px;right:6px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#B3202B;color:#FFF4F0;font:600 10px/16px 'IBM Plex Mono',monospace;text-align:center">3</span></span></div>
+  <div style="padding:4px 16px 0;display:flex;flex-direction:column;gap:2px"><span style="font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">FRI 13 NOV · ISTANBUL</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:36px;line-height:36px;text-transform:uppercase">{{ it.greeting }}</span></div>
+  <div style="display:flex;gap:10px;padding:20px 16px 0;overflow:hidden"><sc-for list="{{ it.homePosters }}" as="hp" hint-placeholder-count="3"><div style="width:104px;height:156px;border-radius:4px;flex:none;background:{{ hp.bg }}"></div></sc-for></div>
+  <div style="margin:auto 16px 20px;padding:14px;border-radius:12px;border:1px dashed #3D302E;font-size:13px;line-height:19px;color:#C5B7AF;text-align:center">Home continues in the <a href="app.dc.html">Solaris App prototype</a></div>
+  <div style="height:72px;flex:none;display:flex;background:#161110;border-top:1px solid #3D302E"><sc-for list="{{ it.nav }}" as="n" hint-placeholder-count="5"><div style="position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:{{ n.color }}"><div style="position:absolute;top:0;width:28px;height:3px;border-radius:0 0 3px 3px;background:{{ n.bar }}"></div><span style="position:relative;display:inline-flex"><span class="material-symbols-rounded" style="font-size:24px;font-variation-settings:'FILL' {{ n.fill }}">{{ n.icon }}</span><sc-if value="{{ n.badge }}"><span aria-label="{{ n.badge }} unread" style="position:absolute;top:-4px;right:-10px;min-width:18px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#B3202B;color:#FFF4F0;font:600 10px/16px 'IBM Plex Mono',monospace;text-align:center">{{ n.badge }}</span></sc-if></span><span style="font-size:12px;font-weight:600">{{ n.label }}</span></div></sc-for></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isSettings }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><div aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Account &amp; security</span></div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:4px 16px 0;display:flex;flex-direction:column;gap:20px">
+    <sc-for list="{{ it.sections }}" as="sec" hint-placeholder-count="3">
+      <div style="display:flex;flex-direction:column;gap:8px"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84;padding-left:4px">{{ sec.title }}</span>
+        <div style="border-radius:14px;background:#161110;overflow:hidden">
+          <sc-for list="{{ sec.rows }}" as="sr" hint-placeholder-count="2">
+            <div style="padding:8px 8px 8px 16px;border-bottom:1px solid #0D0A0A;display:flex;flex-direction:column;gap:4px">
+              <div style="display:flex;align-items:center;gap:14px;min-height:48px">
+                <sc-if value="{{ sr.isG }}"><span style="width:24px;height:24px;border-radius:50%;background:#FFFFFF;display:grid;place-items:center;font:700 13px Roboto,sans-serif;color:#4285F4;flex:none">G</span></sc-if>
+                <sc-if value="{{ sr.notG }}"><span class="material-symbols-rounded" style="font-size:24px;color:{{ sr.iconColor }};flex:none">{{ sr.icon }}</span></sc-if>
+                <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px"><span style="font-size:15px;line-height:20px;font-weight:500;color:{{ sr.labelColor }}">{{ sr.label }}</span><sc-if value="{{ sr.hasValue }}"><span style="font-size:13px;line-height:18px;color:{{ sr.valueColor }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ sr.value }}</span></sc-if></div>
+                <sc-if value="{{ sr.hasChip }}"><span style="height:24px;padding:0 8px;border-radius:999px;background:#12261A;display:flex;align-items:center;gap:3px;font:600 11px 'IBM Plex Mono',monospace;color:#5CC98F"><span class="material-symbols-rounded" style="font-size:13px">check</span>{{ sr.chip }}</span></sc-if>
+                <sc-if value="{{ sr.lock }}"><span style="width:40px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" aria-label="Read only" style="font-size:20px;color:#9A8B84">lock</span></span></sc-if>
+                <sc-if value="{{ sr.chev }}"><span style="width:40px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:22px;color:#9A8B84">chevron_right</span></span></sc-if>
+                <sc-if value="{{ sr.hasBtn }}"><span aria-disabled="{{ sr.btnDisabled }}" style="height:40px;margin:4px 0;padding:0 14px;border-radius:10px;background:{{ sr.btnBg }};border:{{ sr.btnBorder }};color:{{ sr.btnColor }};display:flex;align-items:center;font-weight:600;font-size:14px">{{ sr.btnLabel }}</span></sc-if>
+              </div>
+              <sc-if value="{{ sr.hasHelper }}"><span style="display:flex;gap:6px;padding:0 8px 6px 38px;font-size:12px;line-height:17px;color:#C5B7AF"><span class="material-symbols-rounded" style="font-size:16px;color:#9A8B84;flex:none">info</span>{{ sr.helper }}</span></sc-if>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.hasDock }}">
+<div style="flex:none;padding:12px 20px 16px;display:flex;flex-direction:column;gap:8px;background:#0D0A0A;border-top:{{ it.dockBorder }}">
+  <sc-for list="{{ it.dock }}" as="d" hint-placeholder-count="2">
+    <sc-if value="{{ d.isBtn }}"><div aria-disabled="{{ d.disabled }}" style="height:48px;border-radius:12px;background:{{ d.bg }};color:{{ d.color }};border:{{ d.border }};box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:15px"><sc-if value="{{ d.spin }}"><span style="width:18px;height:18px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;box-sizing:border-box"></span></sc-if><sc-if value="{{ d.hasIcon }}"><span class="material-symbols-rounded" style="font-size:20px">{{ d.icon }}</span></sc-if>{{ d.label }}</div></sc-if>
+    <sc-if value="{{ d.isLink }}"><div style="height:40px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:14px;color:#C5B7AF">{{ d.pre }}<span style="font-weight:600;color:#FF6A63;height:40px;display:flex;align-items:center">{{ d.link }}</span></div></sc-if>
+  </sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.hasKb }}">
+<div style="flex:none;height:276px;background:#1A1414;display:flex;flex-direction:column">
+  <sc-if value="{{ it.kb.hasFill }}"><div style="height:44px;flex:none;display:flex;align-items:center;justify-content:center;gap:8px;border-bottom:1px solid #2A201F;font-size:13px"><span class="material-symbols-rounded" style="font-size:18px;color:#C5B7AF">key</span>{{ it.kb.fill }}</div></sc-if>
+  <div style="flex:1;margin:8px;border-radius:8px;background:repeating-linear-gradient(135deg,#241C1B 0 2px,transparent 2px 10px);display:grid;place-items:center;text-align:center;padding:0 24px;font:500 11px/16px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">{{ it.kb.label }}</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.hasToast }}"><div role="status" style="position:absolute;left:12px;right:12px;top:{{ it.toastTop }};bottom:{{ it.toastBottom }};z-index:5;display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 16px;border-radius:12px;background:#2A201F;box-shadow:0 8px 24px rgba(0,0,0,.55)"><span class="material-symbols-rounded" style="font-size:20px;color:{{ it.toast.color }}">{{ it.toast.icon }}</span><span style="flex:1;font-size:14px;line-height:20px">{{ it.toast.text }}</span></div></sc-if>
+
+<sc-if value="{{ it.hasSheet }}">
+<div style="position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;justify-content:flex-end">
+  <div style="position:absolute;inset:0;background:rgba(5,3,3,.72)"></div>
+  <div style="position:relative;background:#2A201F;border-radius:20px 20px 0 0;padding:8px 20px 24px;display:flex;flex-direction:column;gap:10px;box-shadow:0 -12px 40px rgba(0,0,0,.65)">
+    <div style="width:36px;height:4px;border-radius:2px;background:#75645E;align-self:center;margin-bottom:6px"></div>
+    <sc-if value="{{ it.sheet.isPh }}"><div style="height:340px;border-radius:12px;background:repeating-linear-gradient(135deg,#352A28 0 2px,transparent 2px 10px);display:grid;place-items:center;text-align:center;padding:0 28px;white-space:pre-line;font:500 11px/17px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#C5B7AF">{{ it.sheet.ph }}</div></sc-if>
+    <sc-if value="{{ it.sheet.notPh }}">
+      <span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:26px;line-height:28px;text-transform:uppercase">{{ it.sheet.title }}</span>
+      <span style="font-size:15px;line-height:22px;color:#C5B7AF;padding-bottom:8px">{{ it.sheet.text }}</span>
+      <sc-for list="{{ it.sheet.actions }}" as="d" hint-placeholder-count="2"><div style="height:48px;border-radius:12px;background:{{ d.bg }};color:{{ d.color }};border:{{ d.border }};box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:15px"><sc-if value="{{ d.hasIcon }}"><span class="material-symbols-rounded" style="font-size:20px">{{ d.icon }}</span></sc-if>{{ d.label }}</div></sc-for>
+    </sc-if>
+  </div>
+</div>
+</sc-if>
+
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;padding:0 4px"><sc-for list="{{ it.notes }}" as="n" hint-placeholder-count="2"><span style="font:400 11px/16px 'IBM Plex Mono',monospace;color:#9A8B84">· {{ n }}</span></sc-for></div>
+    </div>
+    </sc-if>
+  </sc-for>
+  </div>
+</section>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const pbg = h => `repeating-linear-gradient(135deg,rgba(255,255,255,.06) 0 2px,transparent 2px 9px),linear-gradient(165deg,oklch(0.64 0.13 ${h}),oklch(0.36 0.09 ${(h+20)%360}))`;
+const WALL = [30,200,120,300,60,170,10,350,140,250,330,50,80,230,90,280,190,15,220,100,160,40,310,260].map(h => ({bg:pbg(h)}));
+const NAV = [['home','Home',1],['search','Search',0],['forum','Rooms',0],['person','Profile',0]].map(([icon,label,a]) => ({icon,label,fill:a,color:a?'#F5EDE7':'#9A8B84',bar:a?'#B3202B':'transparent',badge:label==='Rooms'?'15':''}));
+const E = 'ece@itu.edu.tr', GE = 'ece.yilmaz@gmail.com', MASK = '••••••••••••••';
+const HC = {err:['error','#FF8A5C','#FF8A5C'],ok:['check_circle','#5CC98F','#5CC98F'],info:['info','#9A8B84','#9A8B84'],warn:['warning','#F0B44C','#F0B44C'],tip:['lightbulb','#C5B7AF','#C5B7AF']};
+const f = o => { const st = o.state||'default', err = st==='error', foc = st==='focus', ro = st==='readonly', s = o.score, meter = s!==undefined, mc = s<=1?'#FF8A5C':s===2?'#F0B44C':'#5CC98F';
+  return {label:o.label,prefix:o.prefix||'',hasPrefix:!!o.prefix,text:o.value||o.ph||'',valueColor:o.value?(ro?'#9A8B84':'#F5EDE7'):'#9A8B84',track:o.value&&o.value.startsWith('•')?'.12em':'0',caret:foc,spin:!!o.spin,hasTrail:!!o.trail,trailIcon:o.trail||'',trailColor:o.trailColor||'#C5B7AF',
+    labelColor:err?'#FF8A5C':foc?'#FF6A63':'#C5B7AF',border:err?'2px solid #FF8A5C':foc?'2px solid #FF6A63':ro?'1px solid #3D302E':'1px solid #75645E',bg:ro?'#1F1817':'#161110',pad:(err||foc)?'0 2px 0 13px':'0 3px 0 14px',
+    meter,bars:meter?[0,1,2,3].map(i => ({c:i<s?mc:'#3D302E'})):[],meterLabel:meter?`${['TOO WEAK','TOO WEAK','FAIR','GOOD','STRONG'][s]} · ${s}/4`:'',meterColor:mc,
+    helpers:(o.help||[]).map(([k,text]) => ({text,icon:HC[k][0],color:HC[k][1],tcolor:HC[k][2]}))}; };
+const BTN = (label,o={}) => { const v = o.v||'primary', st = o.st||'default', dis = st==='disabled'||st==='countdown'; let bg='#B3202B',color='#FFF4F0',border='none';
+  if (v==='secondary') { bg='#2A201F'; color='#F5EDE7'; border='1px solid #3D302E'; }
+  if (v==='destructive') { bg='transparent'; color='#FF8A5C'; border='1.5px solid #FF8A5C'; }
+  if (dis) { bg='#1F1817'; color='#9A8B84'; border='none'; }
+  if (st==='loading') { bg = v==='primary'?'#8E1A22':bg; }
+  const icon = st==='countdown'?'timer':(o.icon||''); return {isBtn:true,label,bg,color,border,spin:st==='loading',icon,hasIcon:!!icon&&st!=='loading',disabled:dis?'true':'false'}; };
+const L = (pre,link) => ({isLink:true,pre,link});
+const TONE = {info:['#1F1817','#3D302E','#C5B7AF'],warn:['#2B2111','#5A4418','#F0B44C'],danger:['#2E1810','#5E2E1C','#FF8A5C'],ok:['#12261A','#22492F','#5CC98F']};
+const BN = (tone,icon,title,text,action) => ({bg:TONE[tone][0],border:TONE[tone][1],color:TONE[tone][2],icon,title,text,action:action||'',hasAction:!!action});
+const SR = (icon,label,value,o={}) => ({icon,isG:icon==='G',notG:icon!=='G',label,value:value||'',hasValue:!!value,valueColor:o.vc||'#9A8B84',labelColor:o.danger?'#FF8A5C':'#F5EDE7',iconColor:o.danger?'#FF8A5C':'#C5B7AF',chev:o.trail==='chev',lock:o.trail==='lock',hasBtn:!!o.btn,btnLabel:o.btn||'',btnDisabled:o.btnDis?'true':'false',btnColor:o.btnDis?'#75645E':'#F5EDE7',btnBg:o.btnDis?'#1F1817':'#2A201F',btnBorder:o.btnDis?'1px solid #2A201F':'1px solid #3D302E',helper:o.helper||'',hasHelper:!!o.helper,chip:o.chip||'',hasChip:!!o.chip});
+const fr = (id,title,kind,o={}) => { const x = {isFrame:true,id,title,notes:o.notes||[],wall:WALL,nav:NAV,greeting:'Good evening, Ece',homePosters:[300,170,140].map(h => ({bg:pbg(h)})),...o,frameTitle:title};
+  x.tips = (o.tips||[]).map(([icon,text]) => ({icon,text}));
+  x['is'+kind] = true; x.hasSub=!!o.sub; x.hasBanner=!!o.banner; x.hasGoogle=!!o.g&&kind==='Form'; x.hasLinkRight=!!o.linkRight; x.hasChips=!!o.chips; x.hasMarquee=!!o.marquee; x.hasTerms=!!o.terms; x.hasReason=!!o.reason;
+  x.back = o.back!==false; x.fields = o.fields||[]; x.dock = o.dock||[]; x.hasDock = x.dock.length>0; x.hasKb=!!o.kb; x.dockBorder = o.kb?'1px solid #2A201F':'none';
+  if (o.kb) x.kb = {...o.kb,hasFill:!!o.kb.fill}; x.hasSheet=!!o.sheet; if (o.sheet) x.sheet = {...o.sheet,isPh:!!o.sheet.ph,notPh:!o.sheet.ph,actions:o.sheet.actions||[]};
+  x.hasToast=!!o.toast; x.toastTop = kind==='Welcome'?'12px':'auto'; x.toastBottom = kind==='Welcome'?'auto':'16px';
+  if (kind==='Welcome') { const busy = o.g&&o.g.spin; x.g = o.g||{spin:false}; x.wLogin = BTN('Log in with e-mail',{st:busy?'disabled':'default'}); x.wCreate = BTN('Create account',{v:'secondary',st:busy?'disabled':'default'}); }
+  return x; };
+const ar = label => ({isArrow:true,label});
+
+const emailF = (o={}) => f({label:'E-mail',value:E,...o});
+const pwF = (o={}) => f({label:'Password',value:MASK,trail:'visibility',...o});
+const loginBase = (id,title,o={}) => fr(id,title,'Form',{eyebrow:'WELCOME BACK',title:'Log in',g:true,fields:[emailF(o.email),pwF(o.pw)],linkRight:'Forgot password?',dock:[o.btn||BTN('Log in'),L('New here?','Create account')],...o});
+const welcomeNotes = ['Poster wall drifts up ~8 dp/s; a house-lights overlay dims from 40% to 0 over 1.2 s on first open','Reduced motion: static wall, no dimming','Google button: Google dark theme (#131314 fill, #8E918F stroke, Roboto Medium 14) with the official G asset'];
+const acct = (o={}) => [
+  {title:'SIGN-IN',rows:[SR('mail','E-mail',o.email||E,{trail:'lock',chip:'Verified',helper:"Your e-mail can't be changed in the app."}),SR('alternate_email','Username','@ecewatches',{trail:'chev'}),o.noPw?SR('password','Password','Not set · Set a password',{trail:'chev',vc:'#F0B44C'}):SR('password','Password','Change password',{trail:'chev'})]},
+  {title:'CONNECTED ACCOUNTS',rows:[o.noPw?SR('G','Google','Connected · '+GE,{btn:'Disconnect',btnDis:true,helper:'Set a password first, so you can still log in after disconnecting Google.'}):SR('G','Google','Connected · '+GE,{btn:'Disconnect'})]},
+  {title:'SESSIONS',rows:[SR('logout','Log out'),SR('devices','Log out of all devices','Including this phone',{danger:true})]},
+];
+
+class Component extends DCLogic {
+  renderVals() {
+    const rows = [
+      {key:'A',title:'Sign up with e-mail',desc:'Welcome → Create account → Check your inbox → Log in → Home',items:[
+        fr('A1','M-AUTH-01 · Welcome','Welcome',{notes:welcomeNotes}),
+        ar('Tap Create account'),
+        fr('A2','M-AUTH-02 · Create account','Form',{eyebrow:'OPEN YOUR CINEMA',title:'Create account',g:true,terms:true,
+          fields:[emailF(),f({label:'Username',prefix:'@',value:'ecewatches',trail:'check_circle',trailColor:'#5CC98F',help:[['ok','Available']]}),pwF({score:4,help:[['ok','Strong password']]})],
+          dock:[BTN('Create account'),L('Already have an account?','Log in')],
+          notes:['E-mail: keyboardType emailAddress · autofillHints [email]','Username: autocorrect and suggestions off · autofillHints [newUsername] · checked 400 ms after typing stops','Password: autofillHints [newPassword] · 10–128 characters, no composition rules','An e-mail that already has an account goes to the same inbox screen. The e-mail itself explains it.']}),
+        ar('Submit'),
+        fr('A3','M-AUTH-03 · Check your inbox','Inbox',{eyebrow:'ONE MORE STEP',title:'Check your inbox',text:'We sent you a link. Open it to verify your e-mail and activate your account.',
+          ticket:{kind:'ADMIT ONE · VERIFY E-MAIL',email:E,valid:'Link valid for 24 hours',big:'24',unit:'HOURS'},
+          tips:[['schedule',"Not verified within 7 days? We remove the account, and the e-mail and username become free again."],['search',"Can't find it? Check spam or promotions."]],
+          dock:[BTN('Open mail app',{icon:'mail'}),BTN('Resend link in 0:48',{st:'disabled'}),L('Wrong e-mail?','Change it'),L('Already verified?','Log in')],
+          notes:['Resend has a 60 s cooldown after each send, enforced by the server','Open mail app: Android mail intent / iOS mail app chooser','The link opens in the browser, not the app']}),
+        ar('Link opened in browser, back to the app'),
+        loginBase('A4','M-AUTH-04 · Log in',{notes:['E-mail: autofillHints [email] · Password: autofillHints [password]','Wrap both fields in an AutofillGroup and call TextInput.finishAutofillContext() after success','Show/hide toggle is a 48 dp IconButton with a "Show password" label']}),
+        ar('Log in'),
+        fr('A5','M-HOME-01.after-e-mail-sign-up · Home','Home',{notes:['First run: Home with the onboarding shelves from the app prototype']}),
+      ]},
+      {key:'B',title:'Sign up with Google',desc:'Welcome → Google → Choose username → Home',items:[
+        fr('B1','M-AUTH-01.google-loading · Welcome · Google loading','Welcome',{g:{spin:true},notes:['The Google button shows progress while the system picker opens','The other buttons are disabled until it returns']}),
+        ar('System picker opens'),
+        fr('B2','M-AUTH-05 · Google account picker','Welcome',{sheet:{ph:'SYSTEM GOOGLE ACCOUNT PICKER\nCredential Manager (Android) / Google Sign-In (iOS)\nNot designed by Solaris'},notes:['System UI. Cancel or back leads to F1','Errors lead to F2']}),
+        ar('First Google sign-in'),
+        fr('B3','M-AUTH-06 · Choose your username','Form',{back:false,eyebrow:'ONE LAST THING',title:'Pick your username',sub:"It's how people find your cinema. Keep our suggestion or make it yours. You can change it later.",
+          fields:[f({label:'Username',prefix:'@',value:'ece_yilmaz',trail:'check_circle',trailColor:'#5CC98F',help:[['ok','Suggested for you · available'],['info','Lowercase a–z, 0–9 and _']]})],marquee:'@ece_yilmaz',
+          dock:[BTN('Continue to Solaris')],notes:['Only after a first-time Google sign-in; returning Google users go straight to Home','Google accounts are already verified, so there is no inbox step','autofillHints [newUsername]']}),
+        ar('Continue'),
+        fr('B4','M-HOME-01.after-google-sign-up · Home','Home',{}),
+      ]},
+      {key:'C',title:'Forgot password',desc:'Log in → Forgot password → Check your inbox. The new password is set on the web.',items:[
+        ar('From A4: Forgot password?'),
+        fr('C1','M-AUTH-07.keyboard-open · Forgot password · keyboard open','Form',{eyebrow:'PASSWORD RESET',title:'Forgot password?',sub:"Enter your e-mail and we'll send you a link to set a new one.",fields:[f({label:'E-mail',value:'ece@itu.edu',state:'focus'})],
+          dock:[BTN('Send link')],kb:{label:'E-MAIL KEYBOARD · @ AND .COM KEYS',fill:E},notes:['The button docks above the keyboard (bottom bar padded by viewInsets.bottom)','keyboardType emailAddress · autofillHints [email]']}),
+        ar('Send link'),
+        fr('C2','M-AUTH-07.sending · Forgot password · sending','Form',{eyebrow:'PASSWORD RESET',title:'Forgot password?',sub:"Enter your e-mail and we'll send you a link to set a new one.",fields:[f({label:'E-mail',value:E,state:'readonly'})],
+          dock:[BTN('Sending link',{st:'loading'})],notes:['Loading: the field is read-only and the button shows a spinner','Whatever the e-mail, the next screen is the same']}),
+        ar('Always'),
+        fr('C3','M-AUTH-03.reset · Check your inbox · reset','Inbox',{eyebrow:'PASSWORD RESET',title:'Check your inbox',text:"If there's an account for this e-mail, we've sent a link to reset your password.",
+          ticket:{kind:'ADMIT ONE · NEW PASSWORD',email:E,valid:'Link valid for 30 minutes',big:'30',unit:'MINUTES'},
+          tips:[['open_in_browser','The link opens in your browser. Set your new password there, then come back and log in.'],['search','Nothing after a few minutes? Check spam, or resend.']],
+          dock:[BTN('Open mail app',{icon:'mail'}),BTN('Back to log in',{v:'secondary'}),L('No e-mail?','Resend link')],notes:['Identical for registered and unknown e-mails','Resend uses the same 60 s cooldown as A3']}),
+      ]},
+      {key:'D',title:'Validation and keyboard',desc:'Errors are text plus icon next to the field. The primary button stays reachable with the keyboard open.',items:[
+        fr('D1','M-AUTH-02.errors · Create account · errors','Form',{eyebrow:'OPEN YOUR CINEMA',title:'Create account',
+          fields:[f({label:'E-mail',value:'ece@itu',state:'error',help:[['err','Enter the full address, like name@example.com']]}),f({label:'Username',prefix:'@',value:'ece',state:'error',help:[['err','@ece is taken. Try @ece_films or @ece_y.']]}),pwF({state:'error',value:'••••••••••',score:1,help:[['warn','This is a very common password.'],['tip','Add another word or two. Uncommon words are better.'],['err','Needs to be Good (3 of 4) or stronger']]})],
+          dock:[BTN('Create account'),L('Already have an account?','Log in')],notes:['Errors show when leaving a field or on submit, never while typing','The warning and suggestion lines come straight from the strength estimator','The button stays enabled; tapping it moves focus to the first error']}),
+        fr('D2','M-AUTH-02.username-checking-keyboard-open · Username · checking, keyboard open','Form',{eyebrow:'OPEN YOUR CINEMA',title:'Create account',fields:[emailF(),f({label:'Username',prefix:'@',value:'ece_y',state:'focus',spin:true,help:[['info','Checking availability…']]})],
+          dock:[BTN('Create account')],kb:{label:'TEXT KEYBOARD · AUTOCORRECT AND SUGGESTIONS OFF'},notes:['Spinner in the field, plus a text label for screen readers','Uppercase input is lowercased as you type; other characters show an inline error']}),
+        fr('D3','M-AUTH-02.password-shown-keyboard-open · Password · shown, keyboard open','Form',{eyebrow:'OPEN YOUR CINEMA',title:'Create account',fields:[f({label:'Password',value:'popcorn2024',state:'focus',trail:'visibility_off',score:2,help:[['warn','Dates are often easy to guess.'],['tip','Avoid years that are linked to you.']]})],
+          dock:[BTN('Create account')],kb:{label:'VISIBLE-PASSWORD KEYBOARD · NO SUGGESTIONS',fill:'Use a strong password suggested by your password manager'},notes:['Shown state: keyboardType visiblePassword, obscureText false','The meter updates about 150 ms after typing stops; its label is announced politely']}),
+        fr('D4','M-AUTH-04.keyboard-open · Log in · keyboard open','Form',{eyebrow:'WELCOME BACK',title:'Log in',fields:[f({label:'E-mail',value:'ece@itu.e',state:'focus'}),f({label:'Password',ph:'Your password',trail:'visibility'})],
+          dock:[BTN('Log in')],kb:{label:'E-MAIL KEYBOARD',fill:`${E} · saved password`},notes:['The password manager offers the saved login above the keyboard','Next on the keyboard moves to the password field; Done submits']}),
+        fr('D5','M-AUTH-06.choose-username-taken · Choose username · taken','Form',{back:false,eyebrow:'ONE LAST THING',title:'Pick your username',sub:'It is how people find your cinema. You can change it later.',fields:[f({label:'Username',prefix:'@',value:'ece',state:'error',help:[['err','@ece is taken.']]})],chips:['ece_films','ece_y','ecewatches'],
+          dock:[BTN('Continue to Solaris')],notes:['Suggestions are pre-checked; tapping one fills the field']}),
+      ]},
+      {key:'E',title:'Log in states',desc:'One generic message for wrong logins. Every submit has loading and network-error states.',items:[
+        loginBase('E1','M-AUTH-04.wrong-e-mail-or-password · Wrong e-mail or password',{pw:{state:'error',help:[['err','E-mail or password is incorrect.']]},notes:['Same message for an unknown e-mail and a wrong password','The password is kept, so the user can show it and fix a typo']}),
+        loginBase('E2','M-AUTH-04.e-mail-not-verified · E-mail not verified',{banner:BN('warn','mark_email_unread','Verify your e-mail first',`We sent a link to ${E} when you signed up. Links expire after 24 hours.`,'Resend verification e-mail'),notes:['Only shown after a correct password, so it reveals nothing new','Resend leads to the inbox screen (A3)']}),
+        loginBase('E3','M-AUTH-04.too-many-attempts · Too many attempts',{banner:BN('danger','lock_clock','Too many attempts','For your security, logging in is paused for a moment.'),btn:BTN('Try again in 0:42',{st:'countdown'}),notes:["The countdown starts from the server's retry time and the button re-enables at 0:00","Announced once, not every second"]}),
+        loginBase('E4','M-AUTH-04.logging-in · Logging in',{email:{state:'readonly'},pw:{state:'readonly'},btn:BTN('Logging in',{st:'loading'}),notes:['Fields and links are disabled during the request','Same pattern on every submit button']}),
+        loginBase('E5','M-AUTH-04.network-error · Network error',{banner:BN('danger','wifi_off','No connection',"We couldn't reach Solaris. Check your network and try again."),btn:BTN('Try again',{icon:'refresh'}),notes:['What the user typed is kept']}),
+        loginBase('E6','M-AUTH-04.session-expired · Session expired',{back:false,banner:BN('info','logout',"You've been logged out",'Your session ended, or you logged out on another device. Log in again to continue.'),pw:{value:'',ph:'Your password'},notes:['Shown when the refresh token is rejected','The e-mail is prefilled; nothing from the account is shown before logging in again']}),
+      ]},
+      {key:'F',title:'Google sign-in problems',desc:'No blame, a clear way back.',items:[
+        fr('F1','M-AUTH-01.google-cancelled · Google cancelled','Welcome',{toast:{icon:'info',color:'#C5B7AF',text:'Google sign-in was cancelled.'},notes:['Neutral toast that disappears after 4 s','Nothing else changes']}),
+        fr('F2','M-AUTH-01.google-failed · Google failed','Welcome',{banner:BN('danger','error',"Couldn't sign in with Google",'Something went wrong on the way. Try again, or use your e-mail.'),notes:['The banner stays until the next action','The Google button itself is the retry']}),
+      ]},
+      {key:'G',title:'Account suspended',desc:'Full screen with no app access. It can also appear while the user is inside the app.',items:[
+        fr('G1','M-AUTH-08.suspended-with-reason · Suspended · with reason','Suspended',{reason:'Repeated spoilers without spoiler tags in public rooms.',dock:[BTN('Log out',{v:'secondary',icon:'logout'})],notes:['Replaces the whole navigation on any API response that says suspended','The reason line only appears when the server sends one']}),
+        fr('G2','M-AUTH-08.suspended-no-reason · Suspended · no reason','Suspended',{dock:[BTN('Log out',{v:'secondary',icon:'logout'})],notes:['The same screen without the reason card']}),
+      ]},
+      {key:'S',title:'Settings → Account',desc:'E-mail, username, password, Google, sessions.',items:[
+        fr('S1','M-ACCOUNT-01.account-security · Account & security','Settings',{sections:acct(),notes:['Disconnect is enabled because a password is set','Log out signs out this device only, with no confirmation']}),
+        ar('Username'),
+        fr('S2','M-ACCOUNT-02 · Change username','Form',{eyebrow:'ACCOUNT',title:'Change username',sub:'Your old @ becomes free for others to take.',fields:[f({label:'Username',prefix:'@',value:'ece_films',trail:'check_circle',trailColor:'#5CC98F',help:[['ok','Available'],['info','Lowercase a–z, 0–9 and _']]})],dock:[BTN('Save username')],notes:['Same availability check as sign-up']}),
+        ar('Password'),
+        fr('S3','M-ACCOUNT-03 · Change password','Form',{eyebrow:'ACCOUNT',title:'Change password',sub:'Changing it logs you out on every other device.',fields:[f({label:'Current password',value:'••••••••••••',trail:'visibility'}),f({label:'New password',value:MASK,trail:'visibility',score:3,help:[['ok','Good password']]})],dock:[BTN('Change password')],notes:['Current: autofillHints [password] · New: autofillHints [newPassword]','A wrong current password shows "Current password is incorrect." under the field']}),
+        ar('Saved'),
+        fr('S4','M-ACCOUNT-03.password-changed · Password changed','Settings',{sections:acct(),toast:{icon:'check_circle',color:'#5CC98F',text:'Password changed. Other devices were logged out.'},notes:['This device stays logged in']}),
+        fr('S5','M-ACCOUNT-01.google-only-account · Google-only account','Settings',{sections:acct({noPw:true,email:GE}),notes:['Disconnect is disabled, with the reason as text','"Set a password" opens S6']}),
+        ar('Set a password'),
+        fr('S6','M-ACCOUNT-04 · Set a password','Form',{eyebrow:'ACCOUNT',title:'Set a password',sub:`Then you can also log in with ${GE} and this password.`,fields:[f({label:'New password',value:MASK,trail:'visibility',score:4,help:[['ok','Strong password']]})],dock:[BTN('Set password')],notes:['autofillHints [newPassword]','After saving, Disconnect becomes available']}),
+        fr('S7','M-ACCOUNT-01.log-out-of-all-devices · Log out of all devices','Settings',{sections:acct(),sheet:{title:'Log out of all devices?',text:"You'll be logged out everywhere, including this phone. Log back in with your password or Google.",actions:[BTN('Log out everywhere',{v:'destructive'}),BTN('Cancel',{v:'secondary'})]},notes:['After confirming, the user goes to Log in (A4) with no banner']}),
+      ]},
+    ];
+    return {rows};
+  }
+}
+</script>
+</body>
+</html>

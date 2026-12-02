@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use kernel::{AppError, FilmId};
 
 pub mod photo;
+pub mod stats;
 
 /// A rating from 0.5 to 5 stars in half-star steps (FR-08.2), kept as a number of half stars
 /// (1–10) so that it is stored and compared without rounding.
@@ -35,6 +36,24 @@ impl Stars {
 /// Stars from the stored number of half stars.
 pub fn stars_from_half(half_stars: i16) -> f32 {
     f32::from(half_stars) / 2.0
+}
+
+/// The diary data of the log a review belongs to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Viewing {
+    /// `YYYY-MM-DD`.
+    pub watched_on: String,
+    /// The rating given in that log, in stars.
+    pub rating: Option<f32>,
+    pub rewatch: bool,
+}
+
+/// What a film page shows of the viewing a review belongs to (FR-08.7, SEC-PROF-10): the watch
+/// date, the log's rating and the rewatch mark are diary data, so they are shown only when the
+/// viewer may see the author's diary (`diary_visible`) or wrote the review (`own`); otherwise
+/// none of them. The review's text is governed by the reviews level instead.
+pub fn shown_viewing(diary_visible: bool, own: bool, viewing: Viewing) -> Option<Viewing> {
+    (diary_visible || own).then_some(viewing)
 }
 
 /// A watch date must be written as `YYYY-MM-DD`. Whether the day exists (`2026-02-30`) and
@@ -72,6 +91,12 @@ pub fn check_period(year: Option<i32>, month: Option<u32>) -> Result<(), AppErro
         )),
         _ => Ok(()),
     }
+}
+
+/// A film's average rating in stars from the average number of half stars, rounded to two
+/// decimals (FR-08.7).
+pub fn average_stars(average_half_stars: f64) -> f32 {
+    ((average_half_stars / 2.0) * 100.0).round() as f32 / 100.0
 }
 
 /// The lobby shows at most this many favorite films (FR-07.2): the four poster slots of the
@@ -120,6 +145,12 @@ pub fn check_page(page: u32) -> Result<(), AppError> {
         )))
     }
 }
+
+/// The film page reads at most this many of a film's newest reviews (FR-08.7): every page a
+/// request can ask for, plus one to tell whether more follow. Reviews hidden from the viewer
+/// inside it are skipped, so a viewer reaches the newest 3000 reviews, fewer when some are
+/// hidden. It bounds the read for a film with many reviews.
+pub const REVIEW_WINDOW: i64 = MAX_PAGE as i64 * PAGE_SIZE + 1;
 
 /// Rows to skip before `page` (1-based).
 pub fn offset(page: u32) -> i64 {
@@ -284,6 +315,44 @@ pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), App
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_review_shows_its_viewing_only_with_the_authors_diary() {
+        let viewing = |rating: Option<f32>, rewatch: bool| Viewing {
+            watched_on: "2026-11-01".to_owned(),
+            rating,
+            rewatch,
+        };
+        // SEC-PROF-10: the date, the log's rating and the rewatch mark belong to the diary.
+        assert_eq!(shown_viewing(false, false, viewing(Some(4.5), true)), None);
+        assert_eq!(
+            shown_viewing(true, false, viewing(Some(4.5), true)),
+            Some(viewing(Some(4.5), true))
+        );
+        assert_eq!(
+            shown_viewing(true, false, viewing(None, false)),
+            Some(viewing(None, false))
+        );
+        // The author always sees their own.
+        assert_eq!(
+            shown_viewing(false, true, viewing(Some(2.0), true)),
+            Some(viewing(Some(2.0), true))
+        );
+    }
+
+    #[test]
+    fn the_review_window_covers_the_last_page_and_one_more() {
+        assert_eq!(REVIEW_WINDOW, i64::from(MAX_PAGE) * PAGE_SIZE + 1);
+        assert_eq!(offset(MAX_PAGE) + PAGE_SIZE + 1, REVIEW_WINDOW);
+    }
+
+    #[test]
+    fn the_average_is_in_stars_with_two_decimals() {
+        assert_eq!(average_stars(10.0), 5.0);
+        assert_eq!(average_stars(1.0), 0.5);
+        // (9 + 6 + 4) / 3 half stars = 3.1666… stars.
+        assert_eq!(average_stars(19.0 / 3.0), 3.17);
+    }
 
     #[test]
     fn list_texts_are_trimmed_and_bounded() {

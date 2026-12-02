@@ -82,6 +82,7 @@ export function me(username: string) {
     email: `${username}@solaris.test`,
     username,
     role: 'user',
+    country: 'TR',
     created_at: '2026-11-01T00:00:00Z',
     google_linked: false,
     has_password: true,
