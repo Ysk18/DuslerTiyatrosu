@@ -40,7 +40,11 @@ class _RelationButtonState extends State<RelationButton> {
   @override
   void didUpdateWidget(RelationButton oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.relation != widget.relation) _relation = widget.relation;
+    if (oldWidget.relation != widget.relation) {
+      // The screen read the lists again: the old failure no longer applies.
+      _relation = widget.relation;
+      _failure = null;
+    }
   }
 
   String get _name => widget.user.username;
