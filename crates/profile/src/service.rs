@@ -127,11 +127,24 @@ pub struct ListView {
     pub films: Page<FilmCard>,
 }
 
+/// The texts a user writes about themselves in their lobby (FR-07.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    /// 1–50 characters on one line.
+    pub display_name: String,
+    /// At most 300 characters; `None`: no bio.
+    pub bio: Option<String>,
+}
+
 /// The cinema lobby (FR-07.1): what this part can show of it so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lobby {
     pub user: UserId,
     pub username: String,
+    /// `None` until the owner sets one; the apps then show the username alone.
+    pub display_name: Option<String>,
+    /// `None`: no bio.
+    pub bio: Option<String>,
     /// In the owner's order, at most four.
     pub favorites: Vec<FilmCard>,
     /// Changes with every new photo (FR-07.4); `None`: no photo, the apps show the default image.
@@ -782,6 +795,17 @@ impl ProfileService {
         }
     }
 
+    /// How moderation reads and removes a whole profile's texts and photo (K5,
+    /// `ContentKind::User`); adapted like [`Self::review_source`]. It takes the photo store as
+    /// it is now, so call it after [`Self::with_photo_store`].
+    pub fn about_source(&self) -> AboutSource {
+        AboutSource {
+            db: self.db.clone(),
+            policy: self.identity.policy(),
+            photos: self.photos.clone(),
+        }
+    }
+
     /// `NotFound` unless `list` is `user`'s; `Conflict` when a moderator removed it.
     async fn own_list(&self, user: UserId, list: Uuid) -> Result<(), AppError> {
         list_state(
@@ -845,12 +869,56 @@ impl ProfileService {
         let photo = store::photo_of(&self.db, owner)
             .await
             .map_err(AppError::internal)?;
+        let (display_name, bio) = match self.about(owner).await? {
+            Some(about) => (Some(about.display_name), about.bio),
+            None => (None, None),
+        };
         Ok(Lobby {
             user: owner,
             username,
+            display_name,
+            bio,
             favorites: self.cards(&favorites).await?,
             photo_version: photo.map(|(key, _)| photo_version(&key).to_owned()),
         })
+    }
+
+    /// Sets `user`'s display name and bio (FR-07.3) and returns them as stored: trimmed, an empty
+    /// bio as `None`. Both pass the content filter first, as one text; a refusal stores nothing
+    /// and keeps the previous texts (UC-07.1 E2, E4).
+    ///
+    /// - `Validation`: an empty or too long display name, a too long bio, control characters,
+    ///   or a text blocked by the filter.
+    pub async fn set_about(
+        &self,
+        user: UserId,
+        display_name: &str,
+        bio: Option<&str>,
+    ) -> Result<About, AppError> {
+        let (display_name, bio) = domain::about_texts(display_name, bio)?;
+        let text = match bio {
+            Some(bio) => format!("{display_name}\n\n{bio}"),
+            None => display_name.to_owned(),
+        };
+        self.screen
+            .screen(user, ProfileText::Profile(user), &text)
+            .await?;
+        store::set_about(&self.db, user, display_name, bio)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(About {
+            display_name: display_name.to_owned(),
+            bio: bio.map(str::to_owned),
+        })
+    }
+
+    /// `user`'s display name and bio; `None` until they set them. Their own data: other users
+    /// read it through [`Self::lobby`], which checks the privacy level.
+    pub async fn about(&self, user: UserId) -> Result<Option<About>, AppError> {
+        let about = store::about_of(&self.db, user)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(about.map(|(display_name, bio)| About { display_name, bio }))
     }
 
     /// Makes `upload` `user`'s profile photo, replacing an older one (FR-07.4), and returns the
@@ -1237,6 +1305,57 @@ impl ListSource {
         store::remove_list(&self.db, id)
             .await
             .map_err(AppError::internal)
+    }
+}
+
+/// How moderation reads and removes a profile: display name, bio and photo together
+/// (moderation contract K5, `ContentKind::User`, FR-15.6). The content id is the `UserId`. Like
+/// [`ReviewSource`], it holds no `ProfileService`.
+#[derive(Clone)]
+pub struct AboutSource {
+    db: PgPool,
+    policy: AccessPolicy,
+    photos: Arc<dyn PhotoStore>,
+}
+
+impl AboutSource {
+    /// The user and the text of their profile ([`domain::about_snapshot`]), as `viewer` may see
+    /// the lobby (`Scope::Profile`): `NotFound` for an unknown or hidden user. A profile with
+    /// nothing set still has a snapshot: a user can be reported for the account as a whole.
+    pub async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<(UserId, String), AppError> {
+        let user = UserId(id);
+        self.policy
+            .ensure_can_view(Some(viewer), user, Scope::Profile)
+            .await?;
+        let about = store::about_of(&self.db, user)
+            .await
+            .map_err(AppError::internal)?;
+        let has_photo = store::photo_of(&self.db, user)
+            .await
+            .map_err(AppError::internal)?
+            .is_some();
+        let (display_name, bio) = match &about {
+            Some((name, bio)) => (Some(name.as_str()), bio.as_deref()),
+            None => (None, None),
+        };
+        Ok((user, domain::about_snapshot(display_name, bio, has_photo)))
+    }
+
+    /// Clears the display name, bio and photo (FR-15.6); the lobby then shows the username and
+    /// the default image. It does not hide the account: only identity's suspension does. The
+    /// user may set new ones, which pass the filter again. Twice, or an unknown id, is fine.
+    pub async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        let photo = store::clear_profile(&self.db, UserId(id))
+            .await
+            .map_err(AppError::internal)?;
+        if let Some(key) = photo {
+            // The row is gone, so nobody can load the file; the hourly clean-up retries a
+            // failed delete.
+            if let Err(error) = self.photos.delete(&key).await {
+                tracing::warn!(%error, "profile: removing a moderated photo failed; the clean-up retries");
+            }
+        }
+        Ok(())
     }
 }
 

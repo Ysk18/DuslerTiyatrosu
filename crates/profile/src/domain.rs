@@ -207,6 +207,63 @@ pub fn list_texts<'a>(
     Ok((title, description))
 }
 
+/// The longest display name (FR-07.3), in characters.
+pub const MAX_DISPLAY_NAME_CHARS: usize = 50;
+
+/// The longest bio (FR-07.3), in characters.
+pub const MAX_BIO_CHARS: usize = 300;
+
+/// A display name and bio, trimmed (FR-07.3, UC-07.1 E4): a display name of 1–50 characters
+/// on one line, and a bio of at most 300 characters (empty means none). Control characters are
+/// refused (the name also refuses line breaks), so a text cannot break the layout of a lobby,
+/// a chat or a notification.
+pub fn about_texts<'a>(
+    display_name: &'a str,
+    bio: Option<&'a str>,
+) -> Result<(&'a str, Option<&'a str>), AppError> {
+    let display_name = display_name.trim();
+    let chars = display_name.chars().count();
+    if chars == 0 {
+        return Err(AppError::Validation("Write a display name.".to_owned()));
+    }
+    if chars > MAX_DISPLAY_NAME_CHARS {
+        return Err(AppError::Validation(format!(
+            "A display name can be at most {MAX_DISPLAY_NAME_CHARS} characters."
+        )));
+    }
+    if display_name.chars().any(char::is_control) {
+        return Err(AppError::Validation(
+            "A display name is one line without special characters.".to_owned(),
+        ));
+    }
+    let bio = bio.map(str::trim).filter(|text| !text.is_empty());
+    if let Some(bio) = bio {
+        if bio.chars().count() > MAX_BIO_CHARS {
+            return Err(AppError::Validation(format!(
+                "A bio can be at most {MAX_BIO_CHARS} characters."
+            )));
+        }
+        if bio.chars().any(|c| c.is_control() && c != '\n') {
+            return Err(AppError::Validation(
+                "A bio can hold line breaks but no other special characters.".to_owned(),
+            ));
+        }
+    }
+    Ok((display_name, bio))
+}
+
+/// The text moderators see for a reported or flagged profile (moderation contract K5,
+/// `ContentKind::User`): the display name, the bio and whether a photo is set. The photo itself
+/// is not text; the moderator opens it from the lobby.
+pub fn about_snapshot(display_name: Option<&str>, bio: Option<&str>, has_photo: bool) -> String {
+    format!(
+        "Display name: {}\nBio: {}\nPhoto: {}",
+        display_name.unwrap_or("(none)"),
+        bio.unwrap_or("(none)"),
+        if has_photo { "set" } else { "(none)" }
+    )
+}
+
 /// A new order of a list is valid when it holds exactly the list's films, each once.
 pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), AppError> {
     let current: HashSet<&FilmId> = current.iter().collect();
@@ -249,6 +306,55 @@ mod tests {
                 Err(AppError::Validation(_))
             ));
         }
+    }
+
+    #[test]
+    fn a_display_name_has_1_to_50_characters_and_a_bio_at_most_300() {
+        assert_eq!(
+            about_texts("  Ada Lovelace  ", Some("  ")).unwrap(),
+            ("Ada Lovelace", None)
+        );
+        assert_eq!(
+            about_texts("Ada", Some(" Films at night.\nTea after. ")).unwrap(),
+            ("Ada", Some("Films at night.\nTea after."))
+        );
+        assert_eq!(about_texts("Ada", None).unwrap(), ("Ada", None));
+        // Characters, not bytes: two-byte Turkish letters at the limits are fine.
+        let name = "ç".repeat(MAX_DISPLAY_NAME_CHARS);
+        let bio = "ş".repeat(MAX_BIO_CHARS);
+        assert_eq!(
+            about_texts(&name, Some(&bio)).unwrap(),
+            (name.as_str(), Some(bio.as_str()))
+        );
+        for (name, bio) in [
+            ("".to_owned(), None),
+            ("   ".to_owned(), Some("A bio".to_owned())),
+            ("a".repeat(MAX_DISPLAY_NAME_CHARS + 1), None),
+            ("Ada".to_owned(), Some("b".repeat(MAX_BIO_CHARS + 1))),
+            ("Ada\nLovelace".to_owned(), None),
+            ("Ada\u{7}".to_owned(), None),
+            ("Ada".to_owned(), Some("Tab\there".to_owned())),
+        ] {
+            assert!(
+                matches!(
+                    about_texts(&name, bio.as_deref()),
+                    Err(AppError::Validation(_))
+                ),
+                "{name:?} {bio:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_profile_snapshot_names_each_part_and_what_is_missing() {
+        assert_eq!(
+            about_snapshot(Some("Ada"), Some("Night films.\nTea."), true),
+            "Display name: Ada\nBio: Night films.\nTea.\nPhoto: set"
+        );
+        assert_eq!(
+            about_snapshot(None, None, false),
+            "Display name: (none)\nBio: (none)\nPhoto: (none)"
+        );
     }
 
     #[test]

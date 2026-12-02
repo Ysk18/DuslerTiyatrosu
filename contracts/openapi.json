@@ -1424,6 +1424,49 @@
         }
       }
     },
+    "/api/profiles/me/about": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Sets the caller's display name and bio (FR-07.3), replacing both. They pass the content\nfilter first; a refusal stores nothing and keeps the previous texts.",
+        "operationId": "set_about",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AboutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the texts as the lobby shows them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AboutDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: an empty or too long display name, a too long bio, special characters, or a text the content filter blocks"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/profiles/me/favorites": {
       "put": {
         "tags": ["profile"],
@@ -2264,6 +2307,34 @@
   },
   "components": {
     "schemas": {
+      "AboutDto": {
+        "type": "object",
+        "required": ["display_name"],
+        "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "`null`: no bio."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "As stored: without surrounding spaces."
+          }
+        }
+      },
+      "AboutRequest": {
+        "type": "object",
+        "required": ["display_name"],
+        "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "At most 300 characters, line breaks allowed; `null` or blank removes the bio."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "1–50 characters on one line, after surrounding spaces are removed."
+          }
+        }
+      },
       "ActedFilmDto": {
         "type": "object",
         "required": ["film"],
@@ -2793,6 +2864,14 @@
         "type": "object",
         "required": ["username", "favorites"],
         "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "`null`: no bio. May hold line breaks."
+          },
+          "display_name": {
+            "type": ["string", "null"],
+            "description": "`null` until the owner sets one: show the username alone."
+          },
           "favorites": {
             "type": "array",
             "items": {
