@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api/client.ts';
 import Composer from './Composer.tsx';
 import Dialog from './Dialog.tsx';
-import { HISTORY_PAGE, type Message, type RoomRole } from './data.ts';
+import { HISTORY_PAGE, type Message, type RoomRole, roomPath } from './data.ts';
 import { useFilmTitle } from './films.ts';
 import { LoadFailed, Loading, UserName } from './parts.tsx';
 import { buttonStyles } from './styles.ts';
@@ -30,7 +30,7 @@ export default function Timeline({ roomId, role, meId }: Props) {
 
   useEffect(() => {
     const controller = new AbortController();
-    api<Message[]>(`/api/rooms/${roomId}/messages`, { signal: controller.signal })
+    api<Message[]>(roomPath(roomId, '/messages'), { signal: controller.signal })
       .then((page) =>
         setState({
           status: 'ready',
@@ -48,15 +48,23 @@ export default function Timeline({ roomId, role, meId }: Props) {
   if (state.status === 'failed') return <LoadFailed retry={() => setVersion((v) => v + 1)} />;
   const { items, more } = state;
 
-  const update = (change: (items: Message[]) => Message[], nextMore = more) =>
-    setState({ status: 'ready', items: change(items), more: nextMore });
+  // Applies `change` to the items as they are when it runs, not as they were when the request
+  // started: loading older messages, deleting and sending can finish in any order (#106).
+  const update = (change: (items: Message[]) => Message[], nextMore?: boolean) =>
+    setState((current) =>
+      current.status === 'ready'
+        ? { status: 'ready', items: change(current.items), more: nextMore ?? current.more }
+        : current,
+    );
 
   async function loadOlder() {
     const oldest = items[0];
     if (!oldest) return;
     setLoadingOlder(true);
     try {
-      const page = await api<Message[]>(`/api/rooms/${roomId}/messages?before=${oldest.id}`);
+      const page = await api<Message[]>(
+        roomPath(roomId, `/messages?before=${encodeURIComponent(oldest.id)}`),
+      );
       update((current) => [...[...page].reverse(), ...current], page.length === HISTORY_PAGE);
     } catch {
       setProblem("Couldn't load older messages. Try again.");
@@ -68,7 +76,9 @@ export default function Timeline({ roomId, role, meId }: Props) {
   async function confirmDelete(message: Message) {
     setDeleting(null);
     try {
-      await api(`/api/rooms/${roomId}/messages/${message.id}`, { method: 'DELETE' });
+      await api(roomPath(roomId, `/messages/${encodeURIComponent(message.id)}`), {
+        method: 'DELETE',
+      });
       update((current) =>
         current.map((item) =>
           item.id === message.id

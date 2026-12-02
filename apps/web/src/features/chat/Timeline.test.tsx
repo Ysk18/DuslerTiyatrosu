@@ -14,6 +14,7 @@ import {
   fakeApi,
   failure,
   filmClub,
+  type Handler,
   held,
   json,
   me,
@@ -54,7 +55,7 @@ function renderAt(path: string) {
   return router;
 }
 
-function room(routes: Record<string, (body: unknown) => Response>, details = memberDetails) {
+function room(routes: Record<string, Handler>, details = memberDetails) {
   return fakeApi({
     'GET /api/auth/me': json(me),
     'GET /api/rooms/mine': json([filmClub]),

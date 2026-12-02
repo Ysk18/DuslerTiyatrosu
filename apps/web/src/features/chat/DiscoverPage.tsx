@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
@@ -10,6 +10,7 @@ import {
   SEARCH_MAX,
   errorText,
   joinErrorText,
+  roomPath,
 } from './data.ts';
 import { LoadFailed, Loading, UserName } from './parts.tsx';
 import { buttonStyles, fieldStyle } from './styles.ts';
@@ -44,6 +45,9 @@ function Discover() {
   const [version, setVersion] = useState(0);
   const [preview, setPreview] = useState<PublicRoom | null>(null);
   const [moreFailed, setMoreFailed] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // Counts the searches: a page that comes back after a new search is ignored (#106).
+  const searches = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -60,23 +64,36 @@ function Discover() {
   function onSearch(event: FormEvent) {
     event.preventDefault();
     setState({ status: 'loading' });
+    setLoadingMore(false);
+    searches.current += 1;
     setSearch(draft.trim());
+    // The same text again still reloads the first page.
+    setVersion((v) => v + 1);
   }
 
   async function loadMore() {
-    if (state.status !== 'ready') return;
+    if (state.status !== 'ready' || loadingMore) return;
     const page = state.page + 1;
+    const asked = searches.current;
+    setLoadingMore(true);
     setMoreFailed(false);
     try {
       const rooms = await api<PublicRoom[]>(pageUrl(search, page));
-      setState({
-        status: 'ready',
-        rooms: [...state.rooms, ...rooms],
-        more: rooms.length === PUBLIC_ROOMS_PAGE,
-        page,
-      });
+      if (asked !== searches.current) return;
+      setState((now) =>
+        now.status === 'ready' && now.page === page - 1
+          ? {
+              status: 'ready',
+              rooms: [...now.rooms, ...rooms],
+              more: rooms.length === PUBLIC_ROOMS_PAGE,
+              page,
+            }
+          : now,
+      );
     } catch {
-      setMoreFailed(true);
+      if (asked === searches.current) setMoreFailed(true);
+    } finally {
+      if (asked === searches.current) setLoadingMore(false);
     }
   }
 
@@ -150,8 +167,9 @@ function Discover() {
               type="button"
               className={`${buttonStyles.secondary} self-center`}
               onClick={loadMore}
+              disabled={loadingMore}
             >
-              Load more
+              {loadingMore ? 'Loading…' : 'Load more'}
             </button>
           )}
         </>
@@ -171,8 +189,8 @@ function Preview({ room, onClose }: { room: PublicRoom; onClose: () => void }) {
     setJoining(true);
     setError(null);
     try {
-      await api(`/api/rooms/${room.id}/join`, { method: 'POST' });
-      navigate(`/rooms/${room.id}`);
+      await api(roomPath(room.id, '/join'), { method: 'POST' });
+      navigate(`/rooms/${encodeURIComponent(room.id)}`);
     } catch (failure) {
       setJoining(false);
       setError(failure instanceof ApiError ? joinErrorText(failure) : errorText(failure));

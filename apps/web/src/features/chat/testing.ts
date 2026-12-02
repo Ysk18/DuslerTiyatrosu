@@ -2,7 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { vi } from 'vitest';
 
 /** One answer of the fake API; it may read the request body, and may wait (see `held`). */
-type Handler = (body: unknown) => Response | Promise<Response>;
+export type Handler = (body: unknown) => Response | Promise<Response>;
 
 /**
  * A fake API for the chat tests: `fetch` answers from `routes` by "METHOD /path?query" and
