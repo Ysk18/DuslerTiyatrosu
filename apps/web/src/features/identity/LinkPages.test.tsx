@@ -64,7 +64,7 @@ describe('W-AUTH-05 · Forgot password', () => {
     expect(server.count('POST /api/auth/password/forgot')).toBe(0);
   });
 
-  test('No e-mail? Resend link asks again for the same address', async () => {
+  test('No e-mail? Resend link waits its cooldown, so one click sends one mail', async () => {
     const server = fakeApi({ 'POST /api/auth/password/forgot': empty(202) });
     renderAt('/forgot-password');
     await userEvent.type(await screen.findByLabelText('E-mail'), 'ada@solaris.test');
@@ -72,6 +72,8 @@ describe('W-AUTH-05 · Forgot password', () => {
 
     const resend = await screen.findByTestId('W-AUTH-04.resend-link');
     expect(resend).toBeDisabled();
+    await userEvent.click(resend);
+    expect(server.count('POST /api/auth/password/forgot')).toBe(1);
   });
 });
 
@@ -171,7 +173,9 @@ describe('W-AUTH-08 · /reset-password', () => {
     expect(server.bodies('POST /api/auth/password/reset')).toEqual([
       { token: 'reset-1', new_password: 'projector velvet harbour' },
     ]);
-    expect(screen.getByRole('link', { name: 'Log in', hidden: false })).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('W-AUTH-08')).getByRole('link', { name: 'Log in' }),
+    ).toHaveAttribute('href', '/login');
   });
 
   test('a short password is caught before sending', async () => {
