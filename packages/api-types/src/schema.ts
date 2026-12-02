@@ -884,6 +884,47 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/users/me/blocks': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The users the caller blocked, newest first, 50 a page. */
+    get: operations['blocked_users'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/users/me/blocks/{user_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send
+     *     each other messages or match requests. The blocked user is not told. Blocking twice is fine.
+     */
+    put: operations['block'];
+    post?: never;
+    /**
+     * Removes the caller's block of a user; the normal privacy rules apply again. Unblocking a user
+     *     who is not blocked is fine.
+     */
+    delete: operations['unblock'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/users/me/country': {
     parameters: {
       query?: never;
@@ -963,6 +1004,21 @@ export interface components {
     /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
     AlsoLikedFilms: {
       films: number[];
+    };
+    /** @description One page of the caller's blocked users, newest block first. */
+    BlockedPage: {
+      has_more: boolean;
+      items: components['schemas']['BlockedUser'][];
+      /** Format: int32 */
+      page: number;
+    };
+    /** @description A user the caller blocked. */
+    BlockedUser: {
+      /** Format: date-time */
+      blocked_at: string;
+      /** Format: uuid */
+      id: string;
+      username: string;
     };
     CastMemberDto: {
       character?: string | null;
@@ -3932,6 +3988,120 @@ export interface operations {
       };
       /** @description `rate_limited`: more than 20 reports in an hour, with `Retry-After` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  blocked_users: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000; 1 when left out. */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of blocked users */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BlockedPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: page out of range */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  block: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user to block */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Blocked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, as far as the caller can tell */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the caller's own id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unblock: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user to unblock */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Not blocked by the caller any more */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
         headers: {
           [name: string]: unknown;
         };

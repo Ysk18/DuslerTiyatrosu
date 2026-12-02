@@ -20,22 +20,29 @@ pub(crate) async fn is_active(
     .await
 }
 
-/// For each of `owners` that exists: whether they are suspended now. Missing users are left out.
+/// For each of `owners` that exists: whether they are suspended now, and whether a block
+/// stands between them and `viewer` (either direction; `false` for a guest). Missing users are
+/// left out.
 pub(crate) async fn owners_state(
     conn: &mut PgConnection,
     owners: &[Uuid],
+    viewer: Option<Uuid>,
     now: OffsetDateTime,
-) -> Result<Vec<(Uuid, bool)>, sqlx::Error> {
+) -> Result<Vec<(Uuid, bool, bool)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT u.id,
                 EXISTS (SELECT 1 FROM identity.suspensions s
                          WHERE s.user_id = u.id AND s.lifted_at IS NULL AND s.starts_at <= $2
-                           AND (s.ends_at IS NULL OR s.ends_at > $2)) AS suspended
+                           AND (s.ends_at IS NULL OR s.ends_at > $2)) AS suspended,
+                EXISTS (SELECT 1 FROM identity.blocks b
+                         WHERE (b.blocker = u.id AND b.blocked = $3)
+                            OR (b.blocker = $3 AND b.blocked = u.id)) AS blocked
            FROM identity.users u
           WHERE u.id = ANY($1)",
     )
     .bind(owners)
     .bind(now)
+    .bind(viewer)
     .fetch_all(conn)
     .await
 }

@@ -1,6 +1,7 @@
 //! SQL of the identity area. Every query targets the `identity` schema only
 //! (`scripts/check-schema-boundaries.sh` enforces this in CI).
 
+pub(crate) mod blocks;
 pub(crate) mod email_tokens;
 pub(crate) mod sessions;
 pub(crate) mod suspensions;
