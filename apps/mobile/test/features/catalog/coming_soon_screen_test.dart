@@ -74,6 +74,10 @@ Future<FakeAdapter> pumpScreen(
   Handler handler, {
   String at = Routes.comingSoon,
 }) async {
+  // A tall phone, so two month groups fit without scrolling.
+  tester.view.physicalSize = const Size(400, 1600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   final adapter = FakeAdapter(handler);
   final dio = Dio(BaseOptions(baseUrl: 'http://api.test'))
     ..httpClientAdapter = adapter;
