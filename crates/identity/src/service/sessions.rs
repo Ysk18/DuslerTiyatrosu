@@ -75,6 +75,10 @@ pub struct Me {
     pub passkey_count: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// The country of "Where to watch": an ISO 3166-1 alpha-2 code, `TR` for a new account
+    /// (FR-05.10). Clients pass it to `GET /api/films/{id}?country=`.
+    #[schema(example = "TR")]
+    pub country: String,
 }
 
 impl From<&users::UserRow> for Me {
@@ -88,6 +92,7 @@ impl From<&users::UserRow> for Me {
             google_linked: false,
             passkey_count: 0,
             created_at: user.created_at,
+            country: user.country.clone(),
         }
     }
 }

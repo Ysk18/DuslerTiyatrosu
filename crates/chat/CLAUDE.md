@@ -39,17 +39,23 @@ Room contract for `screenings` (design: `docs/superpowers/specs/2026-11-16-chat-
 - `post_card(author, room, RoomCard)`: a Movie Night / Film Event card in the timeline;
   idempotent, `Conflict` if the card is already in another room.
 - `chat::testing` (feature `test-util`): `room`, `conversation`, `set_role`, `remove`, `close`
-  for other crates' tests until the chat routes exist.
+  for other crates' tests until the chat routes exist. The users must exist:
+  `identity::testing::user(db)`.
+- `TimelineItem.author` is `None` only for a card whose creator deleted their account.
 
 Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). Every one takes
 `actor: &Actor`, so the routes only add the extractor:
 
 - Rooms: `create_room`, `edit_room`, `room`, `public_rooms(search, page)`, `join_public_room`,
   `leave_room` (ownership transfer, closing), `my_rooms` (unread counters), `mark_read`.
+- `AccountDeletion::new(&chat)`: chat's part of account deletion (identity's
+  `AccountDeletionStep`, ADR 0023). Holds the bus and the hub, never a `ChatService`.
 - Members: `member_list`, `remove_member`, `removed_users`, `lift_removal`, `set_room_role`,
   `create_invite`, `invites`, `revoke_invite`, `join_with_code`.
 - Messages: `send`, `history(before)`, `delete_message`; `broadcast` for other areas' live
   updates (`screenings.night_updated`).
+- Live: `subscribe_rooms(actor, connection)` subscribes a new `/ws` connection to the user's
+  open rooms and conversations, reading them twice so a concurrent leave is not missed.
 - `MessageSource` and `RoomSource`: moderation's `ContentSource` for `Message` and `Room`,
   built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. They
   hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
@@ -83,9 +89,19 @@ available once identity's auth-core is on `develop`.
 - Handlers take `actor: kernel::Actor` (login required; add `security(("bearer" = []))` to the
   `#[utoipa::path]`) or `actor: Option<Actor>` (anonymous allowed). Never parse tokens.
 - Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
-- Tests: create users with `identity::testing::register_and_verify` (dev-dependency
-  `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
+- Tests: create users with `identity::testing::user(db)` (a row, no password), or
+  `register_and_verify` when the test needs tokens (dev-dependency
+  `identity = { workspace = true, features = ["test-util"] }`).
+- Every user column references `identity.users(id)` (ADR 0020; table in the backend design,
+  D11). The user's own data is `CASCADE`; a card's author and `removed_by`, `created_by`,
+  `deleted_by` are `SET NULL`. A new user column chooses one in the migration that adds it.
+  Account deletion calls chat first: `AccountDeletion` (`service/deletion.rs`) is identity's
+  `AccountDeletionStep` (ADR 0023), registered in `services/api/src/state.rs`. In the
+  deletion's transaction it leaves every group room through `leave_locked` (the core of
+  `leave_room`: hand-over, closing) and closes the user's private conversations, which then
+  answer `NotFound` to the other side; frames and events go out after the commit. Change the
+  leave rule in `leave_locked` only (`tests/account_deletion.rs`).
 - DMs, invites and room joins: `policy.ensure_not_blocked(a, b)` first (`NotFound` when
   blocked). Filter messages with `policy.blocked_with(viewer)`. Until identity's authz-policy
   lands these answer "not blocked"; keep the calls.
-- `/ws`: see `crates/realtime/CLAUDE.md` (ticket handshake, `SessionsRevoked`).
+- `/ws`: see `crates/realtime/CLAUDE.md` (ticket handshake, close codes, `SessionsRevoked`).

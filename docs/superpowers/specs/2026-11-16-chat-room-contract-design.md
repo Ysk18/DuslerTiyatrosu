@@ -138,7 +138,11 @@ chat.messages       id, room_id, author_id, body | (card_kind, card_id), created
 
 `members.user_id`, `messages.author_id` and the conversation users get foreign keys to
 `identity.users(id) ON DELETE CASCADE` in a later migration, once identity's tables are on
-`develop` (as in #44). Invite codes, removals, spoilers, deleted and removed messages and
+`develop` (as in #44). _Update 2026-11-22:_ done in `*_chat_add_user_keys.sql` (backend design
+D11). A card's author moved to `messages.card_author_id` with `ON DELETE SET NULL`, so the card
+of a night stays when its creator deletes their account, and `TimelineItem.author` became
+`Option<UserId>` (`None` only in that case). `chat::testing` needs existing users
+(`identity::testing::user`). Invite codes, removals, spoilers, deleted and removed messages and
 unread counters come with WBS-11.1 in their own migrations.
 
 ## 8. Not decided here

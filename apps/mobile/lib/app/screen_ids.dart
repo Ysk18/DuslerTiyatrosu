@@ -12,6 +12,9 @@ abstract final class ScreenIds {
   static const rooms = 'M-CHAT-01';
   static const myCinema = 'M-PROFILE-02';
   static const notifications = 'M-NOTIF-01';
+  static const film = 'M-FILM-01';
+  static const searchFilters = 'M-SEARCH-01';
+  static const person = 'M-PERSON-01';
   static const createNight = 'M-NIGHT-02';
   static const movieNight = 'M-NIGHT-03';
   static const swipeVoting = 'M-NIGHT-04';
@@ -31,6 +34,9 @@ abstract final class ScreenIds {
     rooms,
     myCinema,
     notifications,
+    film,
+    searchFilters,
+    person,
     createNight,
     movieNight,
     swipeVoting,

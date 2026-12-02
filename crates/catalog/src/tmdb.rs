@@ -150,6 +150,36 @@ impl TmdbClient {
         self.get("/discover/movie", &params).await
     }
 
+    /// One page of `/discover/movie` for "Coming Soon" (design §3): most popular first, with no
+    /// vote or runtime filter, since films that are not out yet have neither.
+    pub async fn discover_upcoming(
+        &self,
+        query: &UpcomingQuery,
+        page: u32,
+    ) -> Result<DiscoverPage, TmdbError> {
+        let mut params = vec![
+            ("include_adult", "false".to_owned()),
+            ("include_video", "false".to_owned()),
+            ("sort_by", "popularity.desc".to_owned()),
+            ("page", page.to_string()),
+        ];
+        match &query.region {
+            // With `region`, the release date filters use that country's dates; `3|2` returns
+            // the theatrical date, else the limited theatrical one (TMDB's discover reference).
+            Some(region) => params.extend([
+                ("region", region.clone()),
+                ("with_release_type", "3|2".to_owned()),
+                ("release_date.gte", query.from_date.clone()),
+                ("release_date.lte", query.to_date.clone()),
+            ]),
+            None => params.extend([
+                ("primary_release_date.gte", query.from_date.clone()),
+                ("primary_release_date.lte", query.to_date.clone()),
+            ]),
+        }
+        self.get("/discover/movie", &params).await
+    }
+
     /// A film with its credits, watch providers and release dates, in one request.
     pub async fn movie(&self, id: i64) -> Result<MovieDetails, TmdbError> {
         let params = [(
@@ -238,6 +268,16 @@ pub struct DiscoverQuery {
     pub to_date: String,
 }
 
+/// Filters of one "Coming Soon" discover query (design §3). Dates are `YYYY-MM-DD`.
+#[derive(Debug, Clone)]
+pub struct UpcomingQuery {
+    /// `Some("TR")`: theatrical releases in that country, by their date there. `None`: films by
+    /// their primary release date.
+    pub region: Option<String>,
+    pub from_date: String,
+    pub to_date: String,
+}
+
 #[derive(Debug, Deserialize)]
 struct GenreList {
     genres: Vec<Genre>,
@@ -281,6 +321,23 @@ pub struct DiscoverFilm {
 #[derive(Debug, Deserialize)]
 pub struct MovieDetails {
     pub id: i64,
+    // The film-list columns, so a refresh can update the film's row (upcoming sync, §4.1).
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub original_title: Option<String>,
+    #[serde(default)]
+    pub release_date: Option<String>,
+    #[serde(default)]
+    pub poster_path: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<Genre>,
+    #[serde(default)]
+    pub popularity: f32,
+    #[serde(default)]
+    pub vote_average: f32,
+    #[serde(default)]
+    pub vote_count: i32,
     #[serde(default)]
     pub overview: Option<String>,
     #[serde(default)]
