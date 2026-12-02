@@ -2,14 +2,13 @@
 //! `services/api` registers them with `ModerationService::set_source`.
 
 use async_trait::async_trait;
-use kernel::{Actor, AppError, DomainEvent, EventBus, Role, RoomId, UserId};
+use kernel::{Actor, AppError, DomainEvent, EventBus, MessageId, Role, RoomId, UserId};
 use moderation::{ContentSnapshot, ContentSource};
 use realtime::Hub;
-use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{ChatService, ensure_member, parse_kind, push};
+use super::{ChatService, MessageGoneFrame, RoomClosedFrame, ensure_member, parse_kind, push};
 use crate::domain::RoomKind;
 use crate::store;
 
@@ -77,7 +76,10 @@ impl ContentSource for MessageSource {
                 &self.0.hub,
                 room,
                 "chat.message_removed",
-                &json!({ "room": room, "id": id }),
+                &MessageGoneFrame {
+                    room,
+                    id: MessageId(id),
+                },
             );
         }
         Ok(())
@@ -120,7 +122,7 @@ impl ContentSource for RoomSource {
                 &self.0.hub,
                 room,
                 "chat.room_closed",
-                &json!({ "room": room }),
+                &RoomClosedFrame { room },
             );
             self.0.events.publish(DomainEvent::RoomClosed { room });
         }
