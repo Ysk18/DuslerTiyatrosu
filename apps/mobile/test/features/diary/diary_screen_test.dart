@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/features/diary/diary_screen.dart';

@@ -12,7 +12,9 @@ class ActedFilmDto {
   });
 
   factory ActedFilmDto.fromJson(Map<String, Object?> json) => ActedFilmDto(
-    character: json.containsKey("character") ? json["character"] as String? : null,
+    character: json.containsKey("character")
+        ? json["character"] as String?
+        : null,
     film: FilmCardDto.fromJson(json["film"] as Map<String, Object?>),
     additionalProperties: {
       for (final entry in json.entries)

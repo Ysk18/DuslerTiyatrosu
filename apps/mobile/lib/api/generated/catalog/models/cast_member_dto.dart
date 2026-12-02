@@ -10,10 +10,14 @@ class CastMemberDto {
   });
 
   factory CastMemberDto.fromJson(Map<String, Object?> json) => CastMemberDto(
-    character: json.containsKey("character") ? json["character"] as String? : null,
+    character: json.containsKey("character")
+        ? json["character"] as String?
+        : null,
     id: json["id"] as int,
     name: json["name"] as String,
-    profilePath: json.containsKey("profile_path") ? json["profile_path"] as String? : null,
+    profilePath: json.containsKey("profile_path")
+        ? json["profile_path"] as String?
+        : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,

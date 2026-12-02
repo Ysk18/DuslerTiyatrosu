@@ -11,7 +11,9 @@ class ListRequest {
   });
 
   factory ListRequest.fromJson(Map<String, Object?> json) => ListRequest(
-    description: json.containsKey("description") ? json["description"] as String? : null,
+    description: json.containsKey("description")
+        ? json["description"] as String?
+        : null,
     title: json["title"] as String,
     additionalProperties: {
       for (final entry in json.entries)

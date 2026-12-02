@@ -7,13 +7,16 @@ class FavoritesRequest {
     this.additionalProperties = const {},
   });
 
-  factory FavoritesRequest.fromJson(Map<String, Object?> json) => FavoritesRequest(
-    films: (json["films"] as List<Object?>).map((item) => item as int).toList(),
-    additionalProperties: {
-      for (final entry in json.entries)
-        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-    },
-  );
+  factory FavoritesRequest.fromJson(Map<String, Object?> json) =>
+      FavoritesRequest(
+        films: (json["films"] as List<Object?>)
+            .map((item) => item as int)
+            .toList(),
+        additionalProperties: {
+          for (final entry in json.entries)
+            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+        },
+      );
 
   /// The whole new list in order: at most four films, none twice.
   final List<int> films;

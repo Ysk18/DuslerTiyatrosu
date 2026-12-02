@@ -2,7 +2,10 @@
 
 /// Body of `refresh` and `logout` for the mobile app.
 class RefreshRequest {
-  const RefreshRequest({required this.refreshToken, this.additionalProperties = const {}});
+  const RefreshRequest({
+    required this.refreshToken,
+    this.additionalProperties = const {},
+  });
 
   factory RefreshRequest.fromJson(Map<String, Object?> json) => RefreshRequest(
     refreshToken: json["refresh_token"] as String,

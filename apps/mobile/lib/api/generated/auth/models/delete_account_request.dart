@@ -10,7 +10,9 @@ class DeleteAccountRequest {
     this.additionalProperties = const {},
   });
 
-  factory DeleteAccountRequest.fromJson(Map<String, Object?> json) => DeleteAccountRequest(
+  factory DeleteAccountRequest.fromJson(
+    Map<String, Object?> json,
+  ) => DeleteAccountRequest(
     password: json.containsKey("password") ? json["password"] as String? : null,
     username: json.containsKey("username") ? json["username"] as String? : null,
     additionalProperties: {

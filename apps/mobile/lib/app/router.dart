@@ -6,6 +6,7 @@ import '../api/generated/solaris_api.dart';
 import '../core/widgets/placeholder_screen.dart';
 import '../features/auth/suspended_screen.dart';
 import '../features/auth/welcome_screen.dart';
+import '../features/diary/diary_screen.dart';
 import '../features/diary/log_film_screen.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
@@ -92,6 +93,12 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state) => LogFilmScreen(
           film: state.extra is FilmCardDto ? state.extra! as FilmCardDto : null,
         ),
+      ),
+      GoRoute(
+        path: Routes.diary,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            DiaryScreen(username: state.uri.queryParameters['user']),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),

@@ -30,9 +30,12 @@ final class SolarisApi {
 
   late final clients.AuthClient auth = clients.AuthClient(_client);
   late final clients.CatalogClient catalog = clients.CatalogClient(_client);
-  late final clients.ModerationClient moderation = clients.ModerationClient(_client);
+  late final clients.ModerationClient moderation = clients.ModerationClient(
+    _client,
+  );
   late final clients.ProfileClient profile = clients.ProfileClient(_client);
-  late final clients.RecommendationsClient recommendations = clients.RecommendationsClient(_client);
+  late final clients.RecommendationsClient recommendations =
+      clients.RecommendationsClient(_client);
   late final clients.SystemClient system = clients.SystemClient(_client);
   late final clients.UsersClient users = clients.UsersClient(_client);
 }

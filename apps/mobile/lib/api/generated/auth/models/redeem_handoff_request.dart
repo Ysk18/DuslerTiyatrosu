@@ -7,13 +7,14 @@ class RedeemHandoffRequest {
     this.additionalProperties = const {},
   });
 
-  factory RedeemHandoffRequest.fromJson(Map<String, Object?> json) => RedeemHandoffRequest(
-    code: json["code"] as String,
-    additionalProperties: {
-      for (final entry in json.entries)
-        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-    },
-  );
+  factory RedeemHandoffRequest.fromJson(Map<String, Object?> json) =>
+      RedeemHandoffRequest(
+        code: json["code"] as String,
+        additionalProperties: {
+          for (final entry in json.entries)
+            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+        },
+      );
 
   /// The code from the page's fragment (`#code=…`).
   final String code;

@@ -20,7 +20,9 @@ class FilmReviewsDto {
   });
 
   factory FilmReviewsDto.fromJson(Map<String, Object?> json) => FilmReviewsDto(
-    averageRating: json.containsKey("average_rating") ? json["average_rating"] as num? : null,
+    averageRating: json.containsKey("average_rating")
+        ? json["average_rating"] as num?
+        : null,
     hasMore: json["has_more"] as bool,
     page: json["page"] as int,
     ratingCount: json["rating_count"] as int,

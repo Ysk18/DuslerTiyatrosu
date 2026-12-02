@@ -15,7 +15,9 @@ class ListSummaryDto {
   });
 
   factory ListSummaryDto.fromJson(Map<String, Object?> json) => ListSummaryDto(
-    description: json.containsKey("description") ? json["description"] as String? : null,
+    description: json.containsKey("description")
+        ? json["description"] as String?
+        : null,
     filmCount: json["film_count"] as int,
     id: json["id"] as String,
     preview: (json["preview"] as List<Object?>)
@@ -39,7 +41,13 @@ class ListSummaryDto {
 
   final String title;
 
-  static const _knownKeys = <String>{"description", "film_count", "id", "preview", "title"};
+  static const _knownKeys = <String>{
+    "description",
+    "film_count",
+    "id",
+    "preview",
+    "title",
+  };
 
   final Map<String, Object?> additionalProperties;
 

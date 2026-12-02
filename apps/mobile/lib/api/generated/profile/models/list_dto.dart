@@ -19,7 +19,9 @@ class ListDto {
   });
 
   factory ListDto.fromJson(Map<String, Object?> json) => ListDto(
-    description: json.containsKey("description") ? json["description"] as String? : null,
+    description: json.containsKey("description")
+        ? json["description"] as String?
+        : null,
     films: (json["films"] as List<Object?>)
         .map((item) => ProfileFilmCard.fromJson(item as Map<String, Object?>))
         .toList(),

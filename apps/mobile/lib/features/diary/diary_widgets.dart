@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../api/generated/solaris_api.dart';
+import '../../core/test_id.dart';
+
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
 
@@ -39,4 +42,67 @@ void showToast(BuildContext context, String text) {
   ScaffoldMessenger.maybeOf(context)
     ?..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
+}
+
+/// A review (FR-08.3). A spoiler review stays veiled until the reader chooses to show it, like
+/// the web's `ReviewText`. Its button is `<idPrefix>.show-spoiler`.
+class ReviewText extends StatefulWidget {
+  const ReviewText({super.key, required this.review, required this.idPrefix});
+
+  final ReviewDto review;
+  final String idPrefix;
+
+  @override
+  State<ReviewText> createState() => _ReviewTextState();
+}
+
+class _ReviewTextState extends State<ReviewText> {
+  late bool _shown = !widget.review.spoiler;
+
+  @override
+  void didUpdateWidget(ReviewText old) {
+    super.didUpdateWidget(old);
+    if (old.review.id != widget.review.id ||
+        old.review.spoiler != widget.review.spoiler) {
+      _shown = !widget.review.spoiler;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = context.palette;
+    if (_shown) {
+      return Text(widget.review.text, style: theme.textTheme.bodyMedium);
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: SolarisSpacing.s3,
+        vertical: SolarisSpacing.s1,
+      ),
+      decoration: BoxDecoration(
+        color: palette.spoilerVeil,
+        borderRadius: BorderRadius.circular(SolarisRadius.s),
+      ),
+      child: Wrap(
+        spacing: SolarisSpacing.s3,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            'Contains spoilers',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: palette.spoilerText,
+            ),
+          ),
+          TestId(
+            '${widget.idPrefix}.show-spoiler',
+            child: TextButton(
+              onPressed: () => setState(() => _shown = true),
+              child: const Text('Show spoiler'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

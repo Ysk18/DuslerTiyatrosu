@@ -19,7 +19,9 @@ class LobbyDto {
     favorites: (json["favorites"] as List<Object?>)
         .map((item) => ProfileFilmCard.fromJson(item as Map<String, Object?>))
         .toList(),
-    photoVersion: json.containsKey("photo_version") ? json["photo_version"] as String? : null,
+    photoVersion: json.containsKey("photo_version")
+        ? json["photo_version"] as String?
+        : null,
     username: json["username"] as String,
     additionalProperties: {
       for (final entry in json.entries)

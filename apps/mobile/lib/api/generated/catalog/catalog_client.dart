@@ -89,7 +89,9 @@ class CatalogClient {
     final response = await _transport.request<dynamic>(
       "/api/films/" + Uri.encodeComponent(id.toString()),
       options: _options,
-      queryParameters: <String, Object?>{if (country != null) "country": country},
+      queryParameters: <String, Object?>{
+        if (country != null) "country": country,
+      },
       cancelToken: cancelToken,
     );
     return models.FilmPageDto.fromJson(response.data as Map<String, Object?>);
@@ -141,7 +143,9 @@ class CatalogClient {
       cancelToken: cancelToken,
     );
     return (response.data as List<Object?>)
-        .map((item) => models.PersonCardDto.fromJson(item as Map<String, Object?>))
+        .map(
+          (item) => models.PersonCardDto.fromJson(item as Map<String, Object?>),
+        )
         .toList();
   }
 

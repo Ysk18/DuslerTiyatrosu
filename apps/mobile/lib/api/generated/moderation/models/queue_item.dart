@@ -33,7 +33,9 @@ class QueueItem {
   });
 
   factory QueueItem.fromJson(Map<String, Object?> json) => QueueItem(
-    authorId: json.containsKey("author_id") ? json["author_id"] as String? : null,
+    authorId: json.containsKey("author_id")
+        ? json["author_id"] as String?
+        : null,
     authorName: json["author_name"] as String,
     filterReasons: (json["filter_reasons"] as List<Object?>)
         .map((item) => Reason.fromJson(item))

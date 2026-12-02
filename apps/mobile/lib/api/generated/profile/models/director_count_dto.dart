@@ -10,15 +10,16 @@ class DirectorCountDto {
     this.additionalProperties = const {},
   });
 
-  factory DirectorCountDto.fromJson(Map<String, Object?> json) => DirectorCountDto(
-    films: json["films"] as int,
-    id: json["id"] as int,
-    name: json["name"] as String,
-    additionalProperties: {
-      for (final entry in json.entries)
-        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-    },
-  );
+  factory DirectorCountDto.fromJson(Map<String, Object?> json) =>
+      DirectorCountDto(
+        films: json["films"] as int,
+        id: json["id"] as int,
+        name: json["name"] as String,
+        additionalProperties: {
+          for (final entry in json.entries)
+            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+        },
+      );
 
   final int films;
 

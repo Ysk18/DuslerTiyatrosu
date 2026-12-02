@@ -8,15 +8,16 @@ class EditEntryRequest {
     this.additionalProperties = const {},
   });
 
-  factory EditEntryRequest.fromJson(Map<String, Object?> json) => EditEntryRequest(
-    rating: json.containsKey("rating") ? json["rating"] as num? : null,
-    rewatch: json.containsKey("rewatch") ? json["rewatch"] as bool : null,
-    watchedOn: json["watched_on"] as String,
-    additionalProperties: {
-      for (final entry in json.entries)
-        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-    },
-  );
+  factory EditEntryRequest.fromJson(Map<String, Object?> json) =>
+      EditEntryRequest(
+        rating: json.containsKey("rating") ? json["rating"] as num? : null,
+        rewatch: json.containsKey("rewatch") ? json["rewatch"] as bool : null,
+        watchedOn: json["watched_on"] as String,
+        additionalProperties: {
+          for (final entry in json.entries)
+            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+        },
+      );
 
   final num? rating;
 

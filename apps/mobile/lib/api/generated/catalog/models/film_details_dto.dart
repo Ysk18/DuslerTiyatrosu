@@ -18,7 +18,9 @@ class FilmDetailsDto {
   });
 
   factory FilmDetailsDto.fromJson(Map<String, Object?> json) => FilmDetailsDto(
-    backdropPath: json.containsKey("backdrop_path") ? json["backdrop_path"] as String? : null,
+    backdropPath: json.containsKey("backdrop_path")
+        ? json["backdrop_path"] as String?
+        : null,
     cast: (json["cast"] as List<Object?>)
         .map((item) => CastMemberDto.fromJson(item as Map<String, Object?>))
         .toList(),
@@ -43,7 +45,12 @@ class FilmDetailsDto {
   /// "Where to watch" (FR-05.11).
   final List<PlatformDto> platforms;
 
-  static const _knownKeys = <String>{"backdrop_path", "cast", "overview", "platforms"};
+  static const _knownKeys = <String>{
+    "backdrop_path",
+    "cast",
+    "overview",
+    "platforms",
+  };
 
   final Map<String, Object?> additionalProperties;
 
