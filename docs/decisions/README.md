@@ -26,6 +26,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0020](0020-account-deletion.md)            | Deleting an account removes the user row at once (CASCADE, name snapshots) | Accepted                                           |
 | [0021](0021-auth-additions.md)              | First Admin binary, web hand-off code, privacy additions, shared limiter   | Accepted                                           |
 | [0022](0022-json-body-extractor.md)         | Request bodies use `kernel::JsonBody` (rejections in the error contract)   | Accepted                                           |
+| [0025](0025-staging-on-azure.md)            | Staging on a pay-as-you-go Azure VM                                        | Accepted                                           |
 
 ## Writing a new record
 

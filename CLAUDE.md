@@ -25,6 +25,7 @@ db/migrations/       sqlx migrations, the only place the schema changes
 db/seed/             sample data loaded by `yarn db:reset`
 infra/caddy/         reverse proxy (single entry point http://localhost:8080)
 infra/docker/        images for staging/production (api, web); infra/deploy/: the server stack
+infra/azure/         the Azure VM: create-vm.sh (Azure CLI) and cloud-init.yaml (ADR 0025)
 .devcontainer/       the development environment every member uses
 docs/                architecture, decisions, specs/plans, dev log, security register
 ```
