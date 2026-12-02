@@ -5,6 +5,7 @@ import 'dart:convert' as convert;
 import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 
 import '../auth/models/me.dart' as models show Me;
+import 'models/blocked_page.dart' as models show BlockedPage;
 import 'models/change_country_request.dart' as models show ChangeCountryRequest;
 import 'models/change_username_request.dart' as models show ChangeUsernameRequest;
 
@@ -12,6 +13,121 @@ class UsersClient {
   UsersClient(this._transport);
 
   final Dio _transport;
+
+  /// The users the caller blocked, newest first, 50 a page.
+  Future<models.BlockedPage> blockedUsers({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// 1 to 1000; 1 when left out.
+    int? page,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/users/me/blocks",
+      options: _options,
+      queryParameters: <String, Object?>{if (page != null) "page": page},
+      cancelToken: cancelToken,
+    );
+    return models.BlockedPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send
+  /// each other messages or match requests. The blocked user is not told. Blocking twice is fine.
+  Future<void> block({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// The user to block
+    required String userId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(userId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/users/me/blocks/" + Uri.encodeComponent(userId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Removes the caller's block of a user; the normal privacy rules apply again. Unblocking a user
+  /// who is not blocked is fine.
+  Future<void> unblock({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// The user to unblock
+    required String userId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(userId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/users/me/blocks/" + Uri.encodeComponent(userId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
 
   /// Changes the country of "Where to watch" (FR-05.10). Every account starts with `TR`.
   Future<models.Me> changeCountry({

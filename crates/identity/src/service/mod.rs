@@ -12,6 +12,7 @@ use crate::{
 };
 
 pub(crate) mod accounts;
+mod blocks;
 mod codes;
 mod delete;
 mod lookup;
@@ -22,6 +23,7 @@ mod settings;
 mod ws;
 
 pub use accounts::RegisterInput;
+pub use blocks::{BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser};
 pub use delete::DeleteAccountInput;
 pub use sessions::{IssuedTokens, LoginInput, Me, UserRole};
 pub use ws::{WebHandoff, WsTicket};

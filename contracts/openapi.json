@@ -2284,6 +2284,120 @@
         ]
       }
     },
+    "/api/users/me/blocks": {
+      "get": {
+        "tags": ["users"],
+        "summary": "The users the caller blocked, newest first, 50 a page.",
+        "operationId": "blocked_users",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of blocked users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: page out of range"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/users/me/blocks/{user_id}": {
+      "put": {
+        "tags": ["users"],
+        "summary": "Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send\neach other messages or match requests. The blocked user is not told. Blocking twice is fine.",
+        "operationId": "block",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user to block",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Blocked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such user, as far as the caller can tell"
+          },
+          "422": {
+            "description": "`validation`: the caller's own id"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["users"],
+        "summary": "Removes the caller's block of a user; the normal privacy rules apply again. Unblocking a user\nwho is not blocked is fine.",
+        "operationId": "unblock",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user to unblock",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not blocked by the caller any more"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/users/me/country": {
       "patch": {
         "tags": ["users"],
@@ -2508,6 +2622,45 @@
               "type": "integer",
               "format": "int64"
             }
+          }
+        }
+      },
+      "BlockedPage": {
+        "type": "object",
+        "description": "One page of the caller's blocked users, newest block first.",
+        "required": ["items", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedUser"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "BlockedUser": {
+        "type": "object",
+        "description": "A user the caller blocked.",
+        "required": ["id", "username", "blocked_at"],
+        "properties": {
+          "blocked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
           }
         }
       },

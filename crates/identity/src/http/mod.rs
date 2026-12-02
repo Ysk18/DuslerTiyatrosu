@@ -6,6 +6,7 @@ use axum::Router;
 use crate::IdentityService;
 
 pub(crate) mod auth;
+pub(crate) mod blocks;
 pub(crate) mod transport;
 pub(crate) mod users;
 
@@ -31,6 +32,9 @@ pub(crate) mod users;
         users::change_username,
         users::change_country,
         users::delete_account,
+        blocks::blocked_users,
+        blocks::block,
+        blocks::unblock,
     ),
     components(schemas(
         auth::RegisterRequest,
@@ -50,6 +54,8 @@ pub(crate) mod users;
         users::DeleteAccountRequest,
         crate::Me,
         crate::UserRole,
+        crate::BlockedPage,
+        crate::BlockedUser,
     ))
 )]
 pub struct ApiDoc;
@@ -59,5 +65,6 @@ pub fn router(service: IdentityService) -> Router {
     Router::new()
         .merge(auth::router())
         .merge(users::router())
+        .merge(blocks::router())
         .with_state(service)
 }

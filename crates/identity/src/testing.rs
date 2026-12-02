@@ -130,6 +130,19 @@ pub async fn user(db: &PgPool) -> UserId {
     UserId(id)
 }
 
+/// Stores a block of `blocked` by `blocker` directly (no rate limit, no event), as
+/// `IdentityService::block` would. Blocking twice is fine.
+pub async fn block(db: &PgPool, blocker: UserId, blocked: UserId) {
+    sqlx::query(
+        "INSERT INTO identity.blocks (blocker, blocked) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(blocker.0)
+    .bind(blocked.0)
+    .execute(db)
+    .await
+    .expect("insert a block");
+}
+
 /// Gives `user` a role directly, until admin-api adds the route. Takes effect on the next request.
 pub async fn set_role(db: &PgPool, user: UserId, role: Role) {
     let role = match role {

@@ -12,7 +12,10 @@ use kernel::{Actor, AppError, Role, UserId};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{config::Clock, store::suspensions};
+use crate::{
+    config::Clock,
+    store::{blocks, suspensions},
+};
 
 /// The six privacy sections of a profile (FR-02.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -90,22 +93,25 @@ impl AccessPolicy {
         }
         let ids: Vec<Uuid> = owners.iter().map(|owner| owner.0).collect();
         let mut conn = self.db.acquire().await?;
-        let states = suspensions::owners_state(&mut conn, &ids, self.clock.now()).await?;
+        let viewer_id = viewer.map(|actor| actor.id.0);
+        let states =
+            suspensions::owners_state(&mut conn, &ids, viewer_id, self.clock.now()).await?;
         let staff = is_staff(viewer);
         Ok(states
             .into_iter()
-            .map(|(id, suspended)| (UserId(id), suspended))
-            .filter(|(id, suspended)| {
-                // 1. own content; 2. staff see everything; 4. suspended users are hidden.
-                viewer.is_some_and(|actor| actor.id == *id) || staff || !suspended
+            .filter(|(id, suspended, blocked)| {
+                // 1. own content; 2. staff see everything; 3. a block hides; 4. suspended users
+                // are hidden.
+                viewer_id == Some(*id) || staff || !(*suspended || *blocked)
             })
-            .map(|(id, _)| id)
+            .map(|(id, _, _)| UserId(id))
             .collect())
     }
 
-    /// Blocked in either direction. Always `false` until authz-policy.
-    pub async fn is_blocked(&self, _a: UserId, _b: UserId) -> Result<bool, AppError> {
-        Ok(false)
+    /// Blocked in either direction.
+    pub async fn is_blocked(&self, a: UserId, b: UserId) -> Result<bool, AppError> {
+        let mut conn = self.db.acquire().await?;
+        Ok(blocks::exists_between(&mut conn, a.0, b.0).await?)
     }
 
     /// `NotFound` when blocked in either direction (DMs, invites, room joins, match requests).
@@ -117,10 +123,14 @@ impl AccessPolicy {
         }
     }
 
-    /// Everyone `user` blocked or is blocked by, to filter lists in the caller's own SQL. Empty
-    /// until authz-policy.
-    pub async fn blocked_with(&self, _user: UserId) -> Result<HashSet<UserId>, AppError> {
-        Ok(HashSet::new())
+    /// Everyone `user` blocked or is blocked by, to filter lists in the caller's own SQL.
+    pub async fn blocked_with(&self, user: UserId) -> Result<HashSet<UserId>, AppError> {
+        let mut conn = self.db.acquire().await?;
+        Ok(blocks::blocked_with(&mut conn, user.0)
+            .await?
+            .into_iter()
+            .map(UserId)
+            .collect())
     }
 
     pub async fn is_suspended(&self, user: UserId) -> Result<bool, AppError> {
