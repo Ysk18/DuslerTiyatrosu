@@ -129,3 +129,106 @@ fn close_frame(reason: Option<CloseReason>) -> CloseFrame {
         reason: reason.into(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! The pump with a client that stopped reading: a socket whose sends never finish (a full
+    //! TCP window looks the same to the server). A real socket would need megabytes of frames
+    //! before it blocks, and the hub drops a slow connection long before that.
+
+    use std::{
+        pin::Pin,
+        task::{Context, Poll},
+    };
+
+    use futures::{Sink, stream};
+    use kernel::{SessionId, UserId};
+    use realtime::{Envelope, Hub, Topic};
+    use uuid::Uuid;
+
+    use super::*;
+
+    /// A sink that never accepts anything: every send waits forever.
+    struct Stalled;
+
+    impl Sink<Message> for Stalled {
+        type Error = axum::Error;
+
+        fn poll_ready(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Pending
+        }
+
+        fn start_send(self: Pin<&mut Self>, _: Message) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Pending
+        }
+
+        fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Pending
+        }
+    }
+
+    const LIMIT: Duration = Duration::from_millis(100);
+
+    fn user() -> UserId {
+        UserId(Uuid::now_v7())
+    }
+
+    fn session() -> SessionId {
+        SessionId(Uuid::now_v7())
+    }
+
+    /// Runs the pump on a stalled socket and fails if it is still running after `within`.
+    async fn pump_ends(connection: Connection, within: Duration) {
+        tokio::time::timeout(
+            within,
+            pump_with(Stalled, stream::pending(), connection, LIMIT),
+        )
+        .await
+        .expect("the pump gave up on the stalled socket");
+    }
+
+    #[tokio::test]
+    async fn a_client_that_stops_reading_is_let_go_when_a_frame_cannot_be_sent() {
+        let hub = Hub::new();
+        let ada = user();
+        let connection = hub.connect(ada, session());
+        hub.publish(
+            Topic::User(ada),
+            Envelope {
+                kind: "test".into(),
+                data: serde_json::json!({ "n": 1 }),
+            },
+        );
+
+        pump_ends(connection, LIMIT * 20).await;
+
+        assert_eq!(hub.connections(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_close_that_cannot_be_sent_does_not_keep_the_socket() {
+        let hub = Hub::new();
+        let ada = user();
+        let connection = hub.connect(ada, session());
+        hub.disconnect_user(ada);
+
+        pump_ends(connection, LIMIT * 20).await;
+
+        assert_eq!(hub.connections(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_ping_that_cannot_be_sent_ends_the_socket() {
+        let hub = Hub::new();
+        let connection = hub.connect(user(), session());
+
+        // Paused time: the first ping is due after PING_EVERY.
+        pump_ends(connection, PING_EVERY + LIMIT * 20).await;
+
+        assert_eq!(hub.connections(), 0);
+    }
+}
