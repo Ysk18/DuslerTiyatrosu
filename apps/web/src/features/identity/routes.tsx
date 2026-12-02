@@ -1,9 +1,13 @@
-import type { RouteObject } from 'react-router';
+import { Navigate, type RouteObject } from 'react-router';
+import AccountPage from './AccountPage.tsx';
 import CheckInboxPage from './CheckInboxPage.tsx';
 import ForgotPasswordPage from './ForgotPasswordPage.tsx';
 import LoginPage from './LoginPage.tsx';
+import RegionPage from './RegionPage.tsx';
 import RegisterPage from './RegisterPage.tsx';
+import RequireLogin from './RequireLogin.tsx';
 import ResetPasswordPage from './ResetPasswordPage.tsx';
+import SettingsLayout from './SettingsLayout.tsx';
 import VerifyEmailPage from './VerifyEmailPage.tsx';
 
 /**
@@ -18,4 +22,18 @@ export const identityRoutes: RouteObject[] = [
   { path: 'reset-password', element: <ResetPasswordPage /> },
   { path: 'register/check-inbox', element: <CheckInboxPage kind="verify" /> },
   { path: 'forgot-password/sent', element: <CheckInboxPage kind="reset" /> },
+  {
+    // Settings need a logged-in user; other areas add their sections as children here.
+    path: 'settings',
+    element: (
+      <RequireLogin>
+        <SettingsLayout />
+      </RequireLogin>
+    ),
+    children: [
+      { index: true, element: <Navigate to="account" replace /> },
+      { path: 'account', element: <AccountPage /> },
+      { path: 'region', element: <RegionPage /> },
+    ],
+  },
 ];

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { logOut, useCurrentUser, useSession } from '../../api/session.ts';
+import { leaveForHome } from './leave.ts';
 import { loginPath } from './next.ts';
 
 const itemStyle =
@@ -76,8 +77,8 @@ function UserMenu({ username }: { username: string | null }) {
 
   async function leave() {
     setOpen(false);
+    await leaveForHome(navigate);
     await logOut();
-    navigate('/', { replace: true });
   }
 
   return (

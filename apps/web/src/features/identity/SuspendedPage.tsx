@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router';
 import { logOut } from '../../api/session.ts';
+import { leaveForHome } from './leave.ts';
 import { buttonStyles } from './styles.ts';
 
 /**
@@ -11,8 +12,8 @@ export default function SuspendedPage() {
   const navigate = useNavigate();
 
   async function leave() {
+    await leaveForHome(navigate);
     await logOut();
-    navigate('/', { replace: true });
   }
 
   return (
