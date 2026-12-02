@@ -1,8 +1,10 @@
 //! Rooms: create, edit, list, join and leave (FR-11.1, FR-11.2, FR-11.6, FR-11.7, FR-11.14).
 
+use std::collections::HashSet;
+
 use kernel::{Actor, AppError, DomainEvent, EventBus, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
-use realtime::Hub;
+use realtime::{ConnectionId, Hub};
 use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -202,6 +204,33 @@ impl ChatService {
                 })
             })
             .collect()
+    }
+
+    /// Subscribes a new `/ws` connection of `actor` to their open rooms and conversations, so
+    /// it receives their live frames (FR-11.5). `services/api` calls it right after
+    /// `Hub::connect`; rooms joined later reach the connection through `Hub::join_room`.
+    ///
+    /// The rooms are read twice. A leave that commits between the first read and the
+    /// subscription has already called `Hub::leave_room`, before this connection had the room;
+    /// the second read finds it gone and unsubscribes it, so a former member never keeps
+    /// receiving the room.
+    pub async fn subscribe_rooms(
+        &self,
+        actor: &Actor,
+        connection: ConnectionId,
+    ) -> Result<(), AppError> {
+        let rooms = store::open_room_ids(&self.db, actor.id.0).await?;
+        for room in &rooms {
+            self.hub.subscribe(connection, RoomId(*room));
+        }
+        let still: HashSet<Uuid> = store::open_room_ids(&self.db, actor.id.0)
+            .await?
+            .into_iter()
+            .collect();
+        for room in rooms.into_iter().filter(|room| !still.contains(room)) {
+            self.hub.leave_room(actor.id, RoomId(room));
+        }
+        Ok(())
     }
 
     /// `actor` opened `room`: its unread counter goes back to 0 (FR-11.14).

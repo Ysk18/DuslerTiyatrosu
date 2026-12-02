@@ -8,13 +8,15 @@
 
 use std::sync::{PoisonError, RwLockReadGuard, RwLockWriteGuard};
 
-use kernel::{AppError, UserId};
+use kernel::{AppError, FilmId, UserId};
 
 use super::RecommenderService;
 use crate::Ratings;
+use crate::recommend::{self, AlsoLiked};
 use crate::store;
 use crate::store::model::ModelVersion;
 use crate::taste::{FilmSpace, SavedModel, TasteModel, TasteVector, Twin};
+use crate::thresholds::ALSO_LIKED_LEN;
 use crate::twin_index::TwinIndex;
 
 /// One model in memory.
@@ -22,6 +24,8 @@ pub(crate) struct Engine {
     pub(crate) version: ModelVersion,
     space: FilmSpace,
     index: TwinIndex,
+    /// "Also liked" lists of the model (D6).
+    also_liked: AlsoLiked,
 }
 
 impl Engine {
@@ -34,6 +38,7 @@ impl Engine {
             version,
             space: FilmSpace::from_saved(saved),
             index,
+            also_liked: saved.also_liked.clone(),
         }
     }
 }
@@ -87,6 +92,23 @@ impl RecommenderService {
         Ok(true)
     }
 
+    /// Runs `compute` on the film side of the model in memory; `None` when there is no model.
+    /// Takes the read lock, so `compute` must not wait on anything.
+    pub(crate) fn with_space<R>(&self, compute: impl FnOnce(&FilmSpace) -> R) -> Option<R> {
+        self.read_engine()
+            .as_ref()
+            .map(|engine| compute(&engine.space))
+    }
+
+    /// The "also liked" list of `film` from the model in memory: `(other film, likers)`, most
+    /// liked first. Empty when there is no model or the film has no list.
+    pub(crate) fn also_liked_from_memory(&self, film: FilmId) -> Vec<(FilmId, u32)> {
+        self.read_engine()
+            .as_ref()
+            .and_then(|engine| engine.also_liked.get(&film).cloned())
+            .unwrap_or_default()
+    }
+
     /// The twin list of `user` from the index, leaving out users for whom `skip` is true.
     /// Empty when there is no model yet or the user is not listed.
     pub(crate) fn twins_from_index(
@@ -108,9 +130,13 @@ impl RecommenderService {
             return Ok(0);
         }
         // The SVD takes CPU time; keep it off the threads that serve requests.
-        let saved = tokio::task::spawn_blocking(move || TasteModel::fit(&ratings).to_saved())
-            .await
-            .map_err(AppError::internal)?;
+        let saved = tokio::task::spawn_blocking(move || {
+            let mut saved = TasteModel::fit(&ratings).to_saved();
+            saved.also_liked = recommend::also_liked(&ratings, ALSO_LIKED_LEN);
+            saved
+        })
+        .await
+        .map_err(AppError::internal)?;
         let version = store::model::save_model(&self.db, &saved).await?;
         let listed = saved.users.len();
         let engine = tokio::task::spawn_blocking(move || Engine::from_saved(version, &saved))

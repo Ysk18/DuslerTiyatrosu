@@ -16,7 +16,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `match_requests`, `matches`, `dirty_users`; planned: `suggestions` (T-10). Migrations: `db/migrations/*_recommender_*.sql`. Foreign keys to `identity.users` follow in a later migration, once identity's tables are on `develop`.
+- Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `also_liked` (T-10, written with the model), `match_requests`, `matches`, `dirty_users`. Migrations: `db/migrations/*_recommender_*.sql`. Every user column references `identity.users` `ON DELETE CASCADE` (ADR 0020, `*_recommender_user_keys.sql`), so tests write rows only for users with an account: the fixture `tests/fixtures/users.sql` creates accounts for `Uuid::from_u128(0..=499)`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): every 15 minutes; fits the first model, folds marked users in again (safety net) and refits on all ratings at most every `REFIT_EVERY` (1 h), only when ratings changed. The model and the twin index live in the service's memory (`src/service/engine.rs`); twin lists are computed per request
 - Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating), `UserBlocked` (hides the match)
@@ -24,7 +24,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 ## Public API
 
 - The engine (`baseline`, `matrix`, `sparse`, `rsvd`, `similarity`, `taste`, `twin_index`,
-  `favorites`, `evaluation`, `thresholds`): pure, and `#[doc(hidden)]`: public only for this
+  `favorites`, `evaluation`, `recommend`, `thresholds`): pure, and `#[doc(hidden)]`: public only for this
   crate's `examples/` and `tests/`; other crates use the service. `taste::Tuning` carries the tuning values of one
   model; `TasteModel::fold_in` gives a changed or new user's taste vector without a refit;
   `TasteModel::to_saved` gives the stored form (`SavedModel`), and `FilmSpace::from_saved` folds
@@ -35,7 +35,16 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `examples/scale_check.rs` (time and memory); `examples/surprise_compare.py` runs the Surprise
   library's algorithms on the folds `quality_check` writes (rating prediction on the same folds). Run both before and after an engine change and
   put the numbers in the commit and in `docs/recommender-design-choices.md`.
-- `RecommenderService::new(db, events, ratings: Arc<dyn RatingsSource>)`.
+- `RecommenderService::new(db, events, ratings: Arc<dyn RatingsSource>)`, then
+  `.with_popular(Arc<dyn PopularFilms>)` (`CatalogService` implements it; without it the
+  fallback list is empty).
+- Recommendations (`src/service/recommendations.rs`): `for_you(actor)` → `Recommendations`
+  (`source`: `personal` | `popular`, `reason`: `too_few_ratings` | `unavailable`, `films`).
+  `also_liked(film)` → film ids (FR-10.2), the same list for every viewer, from memory.
+- Routes (`src/http.rs`): `GET /api/recommendations/for-you` (bearer) → `Recommendations`;
+  `GET /api/recommendations/films/{film_id}/also-liked` (login optional) → `AlsoLikedFilms`
+  (`{ "films": [...] }`); a malformed or non-positive id is `404`. Film ids only, never a
+  predicted rating or another user's data (SEC-REC-02). Tests: `services/api/tests/recommendations_http.rs`.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
   `decline(actor, requester)`, `withdraw_request(actor, target)`, `relations(actor, users)`
@@ -43,11 +52,14 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `are_matched(a, b)`.
 - Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `note_events_missed()` (the event
   channel dropped events), `RECOMPUTE_EVERY`.
-- `RatingsSource` has `all_ratings()` (for a refit) and `ratings_of(users)` (for a fold-in; it
-  must not read everyone's ratings).
+- `RatingsSource` has `all_ratings()` (for a refit), `ratings_of(users)` (for a fold-in; it
+  must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10). `services/api` wires
+  `ProfileRatingsSource` (`src/adapters.rs`), which reads all three from `ProfileService`.
 - Implements `identity::RelationshipLookup`; wiring it into identity in `services/api/src/state.rs`
   waits for identity's access policy.
-- Planned: `group_suggestions(&[UserId])` for Movie Night candidates (T-10).
+- Movie Nights (for `screenings`, which checks the participants): `group_suggestions(participants,
+exclude, limit)` → `Recommendations`; `group_scores(participants, films)` →
+  `Option<Vec<(FilmId, GroupScore)>>`, best first in the suggestion order (FR-13.7 tie-break).
 
 ## Design decisions
 

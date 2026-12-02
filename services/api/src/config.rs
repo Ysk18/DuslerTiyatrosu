@@ -74,11 +74,12 @@ impl fmt::Debug for Config {
     }
 }
 
-/// TMDB API key (`TMDB_API_KEY`), used only by the catalog jobs. Secret: GitHub Actions secrets
-/// and the server environment only, never sent to a client.
-pub fn tmdb_api_key() -> anyhow::Result<String> {
-    std::env::var("TMDB_API_KEY")
+/// TMDB's API Read Access Token (`TMDB_ACCESS_TOKEN`), used only by the catalog jobs and sent
+/// as a bearer token. Secret: GitHub Actions secrets and the server environment only, never sent
+/// to a client.
+pub fn tmdb_access_token() -> anyhow::Result<String> {
+    std::env::var("TMDB_ACCESS_TOKEN")
         .ok()
-        .filter(|key| !key.trim().is_empty())
-        .context("TMDB_API_KEY must be set")
+        .filter(|token| !token.trim().is_empty())
+        .context("TMDB_ACCESS_TOKEN must be set (TMDB's API Read Access Token)")
 }

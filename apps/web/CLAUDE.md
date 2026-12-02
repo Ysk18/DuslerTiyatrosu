@@ -4,7 +4,9 @@ React 19 + Vite + TypeScript + Tailwind CSS v4 + Motion. Every user-facing featu
 admin and moderation screens (web only).
 
 - **Shell (routing, API client, layout):** WBS-16.3, @cigdemahmet27
-- **Design system (cinema theme, shared with Flutter):** WBS-16.5, whole team
+- **Design system (cinema theme, shared with Flutter):** WBS-16.5, whole team. The design is in
+  `/design` (rules in `design/CLAUDE.md`): web, admin and moderation screens in `design/web/`
+  (`W-…` IDs), tokens in `design/tokens/solaris.tokens.json`, texts in `design/copy.md`.
 - **Feature screens:** each feature's owner (see `/CLAUDE.md`)
 
 ## Commands
@@ -42,4 +44,11 @@ admin and moderation screens (web only).
 - Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
 - Unit tests (ADR 0018): Vitest + Testing Library, in `<name>.test.ts(x)` next to the code, written
   before the code. Never call a real server: stub `fetch` and browser APIs with `vi.stubGlobal`
-  (reset after each test). Full user flows against the running app are Playwright's (E2E).
+  (reset after each test). Full user flows against the running app are the acceptance tests'
+  (`tests/acceptance/`, ADR 0024).
+- **Test ids** (the same convention as `apps/mobile`): every page root and every control an
+  acceptance test touches carries `data-testid` with the page's design ID (`W-HOME-01`) and
+  `<page ID>.<element>` in kebab case for what is inside it (`W-AUTH-02.log-in`). Shared parts use
+  the component ID (`C-…`). A page without a design ID mirrors the mobile one with `W-`
+  (`W-SYSTEM-01`, page not found). Tests find the element by this id, so never change one
+  without changing the acceptance test that uses it.

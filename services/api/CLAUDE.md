@@ -10,7 +10,8 @@ types and forward the call, with no rules of their own.
 - `src/config.rs`: environment variables, read with `Config::from_vars` (tests pass a map):
   `DATABASE_URL`, `API_PORT` (= 3000), `JWT_SECRET` (≥ 32 bytes), `PUBLIC_BASE_URL`, `SMTP_URL`,
   `MAIL_FROM` (bare address), `TRUSTED_PROXIES`, `GOOGLE_CLIENT_IDS` (auth-google);
-  `TMDB_API_KEY`, secret, read only by the catalog jobs. Dev values in
+  `TMDB_ACCESS_TOKEN`, secret, read by the catalog jobs and by `main.rs` for the film and
+  person pages; optional for the server: without it those pages show only stored details. Dev values in
   `.devcontainer/compose.yaml`. List and rules: identity auth spec, section 14.
 - `src/state.rs`: `AppState::new(db, identity_config, mailer)` builds every service in
   dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`). This is the
@@ -24,16 +25,21 @@ types and forward the call, with no rules of their own.
   keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
   same layer (ADR 0017). Today: `ModerationTextScreen` (`profile::TextScreen` over
-  `ModerationService`). Each adapter has a test in `tests/adapters.rs`.
+  `ModerationService`) and `ProfileAboutSource` / `ProfileReviewSource` / `ProfileListSource` (moderation's
+  `ContentSource` for profiles, reviews and lists over `profile::AboutSource` / `ReviewSource` /
+  `ListSource`). Each adapter has a test in `tests/adapters.rs`.
 - `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
-  area crate's `router()` under `/api`; `MIGRATOR` embeds `db/migrations`.
+  area crate's `router()` under `/api`, plus `/ws` outside it; `MIGRATOR` embeds `db/migrations`.
+- `src/ws.rs`: `GET /ws?ticket=…`, the WebSocket (close codes in `crates/realtime/CLAUDE.md`).
 - `src/jobs.rs`: background tasks, started once from `main.rs` (`jobs::spawn`): forwards
   `state.events` to the crates that handle them and runs the scheduled jobs (recommender twin
-  recompute every 15 minutes).
+  recompute every 15 minutes; every hour, catalog's upcoming sync (runs once a day) and the
+  release reminders of the day). `close_ended_connections` is the hub's own event subscription.
+  `state.rs` gives catalog the shared bus (`with_events`); `tests/catalog_events.rs` checks it.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/bin/catalog_import.rs`: the one-off initial TMDB import, `yarn catalog:import` (needs
-  `TMDB_API_KEY`).
+  `TMDB_ACCESS_TOKEN`).
 - `src/routes/`: system routes only (`/api/health`).
 - `tests/`: HTTP tests with `tower::ServiceExt::oneshot` and `#[sqlx::test(migrator = "api::MIGRATOR")]`.
 
@@ -46,16 +52,22 @@ types and forward the call, with no rules of their own.
   (from `TRUSTED_PROXIES`) as an extension (ADR 0015).
 - The request log (`TraceLayer`) records method and **path only**, never the query string
   (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
-- `main.rs` runs `identity::jobs::cleanup` and `moderation::jobs::hourly` every hour.
+- `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly` and
+  `ProfileService::retain_recent` (forget idle write-limit keys) every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
-- `/ws` lives here (wired by the realtime follow-up after #58): redeem the ticket through
-  `state.identity`, hand over to `realtime` (`Hub::connect`), then call
-  `state.identity.ensure_session_active(&actor)` and drop the connection on error (identity
-  auth spec §8.4).
+- `/ws` (`src/ws.rs`): redeem the ticket through `state.identity` before the upgrade, hand over
+  to `realtime` (`Hub::connect`), then call `state.identity.ensure_session_active(&actor)`
+  (an error drops the connection; identity auth spec §8.4) and `state.chat.subscribe_rooms`.
+  The pump activates the connection (`Connection::activate`) only once the socket is open, and
+  gives a socket up when a send takes over 10 s.
 - `src/bin/grant_admin.rs`: the operator's first-Admin command,
   `yarn admin:grant <email>` (ADR 0021).
-- Event wiring: `SessionsRevoked` and `UserSuspended` → realtime hub disconnects.
+- Event wiring: `SessionsRevoked` and `UserSuspended` → realtime hub disconnects
+  (`jobs::close_ended_connections`); a lagged subscription drops every socket.
+- `tests/ws.rs` starts a real server and starts only `close_ended_connections`, not
+  `jobs::spawn`, and runs at most three servers at once: more parallel test pools starve the
+  connections `#[sqlx::test]` shares (dev log 2026-11-28).
 
 ## Adding things
 

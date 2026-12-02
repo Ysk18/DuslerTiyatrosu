@@ -501,6 +501,441 @@
         ]
       }
     },
+    "/api/diary": {
+      "post": {
+        "tags": ["profile"],
+        "summary": "Logs a viewing in the caller's diary (FR-08.1); the film leaves the watchlist (FR-08.6).",
+        "operationId": "log_film",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogFilmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Logged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoggedEntry"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not a film in the catalogue"
+          },
+          "422": {
+            "description": "`validation`: bad rating or watch date"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/diary/{entry_id}": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Changes one of the caller's diary entries (FR-08.4). The film of an entry does not change.",
+        "operationId": "edit_entry",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "Diary entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditEntryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such entry of the caller"
+          },
+          "422": {
+            "description": "`validation`: bad rating or watch date"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Deletes one of the caller's diary entries (FR-08.4); the current rating stays.",
+        "operationId": "delete_entry",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "Diary entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such entry of the caller"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/diary/{entry_id}/review": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Writes or replaces the review of one of the caller's diary entries (FR-08.3).",
+        "operationId": "write_review",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "Diary entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such entry of the caller"
+          },
+          "409": {
+            "description": "`conflict`: a moderator removed this review"
+          },
+          "422": {
+            "description": "`validation`: empty, over 5000 characters, or blocked by the content filter"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Deletes the review of one of the caller's diary entries; an entry without one is fine.",
+        "operationId": "delete_review",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "Diary entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No review now"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such entry of the caller"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/films": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "Films matching a search and filters, one page of 20 (FR-05.5, FR-05.6).",
+        "operationId": "search_films",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Title search, at most 100 characters",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "genre",
+            "in": "query",
+            "description": "Genre id; repeat or comma-separate to require several",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year_from",
+            "in": "query",
+            "description": "First release year",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "year_to",
+            "in": "query",
+            "description": "Last release year",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "director",
+            "in": "query",
+            "description": "Person id of a director",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "description": "Person id of an actor",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 50, default 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of films",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmCardsDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`"
+          }
+        }
+      }
+    },
+    "/api/films/{film_id}/reviews": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The film page's Solaris rating and reviews (FR-08.7), newest first. Reviews of hidden,\nblocked or suspended authors and removed reviews are left out. Login is optional.",
+        "operationId": "film_reviews",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB film id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 items per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The average and one page of reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmReviewsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: the film is not in the catalogue"
+          },
+          "422": {
+            "description": "`validation`: bad page"
+          }
+        }
+      }
+    },
+    "/api/films/{id}": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "The film page with \"Where to watch\" for one country (FR-05.3, FR-05.7, FR-05.11).",
+        "operationId": "film",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "TMDB film id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "country",
+            "in": "query",
+            "description": "ISO 3166-1 code, default TR",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The film page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmPageDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: invalid country"
+          }
+        }
+      }
+    },
+    "/api/genres": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "Every genre, by name (FR-05.6).",
+        "operationId": "genres",
+        "responses": {
+          "200": {
+            "description": "Genres",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GenreDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": ["system"],
@@ -528,6 +963,347 @@
             }
           }
         }
+      }
+    },
+    "/api/lists": {
+      "post": {
+        "tags": ["profile"],
+        "summary": "Creates a custom list (FR-07.7); at most 100 per user.",
+        "operationId": "create_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: bad or blocked texts, or 100 lists already"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/lists/{list_id}": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "A list with one page of its films (FR-07.7, FR-07.8). Login is optional.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 items per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such list, or it is hidden"
+          },
+          "422": {
+            "description": "`validation`: bad page"
+          }
+        }
+      },
+      "put": {
+        "tags": ["profile"],
+        "summary": "Changes the title and description of one of the caller's lists.",
+        "operationId": "change_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list"
+          },
+          "409": {
+            "description": "`conflict`: a moderator removed the list"
+          },
+          "422": {
+            "description": "`validation`: bad or blocked texts"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Deletes one of the caller's lists with its films.",
+        "operationId": "delete_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/lists/{list_id}/films": {
+      "post": {
+        "tags": ["profile"],
+        "summary": "Adds a film at the end of one of the caller's lists; a film already on it is refused.",
+        "operationId": "add_to_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddFilmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Added"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list, or not a film"
+          },
+          "409": {
+            "description": "`conflict`: already on the list, or the list was removed"
+          },
+          "422": {
+            "description": "`validation`: the list holds 500 films"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/lists/{list_id}/films/{film_id}": {
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Takes a film off one of the caller's lists; one that is not on it is fine.",
+        "operationId": "remove_from_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB movie id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not on the list now"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list"
+          },
+          "409": {
+            "description": "`conflict`: the list was removed"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/lists/{list_id}/order": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Puts the films of one of the caller's lists in a new order.",
+        "operationId": "reorder_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Reordered"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list"
+          },
+          "409": {
+            "description": "`conflict`: the list was removed"
+          },
+          "422": {
+            "description": "`validation`: not exactly the list's films"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/moderation/queue": {
@@ -627,6 +1403,846 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/api/people": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "People whose name matches, at most 20 (FR-05.5).",
+        "operationId": "search_people",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Name search, 1 to 100 characters",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching people",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonCardDto"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`"
+          }
+        }
+      }
+    },
+    "/api/people/{id}": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "The person page with the filmography (FR-05.4).",
+        "operationId": "person",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "TMDB person id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonPageDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        }
+      }
+    },
+    "/api/profiles/me/about": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Sets the caller's display name and bio (FR-07.3), replacing both. They pass the content\nfilter first; a refusal stores nothing and keeps the previous texts.",
+        "operationId": "set_about",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AboutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the texts as the lobby shows them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AboutDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: an empty or too long display name, a too long bio, special characters, or a text the content filter blocks"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/profiles/me/favorites": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Replaces the caller's favorite films (FR-07.2): add, reorder and remove all send the list.",
+        "operationId": "set_favorites",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavoritesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: a film is not in the catalogue"
+          },
+          "422": {
+            "description": "`validation`: more than four films, or one twice"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/profiles/me/films/{film_id}": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The caller's rating of a film and whether it is on their watchlist, for a film page.",
+        "operationId": "film_state",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB movie id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's state of the film",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmStateDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not a film id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/profiles/me/photo": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Sets the caller's profile photo (FR-07.4), replacing an older one. The body is the image\nitself, at most 5 MB; its type is judged by its bytes, not by `Content-Type`. Metadata\n(EXIF, GPS position, comments) is removed before it is stored.",
+        "operationId": "set_photo",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoSaved"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: over 5 MB, not a JPEG, PNG or WebP, animated, or more than 4096 pixels on a side"
+          },
+          "429": {
+            "description": "`rate_limited`: too many writes, or more than 10 photos in an hour"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Removes the caller's profile photo; the lobby shows the default image. Harmless without one.",
+        "operationId": "remove_photo",
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/profiles/{username}": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The lobby of a cinema (FR-07.1, FR-07.8). Login is optional.",
+        "operationId": "lobby",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lobby",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LobbyDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the profile is hidden"
+          }
+        }
+      }
+    },
+    "/api/profiles/{username}/diary": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The diary of a cinema (FR-08.5), newest viewing first. Login is optional.",
+        "operationId": "diary",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "Only viewings of this year.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "description": "1–12, only together with `year`.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 entries per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the diary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the diary is hidden"
+          },
+          "422": {
+            "description": "`validation`: bad year, month or page"
+          }
+        }
+      }
+    },
+    "/api/profiles/{username}/lists": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The lists of a cinema (FR-07.7, FR-07.8), newest first. Login is optional.",
+        "operationId": "lists",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 items per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of lists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListsPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the lists are hidden"
+          },
+          "422": {
+            "description": "`validation`: bad page"
+          }
+        }
+      }
+    },
+    "/api/profiles/{username}/photo": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The profile photo of a cinema, with the lobby's privacy rule. Login is optional; apps send\ntheir token (fetch the image with the API client, not a bare `<img src>`), so a match sees a\nmatches-only profile's photo.",
+        "operationId": "photo",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The lobby's `photo_version`; only makes the URL change with the photo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image; `Cache-Control: private, no-cache` with the version as `ETag`",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoFile"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoFile"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoFile"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` names the current version; sent only after the privacy check"
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, the profile is hidden, or no photo"
+          }
+        }
+      }
+    },
+    "/api/profiles/{username}/shelves": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The shelves of a cinema (FR-07.6): each watched film once. They show the diary, so they\nfollow the diary's privacy. Login is optional.",
+        "operationId": "shelves",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`watched` (default, latest watch first), `rating` (highest first, unrated last) or\n`release` (newest first, unknown last).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "Only films watched in this year.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 films per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the shelves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShelvesPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the diary is hidden"
+          },
+          "422": {
+            "description": "`validation`: bad sort, year or page"
+          }
+        }
+      }
+    },
+    "/api/profiles/{username}/stats": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The yearly statistics of a cinema (FR-08.8). They have their own privacy level (FR-02.3), so\nthe owner can share the page (SC-08.1). Login is optional.",
+        "operationId": "stats",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "The year, 1–9999 (required). A year without viewings answers zeros.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The statistics of the year",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearStatsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the statistics are hidden"
+          },
+          "422": {
+            "description": "`validation`: no year, or a year outside 1–9999"
+          }
+        }
+      }
+    },
+    "/api/profiles/{username}/watchlist": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The watchlist of a cinema (FR-07.5, FR-08.6), most recently added first. Login is optional.",
+        "operationId": "watchlist",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 items per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the watchlist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the watchlist is hidden"
+          },
+          "422": {
+            "description": "`validation`: bad page"
+          }
+        }
+      }
+    },
+    "/api/ratings/{film_id}": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Sets the caller's current rating of a film (FR-08.2).",
+        "operationId": "rate",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB movie id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Rated"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not a film in the catalogue"
+          },
+          "422": {
+            "description": "`validation`: not 0.5–5 stars in half-star steps"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Removes the caller's rating of a film; removing none is fine (FR-08.4).",
+        "operationId": "remove_rating",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB movie id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No rating now"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not a film id"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/recommendations/films/{film_id}/also-liked": {
+      "get": {
+        "tags": ["recommendations"],
+        "summary": "Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same\nlist for every viewer; login is optional. Empty before the first model and for a film\nwithout enough raters.",
+        "operationId": "also_liked",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB movie id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The list; film details come from the catalog routes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlsoLikedFilms"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: not a film id"
+          }
+        }
+      }
+    },
+    "/api/recommendations/for-you": {
+      "get": {
+        "tags": ["recommendations"],
+        "summary": "The caller's \"For you\" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too\nfew ratings, or while the engine cannot answer, popular films the caller has not watched\n(FR-10.4); `reason` says why.",
+        "operationId": "for_you",
+        "responses": {
+          "200": {
+            "description": "The list; film details come from the catalog routes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recommendations"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/releases/upcoming": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "\"Coming Soon\": upcoming films from today (Istanbul) on, nearest first, 20 per page\n(FR-06.2–FR-06.5).",
+        "operationId": "upcoming",
+        "parameters": [
+          {
+            "name": "genre",
+            "in": "query",
+            "description": "Only films of this genre id",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 50, default 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of upcoming films",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpcomingFilmsDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`"
+          }
+        }
       }
     },
     "/api/reports": {
@@ -753,10 +2369,167 @@
           }
         ]
       }
+    },
+    "/api/watchlist/{film_id}": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Adds a film to the caller's watchlist; adding it again is fine (FR-08.6).",
+        "operationId": "add_to_watchlist",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB movie id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "On the watchlist"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not a film in the catalogue"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Takes a film off the caller's watchlist; removing one that is not there is fine.",
+        "operationId": "remove_from_watchlist",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB movie id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not on the watchlist now"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not a film id"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
+      "AboutDto": {
+        "type": "object",
+        "required": ["display_name"],
+        "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "`null`: no bio."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "As stored: without surrounding spaces."
+          }
+        }
+      },
+      "AboutRequest": {
+        "type": "object",
+        "required": ["display_name"],
+        "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "At most 300 characters, line breaks allowed; `null` or blank removes the bio."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "1–50 characters on one line, after surrounding spaces are removed."
+          }
+        }
+      },
+      "ActedFilmDto": {
+        "type": "object",
+        "required": ["film"],
+        "properties": {
+          "character": {
+            "type": ["string", "null"]
+          },
+          "film": {
+            "$ref": "#/components/schemas/FilmCardDto"
+          }
+        }
+      },
+      "AddFilmRequest": {
+        "type": "object",
+        "required": ["film_id"],
+        "properties": {
+          "film_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AlsoLikedFilms": {
+        "type": "object",
+        "description": "\"People who liked this also liked\" (FR-10.2): film ids only, best first.",
+        "required": ["films"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "CastMemberDto": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "character": {
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "profile_path": {
+            "type": ["string", "null"]
+          }
+        }
+      },
       "ChangeCountryRequest": {
         "type": "object",
         "required": ["country"],
@@ -808,6 +2581,16 @@
           }
         }
       },
+      "CreatedList": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "DeleteAccountRequest": {
         "type": "object",
         "properties": {
@@ -821,11 +2604,381 @@
           }
         }
       },
+      "DiaryEntryDto": {
+        "type": "object",
+        "required": ["id", "film", "watched_on", "rewatch"],
+        "properties": {
+          "film": {
+            "$ref": "#/components/schemas/ProfileFilmCard"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The rating given in this log, in stars."
+          },
+          "review": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReviewDto",
+                "description": "Missing when there is none, a moderator removed it, or the owner's reviews are hidden."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rewatch": {
+            "type": "boolean"
+          },
+          "watched_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "DiaryPageDto": {
+        "type": "object",
+        "required": ["entries", "page", "has_more"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiaryEntryDto"
+            },
+            "description": "Newest viewing first."
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "DirectorCountDto": {
+        "type": "object",
+        "required": ["id", "name", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Catalog's person id (`GET /api/people/{id}`)."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DirectorDto": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "EditEntryRequest": {
+        "type": "object",
+        "required": ["watched_on"],
+        "properties": {
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float"
+          },
+          "rewatch": {
+            "type": "boolean"
+          },
+          "watched_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-26"
+          }
+        }
+      },
+      "FallbackReason": {
+        "type": "string",
+        "description": "Why popular films were returned instead of a personal list (D8).",
+        "enum": ["too_few_ratings", "unavailable"]
+      },
+      "FavoritesRequest": {
+        "type": "object",
+        "required": ["films"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The whole new list in order: at most four films, none twice."
+          }
+        }
+      },
+      "FilmCardDto": {
+        "type": "object",
+        "description": "A film in a list. Image paths are TMDB paths (`/abc.jpg`); clients build the CDN URL.",
+        "required": ["id", "title", "original_title", "genres"],
+        "properties": {
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "original_title": {
+            "type": "string"
+          },
+          "poster_path": {
+            "type": ["string", "null"]
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "FilmCardsDto": {
+        "type": "object",
+        "required": ["films", "page", "has_more"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCardDto"
+            }
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Another page follows."
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "FilmDetailsDto": {
+        "type": "object",
+        "required": ["overview", "cast", "platforms"],
+        "properties": {
+          "backdrop_path": {
+            "type": ["string", "null"]
+          },
+          "cast": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CastMemberDto"
+            },
+            "description": "Main cast in billing order, at most 15."
+          },
+          "overview": {
+            "type": "string"
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformDto"
+            },
+            "description": "Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide\n\"Where to watch\" (FR-05.11)."
+          }
+        }
+      },
+      "FilmInfoDto": {
+        "type": "object",
+        "required": ["id", "title", "original_title", "genres", "directors"],
+        "properties": {
+          "directors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectorDto"
+            }
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "original_title": {
+            "type": "string"
+          },
+          "poster_path": {
+            "type": ["string", "null"]
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "runtime_minutes": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "FilmPageDto": {
+        "type": "object",
+        "description": "The film page. Show the TMDB attribution with it, and the JustWatch attribution under\n\"Where to watch\" (NFR-28).",
+        "required": ["film"],
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FilmDetailsDto",
+                "description": "`null`: the details cannot be loaded right now; show the film with a notice (NFR-21)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "film": {
+            "$ref": "#/components/schemas/FilmInfoDto"
+          }
+        }
+      },
+      "FilmReviewDto": {
+        "type": "object",
+        "description": "A review on the film page. With `spoiler`, show the text only after the reader chooses to.",
+        "required": ["id", "username", "text", "spoiler"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The rating given in that log, in stars; `null` when not rated, or when the caller may\nnot see the author's diary."
+          },
+          "rewatch": {
+            "type": ["boolean", "null"],
+            "description": "Whether that log is a rewatch; `null` when the caller may not see the author's diary."
+          },
+          "spoiler": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string",
+            "description": "The author; their cinema is `GET /api/profiles/{username}`."
+          },
+          "watched_on": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "The viewing the review belongs to; `null` when the caller may not see the author's\ndiary (the date is diary data). The author always gets it."
+          }
+        }
+      },
+      "FilmReviewsDto": {
+        "type": "object",
+        "required": ["rating_count", "reviews", "page", "has_more"],
+        "properties": {
+          "average_rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "Average of the current ratings, in stars with two decimals; `null` without ratings.\nEvery rating counts, whatever the rater's privacy levels, also a single one, except the\nratings of suspended users."
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "rating_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The ratings in the average."
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmReviewDto"
+            },
+            "description": "Newest first; only reviews the caller may see."
+          }
+        }
+      },
+      "FilmStateDto": {
+        "type": "object",
+        "required": ["on_watchlist"],
+        "properties": {
+          "on_watchlist": {
+            "type": "boolean"
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The caller's current rating in stars."
+          }
+        }
+      },
       "ForgotPasswordRequest": {
         "type": "object",
         "required": ["email"],
         "properties": {
           "email": {
+            "type": "string"
+          }
+        }
+      },
+      "GenreCountDto": {
+        "type": "object",
+        "required": ["name", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "GenreDto": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
             "type": "string"
           }
         }
@@ -845,6 +2998,179 @@
       "HealthStatus": {
         "type": "string",
         "enum": ["ok", "unavailable"]
+      },
+      "ListDto": {
+        "type": "object",
+        "required": ["id", "username", "title", "films", "page", "has_more"],
+        "properties": {
+          "description": {
+            "type": ["string", "null"]
+          },
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileFilmCard"
+            },
+            "description": "One page of the films, in the owner's order."
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string",
+            "description": "The owner."
+          }
+        }
+      },
+      "ListOrderRequest": {
+        "type": "object",
+        "required": ["films"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Every film of the list exactly once, in the new order."
+          }
+        }
+      },
+      "ListRequest": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "description": {
+            "type": ["string", "null"],
+            "description": "At most 1000 characters; empty or missing means none."
+          },
+          "title": {
+            "type": "string",
+            "description": "1–100 characters; passes the content filter with the description."
+          }
+        }
+      },
+      "ListSummaryDto": {
+        "type": "object",
+        "required": ["id", "title", "film_count", "preview"],
+        "properties": {
+          "description": {
+            "type": ["string", "null"]
+          },
+          "film_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "preview": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileFilmCard"
+            },
+            "description": "The first four films, for the poster preview."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ListsPageDto": {
+        "type": "object",
+        "required": ["lists", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListSummaryDto"
+            },
+            "description": "Newest first."
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "LobbyDto": {
+        "type": "object",
+        "required": ["username", "favorites"],
+        "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "`null`: no bio. May hold line breaks."
+          },
+          "display_name": {
+            "type": ["string", "null"],
+            "description": "`null` until the owner sets one: show the username alone."
+          },
+          "favorites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileFilmCard"
+            },
+            "description": "At most four, in the owner's order."
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "`null`: no photo, show the default image. Otherwise the photo is at\n`GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new\nphoto, so the URL can be cached."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "LogFilmRequest": {
+        "type": "object",
+        "required": ["film_id", "watched_on"],
+        "properties": {
+          "film_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "0.5 to 5 in half-star steps; it also becomes the current rating."
+          },
+          "rewatch": {
+            "type": "boolean"
+          },
+          "watched_on": {
+            "type": "string",
+            "format": "date",
+            "description": "`YYYY-MM-DD`: today by default in the app, never later than tomorrow in UTC.",
+            "example": "2026-11-26"
+          }
+        }
+      },
+      "LoggedEntry": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "LoginRequest": {
         "type": "object",
@@ -910,6 +3236,24 @@
           }
         }
       },
+      "MonthCountDto": {
+        "type": "object",
+        "description": "Viewings in one month.",
+        "required": ["month", "viewings"],
+        "properties": {
+          "month": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1–12.",
+            "minimum": 0
+          },
+          "viewings": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "NewReport": {
         "type": "object",
         "description": "A report of a user or a content item.",
@@ -924,6 +3268,121 @@
           },
           "target": {
             "$ref": "#/components/schemas/ContentRef"
+          }
+        }
+      },
+      "PersonCardDto": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "known_for_department": {
+            "type": ["string", "null"],
+            "description": "TMDB's department, for example `Directing` or `Acting`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "profile_path": {
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "PersonPageDto": {
+        "type": "object",
+        "description": "The person page. The filmography lists only films whose details are stored.",
+        "required": ["id", "name", "biography", "directed", "acted"],
+        "properties": {
+          "acted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActedFilmDto"
+            },
+            "description": "Newest release first."
+          },
+          "biography": {
+            "type": "string",
+            "description": "Empty until fetched from TMDB, or when TMDB has none in Turkish."
+          },
+          "birthday": {
+            "type": ["string", "null"],
+            "description": "`YYYY-MM-DD`"
+          },
+          "deathday": {
+            "type": ["string", "null"]
+          },
+          "directed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCardDto"
+            },
+            "description": "Newest release first."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "profile_path": {
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "PhotoFile": {
+        "type": "string",
+        "format": "binary"
+      },
+      "PhotoSaved": {
+        "type": "object",
+        "required": ["photo_version"],
+        "properties": {
+          "photo_version": {
+            "type": "string",
+            "description": "The lobby's new `photo_version`."
+          }
+        }
+      },
+      "PlatformDto": {
+        "type": "object",
+        "required": ["key", "name", "search_url"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "`netflix`, `prime_video`, `disney_plus`, `apple_tv` or `hbo_max`: picks the icon."
+          },
+          "name": {
+            "type": "string"
+          },
+          "search_url": {
+            "type": "string",
+            "description": "The platform's website on a search for the film (FR-05.8); the mobile app opens the\nplatform's app on it where it can (FR-05.9)."
+          }
+        }
+      },
+      "ProfileFilmCard": {
+        "type": "object",
+        "description": "A film in a profile list: enough for a poster card.",
+        "required": ["id", "title"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "poster_path": {
+            "type": ["string", "null"],
+            "description": "TMDB image path (`/abc.jpg`); clients build the image URL."
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -1084,10 +3543,72 @@
           }
         }
       },
+      "RateRequest": {
+        "type": "object",
+        "required": ["stars"],
+        "properties": {
+          "stars": {
+            "type": "number",
+            "format": "float",
+            "description": "0.5 to 5 in half-star steps.",
+            "example": 4.5
+          }
+        }
+      },
+      "RatingCountDto": {
+        "type": "object",
+        "description": "Films of the year with one current rating.",
+        "required": ["stars", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "stars": {
+            "type": "number",
+            "format": "float",
+            "description": "0.5–5."
+          }
+        }
+      },
       "Reason": {
         "type": "string",
         "description": "Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,\n`flagged_word`, `insecure_link`, `blocked_domain`.",
         "enum": ["blocked_word", "flagged_word", "insecure_link", "blocked_domain"]
+      },
+      "RecommendationSource": {
+        "type": "string",
+        "description": "Which list a [`Recommendations`] answer is.",
+        "enum": ["personal", "popular"]
+      },
+      "Recommendations": {
+        "type": "object",
+        "description": "A list of recommended films, best first. Film details come from `catalog`.",
+        "required": ["source", "films"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FallbackReason",
+                "description": "Set only when `source` is `popular`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/RecommendationSource"
+          }
+        }
       },
       "RedeemHandoffRequest": {
         "type": "object",
@@ -1151,6 +3672,77 @@
           }
         }
       },
+      "ReviewDto": {
+        "type": "object",
+        "description": "A review (FR-08.3). With `spoiler`, show the text only after the reader chooses to.",
+        "required": ["id", "text", "spoiler"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spoiler": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "ReviewRequest": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "spoiler": {
+            "type": "boolean",
+            "description": "Contains spoilers: readers see it only after choosing to show it."
+          },
+          "text": {
+            "type": "string",
+            "description": "1 to 5000 characters after trimming; it passes the content filter."
+          }
+        }
+      },
+      "ShelfFilmDto": {
+        "type": "object",
+        "description": "A film on the shelves: watched at least once.",
+        "required": ["film", "last_watched"],
+        "properties": {
+          "film": {
+            "$ref": "#/components/schemas/ProfileFilmCard"
+          },
+          "last_watched": {
+            "type": "string",
+            "format": "date",
+            "description": "The latest watch date in the chosen year, or ever."
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The owner's current rating in stars."
+          }
+        }
+      },
+      "ShelvesPageDto": {
+        "type": "object",
+        "required": ["films", "page", "has_more"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShelfFilmDto"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "TokenResponse": {
         "type": "object",
         "description": "A login or refresh answer (spec §9.1).",
@@ -1177,6 +3769,62 @@
           }
         }
       },
+      "UpcomingFilmDto": {
+        "type": "object",
+        "description": "A film on \"Coming Soon\". Show `release_date` with a \"not the Turkish date\" note when\n`turkish_date` is `false` (FR-06.3).",
+        "required": ["id", "title", "original_title", "genres", "release_date", "turkish_date"],
+        "properties": {
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "original_title": {
+            "type": "string"
+          },
+          "poster_path": {
+            "type": ["string", "null"]
+          },
+          "release_date": {
+            "type": "string",
+            "format": "date",
+            "description": "`YYYY-MM-DD`: the Turkish release date when known, else the primary release date."
+          },
+          "title": {
+            "type": "string"
+          },
+          "turkish_date": {
+            "type": "boolean",
+            "description": "`release_date` is the Turkish release date."
+          }
+        }
+      },
+      "UpcomingFilmsDto": {
+        "type": "object",
+        "required": ["films", "page", "has_more"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpcomingFilmDto"
+            }
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Another page follows."
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "UserRole": {
         "type": "string",
         "description": "The role as clients see it (`Me.role`).",
@@ -1189,6 +3837,27 @@
           "token": {
             "type": "string",
             "description": "The token from the link's fragment (`#token=…`)."
+          }
+        }
+      },
+      "WatchlistPageDto": {
+        "type": "object",
+        "required": ["films", "page", "has_more"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileFilmCard"
+            },
+            "description": "Most recently added first."
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -1217,6 +3886,85 @@
           },
           "ticket": {
             "type": "string"
+          }
+        }
+      },
+      "YearStatsDto": {
+        "type": "object",
+        "description": "The statistics of one year (FR-08.8). Every figure follows the watch date.",
+        "required": [
+          "year",
+          "films",
+          "viewings",
+          "minutes_watched",
+          "viewings_without_runtime",
+          "per_month",
+          "ratings",
+          "unrated_films",
+          "genres",
+          "directors"
+        ],
+        "properties": {
+          "directors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectorCountDto"
+            },
+            "description": "At most 10, most films first."
+          },
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Different films watched; a rewatch does not add a film.",
+            "minimum": 0
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GenreCountDto"
+            },
+            "description": "At most 10, most films first."
+          },
+          "minutes_watched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Runtime of every viewing in minutes (divide by 60 for hours)."
+          },
+          "per_month": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthCountDto"
+            },
+            "description": "Twelve months, January first, each with its viewings."
+          },
+          "ratings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RatingCountDto"
+            },
+            "description": "Ten half-star steps from 0.5 to 5, each with the films of the year that have that\ncurrent rating."
+          },
+          "unrated_films": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Films of the year without a current rating.",
+            "minimum": 0
+          },
+          "viewings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Diary entries, rewatches included.",
+            "minimum": 0
+          },
+          "viewings_without_runtime": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Viewings of films without a known runtime: when not 0, `minutes_watched` is a lower bound.",
+            "minimum": 0
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       }
