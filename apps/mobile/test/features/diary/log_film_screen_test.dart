@@ -68,7 +68,7 @@ Future<void> _pick(WidgetTester tester, String query, int filmId) async {
   await tester.pumpAndSettle();
 }
 
-Map<String, Route> _routes({Route? log, Route? review}) => {
+Map<String, FakeRoute> _routes({FakeRoute? log, FakeRoute? review}) => {
   'GET /api/films': (request) => filmPage([
     film(603, 'The Matrix', 1999),
     film(604, 'The Matrix Reloaded', 2003),

@@ -9,15 +9,16 @@ import 'package:solaris/theme/solaris_theme.dart';
 
 import '../../core/api/fake_http.dart';
 
-/// Answers `"<METHOD> <path>"` with a JSON body, a [ResponseBody], or `null` for `204`.
-typedef Route = Object? Function(RequestOptions request);
+/// Answers `"<METHOD> <path>"` with a JSON body (`201` for a POST, else `200`), a
+/// [ResponseBody], or `null` for `204`.
+typedef FakeRoute = Object? Function(RequestOptions request);
 
 /// A fake Solaris API for the diary screens: every call is recorded as `"<METHOD> <path>"` (with
 /// the query, if any, in [queries]), and an unknown call answers `404 not_found`.
 class FakeDiaryApi {
-  FakeDiaryApi([Map<String, Route>? routes]) : routes = routes ?? {};
+  FakeDiaryApi([Map<String, FakeRoute>? routes]) : routes = routes ?? {};
 
-  final Map<String, Route> routes;
+  final Map<String, FakeRoute> routes;
   final calls = <String>[];
   final queries = <Map<String, dynamic>>[];
   final bodies = <String, Object?>{};
@@ -32,7 +33,7 @@ class FakeDiaryApi {
     final answer = route(request);
     if (answer is ResponseBody) return answer;
     if (answer == null) return ResponseBody.fromString('', 204);
-    return json(200, answer);
+    return json(request.method == 'POST' ? 201 : 200, answer);
   });
 
   SolarisApi get api {
