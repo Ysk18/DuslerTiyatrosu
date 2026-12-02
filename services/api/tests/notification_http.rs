@@ -263,3 +263,12 @@ async fn published_events_become_notifications(db: PgPool) {
     .expect("the notification arrives in time");
     assert_eq!(unread, 1);
 }
+
+#[test]
+fn every_notification_frame_is_in_the_contract() {
+    let doc = api::openapi::document();
+    let schemas = &doc.components.as_ref().unwrap().schemas;
+    for frame in ["NotificationFrame", "NotificationReadFrame"] {
+        assert!(schemas.contains_key(frame), "{frame} is missing");
+    }
+}
