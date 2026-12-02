@@ -7,6 +7,9 @@ import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 import 'models/content_kind.dart' as models show ContentKind;
 import 'models/decision.dart' as models show Decision;
 import 'models/decision_input.dart' as models show DecisionInput;
+import 'models/decision_page.dart' as models show DecisionPage;
+import 'models/item_history.dart' as models show ItemHistory;
+import 'models/my_report_page.dart' as models show MyReportPage;
 import 'models/new_report.dart' as models show NewReport;
 import 'models/queue_item_detail.dart' as models show QueueItemDetail;
 import 'models/queue_page.dart' as models show QueuePage;
@@ -15,6 +18,58 @@ class ModerationClient {
   ModerationClient(this._transport);
 
   final Dio _transport;
+
+  /// Every queue item of one content item, newest first, with its decision (W-MOD-05). Moderators
+  /// and Admins only.
+  Future<List<models.ItemHistory>> contentHistory({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Content kind
+    required models.ContentKind kind,
+
+    /// The owner area's id of the content
+    required String id,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent((kind.toJson()).toString()))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/content/" +
+          Uri.encodeComponent((kind.toJson()).toString()) +
+          "/" +
+          Uri.encodeComponent(id) +
+          "/history",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return (response.data as List<Object?>)
+        .map((item) => models.ItemHistory.fromJson(item as Map<String, Object?>))
+        .toList();
+  }
 
   /// Open queue items, oldest first, 50 per page (FR-15.5). Moderators and Admins only; web only
   /// (FR-15.10).
@@ -146,6 +201,48 @@ class ModerationClient {
     return models.Decision.fromJson(response.data as Map<String, Object?>);
   }
 
+  /// The decisions about a user's content, newest first, 50 a page (FR-15.8, W-MOD-04).
+  /// Moderators and Admins only.
+  Future<models.DecisionPage> userHistory({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// User id
+    required String id,
+    String? before,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/users/" + Uri.encodeComponent(id) + "/decisions",
+      options: _options,
+      queryParameters: <String, Object?>{if (before != null) "before": before},
+      cancelToken: cancelToken,
+    );
+    return models.DecisionPage.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// Reports a user or a content item (FR-02.8). Reporting the same target twice counts once.
   Future<void> report({
     Map<String, Object?> extra = const {
@@ -183,5 +280,41 @@ class ModerationClient {
       data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
+  }
+
+  /// The caller's own reports, newest first, 50 a page: each `open` or `reviewed`, never the
+  /// decision (FR-15.8).
+  Future<models.MyReportPage> myReports({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    String? before,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/reports/mine",
+      options: _options,
+      queryParameters: <String, Object?>{if (before != null) "before": before},
+      cancelToken: cancelToken,
+    );
+    return models.MyReportPage.fromJson(response.data as Map<String, Object?>);
   }
 }
