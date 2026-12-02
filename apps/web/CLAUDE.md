@@ -39,6 +39,23 @@ admin and moderation screens (web only).
   → suspended screen; `403 email_not_verified` → offer resend; `429` → honour `Retry-After`.
   `/verify-email` and `/reset-password` read the token from `location.hash`. WebSocket: get a
   ticket from `POST /api/auth/ws-ticket`, then open `/ws?ticket=…`.
+- Session (`src/api/session.ts`): `useSession()` gives `unknown` (startup refresh running),
+  `anonymous`, `authenticated` (with `user: Me`) or `suspended`; `useCurrentUser()` gives the
+  `Me` (username, role, country) or `null`. After a change to the user, pass the new `Me` to
+  `setUser`. `logOut()` ends this browser's session, `endSession()` only clears it locally; both
+  tell the other tabs (`BroadcastChannel('solaris-session')`). Before ending a session from a
+  protected page, go to `/` with `leaveForHome(navigate)` (`features/identity/leave.ts`), or the
+  page's guard sends the user to Log in.
+- Protected pages: wrap the route element in `<RequireLogin>` (`features/identity/RequireLogin.tsx`):
+  guests go to `/login?next=<path>`, and Log in sends them back. Never redirect to a `next` that
+  did not pass `safeNext()` (`features/identity/next.ts`, same-site paths only).
+- `api()` does not refresh on `401` for `/api/auth/*` (a wrong password is a `401` there). For an
+  auth route that needs the Bearer token (password change, logout-all, account deletion), use
+  `callWithFreshToken()` (`features/identity/bearer.ts`): it refreshes once and sends again.
+- Pages the app opens in the browser get a one-time code in `#code=`: redeem it with
+  `redeemHandoffCode()` (`features/identity/handoff.ts`) after reading it with
+  `useFragmentValue('code')`, which removes it from the address. `/stats` does this for the
+  statistics.
 - Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR).
 - Everything in the bundle is public: `VITE_*` variables are not secrets.
 - Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
