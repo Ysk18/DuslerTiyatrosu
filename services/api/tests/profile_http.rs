@@ -1,0 +1,481 @@
+//! Profile routes over HTTP (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`):
+//! own ratings, watchlist, diary and favorites with a login; visiting a cinema without one,
+//! behind the privacy check; the usual error body; the write limit (SEC-PROF-01).
+
+use std::sync::Arc;
+
+use api::AppState;
+use axum::{
+    Router,
+    body::Body,
+    http::{Method, Request, StatusCode, header},
+};
+use http_body_util::BodyExt;
+use identity::{mail::MemoryMailer, testing};
+use kernel::UserId;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery staple";
+const DUNE: i64 = 438_631;
+const ARRIVAL: i64 = 329_865;
+
+struct TestApp {
+    app: Router,
+    state: AppState,
+    mailer: Arc<MemoryMailer>,
+    db: PgPool,
+}
+
+impl TestApp {
+    async fn new(db: PgPool) -> Self {
+        for (film, title, date) in [
+            (DUNE, "Dune", "2021-09-15"),
+            (ARRIVAL, "Arrival", "2016-11-10"),
+        ] {
+            sqlx::query(
+                "INSERT INTO catalog.films (id, title, original_title, release_date)
+                 VALUES ($1, $2, $2, $3::date)",
+            )
+            .bind(film)
+            .bind(title)
+            .bind(date)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        let mailer = Arc::new(MemoryMailer::default());
+        let state = AppState::new(db.clone(), testing::test_config(), mailer.clone());
+        Self {
+            app: api::app(state.clone()),
+            state,
+            mailer,
+            db,
+        }
+    }
+
+    async fn call(
+        &self,
+        method: Method,
+        uri: &str,
+        bearer: Option<&str>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder().method(method).uri(uri);
+        if let Some(token) = bearer {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let request = match body {
+            Some(body) => request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string())),
+            None => request.body(Body::empty()),
+        }
+        .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        (status, body)
+    }
+
+    async fn get(&self, uri: &str, bearer: Option<&str>) -> (StatusCode, Value) {
+        self.call(Method::GET, uri, bearer, None).await
+    }
+
+    /// Registers, verifies and logs in `name`; returns the user and an access token.
+    async fn user(&self, name: &str) -> (UserId, String) {
+        let email = format!("{name}@solaris.test");
+        let user = testing::register_and_verify(
+            &self.state.identity,
+            &self.mailer,
+            &email,
+            name,
+            PASSWORD,
+        )
+        .await;
+        let (status, body) = self
+            .call(
+                Method::POST,
+                "/api/auth/login",
+                None,
+                Some(json!({"email": email, "password": PASSWORD})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        (user, body["access_token"].as_str().unwrap().to_owned())
+    }
+}
+
+fn assert_error(answer: &(StatusCode, Value), status: StatusCode, code: &str) {
+    assert_eq!(answer.0, status, "{}", answer.1);
+    assert_eq!(answer.1["error"]["code"], code, "{}", answer.1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_user_rates_watchlists_logs_and_a_visitor_sees_it(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let token = Some(token.as_str());
+
+    let rated = app
+        .call(
+            Method::PUT,
+            &format!("/api/ratings/{DUNE}"),
+            token,
+            Some(json!({"stars": 4.5})),
+        )
+        .await;
+    assert_eq!(rated.0, StatusCode::NO_CONTENT, "{}", rated.1);
+    let added = app
+        .call(
+            Method::PUT,
+            &format!("/api/watchlist/{ARRIVAL}"),
+            token,
+            None,
+        )
+        .await;
+    assert_eq!(added.0, StatusCode::NO_CONTENT, "{}", added.1);
+
+    let (status, state) = app
+        .get(&format!("/api/profiles/me/films/{DUNE}"), token)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(state, json!({"rating": 4.5, "on_watchlist": false}));
+    let (_, state) = app
+        .get(&format!("/api/profiles/me/films/{ARRIVAL}"), token)
+        .await;
+    assert_eq!(state, json!({"rating": null, "on_watchlist": true}));
+
+    let (status, watchlist) = app.get("/api/profiles/ada/watchlist", None).await;
+    assert_eq!(status, StatusCode::OK, "{watchlist}");
+    assert_eq!(watchlist["films"][0]["title"], "Arrival");
+    assert_eq!(watchlist["films"][0]["release_year"], 2016);
+    assert_eq!(watchlist["has_more"], false);
+
+    let (status, logged) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            token,
+            Some(json!({"film_id": ARRIVAL, "watched_on": "2026-11-01", "rating": 4})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{logged}");
+    let entry = logged["id"].as_str().unwrap().to_owned();
+
+    // Logging took the film off the watchlist (FR-08.6).
+    let (_, watchlist) = app.get("/api/profiles/ada/watchlist", None).await;
+    assert_eq!(watchlist["films"], json!([]));
+
+    let edited = app
+        .call(
+            Method::PUT,
+            &format!("/api/diary/{entry}"),
+            token,
+            Some(json!({"watched_on": "2026-11-02", "rating": 5, "rewatch": true})),
+        )
+        .await;
+    assert_eq!(edited.0, StatusCode::NO_CONTENT, "{}", edited.1);
+
+    let (status, diary) = app.get("/api/profiles/ADA/diary?year=2026", None).await;
+    assert_eq!(status, StatusCode::OK, "{diary}");
+    assert_eq!(diary["page"], 1);
+    assert_eq!(diary["has_more"], false);
+    let first = &diary["entries"][0];
+    assert_eq!(first["id"], entry.as_str());
+    assert_eq!(first["film"]["id"], ARRIVAL);
+    assert_eq!(first["film"]["title"], "Arrival");
+    assert_eq!(first["watched_on"], "2026-11-02");
+    assert_eq!(first["rating"], 5.0);
+    assert_eq!(first["rewatch"], true);
+
+    let saved = app
+        .call(
+            Method::PUT,
+            "/api/profiles/me/favorites",
+            token,
+            Some(json!({"films": [ARRIVAL, DUNE]})),
+        )
+        .await;
+    assert_eq!(saved.0, StatusCode::NO_CONTENT, "{}", saved.1);
+    let (status, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(status, StatusCode::OK, "{lobby}");
+    assert_eq!(lobby["username"], "ada");
+    let favorites: Vec<&Value> = lobby["favorites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|film| &film["id"])
+        .collect();
+    assert_eq!(favorites, vec![&json!(ARRIVAL), &json!(DUNE)]);
+
+    let deleted = app
+        .call(Method::DELETE, &format!("/api/diary/{entry}"), token, None)
+        .await;
+    assert_eq!(deleted.0, StatusCode::NO_CONTENT, "{}", deleted.1);
+    let unrated = app
+        .call(Method::DELETE, &format!("/api/ratings/{DUNE}"), token, None)
+        .await;
+    assert_eq!(unrated.0, StatusCode::NO_CONTENT, "{}", unrated.1);
+    let unlisted = app
+        .call(
+            Method::DELETE,
+            &format!("/api/watchlist/{DUNE}"),
+            token,
+            None,
+        )
+        .await;
+    assert_eq!(unlisted.0, StatusCode::NO_CONTENT, "{}", unlisted.1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn bad_input_answers_the_usual_error_body(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let token = Some(token.as_str());
+
+    let unknown_film = app
+        .call(
+            Method::PUT,
+            "/api/ratings/999999999",
+            token,
+            Some(json!({"stars": 3})),
+        )
+        .await;
+    assert_error(&unknown_film, StatusCode::NOT_FOUND, "not_found");
+    for film in ["abc", "99999999999999999999"] {
+        let answer = app
+            .call(Method::PUT, &format!("/api/watchlist/{film}"), token, None)
+            .await;
+        assert_error(&answer, StatusCode::NOT_FOUND, "not_found");
+    }
+    let bad_stars = app
+        .call(
+            Method::PUT,
+            &format!("/api/ratings/{DUNE}"),
+            token,
+            Some(json!({"stars": 4.2})),
+        )
+        .await;
+    assert_error(&bad_stars, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    for date in ["2026-02-30", "26.11.2026", "2999-01-01"] {
+        let answer = app
+            .call(
+                Method::POST,
+                "/api/diary",
+                token,
+                Some(json!({"film_id": DUNE, "watched_on": date})),
+            )
+            .await;
+        assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    }
+    let five = app
+        .call(
+            Method::PUT,
+            "/api/profiles/me/favorites",
+            token,
+            Some(json!({"films": [1, 2, 3, 4, 5]})),
+        )
+        .await;
+    assert_error(&five, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    let not_an_entry = app
+        .call(Method::DELETE, "/api/diary/not-a-uuid", token, None)
+        .await;
+    assert_error(&not_an_entry, StatusCode::NOT_FOUND, "not_found");
+
+    for uri in [
+        "/api/profiles/ada/diary?page=0",
+        "/api/profiles/ada/diary?page=abc",
+        "/api/profiles/ada/diary?month=3",
+        "/api/profiles/ada/watchlist?page=101",
+    ] {
+        assert_error(
+            &app.get(uri, None).await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation",
+        );
+    }
+    for uri in [
+        "/api/profiles/nobody_here",
+        "/api/profiles/nobody_here/diary",
+        "/api/profiles/nobody_here/watchlist",
+    ] {
+        assert_error(
+            &app.get(uri, None).await,
+            StatusCode::NOT_FOUND,
+            "not_found",
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn nobody_changes_another_users_diary_entry(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    let (_, logged) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&ada),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+        )
+        .await;
+    let entry = logged["id"].as_str().unwrap();
+
+    let edit = app
+        .call(
+            Method::PUT,
+            &format!("/api/diary/{entry}"),
+            Some(&bob),
+            Some(json!({"watched_on": "2026-11-02"})),
+        )
+        .await;
+    assert_error(&edit, StatusCode::NOT_FOUND, "not_found");
+    let delete = app
+        .call(
+            Method::DELETE,
+            &format!("/api/diary/{entry}"),
+            Some(&bob),
+            None,
+        )
+        .await;
+    assert_error(&delete, StatusCode::NOT_FOUND, "not_found");
+
+    let (_, diary) = app.get("/api/profiles/ada/diary", None).await;
+    assert_eq!(diary["entries"][0]["watched_on"], "2026-11-01");
+}
+
+/// FR-07.8: a hidden cinema is `404` to visitors in every section, not `403`; its owner still
+/// sees it.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_cinema_is_not_found_for_visitors(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (_, bob_token) = app.user("bob").await;
+    testing::suspend(&app.db, ada).await;
+
+    for uri in [
+        "/api/profiles/ada",
+        "/api/profiles/ada/diary",
+        "/api/profiles/ada/watchlist",
+    ] {
+        assert_error(
+            &app.get(uri, None).await,
+            StatusCode::NOT_FOUND,
+            "not_found",
+        );
+        assert_error(
+            &app.get(uri, Some(&bob_token)).await,
+            StatusCode::NOT_FOUND,
+            "not_found",
+        );
+    }
+    // A suspended user's own token is refused as a whole (identity rule 1), so the owner's view
+    // is covered by the service test `a_hidden_owner_is_not_found_except_by_themselves_and_staff`.
+    let own = app.get("/api/profiles/ada", Some(&ada_token)).await;
+    assert_ne!(own.0, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn visiting_with_an_invalid_token_is_unauthorized(db: PgPool) {
+    let app = TestApp::new(db).await;
+    app.user("ada").await;
+    let answer = app.get("/api/profiles/ada", Some("not-a-token")).await;
+    assert_error(&answer, StatusCode::UNAUTHORIZED, "unauthorized");
+}
+
+/// SEC-PROF-01: 60 writes a minute per user over all profile write routes, then `429`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn profile_writes_are_rate_limited(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    let uri = format!("/api/watchlist/{DUNE}");
+
+    for _ in 0..60 {
+        let answer = app.call(Method::PUT, &uri, Some(&ada), None).await;
+        assert_eq!(answer.0, StatusCode::NO_CONTENT, "{}", answer.1);
+    }
+    let limited = app.call(Method::DELETE, &uri, Some(&ada), None).await;
+    assert_error(&limited, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+
+    let other = app.call(Method::PUT, &uri, Some(&bob), None).await;
+    assert_eq!(other.0, StatusCode::NO_CONTENT, "{}", other.1);
+}
+
+/// FR-08.3 over HTTP: a review is written, replaced and read with its spoiler mark; one that is
+/// too long or blocked by moderation's filter is not saved; only the author changes it.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_review_passes_the_filter_and_shows_with_its_spoiler_mark(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    let (_, logged) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&ada),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+        )
+        .await;
+    let review_uri = format!("/api/diary/{}/review", logged["id"].as_str().unwrap());
+
+    let blocked = app
+        .call(
+            Method::PUT,
+            &review_uri,
+            Some(&ada),
+            Some(json!({"text": "watch it free at http://site.example"})),
+        )
+        .await;
+    assert_error(&blocked, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    let too_long = app
+        .call(
+            Method::PUT,
+            &review_uri,
+            Some(&ada),
+            Some(json!({"text": "a".repeat(5001)})),
+        )
+        .await;
+    assert_error(&too_long, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    let (_, diary) = app.get("/api/profiles/ada/diary", None).await;
+    assert_eq!(diary["entries"][0]["review"], Value::Null);
+
+    let written = app
+        .call(
+            Method::PUT,
+            &review_uri,
+            Some(&ada),
+            Some(json!({"text": "The ending!", "spoiler": true})),
+        )
+        .await;
+    assert_eq!(written.0, StatusCode::NO_CONTENT, "{}", written.1);
+    let not_bobs = app
+        .call(
+            Method::PUT,
+            &review_uri,
+            Some(&bob),
+            Some(json!({"text": "Hijacked."})),
+        )
+        .await;
+    assert_error(&not_bobs, StatusCode::NOT_FOUND, "not_found");
+
+    let (_, diary) = app.get("/api/profiles/ada/diary", None).await;
+    let review = &diary["entries"][0]["review"];
+    assert_eq!(review["text"], "The ending!");
+    assert_eq!(review["spoiler"], true);
+
+    let deleted = app
+        .call(Method::DELETE, &review_uri, Some(&ada), None)
+        .await;
+    assert_eq!(deleted.0, StatusCode::NO_CONTENT, "{}", deleted.1);
+    let (_, diary) = app.get("/api/profiles/ada/diary", None).await;
+    assert_eq!(diary["entries"][0]["review"], Value::Null);
+}

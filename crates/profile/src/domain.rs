@@ -92,9 +92,129 @@ pub fn check_favorites(films: &[FilmId]) -> Result<(), AppError> {
     Ok(())
 }
 
+/// SEC-PROF-01: profile writes per user per minute, all write routes together. A user logging a
+/// long watch history by hand stays far below it.
+pub const WRITES_PER_MINUTE: u32 = 60;
+
+/// Items per page of a profile list (diary, watchlist).
+pub const PAGE_SIZE: i64 = 30;
+
+/// The last page a list answers, so a request cannot ask the database to skip without end.
+pub const MAX_PAGE: u32 = 100;
+
+/// A page number from 1 to [`MAX_PAGE`].
+pub fn check_page(page: u32) -> Result<(), AppError> {
+    if (1..=MAX_PAGE).contains(&page) {
+        Ok(())
+    } else {
+        Err(AppError::Validation(format!(
+            "The page must be from 1 to {MAX_PAGE}."
+        )))
+    }
+}
+
+/// Rows to skip before `page` (1-based).
+pub fn offset(page: u32) -> i64 {
+    i64::from(page.saturating_sub(1)) * PAGE_SIZE
+}
+
+/// Splits rows read with one more than [`PAGE_SIZE`] into the page and whether another page
+/// follows.
+pub fn split_page<T>(mut rows: Vec<T>) -> (Vec<T>, bool) {
+    let has_more = rows.len() as i64 > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE as usize);
+    (rows, has_more)
+}
+
+/// The longest review (FR-08.3), in characters.
+pub const MAX_REVIEW_CHARS: usize = 5000;
+
+/// A review without surrounding spaces: 1 to [`MAX_REVIEW_CHARS`] characters.
+pub fn review_text(text: &str) -> Result<&str, AppError> {
+    let text = text.trim();
+    let chars = text.chars().count();
+    if chars == 0 {
+        Err(AppError::Validation(
+            "Write the review, or delete it instead.".to_owned(),
+        ))
+    } else if chars > MAX_REVIEW_CHARS {
+        Err(AppError::Validation(format!(
+            "A review can be at most {MAX_REVIEW_CHARS} characters."
+        )))
+    } else {
+        Ok(text)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_review_is_trimmed_and_holds_1_to_5000_characters() {
+        assert_eq!(review_text("  Great.  ").unwrap(), "Great.");
+        // Characters, not bytes: 5000 Turkish letters of two bytes each are fine.
+        assert!(review_text(&"ğ".repeat(MAX_REVIEW_CHARS)).is_ok());
+        for text in ["", "   ", &"a".repeat(MAX_REVIEW_CHARS + 1)] {
+            assert!(
+                matches!(review_text(text), Err(AppError::Validation(_))),
+                "{} characters",
+                text.len()
+            );
+        }
+    }
+
+    #[test]
+    fn pages_run_from_one_to_the_last_page() {
+        assert!(check_page(1).is_ok());
+        assert!(check_page(MAX_PAGE).is_ok());
+        for page in [0, MAX_PAGE + 1] {
+            assert!(
+                matches!(check_page(page), Err(AppError::Validation(_))),
+                "{page}"
+            );
+        }
+        assert_eq!(offset(1), 0);
+        assert_eq!(offset(3), 2 * PAGE_SIZE);
+    }
+
+    #[test]
+    fn one_row_more_than_a_page_means_another_page_follows() {
+        let full: Vec<i64> = (0..PAGE_SIZE).collect();
+        assert_eq!(split_page(full.clone()), (full.clone(), false));
+        let mut more = full.clone();
+        more.push(PAGE_SIZE);
+        assert_eq!(split_page(more), (full, true));
+    }
+
+    const A: FilmId = FilmId(1);
+    const B: FilmId = FilmId(2);
+    const C: FilmId = FilmId(3);
+    const D: FilmId = FilmId(4);
+    const E: FilmId = FilmId(5);
+
+    #[test]
+    fn up_to_four_different_films_are_valid() {
+        for films in [&[][..], &[A], &[A, B, C, D]] {
+            assert!(check_favorites(films).is_ok(), "{films:?}");
+        }
+    }
+
+    #[test]
+    fn five_films_are_too_many() {
+        assert!(matches!(
+            check_favorites(&[A, B, C, D, E]),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn a_film_cannot_be_a_favorite_twice() {
+        assert!(matches!(
+            check_favorites(&[A, B, A]),
+            Err(AppError::Validation(_))
+        ));
+    }
 
     #[test]
     fn every_half_star_from_half_to_five_is_a_rating() {
@@ -164,34 +284,5 @@ mod tests {
                 "{year:?} {month:?} must be refused"
             );
         }
-    }
-
-    const A: FilmId = FilmId(1);
-    const B: FilmId = FilmId(2);
-    const C: FilmId = FilmId(3);
-    const D: FilmId = FilmId(4);
-    const E: FilmId = FilmId(5);
-
-    #[test]
-    fn up_to_four_different_films_are_valid() {
-        for films in [&[][..], &[A], &[A, B, C, D]] {
-            assert!(check_favorites(films).is_ok(), "{films:?}");
-        }
-    }
-
-    #[test]
-    fn five_films_are_too_many() {
-        assert!(matches!(
-            check_favorites(&[A, B, C, D, E]),
-            Err(AppError::Validation(_))
-        ));
-    }
-
-    #[test]
-    fn a_film_cannot_be_a_favorite_twice() {
-        assert!(matches!(
-            check_favorites(&[A, B, A]),
-            Err(AppError::Validation(_))
-        ));
     }
 }

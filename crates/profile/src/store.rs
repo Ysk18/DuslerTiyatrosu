@@ -94,13 +94,21 @@ pub async fn remove_from_watchlist(
     Ok(())
 }
 
-/// The user's watchlist, most recently added first.
-pub async fn watchlist(db: &PgPool, user: UserId) -> Result<Vec<FilmId>, sqlx::Error> {
+/// The user's watchlist, most recently added first; `limit` rows after `offset` (`None`: all).
+pub async fn watchlist(
+    db: &PgPool,
+    user: UserId,
+    limit: Option<i64>,
+    offset: i64,
+) -> Result<Vec<FilmId>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT film_id FROM profile.watchlist WHERE user_id = $1
-         ORDER BY added_at DESC, film_id DESC",
+         ORDER BY added_at DESC, film_id DESC
+         LIMIT $2 OFFSET $3",
     )
     .bind(user)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(db)
     .await
 }
@@ -137,8 +145,18 @@ pub async fn date_not_after_tomorrow(
         .await
 }
 
-/// A diary entry as stored: `(id, film, watched_on as YYYY-MM-DD, half stars, rewatch)`.
-pub type EntryRow = (Uuid, FilmId, String, Option<i16>, bool);
+/// A diary entry as stored: `(id, film, watched_on as YYYY-MM-DD, half stars, rewatch, review)`,
+/// where the review is `(id, body, spoiler)` unless there is none or it was removed.
+pub type EntryRow = (
+    Uuid,
+    FilmId,
+    String,
+    Option<i16>,
+    bool,
+    Option<Uuid>,
+    Option<String>,
+    Option<bool>,
+);
 
 /// Adds a diary entry.
 pub async fn insert_entry(
@@ -223,24 +241,31 @@ pub async fn delete_entry(db: &PgPool, user: UserId, id: Uuid) -> Result<bool, s
 }
 
 /// The user's diary entries, newest viewing first (then the most recently logged), limited to
-/// a year and a month when they are given.
+/// a year and a month when they are given; `limit` rows after `offset` (`None`: all).
 pub async fn diary(
     db: &PgPool,
     user: UserId,
     year: Option<i32>,
     month: Option<i32>,
+    limit: Option<i64>,
+    offset: i64,
 ) -> Result<Vec<EntryRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, film_id, watched_on::text, half_stars, rewatch
-         FROM profile.diary_entries
-         WHERE user_id = $1
-           AND ($2::int IS NULL OR EXTRACT(YEAR FROM watched_on) = $2)
-           AND ($3::int IS NULL OR EXTRACT(MONTH FROM watched_on) = $3)
-         ORDER BY watched_on DESC, created_at DESC, id DESC",
+        "SELECT e.id, e.film_id, e.watched_on::text, e.half_stars, e.rewatch,
+                r.id, r.body, r.spoiler
+         FROM profile.diary_entries e
+         LEFT JOIN profile.reviews r ON r.entry_id = e.id AND r.removed_at IS NULL
+         WHERE e.user_id = $1
+           AND ($2::int IS NULL OR EXTRACT(YEAR FROM e.watched_on) = $2)
+           AND ($3::int IS NULL OR EXTRACT(MONTH FROM e.watched_on) = $3)
+         ORDER BY e.watched_on DESC, e.created_at DESC, e.id DESC
+         LIMIT $4 OFFSET $5",
     )
     .bind(user)
     .bind(year)
     .bind(month)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(db)
     .await
 }
@@ -284,4 +309,92 @@ pub async fn favorites(db: &PgPool, user: UserId) -> Result<Vec<FilmId>, sqlx::E
         .bind(user)
         .fetch_all(db)
         .await
+}
+
+/// The review of the user's entry: `Ok(None)` when the user has no such entry, else
+/// `(review id, removed)` if the entry has a review.
+pub async fn review_of_entry(
+    db: impl PgExecutor<'_>,
+    user: UserId,
+    entry: Uuid,
+) -> Result<Option<Option<(Uuid, bool)>>, sqlx::Error> {
+    let row: Option<(Option<Uuid>, Option<bool>)> = sqlx::query_as(
+        "SELECT r.id, r.removed_at IS NOT NULL
+         FROM profile.diary_entries e
+         LEFT JOIN profile.reviews r ON r.entry_id = e.id
+         WHERE e.id = $1 AND e.user_id = $2",
+    )
+    .bind(entry)
+    .bind(user)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|(id, removed)| id.map(|id| (id, removed.unwrap_or(false)))))
+}
+
+/// Writes the review of `entry`, replacing the text of one that is not removed. Returns
+/// `false` when the entry's review was removed meanwhile, and nothing changed.
+pub async fn upsert_review(
+    db: impl PgExecutor<'_>,
+    id: Uuid,
+    entry: Uuid,
+    body: &str,
+    spoiler: bool,
+) -> Result<bool, sqlx::Error> {
+    let written = sqlx::query(
+        "INSERT INTO profile.reviews (id, entry_id, body, spoiler) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (entry_id) DO UPDATE
+             SET body = EXCLUDED.body, spoiler = EXCLUDED.spoiler, updated_at = now()
+             WHERE profile.reviews.removed_at IS NULL",
+    )
+    .bind(id)
+    .bind(entry)
+    .bind(body)
+    .bind(spoiler)
+    .execute(db)
+    .await?;
+    Ok(written.rows_affected() > 0)
+}
+
+/// Deletes the review of the user's entry; returns whether the user has that entry.
+pub async fn delete_review(db: &PgPool, user: UserId, entry: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "WITH owned AS (
+             SELECT id FROM profile.diary_entries WHERE id = $1 AND user_id = $2
+         ), gone AS (
+             DELETE FROM profile.reviews WHERE entry_id IN (SELECT id FROM owned)
+         )
+         SELECT EXISTS (SELECT 1 FROM owned)",
+    )
+    .bind(entry)
+    .bind(user)
+    .fetch_one(db)
+    .await
+}
+
+/// A review that is not removed, for moderation: `(author, body)`.
+pub async fn review_snapshot(
+    db: &PgPool,
+    id: Uuid,
+) -> Result<Option<(UserId, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT e.user_id, r.body
+         FROM profile.reviews r
+         JOIN profile.diary_entries e ON e.id = r.entry_id
+         WHERE r.id = $1 AND r.removed_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Marks a review removed by a moderator (FR-15.6); a second call or an unknown id changes
+/// nothing.
+pub async fn remove_review(db: &PgPool, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE profile.reviews SET removed_at = now() WHERE id = $1 AND removed_at IS NULL",
+    )
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
 }
