@@ -96,9 +96,11 @@ function ReviewItem({ review, own }: { review: Review; own: boolean }) {
           <span className="rounded bg-rose-950 px-1.5 text-xs text-rose-200">Your review</span>
         )}
         {review.rating != null && <Stars rating={review.rating} />}
-        <span className="text-neutral-400">
-          Watched <time dateTime={review.watched_on}>{watchDate(review.watched_on)}</time>
-        </span>
+        {review.watched_on != null && (
+          <span className="text-neutral-400">
+            Watched <time dateTime={review.watched_on}>{watchDate(review.watched_on)}</time>
+          </span>
+        )}
         {review.rewatch && <span className="rounded bg-neutral-800 px-1.5 text-xs">Rewatch</span>}
       </p>
       <ReviewText review={review} />

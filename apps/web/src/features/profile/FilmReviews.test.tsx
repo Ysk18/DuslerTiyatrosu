@@ -76,6 +76,23 @@ test('W-FILM-01: the film page shows the Solaris average with its count and the 
   expect(within(ece).queryByLabelText(/stars$/)).not.toBeInTheDocument();
 });
 
+test('SEC-PROF-10: a review whose diary is hidden shows no watch date, stars or rewatch mark', async () => {
+  stubApi({
+    [first]: page([review('r1', 'deniz', { watched_on: null, rating: null, rewatch: null })]),
+  });
+
+  open();
+
+  const section = await screen.findByRole('region', { name: 'Reviews' });
+  const item = await within(section).findByRole('listitem');
+  expect(within(item).getByRole('link', { name: 'deniz' })).toHaveAttribute('href', '/u/deniz');
+  expect(within(item).getByText('deniz liked the sandworms.')).toBeInTheDocument();
+  expect(within(item).queryByText(/^Watched/)).not.toBeInTheDocument();
+  expect(item.querySelector('time')).toBeNull();
+  expect(within(item).queryByLabelText(/stars$/)).not.toBeInTheDocument();
+  expect(within(item).queryByText('Rewatch')).not.toBeInTheDocument();
+});
+
 test('a single rating reads "1 rating"', async () => {
   stubApi({ [first]: page([], { average_rating: 3, rating_count: 1 }) });
 
