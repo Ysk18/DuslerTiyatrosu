@@ -65,7 +65,7 @@ impl AppState {
             ),
             identity,
             verification: VerificationService::new(db.clone()),
-            profile: ProfileService::new(db.clone()),
+            profile: ProfileService::new(db.clone(), events.clone()),
             moderation,
             // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
             // adapter over `profile` replaces this empty source.
