@@ -140,6 +140,8 @@ pub struct Lobby {
 pub struct Photo {
     pub content_type: String,
     pub bytes: Bytes,
+    /// The lobby's `photo_version`, used as the HTTP `ETag`.
+    pub version: String,
 }
 
 /// The caller's own state of one film, for the buttons of a film page.
@@ -879,6 +881,7 @@ impl ProfileService {
         Ok(Photo {
             content_type,
             bytes,
+            version: photo_version(&key).to_owned(),
         })
     }
 
