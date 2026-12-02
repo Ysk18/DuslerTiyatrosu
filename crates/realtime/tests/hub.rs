@@ -273,6 +273,7 @@ fn a_sixth_connection_closes_the_oldest_one_of_that_user() {
     hub.join_room(ada, film_club);
 
     let mut newest = hub.connect(ada, session());
+    newest.activate();
 
     assert_eq!(
         drain(&mut ada_tabs[0]),
@@ -296,6 +297,45 @@ fn a_sixth_connection_closes_the_oldest_one_of_that_user() {
     for tab in &mut bob_tabs {
         assert_eq!(drain(tab), vec![]);
     }
+}
+
+#[test]
+fn a_connection_that_is_never_activated_closes_nobody() {
+    // `/ws` registers the connection before its checks and activates it only once the socket
+    // is open, so a refused or unfinished handshake never replaces a working tab.
+    let hub = Hub::new();
+    let ada = user();
+    let mut tabs: Vec<Connection> = (0..MAX_CONNECTIONS_PER_USER)
+        .map(|_| {
+            let tab = hub.connect(ada, session());
+            tab.activate();
+            tab
+        })
+        .collect();
+
+    let refused = hub.connect(ada, session());
+    drop(refused);
+
+    for tab in &mut tabs {
+        assert_eq!(drain(tab), vec![]);
+        assert!(!tab.is_closed());
+    }
+    assert_eq!(hub.connections(), MAX_CONNECTIONS_PER_USER);
+}
+
+#[test]
+fn activating_counts_only_the_users_other_connections() {
+    let hub = Hub::new();
+    let ada = user();
+    let mut first = hub.connect(ada, session());
+    first.activate();
+    // Activating again, or with fewer than the limit, closes nothing.
+    first.activate();
+    let second = hub.connect(ada, session());
+    second.activate();
+
+    assert_eq!(drain(&mut first), vec![]);
+    assert_eq!(hub.connections(), 2);
 }
 
 #[test]

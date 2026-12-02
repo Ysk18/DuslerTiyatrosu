@@ -38,6 +38,7 @@ tracing-test = { workspace = true, features = ["no-env-filter"] }
 identity = { workspace = true, features = ["test-util"] }
 chat = { workspace = true, features = ["test-util"] }
 http-body-util.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite.workspace = true
 tower.workspace = true
 uuid.workspace = true
