@@ -70,6 +70,7 @@ fn spawn_hourly_jobs(state: &AppState) {
     let moderation = state.moderation.clone();
     let verification = state.verification.clone();
     let notification = state.notification.clone();
+    let profile = state.profile.clone();
     tokio::spawn(async move {
         let mut every_hour = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
         loop {
@@ -80,6 +81,7 @@ fn spawn_hourly_jobs(state: &AppState) {
             }
             moderation::jobs::hourly(&moderation);
             verification.retain_recent();
+            profile.retain_recent();
             match notification
                 .delete_older_than(time::OffsetDateTime::now_utc())
                 .await

@@ -11,7 +11,7 @@ class NotificationClient {
   final Dio _transport;
 
   /// The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4).
-  Future<models.NotificationPage> list({
+  Future<models.NotificationPage> listNotifications({
     Map<String, Object?> extra = const {
       "openapi.security": [
         {"bearer": []},

@@ -23,7 +23,7 @@ use crate::domain::{
 /// OpenAPI description of the notification routes; `services/api` merges it.
 #[derive(utoipa::OpenApi)]
 #[openapi(
-    paths(list, unread, mark_read, mark_all_read),
+    paths(list_notifications, unread, mark_read, mark_all_read),
     components(schemas(
         NotificationKind,
         NotificationUser,
@@ -37,7 +37,7 @@ pub struct ApiDoc;
 /// Routes of the notification area. `services/api` mounts them under `/api`.
 pub fn router(service: NotificationService) -> Router {
     Router::new()
-        .route("/notifications", get(list))
+        .route("/notifications", get(list_notifications))
         .route("/notifications/unread", get(unread))
         .route("/notifications/read-all", post(mark_all_read))
         .route("/notifications/{id}/read", post(mark_read))
@@ -65,7 +65,7 @@ pub(crate) struct PageQuery {
         (status = 422, description = "`validation`: `page` is not a number from 0"),
     )
 )]
-pub(crate) async fn list(
+pub(crate) async fn list_notifications(
     State(service): State<NotificationService>,
     actor: Actor,
     query: Result<Query<PageQuery>, QueryRejection>,
