@@ -457,6 +457,114 @@ pub async fn shelves(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Yearly statistics (FR-08.8)
+// ---------------------------------------------------------------------------------------------
+
+/// The films the user watched in `year`: `(film, viewings that year, current rating in half
+/// stars)`. The year is a date range, so the `(user_id, watched_on)` index is used.
+pub async fn year_films(
+    db: &PgPool,
+    user: UserId,
+    year: i32,
+) -> Result<Vec<(FilmId, i64, Option<i16>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT e.film_id, count(*), r.half_stars
+         FROM profile.diary_entries e
+         LEFT JOIN profile.ratings r ON r.user_id = e.user_id AND r.film_id = e.film_id
+         WHERE e.user_id = $1
+           AND e.watched_on >= make_date($2, 1, 1) AND e.watched_on < make_date($2 + 1, 1, 1)
+         GROUP BY e.film_id, r.half_stars
+         ORDER BY e.film_id",
+    )
+    .bind(user)
+    .bind(year)
+    .fetch_all(db)
+    .await
+}
+
+/// The user's viewings in `year` per month: `(month 1–12, viewings)`, months without any left out.
+pub async fn year_months(
+    db: &PgPool,
+    user: UserId,
+    year: i32,
+) -> Result<Vec<(i32, i64)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT EXTRACT(MONTH FROM watched_on)::int, count(*)
+         FROM profile.diary_entries
+         WHERE user_id = $1
+           AND watched_on >= make_date($2, 1, 1) AND watched_on < make_date($2 + 1, 1, 1)
+         GROUP BY 1
+         ORDER BY 1",
+    )
+    .bind(user)
+    .bind(year)
+    .fetch_all(db)
+    .await
+}
+
+// ---------------------------------------------------------------------------------------------
+// The film page (FR-08.7)
+// ---------------------------------------------------------------------------------------------
+
+/// The film's ratings: `(average in half stars, number of ratings)`, leaving out the ratings of
+/// `excluded` users (the suspended ones); the average is `None` without ratings. Every other
+/// user's rating counts, whatever their privacy levels (SEC-PROF-11). Reads the `film_id` index
+/// of `profile.ratings`.
+pub async fn film_rating(
+    db: &PgPool,
+    film: FilmId,
+    excluded: &[UserId],
+) -> Result<(Option<f64>, i64), sqlx::Error> {
+    let excluded: Vec<Uuid> = excluded.iter().map(|user| user.0).collect();
+    sqlx::query_as(
+        "SELECT avg(half_stars)::float8, count(*) FROM profile.ratings
+         WHERE film_id = $1 AND user_id <> ALL($2)",
+    )
+    .bind(film)
+    .bind(&excluded)
+    .fetch_one(db)
+    .await
+}
+
+/// The newest `limit` reviews of the film that are not removed, as `(review, author)`, newest
+/// first. Only ids: the texts of one page are read with [`reviews_by_id`].
+pub async fn film_review_window(
+    db: &PgPool,
+    film: FilmId,
+    limit: i64,
+) -> Result<Vec<(Uuid, UserId)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT r.id, e.user_id
+         FROM profile.diary_entries e
+         JOIN profile.reviews r ON r.entry_id = e.id
+         WHERE e.film_id = $1 AND r.removed_at IS NULL
+         ORDER BY r.created_at DESC, r.id DESC
+         LIMIT $2",
+    )
+    .bind(film)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
+/// A review on the film page: `(review, author, text, spoiler, watch date, the log's rating in
+/// half stars, rewatch)`.
+pub type FilmReviewRow = (Uuid, UserId, String, bool, String, Option<i16>, bool);
+
+/// The reviews with these ids that are not removed, in no particular order.
+pub async fn reviews_by_id(db: &PgPool, ids: &[Uuid]) -> Result<Vec<FilmReviewRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT r.id, e.user_id, r.body, r.spoiler, e.watched_on::text, e.half_stars, e.rewatch
+         FROM profile.reviews r
+         JOIN profile.diary_entries e ON e.id = r.entry_id
+         WHERE r.id = ANY($1) AND r.removed_at IS NULL",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await
+}
+
+// ---------------------------------------------------------------------------------------------
 // Custom lists (FR-07.7)
 // ---------------------------------------------------------------------------------------------
 

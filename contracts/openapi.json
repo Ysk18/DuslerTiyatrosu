@@ -817,6 +817,57 @@
         }
       }
     },
+    "/api/films/{film_id}/reviews": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The film page's Solaris rating and reviews (FR-08.7), newest first. Reviews of hidden,\nblocked or suspended authors and removed reviews are left out. Login is optional.",
+        "operationId": "film_reviews",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB film id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 items per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The average and one page of reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmReviewsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: the film is not in the catalogue"
+          },
+          "422": {
+            "description": "`validation`: bad page"
+          }
+        }
+      }
+    },
     "/api/films/{id}": {
       "get": {
         "tags": ["catalog"],
@@ -976,7 +1027,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -1912,7 +1963,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -2071,6 +2122,55 @@
         }
       }
     },
+    "/api/profiles/{username}/stats": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The yearly statistics of a cinema (FR-08.8). They have their own privacy level (FR-02.3), so\nthe owner can share the page (SC-08.1). Login is optional.",
+        "operationId": "stats",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "The year, 1–9999 (required). A year without viewings answers zeros.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The statistics of the year",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearStatsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the statistics are hidden"
+          },
+          "422": {
+            "description": "`validation`: no year, or a year outside 1–9999"
+          }
+        }
+      }
+    },
     "/api/profiles/{username}/watchlist": {
       "get": {
         "tags": ["profile"],
@@ -2089,7 +2189,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -2400,6 +2500,46 @@
         ]
       }
     },
+    "/api/users/me/country": {
+      "patch": {
+        "tags": ["users"],
+        "summary": "Changes the country of \"Where to watch\" (FR-05.10). Every account starts with `TR`.",
+        "operationId": "change_country",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCountryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: not a supported country"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/users/me/username": {
       "patch": {
         "tags": ["users"],
@@ -2603,6 +2743,17 @@
           },
           "profile_path": {
             "type": ["string", "null"]
+          }
+        }
+      },
+      "ChangeCountryRequest": {
+        "type": "object",
+        "required": ["country"],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.",
+            "example": "DE"
           }
         }
       },
@@ -2827,6 +2978,25 @@
           }
         }
       },
+      "DirectorCountDto": {
+        "type": "object",
+        "required": ["id", "name", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Catalog's person id (`GET /api/people/{id}`)."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "DirectorDto": {
         "type": "object",
         "required": ["id", "name"],
@@ -3014,6 +3184,72 @@
           }
         }
       },
+      "FilmReviewDto": {
+        "type": "object",
+        "description": "A review on the film page. With `spoiler`, show the text only after the reader chooses to.",
+        "required": ["id", "username", "text", "spoiler"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The rating given in that log, in stars; `null` when not rated, or when the caller may\nnot see the author's diary."
+          },
+          "rewatch": {
+            "type": ["boolean", "null"],
+            "description": "Whether that log is a rewatch; `null` when the caller may not see the author's diary."
+          },
+          "spoiler": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string",
+            "description": "The author; their cinema is `GET /api/profiles/{username}`."
+          },
+          "watched_on": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "The viewing the review belongs to; `null` when the caller may not see the author's\ndiary (the date is diary data). The author always gets it."
+          }
+        }
+      },
+      "FilmReviewsDto": {
+        "type": "object",
+        "required": ["rating_count", "reviews", "page", "has_more"],
+        "properties": {
+          "average_rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "Average of the current ratings, in stars with two decimals; `null` without ratings.\nEvery rating counts, whatever the rater's privacy levels, also a single one, except the\nratings of suspended users."
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "rating_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The ratings in the average."
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmReviewDto"
+            },
+            "description": "Newest first; only reviews the caller may see."
+          }
+        }
+      },
       "FilmStateDto": {
         "type": "object",
         "required": ["on_watchlist"],
@@ -3033,6 +3269,20 @@
         "required": ["email"],
         "properties": {
           "email": {
+            "type": "string"
+          }
+        }
+      },
+      "GenreCountDto": {
+        "type": "object",
+        "required": ["name", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
             "type": "string"
           }
         }
@@ -3308,9 +3558,15 @@
           "has_password",
           "google_linked",
           "passkey_count",
-          "created_at"
+          "created_at",
+          "country"
         ],
         "properties": {
+          "country": {
+            "type": "string",
+            "description": "The country of \"Where to watch\": an ISO 3166-1 alpha-2 code, `TR` for a new account\n(FR-05.10). Clients pass it to `GET /api/films/{id}?country=`.",
+            "example": "TR"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -3340,6 +3596,24 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "MonthCountDto": {
+        "type": "object",
+        "description": "Viewings in one month.",
+        "required": ["month", "viewings"],
+        "properties": {
+          "month": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1–12.",
+            "minimum": 0
+          },
+          "viewings": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -3690,6 +3964,23 @@
           }
         }
       },
+      "RatingCountDto": {
+        "type": "object",
+        "description": "Films of the year with one current rating.",
+        "required": ["stars", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "stars": {
+            "type": "number",
+            "format": "float",
+            "description": "0.5–5."
+          }
+        }
+      },
       "Reason": {
         "type": "string",
         "description": "Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,\n`flagged_word`, `insecure_link`, `blocked_domain`.",
@@ -4009,6 +4300,85 @@
           },
           "ticket": {
             "type": "string"
+          }
+        }
+      },
+      "YearStatsDto": {
+        "type": "object",
+        "description": "The statistics of one year (FR-08.8). Every figure follows the watch date.",
+        "required": [
+          "year",
+          "films",
+          "viewings",
+          "minutes_watched",
+          "viewings_without_runtime",
+          "per_month",
+          "ratings",
+          "unrated_films",
+          "genres",
+          "directors"
+        ],
+        "properties": {
+          "directors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectorCountDto"
+            },
+            "description": "At most 10, most films first."
+          },
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Different films watched; a rewatch does not add a film.",
+            "minimum": 0
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GenreCountDto"
+            },
+            "description": "At most 10, most films first."
+          },
+          "minutes_watched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Runtime of every viewing in minutes (divide by 60 for hours)."
+          },
+          "per_month": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthCountDto"
+            },
+            "description": "Twelve months, January first, each with its viewings."
+          },
+          "ratings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RatingCountDto"
+            },
+            "description": "Ten half-star steps from 0.5 to 5, each with the films of the year that have that\ncurrent rating."
+          },
+          "unrated_films": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Films of the year without a current rating.",
+            "minimum": 0
+          },
+          "viewings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Diary entries, rewatches included.",
+            "minimum": 0
+          },
+          "viewings_without_runtime": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Viewings of films without a known runtime: when not 0, `minutes_watched` is a lower bound.",
+            "minimum": 0
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       }

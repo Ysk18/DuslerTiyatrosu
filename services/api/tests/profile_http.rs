@@ -365,6 +365,7 @@ async fn a_hidden_cinema_is_not_found_for_visitors(db: PgPool) {
         "/api/profiles/ada",
         "/api/profiles/ada/diary",
         "/api/profiles/ada/watchlist",
+        "/api/profiles/ada/stats?year=2026",
     ] {
         assert_error(
             &app.get(uri, None).await,
@@ -523,6 +524,197 @@ async fn the_shelves_list_each_watched_film_once(db: PgPool) {
         StatusCode::UNPROCESSABLE_ENTITY,
         "validation",
     );
+}
+
+/// FR-08.8 over HTTP: the yearly statistics of a cinema, with twelve months and ten rating
+/// steps; a missing or impossible year is `422`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_yearly_statistics_are_shown_over_http(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    for (film, day, rating, rewatch) in [
+        (ARRIVAL, "2026-01-01", json!(5), false),
+        (DUNE, "2026-02-01", json!(3), false),
+        (ARRIVAL, "2026-03-01", Value::Null, true),
+        (DUNE, "2025-05-01", Value::Null, false),
+    ] {
+        let (status, body) = app
+            .call(
+                Method::POST,
+                "/api/diary",
+                Some(&ada),
+                Some(json!({"film_id": film, "watched_on": day, "rating": rating, "rewatch": rewatch})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    let (status, stats) = app.get("/api/profiles/ada/stats?year=2026", None).await;
+    assert_eq!(status, StatusCode::OK, "{stats}");
+    assert_eq!(stats["year"], 2026);
+    assert_eq!(stats["films"], 2);
+    assert_eq!(stats["viewings"], 3);
+    // No film details are stored in this test, so no runtime is known.
+    assert_eq!(stats["minutes_watched"], 0);
+    assert_eq!(stats["viewings_without_runtime"], 3);
+    let months: Vec<i64> = stats["per_month"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|month| month["viewings"].as_i64().unwrap())
+        .collect();
+    assert_eq!(months, vec![1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(stats["per_month"][0]["month"], 1);
+    let ratings = stats["ratings"].as_array().unwrap();
+    assert_eq!(ratings.len(), 10);
+    assert_eq!(ratings[0], json!({"stars": 0.5, "films": 0}));
+    assert_eq!(ratings[5], json!({"stars": 3.0, "films": 1}));
+    assert_eq!(ratings[9], json!({"stars": 5.0, "films": 1}));
+    assert_eq!(stats["unrated_films"], 0);
+    assert_eq!(stats["genres"], json!([]));
+    assert_eq!(stats["directors"], json!([]));
+
+    // The owner sees the same with a token.
+    let (status, own) = app
+        .get("/api/profiles/ada/stats?year=2026", Some(&ada))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(own, stats);
+
+    for uri in [
+        "/api/profiles/ada/stats",
+        "/api/profiles/ada/stats?year=0",
+        "/api/profiles/ada/stats?year=10000",
+        "/api/profiles/ada/stats?year=last",
+    ] {
+        assert_error(
+            &app.get(uri, None).await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation",
+        );
+    }
+    assert_error(
+        &app.get("/api/profiles/nobody_here/stats?year=2026", None)
+            .await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+}
+
+/// FR-08.7 over HTTP: the film page's average and reviews without a login, with the spoiler
+/// mark; an unknown film or a bad id is `404`, a bad page `422`. The route sits next to
+/// catalog's `GET /api/films/{id}`, which still answers.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_film_page_shows_the_average_and_the_reviews(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    for (token, rating, text, spoiler) in [
+        (&ada, json!(4.5), "Loved it.", false),
+        (&bob, json!(2), "The ending!", true),
+    ] {
+        let (status, entry) = app
+            .call(
+                Method::POST,
+                "/api/diary",
+                Some(token),
+                Some(json!({"film_id": DUNE, "watched_on": "2026-11-01", "rating": rating})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{entry}");
+        let uri = format!("/api/diary/{}/review", entry["id"].as_str().unwrap());
+        let (status, body) = app
+            .call(
+                Method::PUT,
+                &uri,
+                Some(token),
+                Some(json!({"text": text, "spoiler": spoiler})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    }
+
+    let uri = format!("/api/films/{DUNE}/reviews");
+    let (status, page) = app.get(&uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["average_rating"], 3.25);
+    assert_eq!(page["rating_count"], 2);
+    assert_eq!(page["has_more"], false);
+    let reviews = page["reviews"].as_array().unwrap();
+    assert_eq!(reviews.len(), 2);
+    assert_eq!(reviews[0]["username"], "bob");
+    assert_eq!(reviews[0]["text"], "The ending!");
+    assert_eq!(reviews[0]["spoiler"], true);
+    assert_eq!(reviews[0]["rating"], 2.0);
+    assert_eq!(reviews[1]["username"], "ada");
+    assert_eq!(reviews[1]["watched_on"], "2026-11-01");
+    assert_eq!(reviews[1]["rewatch"], false);
+    // SEC-PROF-10: the author always gets the viewing of their own review.
+    let (status, own) = app.get(&uri, Some(ada.as_str())).await;
+    assert_eq!(status, StatusCode::OK, "{own}");
+    assert_eq!(own["reviews"][1]["watched_on"], "2026-11-01");
+    assert_eq!(own["reviews"][1]["rating"], 4.5);
+    assert_eq!(own["reviews"][1]["rewatch"], false);
+
+    let (status, _) = app.get(&format!("/api/films/{DUNE}"), None).await;
+    assert_ne!(status, StatusCode::NOT_FOUND);
+    for uri in ["/api/films/1/reviews", "/api/films/dune/reviews"] {
+        assert_error(
+            &app.get(uri, None).await,
+            StatusCode::NOT_FOUND,
+            "not_found",
+        );
+    }
+    assert_error(
+        &app.get(&format!("/api/films/{DUNE}/reviews?page=0"), None)
+            .await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation",
+    );
+    assert_error(
+        &app.get(&uri, Some("not-a-token")).await,
+        StatusCode::UNAUTHORIZED,
+        "unauthorized",
+    );
+}
+
+/// FR-08.7: a suspended author's review is missing from the film page, and their rating from
+/// the average.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_suspended_authors_review_is_missing_from_the_film_page(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada_id, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    let (status, entry) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&ada),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01", "rating": 4})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    let uri = format!("/api/diary/{}/review", entry["id"].as_str().unwrap());
+    let (status, _) = app
+        .call(
+            Method::PUT,
+            &uri,
+            Some(&ada),
+            Some(json!({"text": "Hidden soon.", "spoiler": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    testing::suspend(&app.db, ada_id).await;
+
+    let uri = format!("/api/films/{DUNE}/reviews");
+    for token in [None, Some(bob.as_str())] {
+        let (status, page) = app.get(&uri, token).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["reviews"], json!([]));
+        // Their rating leaves the average too.
+        assert_eq!(page["average_rating"], Value::Null);
+        assert_eq!(page["rating_count"], 0);
+    }
 }
 
 /// FR-07.7 over HTTP: create, add, refuse a second add, reorder, show and delete a list; only

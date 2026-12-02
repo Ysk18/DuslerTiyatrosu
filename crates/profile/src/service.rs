@@ -168,6 +168,44 @@ pub struct FilmState {
     pub on_watchlist: bool,
 }
 
+/// A review as the film page shows it (FR-08.7).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilmReview {
+    pub id: Uuid,
+    pub author: UserId,
+    /// The author's current username, for the link to their cinema (FR-07.8).
+    pub username: String,
+    pub text: String,
+    /// The apps keep the text hidden until the reader chooses to show it (FR-08.3).
+    pub spoiler: bool,
+    /// The viewing the review belongs to (`YYYY-MM-DD`); `None` when the viewer may not see
+    /// the author's diary (SEC-PROF-10).
+    pub watched_on: Option<String>,
+    /// The rating given in that log, in stars; `None` when not rated or when the viewer may not
+    /// see the author's diary.
+    pub rating: Option<f32>,
+    /// Whether that log is a rewatch; `None` when the viewer may not see the author's diary.
+    pub rewatch: Option<bool>,
+}
+
+/// The film page's Solaris data (FR-08.7): the average rating and a page of the reviews the
+/// viewer may see.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilmReviews {
+    /// Average of the current ratings in stars, two decimals; `None` without ratings.
+    ///
+    /// Every rating counts, whatever the rater's privacy levels, also when it is the only one
+    /// (then the average is that rating). Ratings feed matching and recommendations the same
+    /// way (issue #49); privacy controls only what people see of a user's own sections. Accepted
+    /// risk SEC-PROF-11. The one exception: ratings of users suspended now are left out, as
+    /// their reviews are hidden, so a suspended account does not move a film's score.
+    pub average_rating: Option<f32>,
+    /// The ratings in the average (suspended users left out).
+    pub rating_count: i64,
+    /// Newest first.
+    pub reviews: Page<FilmReview>,
+}
+
 /// Use cases of the profile area. Other crates reach profile data only through this type.
 #[derive(Clone)]
 pub struct ProfileService {
@@ -1183,6 +1221,172 @@ impl ProfileService {
             items: self.cards(&films).await?,
             page,
             has_more,
+        })
+    }
+
+    /// The statistics of `username` for `year` (FR-08.8): films and viewings, watch time, films
+    /// per month, the rating distribution and the most-watched genres and directors. The rules
+    /// are in [`domain::stats`]. Statistics are their own privacy section (FR-02.3), so the owner
+    /// can share them (SC-08.1) while keeping the diary private.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their statistics.
+    /// - `Validation`: a year outside 1–9999.
+    pub async fn visible_stats(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        year: i32,
+    ) -> Result<domain::stats::YearStats, AppError> {
+        domain::stats::check_year(year)?;
+        let owner = self.visible_owner(viewer, username, Scope::Stats).await?;
+        let rows = store::year_films(&self.db, owner, year)
+            .await
+            .map_err(AppError::internal)?;
+        let months = store::year_months(&self.db, owner, year)
+            .await
+            .map_err(AppError::internal)?;
+        let ids: Vec<FilmId> = rows.iter().map(|(film, _, _)| *film).collect();
+        let mut summaries = self.catalog.summaries(&ids).await?;
+        let films: Vec<domain::stats::WatchedFilm> = rows
+            .into_iter()
+            .map(|(film, viewings, half_stars)| {
+                // The film keys are `RESTRICT`, so a film is never missing; if it were, its
+                // viewings still count, without runtime, genres or directors.
+                let summary = summaries.remove(&film);
+                domain::stats::WatchedFilm {
+                    viewings: u32::try_from(viewings).unwrap_or(u32::MAX),
+                    half_stars,
+                    runtime_minutes: summary.as_ref().and_then(|s| s.runtime_minutes),
+                    genres: summary
+                        .as_ref()
+                        .map(|s| s.genres.clone())
+                        .unwrap_or_default(),
+                    directors: summary
+                        .map(|s| {
+                            s.directors
+                                .into_iter()
+                                .map(|director| (director.id, director.name))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                }
+            })
+            .collect();
+        Ok(domain::stats::year_stats(year, &films, &months))
+    }
+
+    /// The film page's average Solaris rating and one page of its reviews, newest first
+    /// (FR-08.7). A review is shown only when `viewer` may see its author's reviews
+    /// (`Scope::Reviews`: privacy, suspension) and no block stands between them (FR-02.6);
+    /// removed reviews (FR-15.6) are shown to nobody. The watch date, rating and rewatch mark of
+    /// a review are diary data: they come only when `viewer` may also see the author's diary
+    /// (`Scope::Diary`, one policy call for the page's authors) or wrote it (SEC-PROF-10). The
+    /// average counts every current rating
+    /// except those of suspended users, without a privacy check (see
+    /// [`FilmReviews::average_rating`]), so it is the same for every viewer.
+    ///
+    /// Bounded for a film with many reviews: only the newest [`domain::REVIEW_WINDOW`] review
+    /// ids are read, filtered by author, and the texts of the one page are read by id.
+    ///
+    /// - `NotFound`: the film is not in the catalogue.
+    /// - `Validation`: a bad page.
+    pub async fn film_reviews(
+        &self,
+        viewer: Option<&Actor>,
+        film: FilmId,
+        page: u32,
+    ) -> Result<FilmReviews, AppError> {
+        domain::check_page(page)?;
+        if self.catalog.summaries(&[film]).await?.is_empty() {
+            return Err(AppError::NotFound);
+        }
+        let policy = self.identity.policy();
+        // One identity query and one SQL aggregate, however many users rated the film.
+        let suspended: Vec<UserId> = policy.suspended_now().await?.into_iter().collect();
+        let (average, rating_count) = store::film_rating(&self.db, film, &suspended)
+            .await
+            .map_err(AppError::internal)?;
+
+        // The newest review ids, then the visible authors among them, then the page by id.
+        let window = store::film_review_window(&self.db, film, domain::REVIEW_WINDOW)
+            .await
+            .map_err(AppError::internal)?;
+        let mut authors: Vec<UserId> = window.iter().map(|(_, author)| *author).collect();
+        authors.sort_unstable_by_key(|author| author.0);
+        authors.dedup();
+        let mut visible = policy
+            .visible_owners(viewer, &authors, Scope::Reviews)
+            .await?;
+        if let Some(viewer) = viewer {
+            let blocked = policy.blocked_with(viewer.id).await?;
+            visible.retain(|author| !blocked.contains(author));
+        }
+        let shown: Vec<Uuid> = window
+            .into_iter()
+            .filter(|(_, author)| visible.contains(author))
+            .map(|(id, _)| id)
+            .skip(usize::try_from(domain::offset(page)).unwrap_or(usize::MAX))
+            .take(domain::PAGE_SIZE as usize + 1)
+            .collect();
+        let (shown, has_more) = domain::split_page(shown);
+        let mut rows: HashMap<Uuid, store::FilmReviewRow> = if shown.is_empty() {
+            HashMap::new()
+        } else {
+            store::reviews_by_id(&self.db, &shown)
+                .await
+                .map_err(AppError::internal)?
+                .into_iter()
+                .map(|row| (row.0, row))
+                .collect()
+        };
+        let mut author_ids: Vec<UserId> = rows.values().map(|row| row.1).collect();
+        author_ids.sort_unstable_by_key(|author| author.0);
+        author_ids.dedup();
+        let names = self.identity.usernames(&author_ids).await?;
+        // The date, rating and rewatch mark are diary data: one more policy call over the
+        // page's authors.
+        let diary_visible = policy
+            .visible_owners(viewer, &author_ids, Scope::Diary)
+            .await?;
+        // In the window's order; a review removed since the window was read is left out.
+        let items = shown
+            .iter()
+            .filter_map(|id| {
+                let (id, author, text, spoiler, watched_on, half_stars, rewatch) =
+                    rows.remove(id)?;
+                let viewing = domain::shown_viewing(
+                    diary_visible.contains(&author),
+                    viewer.is_some_and(|viewer| viewer.id == author),
+                    domain::Viewing {
+                        watched_on,
+                        rating: half_stars.map(domain::stars_from_half),
+                        rewatch,
+                    },
+                );
+                let (watched_on, rating, rewatch) = match viewing {
+                    Some(v) => (Some(v.watched_on), v.rating, Some(v.rewatch)),
+                    None => (None, None, None),
+                };
+                Some(FilmReview {
+                    id,
+                    author,
+                    username: names.get(&author)?.clone(),
+                    text,
+                    spoiler,
+                    watched_on,
+                    rating,
+                    rewatch,
+                })
+            })
+            .collect();
+        Ok(FilmReviews {
+            average_rating: average.map(domain::average_stars),
+            rating_count,
+            reviews: Page {
+                items,
+                page,
+                has_more,
+            },
         })
     }
 

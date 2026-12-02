@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<style>body{margin:0;background:#1a1414;color:#F5EDE7;font-family:'Instrument Sans',sans-serif;-webkit-font-smoothing:antialiased}a{color:#FF6A63}a:hover{color:#FF8F89}</style>
+<script src="anchors.js"></script>
+</helmet>
+<div style="padding:56px 56px 120px;display:flex;flex-direction:column;gap:80px;width:max-content">
+<header style="display:flex;flex-direction:column;gap:14px;max-width:940px">
+  <span style="font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">SOLARIS · TRANSACTIONAL E-MAILS · HTML + PLAIN TEXT</span>
+  <h1 style="margin:0;font-family:'Big Shoulders Display',sans-serif;font-weight:800;font-size:80px;line-height:.9;text-transform:uppercase">Letters from the box office</h1>
+  <p style="margin:0;font-size:16px;line-height:24px;color:#C5B7AF;text-wrap:pretty">There are four send-ready e-mails, each in its own file in <a href="verify.html"></a>: an HTML version (.html) and a plain-text version (.txt). Each HTML file has one centered 600 px column built from tables. Every style is inline, and the fonts are system fonts, so nothing loads from outside: there are no images, no web fonts and no tracking. The logo is text plus a red dot, so the mail reads the same with images blocked. The button is bulletproof (a VML version for Outlook). Dark mode uses color-scheme with a prefers-color-scheme override. The light and dark frames below render the same files.</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <sc-for list="{{ ph }}" as="p" hint-placeholder-count="7"><span style="height:28px;padding:0 10px;border-radius:6px;border:1px solid #3D302E;display:flex;align-items:center;font:500 12px 'IBM Plex Mono',monospace;color:#F5EDE7">{{ p.k }}<span style="color:#9A8B84;margin-left:8px;font-family:'Instrument Sans',sans-serif">{{ p.v }}</span></span></sc-for>
+  </div>
+  <p style="margin:0;font-size:14px;line-height:21px;color:#9A8B84">The sender in the previews is an example Gmail address. The From name is always "Solaris", and the first line of every mail names the user, so it's clear who it's for and why. No mail uses urgency words, countdown styling or attachments.</p>
+</header>
+
+<sc-for list="{{ mails }}" as="m" hint-placeholder-count="4">
+<section id="{{ m.k }}" style="display:flex;flex-direction:column;gap:22px">
+  <div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap"><span style="font:600 11px 'IBM Plex Mono',monospace;padding:4px 8px;border-radius:4px;background:#F5EDE7;color:#0D0A0A">{{ m.n }}</span><span style="font-family:'Big Shoulders Display',sans-serif;font-weight:800;font-size:40px;text-transform:uppercase">{{ m.subject }}</span><a href="{{ m.html }}" style="font:500 12px 'IBM Plex Mono',monospace">{{ m.html }}</a><a href="{{ m.txt }}" style="font:500 12px 'IBM Plex Mono',monospace">{{ m.txt }}</a></div>
+  <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:#C5B7AF;max-width:1200px"><span><b style="color:#F5EDE7">Subject</b> {{ m.subject }}</span><span><b style="color:#F5EDE7">Preheader</b> {{ m.pre }}</span><span><b style="color:#F5EDE7">When</b> {{ m.when }}</span></div>
+
+  <div style="display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap">
+    <div style="display:flex;flex-direction:column;gap:8px"><span style="font:500 11px 'IBM Plex Mono',monospace;color:#9A8B84">INBOX · DESKTOP · LIGHT</span>
+      <div style="width:720px;border-radius:10px;overflow:hidden;background:#F7F4F1;border:1px solid #E2DAD3;color:#2A1F1D;font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
+        <div style="height:40px;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid #E2DAD3;font-size:13px;font-weight:600;color:#5E504B">Inbox</div>
+        <div style="display:flex;align-items:center;gap:14px;height:52px;padding:0 16px;background:#FFFFFF;border-left:3px solid #B3202B"><span style="width:28px;height:28px;border-radius:50%;background:#1A1010;display:grid;place-items:center;flex:none"><span style="width:10px;height:10px;border-radius:50%;background:#B3202B"></span></span><span style="width:120px;flex:none;font-size:14px;font-weight:700">Solaris</span><span style="flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b>{{ m.subject }}</b><span style="color:#6B5D57"> — {{ m.pre }}</span></span><span style="font-size:12px;font-weight:700">{{ m.time }}</span></div>
+        <div style="padding:10px 16px;font-size:12px;color:#6B5D57;border-top:1px solid #EFE8E2">From: Solaris &lt;solaris.films.app@gmail.com&gt; · to {{ m.to }}</div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px"><span style="font:500 11px 'IBM Plex Mono',monospace;color:#9A8B84">INBOX · PHONE · LIGHT / DARK</span>
+      <div style="display:flex;gap:16px">
+        <sc-for list="{{ m.phoneRows }}" as="r" hint-placeholder-count="2"><div style="width:360px;border-radius:14px;overflow:hidden;background:{{ r.bg }};border:1px solid {{ r.bd }};color:{{ r.c }};font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif"><div style="display:flex;gap:12px;padding:12px 14px"><span style="width:40px;height:40px;border-radius:50%;background:#1A1010;display:grid;place-items:center;flex:none"><span style="width:12px;height:12px;border-radius:50%;background:#B3202B"></span></span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="display:flex;justify-content:space-between;font-size:15px;font-weight:700"><span>Solaris</span><span style="font-size:12px;font-weight:600;color:{{ r.m }}">{{ m.time }}</span></span><span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ m.subject }}</span><span style="font-size:13px;line-height:18px;color:{{ r.m }};display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{ m.pre }}</span></span></div></div></sc-for>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap">
+    <sc-for list="{{ m.views }}" as="v" hint-placeholder-count="4"><div style="display:flex;flex-direction:column;gap:8px"><span style="font:500 11px 'IBM Plex Mono',monospace;color:#9A8B84">{{ v.label }}</span><div style="width:{{ v.w }};height:{{ v.h }};border-radius:{{ v.rad }};overflow:hidden;box-shadow:0 0 0 {{ v.bez }} #050404,0 24px 60px rgba(0,0,0,.5);background:{{ v.bg }}"><iframe title="{{ m.subject }} · {{ v.label }}" src="{{ m.html }}" style="width:100%;height:100%;border:0;display:block;color-scheme:{{ v.scheme }}"></iframe></div></div></sc-for>
+    <div style="display:flex;flex-direction:column;gap:8px"><span style="font:500 11px 'IBM Plex Mono',monospace;color:#9A8B84">PLAIN TEXT · {{ m.txt }}</span><pre style="margin:0;width:460px;min-height:300px;padding:20px;border-radius:10px;background:#F7F4F1;color:#2A1F1D;font:13px/1.55 'IBM Plex Mono',monospace;white-space:pre-wrap;box-sizing:border-box">{{ m.text }}</pre></div>
+  </div>
+</section>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const MAILS = [
+  {k:'verify',n:'E-01',when:'Right after registration',time:'21:04',to:'@ecewatches',subject:'Verify your Solaris e-mail',pre:'Confirm your address to finish creating your account. The link works for 24 hours.'},
+  {k:'attempt',n:'E-02',when:'A registration used an address that already has a verified account',time:'21:06',to:'@ecewatches',subject:'Someone tried to sign up with your e-mail',pre:'Your account is safe. If it was you, you can log in or reset your password.'},
+  {k:'reset',n:'E-03',when:'After "Forgot password" or "Set a password" (Google-only accounts)',time:'09:12',to:'@ecewatches',subject:'Reset your Solaris password',pre:'Choose a new password. The link works for 30 minutes and only once.'},
+  {k:'changed',n:'E-04',when:'After a reset or a change in Settings',time:'09:20',to:'@ecewatches',subject:'Your Solaris password was changed',pre:'Changed on {{changed_at}}. Your other sessions were logged out.'},
+];
+const PH = [['{{username}}','@ecewatches'],['{{action_url}}','verify or reset link'],['{{expires_in}}','"24 hours" / "30 minutes"'],['{{changed_at}}','"Sat 14 Nov 2026, 21:40 (Istanbul, GMT+3)"'],['{{login_url}}','log-in page'],['{{reset_url}}','forgot-password page'],['{{support_text}}','one support line, e.g. how to reach the team']].map(([k,v]) => ({k,v}));
+class Component extends DCLogic {
+  state = {texts:{}};
+  componentDidMount() { MAILS.forEach(m => fetch(`${m.k}.txt`).then(r => r.text()).then(t => this.setState(s => ({texts:{...s.texts,[m.k]:t}}))).catch(() => {})); }
+  renderVals() {
+    const mails = MAILS.map(m => ({...m,html:`${m.k}.html`,txt:`${m.k}.txt`,text:this.state.texts[m.k]||'Loading…',
+      phoneRows:[{bg:'#FFFFFF',bd:'#E2DAD3',c:'#2A1F1D',m:'#6B5D57'},{bg:'#1B1716',bd:'#2E2624',c:'#F2ECE8',m:'#B9ABA4'}],
+      views:[{label:'DESKTOP · LIGHT · 680',w:'680px',h:'860px',rad:'10px',bez:'4px',scheme:'light',bg:'#F1EAE4'},{label:'DESKTOP · DARK · 680',w:'680px',h:'860px',rad:'10px',bez:'4px',scheme:'dark',bg:'#120D0D'},{label:'PHONE · LIGHT · 360',w:'360px',h:'900px',rad:'28px',bez:'8px',scheme:'light',bg:'#F1EAE4'},{label:'PHONE · DARK · 360',w:'360px',h:'900px',rad:'28px',bez:'8px',scheme:'dark',bg:'#120D0D'}]}));
+    return {mails,ph:PH};
+  }
+}
+</script>
+</body>
+</html>
