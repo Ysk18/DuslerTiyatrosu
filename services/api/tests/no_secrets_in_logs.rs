@@ -116,10 +116,10 @@ async fn secrets_never_reach_the_logs(db: PgPool) {
     let (ticket, _) = call(&app, ticket).await;
     let ticket = ticket["ticket"].as_str().unwrap().to_owned();
     secrets.push(ticket.clone());
-    // `/ws?ticket=…` will carry the ticket in the URL: the request log must not record queries.
+    // `/ws?ticket=…` carries the ticket in the URL: the request log must not record queries.
     call(
         &app,
-        Request::get(format!("/api/health?ticket={ticket}"))
+        Request::get(format!("/ws?ticket={ticket}"))
             .body(Body::empty())
             .unwrap(),
     )
