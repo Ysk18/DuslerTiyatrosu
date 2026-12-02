@@ -16,7 +16,8 @@ use crate::{Envelope, Topic};
 pub const DEFAULT_BUFFER: usize = 256;
 
 /// Open connections one user may have: a phone, a laptop and a few browser tabs. A new
-/// connection beyond it closes the user's oldest one with [`CloseReason::Replaced`].
+/// connection beyond it closes the user's oldest one with [`CloseReason::Replaced`] once it is
+/// activated ([`Connection::activate`]).
 pub const MAX_CONNECTIONS_PER_USER: usize = 5;
 
 /// Identifies one open connection inside the hub.
@@ -69,6 +70,28 @@ impl Connection {
     /// Whether the hub has let go of this connection (closed or dropped as too slow).
     pub fn is_closed(&self) -> bool {
         self.receiver.is_closed()
+    }
+
+    /// The socket is open: when the user now has more than [`MAX_CONNECTIONS_PER_USER`]
+    /// connections, the oldest others are closed with [`CloseReason::Replaced`]. Called only
+    /// after every check and the upgrade, so a refused or unfinished handshake never replaces
+    /// a working tab (review on #103). Calling it again changes nothing.
+    pub fn activate(&self) {
+        let mut state = self.hub.lock();
+        let Some(user) = state.connections.get(&self.id).map(|entry| entry.user) else {
+            return;
+        };
+        let mut others: Vec<ConnectionId> = state
+            .of_user(user)
+            .into_iter()
+            .filter(|id| *id != self.id)
+            .collect();
+        if others.len() >= MAX_CONNECTIONS_PER_USER {
+            // Ids only grow, so the smallest are the oldest connections.
+            others.sort_unstable_by_key(|id| id.0);
+            others.truncate(others.len() + 1 - MAX_CONNECTIONS_PER_USER);
+            state.close(&others, CloseReason::Replaced);
+        }
     }
 }
 
@@ -128,18 +151,10 @@ impl Hub {
 
     /// Registers a connection of `user` opened from `session`, subscribed to `Topic::User`.
     /// Call it only after the ticket was redeemed (identity auth spec, section 8.4). Rooms are
-    /// added with [`Hub::subscribe`] once `chat` has confirmed the memberships. When the user
-    /// already has [`MAX_CONNECTIONS_PER_USER`] connections, the oldest one is closed.
+    /// added with [`Hub::subscribe`] once `chat` has confirmed the memberships. The connection
+    /// counts toward [`MAX_CONNECTIONS_PER_USER`] only once [`Connection::activate`] is called.
     pub fn connect(&self, user: UserId, session: SessionId) -> Connection {
         let mut state = self.lock();
-        let open = state.of_user(user);
-        if open.len() >= MAX_CONNECTIONS_PER_USER {
-            // Ids only grow, so the smallest is the oldest connection.
-            let mut oldest = open;
-            oldest.sort_unstable_by_key(|id| id.0);
-            oldest.truncate(oldest.len() + 1 - MAX_CONNECTIONS_PER_USER);
-            state.close(&oldest, CloseReason::Replaced);
-        }
         let id = ConnectionId(state.next_id);
         state.next_id += 1;
         let (sender, receiver) = mpsc::channel(state.buffer);

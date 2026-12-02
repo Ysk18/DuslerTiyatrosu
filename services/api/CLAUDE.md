@@ -52,6 +52,8 @@ types and forward the call, with no rules of their own.
 - `/ws` (`src/ws.rs`): redeem the ticket through `state.identity` before the upgrade, hand over
   to `realtime` (`Hub::connect`), then call `state.identity.ensure_session_active(&actor)`
   (an error drops the connection; identity auth spec §8.4) and `state.chat.subscribe_rooms`.
+  The pump activates the connection (`Connection::activate`) only once the socket is open, and
+  gives a socket up when a send takes over 10 s.
 - `src/bin/grant_admin.rs`: the operator's first-Admin command,
   `yarn admin:grant <email>` (ADR 0021).
 - Event wiring: `SessionsRevoked` and `UserSuspended` → realtime hub disconnects
