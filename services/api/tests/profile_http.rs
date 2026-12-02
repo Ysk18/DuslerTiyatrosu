@@ -1018,3 +1018,136 @@ async fn a_wrong_or_too_large_photo_is_refused_with_the_reason(db: PgPool) {
     let (_, lobby) = app.get("/api/profiles/ada", None).await;
     assert_eq!(lobby["photo_version"], Value::Null);
 }
+
+/// FR-07.3 over HTTP: the display name and bio are saved trimmed and shown in the lobby to any
+/// visitor; the limits of 50 and 300 characters and moderation's filter refuse a change with
+/// the reason and keep the previous texts; a hidden profile hides them (FR-07.8).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_display_name_and_bio_are_set_checked_and_shown_in_the_lobby(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada_id, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    let uri = "/api/profiles/me/about";
+
+    let (_, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(lobby["display_name"], Value::Null);
+    assert_eq!(lobby["bio"], Value::Null);
+
+    let name_50 = "ğ".repeat(50);
+    let bio_300 = "ş".repeat(300);
+    let saved = app
+        .call(
+            Method::PUT,
+            uri,
+            Some(&ada),
+            Some(json!({"display_name": format!("  {name_50} "), "bio": bio_300})),
+        )
+        .await;
+    assert_eq!(saved.0, StatusCode::OK, "{}", saved.1);
+    assert_eq!(saved.1, json!({"display_name": name_50, "bio": bio_300}));
+
+    for body in [
+        json!({"display_name": "ğ".repeat(51), "bio": "Fine."}),
+        json!({"display_name": "Ada", "bio": "ş".repeat(301)}),
+        json!({"display_name": "   "}),
+        json!({"display_name": "Ada", "bio": "watch it free at http://site.example"}),
+        json!({"display_name": "Ada http://site.example"}),
+    ] {
+        let refused = app.call(Method::PUT, uri, Some(&ada), Some(body)).await;
+        assert_error(&refused, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+        assert!(
+            refused.1["error"]["message"]
+                .as_str()
+                .is_some_and(|m| !m.is_empty())
+        );
+    }
+    let missing_name = app
+        .call(
+            Method::PUT,
+            uri,
+            Some(&ada),
+            Some(json!({"bio": "No name."})),
+        )
+        .await;
+    assert_error(
+        &missing_name,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation",
+    );
+
+    for viewer in [None, Some(bob.as_str())] {
+        let (status, lobby) = app.get("/api/profiles/ada", viewer).await;
+        assert_eq!(status, StatusCode::OK, "{lobby}");
+        assert_eq!(
+            lobby["display_name"],
+            name_50.as_str(),
+            "the old texts stay"
+        );
+        assert_eq!(lobby["bio"], bio_300.as_str());
+    }
+
+    // A blank or missing bio removes it.
+    let cleared = app
+        .call(
+            Method::PUT,
+            uri,
+            Some(&ada),
+            Some(json!({"display_name": "Ada", "bio": " "})),
+        )
+        .await;
+    assert_eq!(cleared.1, json!({"display_name": "Ada", "bio": null}));
+    let (_, lobby) = app.get("/api/profiles/ada", Some(&bob)).await;
+    assert_eq!(lobby["display_name"], "Ada");
+    assert_eq!(lobby["bio"], Value::Null);
+
+    testing::suspend(&app.db, ada_id).await;
+    for viewer in [None, Some(bob.as_str())] {
+        assert_error(
+            &app.get("/api/profiles/ada", viewer).await,
+            StatusCode::NOT_FOUND,
+            "not_found",
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn setting_the_display_name_needs_a_login(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let answer = app
+        .call(
+            Method::PUT,
+            "/api/profiles/me/about",
+            None,
+            Some(json!({"display_name": "Ada"})),
+        )
+        .await;
+    assert_error(&answer, StatusCode::UNAUTHORIZED, "unauthorized");
+}
+
+/// SEC-PROF-01 also counts name and bio changes.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn display_name_changes_count_against_the_write_limit(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let body = json!({"display_name": "Ada"});
+    for _ in 0..60 {
+        let answer = app
+            .call(
+                Method::PUT,
+                "/api/profiles/me/about",
+                Some(&ada),
+                Some(body.clone()),
+            )
+            .await;
+        assert_eq!(answer.0, StatusCode::OK, "{}", answer.1);
+    }
+    let limited = app
+        .call(
+            Method::PUT,
+            "/api/profiles/me/about",
+            Some(&ada),
+            Some(body),
+        )
+        .await;
+    assert_error(&limited, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+}

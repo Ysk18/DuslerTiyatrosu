@@ -16,11 +16,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`) and `list_films` (one row per film, ordered by `position`), `photos` (one per user: the stored object's key, type and size; the file itself is in the `PhotoStore`). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`) and `list_films` (one row per film, ordered by `position`), `photos` (one per user: the stored object's key, type and size; the file itself is in the `PhotoStore`), `about` (one per user: display name 1–50 characters, bio up to 300 or none; no row until the user sets them). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`): own data with a
   login: `PUT|DELETE /api/ratings/{film_id}`, `PUT|DELETE /api/watchlist/{film_id}`,
   `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT|DELETE /api/diary/{entry_id}/review`,
-  `PUT /api/profiles/me/favorites`, `PUT|DELETE /api/profiles/me/photo` (raw image body),
+  `PUT /api/profiles/me/favorites`, `PUT /api/profiles/me/about`, `PUT|DELETE /api/profiles/me/photo` (raw image body),
   `GET /api/profiles/me/films/{film_id}`; visiting, login optional:
   `GET /api/profiles/{username}`, `/diary`, `/shelves`, `/watchlist`, `/lists`, `/photo`,
   `/stats?year=`; the film page, login optional: `GET /api/films/{film_id}/reviews?page=`. Lists:
@@ -66,11 +66,22 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   follows the privacy level), not with a bare `<img src>`, at `?v=<photo_version>`: the route
   answers `private, no-cache` with the version as `ETag`, so every view is checked again and an
   unchanged photo is a `304` (sent only after the privacy check). Tests: `profile::photo_samples` builds small JPEG/PNG/WebP files.
+- Display name and bio (FR-07.3, SEC-PROF-07): `set_about(user, display_name, bio)` → the
+  stored `About` (`domain::about_texts` trims both; name 1–50 characters on one line, bio at most
+  300 with line breaks, blank means none; both pass `TextScreen` as one text with
+  `ProfileText::Profile(user)`), `about(user)` (own data, `None` until set). The lobby carries
+  `display_name` (`None` until set: the apps show the username) and `bio`. Identity owns the
+  username only; never copy it here.
+- `ProfileService::about_source()` → `AboutSource` (`snapshot`, `remove`, SEC-PROF-08):
+  moderation's K5 for `ContentKind::User`, keyed by the `UserId`, adapted in `services/api`
+  (`ProfileAboutSource`). The snapshot is `domain::about_snapshot` (name, bio, whether a photo
+  is set) behind `Scope::Profile`; `remove` clears name, bio, photo row and file together and
+  leaves the account. It copies the photo store, so take it after `with_photo_store`.
 - `ProfileService::visible_stats(viewer, username, year)` → `YearStats` (FR-08.8, SEC-PROF-09):
   `Scope::Stats`; films (distinct) and viewings, minutes (runtime × viewings), viewings per
   month, films per current rating, top 10 genres and directors by films. Grouped in SQL over
   the year's date range, film data from `CatalogService::summaries`; the counting rules are
-  pure in `domain::stats` (design §9).
+  pure in `domain::stats` (design §10).
 - `ProfileService::film_reviews(viewer, film, page)` → `FilmReviews` (FR-08.7, SEC-PROF-10,
   SEC-PROF-11): the average of the current ratings without suspended users
   (`AccessPolicy::suspended_now`, one query; privacy does not matter) and its count, and a
@@ -94,7 +105,6 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 Planned:
 
-- Display name and bio in the lobby (FR-07.1, FR-07.3)
 - An S3 `PhotoStore` (SeaweedFS in development, a private Supabase Storage bucket in production,
   issue #52, ADR 0004), wired with `with_photo_store`
 
