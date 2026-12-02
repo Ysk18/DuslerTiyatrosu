@@ -71,4 +71,11 @@ void main() {
   test('other errors have no wait', () {
     expect(ApiError.from(_failed(422, null)).retryAfter, isNull);
   });
+
+  test(
+    'the web address defaults to the API address (one origin behind Caddy)',
+    () {
+      expect(ApiConfig.webBaseUrl(), ApiConfig.baseUrl());
+    },
+  );
 }
