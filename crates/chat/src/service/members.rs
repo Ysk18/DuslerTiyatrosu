@@ -3,9 +3,8 @@
 use std::net::IpAddr;
 
 use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
-use serde_json::json;
 
-use super::{ChatService, parse_kind, parse_role};
+use super::{ChatService, MemberLeftFrame, parse_kind, parse_role};
 use crate::domain::{
     self, ACTIVE_INVITES_PER_ROOM, INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, Member, Membership,
     REMOVALS_PAGE, RoomKind, RoomRole,
@@ -64,12 +63,13 @@ impl ChatService {
         store::insert_removal(&mut *tx, room.0, target.0, actor.id.0).await?;
         tx.commit().await?;
 
-        self.hub.leave_room(target, room);
+        // Told first, so the removed user's own sockets hear it too (design D17).
         self.push(
             room,
             "chat.member_left",
-            &json!({ "room": room, "user": target }),
+            &MemberLeftFrame { room, user: target },
         );
+        self.hub.leave_room(target, room);
         self.events
             .publish(DomainEvent::RoomMemberRemoved { room, user: target });
         Ok(())

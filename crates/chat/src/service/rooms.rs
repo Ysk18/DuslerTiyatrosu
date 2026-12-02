@@ -2,10 +2,9 @@
 
 use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
-use serde_json::json;
 use uuid::Uuid;
 
-use super::{ChatService, parse_kind, parse_role};
+use super::{ChatService, MemberLeftFrame, parse_kind, parse_role};
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
     ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole, SEARCH_MAX,
@@ -206,12 +205,16 @@ impl ChatService {
         }
         tx.commit().await?;
 
-        self.hub.leave_room(actor.id, room);
+        // Told first, so the user's other devices hear it too (design D17).
         self.push(
             room,
             "chat.member_left",
-            &json!({ "room": room, "user": actor.id }),
+            &MemberLeftFrame {
+                room,
+                user: actor.id,
+            },
         );
+        self.hub.leave_room(actor.id, room);
         self.events.publish(DomainEvent::RoomMemberLeft {
             room,
             user: actor.id,

@@ -1,6 +1,7 @@
 //! Use cases of the chat area. Design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`
 //! (and the room contract design for `ensure_member`, `members` and `post_card`).
 
+mod frames;
 mod limits;
 mod members;
 mod messages;
@@ -8,6 +9,9 @@ mod people;
 mod rooms;
 mod sources;
 
+pub(crate) use frames::{
+    ItemKind, MemberLeftFrame, MessageGoneFrame, MessageView, RoomClosedFrame,
+};
 pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};
 
@@ -103,7 +107,7 @@ impl ChatService {
         }
         if added {
             let item = self.item(item).await?;
-            self.push(room, "chat.message", &item);
+            self.push_item(item).await;
         }
         Ok(MessageId(item))
     }
@@ -124,6 +128,17 @@ impl ChatService {
     /// effort: the data is already stored.
     fn push(&self, room: RoomId, kind: &str, data: &impl Serialize) {
         push(&self.hub, room, kind, data);
+    }
+
+    /// Sends a new timeline item as `chat.message`, with its author named like the history
+    /// (design D17). The item is stored already: if the names cannot be read, nothing is sent and
+    /// the clients see it when they reload.
+    async fn push_item(&self, item: TimelineItem) {
+        let room = item.room;
+        match self.people(item.author).await {
+            Ok(people) => self.push(room, "chat.message", &MessageView::new(item, &people)),
+            Err(error) => tracing::error!(?error, "could not name the author of a live message"),
+        }
     }
 
     /// The stored timeline item `id`.
