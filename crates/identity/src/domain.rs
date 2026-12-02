@@ -307,4 +307,28 @@ mod tests {
             );
         }
     }
+
+    /// FR-02.4: the stricter of the section's level and the profile's level applies.
+    #[test]
+    fn effective_level_is_the_stricter() {
+        use crate::PrivacyLevel::{MatchesOnly, Private, Public};
+        let cases = [
+            (Public, Public, Public),
+            (Public, MatchesOnly, MatchesOnly),
+            (Public, Private, Private),
+            (MatchesOnly, Public, MatchesOnly),
+            (MatchesOnly, MatchesOnly, MatchesOnly),
+            (MatchesOnly, Private, Private),
+            (Private, Public, Private),
+            (Private, MatchesOnly, Private),
+            (Private, Private, Private),
+        ];
+        for (section, profile, expected) in cases {
+            assert_eq!(
+                effective_level(section, profile),
+                expected,
+                "{section:?} under {profile:?}"
+            );
+        }
+    }
 }
