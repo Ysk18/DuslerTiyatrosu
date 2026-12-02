@@ -111,6 +111,41 @@ test('W-PROFILE-02: the owner picks, crops and uploads a compressed photo', asyn
   expect(new Headers(put?.[1]?.headers).get('Content-Type')).toBe('image/webp');
 });
 
+test('SEC-PROF-06: a replaced photo is fetched at its new version’s URL, never the old one', async () => {
+  let lobby = withPhoto;
+  const fetchMock = stubApi({
+    '/api/auth/me': me('deniz'),
+    '/api/profiles/deniz/shelves?page=1&sort=watched': emptyShelf,
+    '/api/profiles/deniz/photo?v=v1': imageReply('image/webp'),
+    'PUT /api/profiles/me/photo': { photo_version: 'v2' },
+    '/api/profiles/deniz/photo?v=v2': imageReply('image/webp'),
+  });
+  const answer = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (input, init) =>
+    String(input) === '/api/profiles/deniz' ? Response.json(lobby) : answer(input, init),
+  );
+  const user = userEvent.setup();
+  open('/u/deniz');
+
+  await screen.findByRole('img', { name: 'deniz’s profile photo' });
+  await user.upload(screen.getByLabelText('Choose a profile photo'), file('me.png', 'image/png'));
+  const dialog = await screen.findByRole('dialog', { name: 'Crop your photo' });
+  lobby = { ...withPhoto, photo_version: 'v2' };
+  await user.click(within(dialog).getByRole('button', { name: 'Use photo' }));
+
+  await waitFor(() =>
+    expect(requestedPaths(fetchMock)).toContain('/api/profiles/deniz/photo?v=v2'),
+  );
+  // The server answers `no-cache`, so the browser asks again on every view; the version in
+  // the URL makes a new photo a new address, so the old one is never shown for it.
+  const photoPaths = requestedPaths(fetchMock).filter((path) => path.includes('/photo?'));
+  expect([...new Set(photoPaths)]).toEqual([
+    '/api/profiles/deniz/photo?v=v1',
+    '/api/profiles/deniz/photo?v=v2',
+  ]);
+  expect(photoPaths.at(-1)).toBe('/api/profiles/deniz/photo?v=v2');
+});
+
 test('a GIF or a file over 5 MB is refused before cropping, with the design’s text', async () => {
   const fetchMock = stubApi({
     '/api/auth/me': me('deniz'),
