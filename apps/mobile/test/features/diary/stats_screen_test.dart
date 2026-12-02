@@ -38,6 +38,7 @@ Map<String, dynamic> _lastQuery(FakeDiaryApi api) =>
 
 void main() {
   testWidgets("shows the owner's year in figures", (tester) async {
+    final semantics = tester.ensureSemantics();
     final api = FakeDiaryApi({
       'GET /api/auth/me': (request) => me('ada'),
       'GET /api/profiles/ada/stats': (request) => _full,
@@ -59,6 +60,7 @@ void main() {
     expect(find.text('Drama'), findsOneWidget);
     expect(find.text('5 films'), findsOneWidget);
     expect(find.text('3 films'), findsOneWidget);
+    semantics.dispose();
   });
 
   testWidgets('says when the time watched is a lower bound', (tester) async {
@@ -75,7 +77,7 @@ void main() {
     });
     await _pumpStats(tester, api, username: 'ada');
 
-    expect(find.text("ada’s 2026 in film"), findsOneWidget);
+    expect(find.text('ada’s 2026 in film'), findsOneWidget);
     expect(find.text('at least 1 h'), findsOneWidget);
     expect(find.text('1 viewing has no known runtime.'), findsOneWidget);
     expect(find.text('None of these films has a rating yet.'), findsOneWidget);

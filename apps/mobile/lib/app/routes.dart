@@ -17,6 +17,9 @@ abstract final class Routes {
   /// A diary (M-DIARY-04): the caller's own, or `?user=<username>`'s.
   static const diary = '/diary';
 
+  /// Yearly statistics (M-STATS-01): `?user=<username>&year=<year>`, both optional.
+  static const stats = '/stats';
+
   /// Reachable without a session.
   static const public = {welcome, logIn, createAccount};
 }

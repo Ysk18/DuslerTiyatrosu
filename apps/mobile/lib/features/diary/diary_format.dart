@@ -105,3 +105,36 @@ String reviewFailureText(Object error) {
   final sentence = reason.endsWith('.') ? reason : '$reason.';
   return "This review can't be saved yet: $sentence Your text is still here.";
 }
+
+/// A whole number with thousands separators, like the web's `toLocaleString('en-GB')`.
+String grouped(int value) {
+  final digits = value.abs().toString();
+  final out = StringBuffer(value < 0 ? '-' : '');
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+    out.write(digits[i]);
+  }
+  return out.toString();
+}
+
+/// `2 films`, `1 film`.
+String counted(int value, String one, String many) =>
+    '${grouped(value)} ${value == 1 ? one : many}';
+
+/// 495 minutes as `8 h 15 min`.
+String duration(int minutes) {
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  if (hours == 0) return '$rest min';
+  return rest == 0 ? '${grouped(hours)} h' : '${grouped(hours)} h $rest min';
+}
+
+/// 4.5 as `4½`, 0.5 as `½`, for the narrow labels under rating columns.
+String starLabel(num stars) {
+  final whole = stars.floor();
+  if (stars % 1 == 0) return '$whole';
+  return '${whole == 0 ? '' : whole}½';
+}
+
+/// The full name of a month (1–12).
+String monthName(int month) => _monthNames[month - 1];
