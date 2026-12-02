@@ -400,3 +400,18 @@ pub(crate) async fn reports_by(
     .fetch_all(conn)
     .await
 }
+
+/// The reporters of an item who still have an account, in the order they reported.
+pub(crate) async fn live_reporters(
+    conn: &mut PgConnection,
+    item_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT reporter_id FROM moderation.reports
+          WHERE item_id = $1 AND reporter_id IS NOT NULL
+          ORDER BY created_at, id",
+    )
+    .bind(item_id)
+    .fetch_all(conn)
+    .await
+}

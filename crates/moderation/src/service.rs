@@ -280,6 +280,7 @@ impl ModerationService {
     /// - `Conflict`: the item is already closed; the message names that decision (D1).
     /// - A removal asks the owner area to hide the content first (D4, idempotent) and, after
     ///   commit, publishes `ContentRemoved` for the author.
+    /// - After commit, `ReportsReviewed` tells the item's live reporters (none: no event).
     pub async fn decide(
         &self,
         actor: &Actor,
@@ -335,8 +336,16 @@ impl ModerationService {
             },
         )
         .await?;
+        let reporters = store::live_reporters(&mut tx, item).await?;
         tx.commit().await?;
 
+        // D8, section 5: the reporters learn only that their report was reviewed.
+        if !reporters.is_empty() {
+            self.events.publish(DomainEvent::ReportsReviewed {
+                item,
+                reporters: reporters.into_iter().map(UserId).collect(),
+            });
+        }
         if input.action == DecisionAction::Remove
             && let (Some(author), Some(reason)) = (row.author_id, input.reason)
         {
