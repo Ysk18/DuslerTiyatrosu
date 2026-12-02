@@ -22,8 +22,7 @@ in their own part, as for `profile` (#54).
 | Messages           | FR-11.8 send, FR-11.9 history, FR-11.10 delete, FR-11.11 spoiler tag, FR-11.14 unread counters                            |
 | Moderation sources | `ContentSource` for `Message` and `Room` (moderation contract K5)                                                         |
 
-Private conversations (`open_conversation`, FR-11.12) wait for `recommender::are_matched`
-(#44). The spoiler mark of room moderators and the film position wait for the decision in #59.
+Private conversations (`open_conversation`, FR-11.12) are D16, added after the routes. The spoiler mark of room moderators and the film position wait for the decision in #59.
 
 ## 2. Decisions
 
@@ -87,7 +86,8 @@ cancels them. Two more free kernel variants. `ChatService::broadcast(room, kind,
 **D9. Times as text.** The workspace has no date crate yet (auth-core adds `time`), so times are
 returned as RFC 3339 UTC text written by PostgreSQL, as `profile` does for dates.
 
-**D10. Wiring.** `ChatService::new(db, events, moderation, hub)`. `chat::testing::service(db)`
+**D10. Wiring.** `ChatService::new(db, events, moderation, hub, identity, verification,
+recommender)`. `chat::testing::service(db)`
 builds one with a fresh bus, an empty filter and a new hub for other crates' tests.
 `services/api/src/state.rs` passes the shared ones and registers the two moderation sources.
 The sources hold the pool, the bus and the hub, not a `ChatService`: that holds moderation, and
@@ -142,8 +142,7 @@ one person with many accounts. `join_with_code` takes the caller's address
 - **Removals** come in pages of 50, newest first. Members (100), public rooms (pages of 20) and
   the history (pages of 50) were bounded already.
 
-`open_conversation` (FR-11.12, next part) decides what a user at the room limit sees when a
-match opens a conversation.
+What a user at the room limit sees when a match opens a conversation: D16.
 
 **D14. Routes and parameters.** Every route needs login (`actor: Actor`, `security(("bearer"
 = []))`) and only maps HTTP to one use case:
@@ -175,6 +174,27 @@ other side of a private conversation. Each answer reads the names and ticks once
 (`identity.usernames`, `VerificationService::is_verified`). A user whose account goes while the
 answer is built is left out of a list, or shown as `null`. The live frames keep user ids
 (`chat.message` carries the `TimelineItem`); the client names them from the member list.
+
+**D16. Private conversations (added 2026-12-02).** Decided by @tahacali:
+
+- **Opened on "Message", not at the match.** `open_conversation(actor, other)` answers the pair's
+  conversation, or creates it with both users as members, the first time either of them presses
+  "Message" (`POST /api/conversations {user_id}`: `201` new, `200` existing). Nobody gets an
+  empty conversation, and no room slot is used without a choice.
+- **Only between matches.** `recommender::are_matched` (chat depends on `recommender`, a lower
+  layer; `ChatService::new` takes it). An unknown, suspended, blocked (`ensure_not_blocked`,
+  `Ok` until authz-policy) or unmatched user is `404`, so the answer never says which. Yourself
+  is `422`. A match ending does not close the conversation: there is no unmatch yet.
+- **The room limit counts on both sides (D13).** A new conversation is one of each user's 100
+  rooms. When either is at the limit, both sides get the same `409`: "A private conversation
+  can't be opened while one of you is in 100 rooms." It tells only that one list is full. An
+  existing conversation always opens.
+- **Races.** The two users' room locks (`lock_rooms_of`) are taken in the pair's order, so two
+  openings cannot deadlock, and the pair is looked up again under them; `chat.conversations`
+  keeps one room per pair. No room lock is taken.
+- **No rate limit:** one conversation per pair, and pairs need a match, which has its own daily
+  limit (#94). Both users' open sockets join the new room at once (`Hub::join_room`), so the
+  first message arrives live.
 
 `MessageView` is flat: `kind` (`text`, `deleted`, `card`) with `body`, `spoiler` and `card`
 present when they apply. It is the same JSON as the `chat.message` frame, and the Dart client
