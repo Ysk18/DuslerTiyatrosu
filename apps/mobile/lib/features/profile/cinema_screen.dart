@@ -9,6 +9,7 @@ import '../../theme/tokens.g.dart';
 import '../system/not_found_screen.dart';
 import 'cinema_tabs.dart';
 import 'favorites_screen.dart';
+import 'photo_editor.dart';
 import 'profile_parts.dart';
 import 'profile_photo.dart';
 
@@ -139,25 +140,33 @@ class _CinemaViewState extends State<CinemaView> {
   Widget _cinema(BuildContext context, String id, LobbyDto lobby) {
     final text = Theme.of(context).textTheme;
     final username = lobby.username;
+    final name = TestId(
+      '$id.name',
+      child: Text('$username’s cinema', style: text.headlineSmall),
+    );
     return ListView(
       padding: const EdgeInsets.all(SolarisSpacing.s4),
       children: [
-        Row(
-          children: [
-            ProfilePhoto(
-              id: '$id.photo',
-              username: username,
-              version: lobby.photoVersion,
-            ),
-            const SizedBox(width: SolarisSpacing.s4),
-            Expanded(
-              child: TestId(
-                '$id.name',
-                child: Text('$username’s cinema', style: text.headlineSmall),
+        if (_own)
+          PhotoEditor(
+            id: id,
+            username: username,
+            version: lobby.photoVersion,
+            title: name,
+            onChanged: _load,
+          )
+        else
+          Row(
+            children: [
+              ProfilePhoto(
+                id: '$id.photo',
+                username: username,
+                version: lobby.photoVersion,
               ),
-            ),
-          ],
-        ),
+              const SizedBox(width: SolarisSpacing.s4),
+              Expanded(child: name),
+            ],
+          ),
         const SizedBox(height: SolarisSpacing.s6),
         Wrap(
           spacing: SolarisSpacing.s3,
