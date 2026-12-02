@@ -24,9 +24,7 @@ class QueueReport {
     comment: json.containsKey("comment") ? json["comment"] as String? : null,
     createdAt: DateTime.parse(json["created_at"] as String).toUtc(),
     reason: ReportReason.fromJson(json["reason"]),
-    reporterId: json.containsKey("reporter_id")
-        ? json["reporter_id"] as String?
-        : null,
+    reporterId: json.containsKey("reporter_id") ? json["reporter_id"] as String? : null,
     reporterName: json["reporter_name"] as String,
     text: json["text"] as String,
     additionalProperties: {

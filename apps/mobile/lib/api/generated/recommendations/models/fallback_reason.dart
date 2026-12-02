@@ -10,8 +10,7 @@ enum FallbackReason {
   factory FallbackReason.fromJson(Object? json) {
     return values.firstWhere(
       (item) => item.value == json,
-      orElse: () =>
-          throw FormatException("Unknown FallbackReason value.", json),
+      orElse: () => throw FormatException("Unknown FallbackReason value.", json),
     );
   }
 

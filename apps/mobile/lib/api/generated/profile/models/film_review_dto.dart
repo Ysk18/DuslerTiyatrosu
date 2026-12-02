@@ -30,9 +30,7 @@ class FilmReviewDto {
     spoiler: json["spoiler"] as bool,
     text: json["text"] as String,
     username: json["username"] as String,
-    watchedOn: json.containsKey("watched_on")
-        ? json["watched_on"] as String?
-        : null,
+    watchedOn: json.containsKey("watched_on") ? json["watched_on"] as String? : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,

@@ -17,9 +17,7 @@ class PersonCardDto {
         ? json["known_for_department"] as String?
         : null,
     name: json["name"] as String,
-    profilePath: json.containsKey("profile_path")
-        ? json["profile_path"] as String?
-        : null,
+    profilePath: json.containsKey("profile_path") ? json["profile_path"] as String? : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -35,12 +33,7 @@ class PersonCardDto {
 
   final String? profilePath;
 
-  static const _knownKeys = <String>{
-    "id",
-    "known_for_department",
-    "name",
-    "profile_path",
-  };
+  static const _knownKeys = <String>{"id", "known_for_department", "name", "profile_path"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -48,8 +41,7 @@ class PersonCardDto {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     "id": this.id,
-    if (this.knownForDepartment != null)
-      "known_for_department": this.knownForDepartment,
+    if (this.knownForDepartment != null) "known_for_department": this.knownForDepartment,
     "name": this.name,
     if (this.profilePath != null) "profile_path": this.profilePath,
   };

@@ -10,8 +10,7 @@ enum RecommendationSource {
   factory RecommendationSource.fromJson(Object? json) {
     return values.firstWhere(
       (item) => item.value == json,
-      orElse: () =>
-          throw FormatException("Unknown RecommendationSource value.", json),
+      orElse: () => throw FormatException("Unknown RecommendationSource value.", json),
     );
   }
 

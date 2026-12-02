@@ -12,21 +12,16 @@ class ProfileFilmCard {
     this.additionalProperties = const {},
   });
 
-  factory ProfileFilmCard.fromJson(Map<String, Object?> json) =>
-      ProfileFilmCard(
-        id: json["id"] as int,
-        posterPath: json.containsKey("poster_path")
-            ? json["poster_path"] as String?
-            : null,
-        releaseYear: json.containsKey("release_year")
-            ? json["release_year"] as int?
-            : null,
-        title: json["title"] as String,
-        additionalProperties: {
-          for (final entry in json.entries)
-            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-        },
-      );
+  factory ProfileFilmCard.fromJson(Map<String, Object?> json) => ProfileFilmCard(
+    id: json["id"] as int,
+    posterPath: json.containsKey("poster_path") ? json["poster_path"] as String? : null,
+    releaseYear: json.containsKey("release_year") ? json["release_year"] as int? : null,
+    title: json["title"] as String,
+    additionalProperties: {
+      for (final entry in json.entries)
+        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    },
+  );
 
   final int id;
 
@@ -37,12 +32,7 @@ class ProfileFilmCard {
 
   final String title;
 
-  static const _knownKeys = <String>{
-    "id",
-    "poster_path",
-    "release_year",
-    "title",
-  };
+  static const _knownKeys = <String>{"id", "poster_path", "release_year", "title"};
 
   final Map<String, Object?> additionalProperties;
 

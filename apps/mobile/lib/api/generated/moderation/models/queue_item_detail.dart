@@ -16,20 +16,19 @@ class QueueItemDetail {
     this.additionalProperties = const {},
   });
 
-  factory QueueItemDetail.fromJson(Map<String, Object?> json) =>
-      QueueItemDetail(
-        flags: (json["flags"] as List<Object?>)
-            .map((item) => QueueFlag.fromJson(item as Map<String, Object?>))
-            .toList(),
-        item: QueueItem.fromJson(json["item"] as Map<String, Object?>),
-        reports: (json["reports"] as List<Object?>)
-            .map((item) => QueueReport.fromJson(item as Map<String, Object?>))
-            .toList(),
-        additionalProperties: {
-          for (final entry in json.entries)
-            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-        },
-      );
+  factory QueueItemDetail.fromJson(Map<String, Object?> json) => QueueItemDetail(
+    flags: (json["flags"] as List<Object?>)
+        .map((item) => QueueFlag.fromJson(item as Map<String, Object?>))
+        .toList(),
+    item: QueueItem.fromJson(json["item"] as Map<String, Object?>),
+    reports: (json["reports"] as List<Object?>)
+        .map((item) => QueueReport.fromJson(item as Map<String, Object?>))
+        .toList(),
+    additionalProperties: {
+      for (final entry in json.entries)
+        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    },
+  );
 
   final List<QueueFlag> flags;
 

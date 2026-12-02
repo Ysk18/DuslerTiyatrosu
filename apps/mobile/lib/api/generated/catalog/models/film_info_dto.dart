@@ -19,20 +19,12 @@ class FilmInfoDto {
     directors: (json["directors"] as List<Object?>)
         .map((item) => DirectorDto.fromJson(item as Map<String, Object?>))
         .toList(),
-    genres: (json["genres"] as List<Object?>)
-        .map((item) => item as String)
-        .toList(),
+    genres: (json["genres"] as List<Object?>).map((item) => item as String).toList(),
     id: json["id"] as int,
     originalTitle: json["original_title"] as String,
-    posterPath: json.containsKey("poster_path")
-        ? json["poster_path"] as String?
-        : null,
-    releaseYear: json.containsKey("release_year")
-        ? json["release_year"] as int?
-        : null,
-    runtimeMinutes: json.containsKey("runtime_minutes")
-        ? json["runtime_minutes"] as int?
-        : null,
+    posterPath: json.containsKey("poster_path") ? json["poster_path"] as String? : null,
+    releaseYear: json.containsKey("release_year") ? json["release_year"] as int? : null,
+    runtimeMinutes: json.containsKey("runtime_minutes") ? json["runtime_minutes"] as int? : null,
     title: json["title"] as String,
     additionalProperties: {
       for (final entry in json.entries)
