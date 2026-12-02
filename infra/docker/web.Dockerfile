@@ -12,5 +12,9 @@ RUN --mount=type=cache,target=/root/.yarn/berry/cache \
     && yarn workspace @solaris/web build
 
 FROM caddy:2-alpine
+# The Caddy image is rebuilt only now and then, so take Alpine's security fixes when ours is
+# built; otherwise the image scan stops the deploy on fixes the base image does not carry yet
+# (SEC-OPS-05).
+RUN apk upgrade --no-cache
 COPY infra/caddy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /src/apps/web/dist /srv
