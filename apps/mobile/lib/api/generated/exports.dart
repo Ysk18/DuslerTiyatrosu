@@ -41,6 +41,7 @@ export 'chat/models/message_view.dart';
 export 'chat/models/my_room_view.dart';
 export 'chat/models/new_message.dart';
 export 'chat/models/new_room.dart';
+export 'chat/models/open_conversation_request.dart';
 export 'chat/models/public_room_view.dart';
 export 'chat/models/room_card.dart';
 export 'chat/models/room_card_kind.dart';
