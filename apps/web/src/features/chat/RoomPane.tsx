@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client.ts';
 import RoomInfo from './RoomInfo.tsx';
-import { type MyRoom, type RoomDetails, roomName, useApiData } from './data.ts';
+import { type MyRoom, type RoomDetails, roomName, roomPath, useApiData } from './data.ts';
 import { LoadFailed, Loading, NothingHere, Tick } from './parts.tsx';
 import Timeline from './Timeline.tsx';
 import { buttonStyles } from './styles.ts';
@@ -19,7 +19,7 @@ interface Props {
 
 /** The open room: its timeline and, beside it, its info pane (W-CHAT-07). */
 export default function RoomPane({ roomId, row, meId, onRead, onLeft }: Props) {
-  const [details, reload] = useApiData<RoomDetails>(`/api/rooms/${roomId}`);
+  const [details, reload] = useApiData<RoomDetails>(roomPath(roomId));
   const [infoOpen, setInfoOpen] = useState(false);
   // The owner's edit answers the changed room; it replaces the loaded one.
   const [edited, setEdited] = useState<RoomDetails | null>(null);
@@ -28,7 +28,7 @@ export default function RoomPane({ roomId, row, meId, onRead, onLeft }: Props) {
   // Opening the room marks it read (FR-11.14).
   useEffect(() => {
     if (!ready) return;
-    api(`/api/rooms/${roomId}/read`, { method: 'POST' })
+    api(roomPath(roomId, '/read'), { method: 'POST' })
       .then(onRead)
       .catch(() => {});
   }, [ready, roomId, onRead]);
@@ -58,7 +58,8 @@ export default function RoomPane({ roomId, row, meId, onRead, onLeft }: Props) {
             Room info
           </button>
         </header>
-        <Timeline roomId={roomId} role={room.role} meId={meId} />
+        {/* A new room starts a new timeline: no answer of the previous one can land in it. */}
+        <Timeline key={roomId} roomId={roomId} role={room.role} meId={meId} />
       </section>
       <aside
         id="room-info"

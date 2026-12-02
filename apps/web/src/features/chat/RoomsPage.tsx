@@ -26,11 +26,14 @@ function SignedInRooms() {
   const [rooms, reloadRooms] = useApiData<MyRoom[]>('/api/rooms/mine');
   // Who "You" is in the timeline.
   const [me, reloadMe] = useApiData<Schemas['Me']>('/api/auth/me');
-  const [chosenTab, setChosenTab] = useState<Tab | null>(null);
+  // A chosen tab holds only for the room it was chosen in: opening another room from a link
+  // shows that room's tab again (#106).
+  const [chosen, setChosen] = useState<{ room: string | undefined; tab: Tab } | null>(null);
 
   const list = rooms.status === 'ready' ? rooms.data : [];
   const open = list.find((room) => room.id === roomId);
-  const tab: Tab = chosenTab ?? (open?.kind === 'direct' ? 'messages' : 'rooms');
+  const tab: Tab =
+    chosen && chosen.room === roomId ? chosen.tab : open?.kind === 'direct' ? 'messages' : 'rooms';
 
   return (
     <div className="grid flex-1 md:grid-cols-[18rem_1fr]">
@@ -41,7 +44,12 @@ function SignedInRooms() {
         {rooms.status === 'loading' && <Loading />}
         {rooms.status === 'failed' && <LoadFailed retry={reloadRooms} />}
         {rooms.status === 'ready' && (
-          <RoomList rooms={list} openId={roomId} tab={tab} onTab={setChosenTab} />
+          <RoomList
+            rooms={list}
+            openId={roomId}
+            tab={tab}
+            onTab={(next) => setChosen({ room: roomId, tab: next })}
+          />
         )}
       </section>
       {roomId ? (

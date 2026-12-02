@@ -6,7 +6,7 @@ import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
 import { chatRoutes } from './routes.tsx';
-import { deniz, fakeApi, failure, json } from './testing.ts';
+import { deniz, fakeApi, failure, held, json } from './testing.ts';
 
 const kadikoy: Schemas['PublicRoomView'] = {
   id: 'r-kadikoy',
@@ -88,6 +88,63 @@ test('loads the next page while pages are full', async () => {
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 });
 
+test('Load more asks once while a page is loading', async () => {
+  const page = Array.from({ length: 20 }, (_, i) => ({
+    ...kadikoy,
+    id: `r${i}`,
+    name: `Room ${i}`,
+  }));
+  const next = held(json([festival]));
+  const api = fakeApi({
+    'GET /api/rooms/public?page=0': json(page),
+    'GET /api/rooms/public?page=1': next.handler,
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/discover');
+  await screen.findByRole('list', { name: 'Public rooms' });
+
+  const more = screen.getByRole('button', { name: 'Load more' });
+  await user.click(more);
+  expect(more).toBeDisabled();
+  await user.click(more);
+  next.release();
+
+  const list = await screen.findByRole('list', { name: 'Public rooms' });
+  await vi.waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(21));
+  expect(api.keys().filter((key) => key.endsWith('page=1'))).toHaveLength(1);
+});
+
+test('a page of the old search does not replace a new search', async () => {
+  const page = Array.from({ length: 20 }, (_, i) => ({
+    ...kadikoy,
+    id: `r${i}`,
+    name: `Room ${i}`,
+  }));
+  const next = held(json([festival]));
+  fakeApi({
+    'GET /api/rooms/public?page=0': json(page),
+    'GET /api/rooms/public?page=1': next.handler,
+    'GET /api/rooms/public?search=kad&page=0': json([kadikoy]),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/discover');
+  await screen.findByRole('list', { name: 'Public rooms' });
+
+  await user.click(screen.getByRole('button', { name: 'Load more' }));
+  await user.type(screen.getByRole('searchbox', { name: 'Search public rooms' }), 'kad{Enter}');
+  await vi.waitFor(() =>
+    expect(
+      within(screen.getByRole('list', { name: 'Public rooms' })).getAllByRole('listitem'),
+    ).toHaveLength(1),
+  );
+  next.release();
+
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const items = within(screen.getByRole('list', { name: 'Public rooms' })).getAllByRole('listitem');
+  expect(items).toHaveLength(1);
+  expect(items[0]).toHaveTextContent('Kadıköy Thursday Screenings');
+});
+
 test('the preview joins the room and opens it', async () => {
   const api = fakeApi({
     'GET /api/rooms/public?page=0': json([kadikoy]),
@@ -138,4 +195,27 @@ test('the 100-room limit shows the server message', async () => {
   await user.click(screen.getByRole('button', { name: 'Join' }));
 
   expect(await screen.findByText('You are in 100 rooms. Leave one first.')).toBeInTheDocument();
+});
+
+test('searching the same text again loads the list again', async () => {
+  const api = fakeApi({
+    'GET /api/rooms/public?page=0': json([kadikoy, festival]),
+    'GET /api/rooms/public?search=kad&page=0': json([kadikoy]),
+  });
+  const user = userEvent.setup();
+  renderAt('/rooms/discover');
+  await screen.findByRole('list', { name: 'Public rooms' });
+  const box = screen.getByRole('searchbox', { name: 'Search public rooms' });
+
+  await user.type(box, 'kad{Enter}');
+  await vi.waitFor(() =>
+    expect(
+      within(screen.getByRole('list', { name: 'Public rooms' })).getAllByRole('listitem'),
+    ).toHaveLength(1),
+  );
+  await user.type(box, '{Enter}');
+
+  const list = await screen.findByRole('list', { name: 'Public rooms' });
+  expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+  expect(api.keys().filter((key) => key.includes('search=kad'))).toHaveLength(2);
 });
