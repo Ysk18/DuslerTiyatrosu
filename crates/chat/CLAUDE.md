@@ -52,6 +52,8 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   `create_invite`, `invites`, `revoke_invite`, `join_with_code`.
 - Messages: `send`, `history(before)`, `delete_message`; `broadcast` for other areas' live
   updates (`screenings.night_updated`).
+- Live: `subscribe_rooms(actor, connection)` subscribes a new `/ws` connection to the user's
+  open rooms and conversations, reading them twice so a concurrent leave is not missed.
 - `MessageSource` and `RoomSource`: moderation's `ContentSource` for `Message` and `Room`,
   built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. They
   hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
@@ -93,4 +95,4 @@ available once identity's auth-core is on `develop`.
 - DMs, invites and room joins: `policy.ensure_not_blocked(a, b)` first (`NotFound` when
   blocked). Filter messages with `policy.blocked_with(viewer)`. Until identity's authz-policy
   lands these answer "not blocked"; keep the calls.
-- `/ws`: see `crates/realtime/CLAUDE.md` (ticket handshake, `SessionsRevoked`).
+- `/ws`: see `crates/realtime/CLAUDE.md` (ticket handshake, close codes, `SessionsRevoked`).

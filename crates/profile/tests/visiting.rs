@@ -1,0 +1,309 @@
+//! Visiting a cinema (FR-07.1, FR-07.8, FR-08.5): the lobby, diary and watchlist of a username,
+//! paged, with film cards, behind identity's privacy check; the caller's own film state; and the
+//! write limit of the profile routes (SEC-PROF-01).
+
+mod common;
+
+use common::new_user;
+use identity::testing::suspend;
+use kernel::{Actor, AppError, EventBus, FilmId, Role, SessionId, UserId};
+use profile::{EntryChange, FilmCard, FilmState, LogFilm, ProfileService};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+const DUNE: FilmId = FilmId(438_631);
+const ARRIVAL: FilmId = FilmId(329_865);
+const STALKER: FilmId = FilmId(1398);
+
+async fn add_film(db: &PgPool, film: FilmId, title: &str, year: Option<&str>) {
+    sqlx::query(
+        "INSERT INTO catalog.films (id, title, original_title, release_date, poster_path)
+         VALUES ($1, $2, $2, $3::date, '/' || $1 || '.jpg')",
+    )
+    .bind(film)
+    .bind(title)
+    .bind(year)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+async fn setup(db: &PgPool) -> ProfileService {
+    add_film(db, DUNE, "Dune", Some("2021-09-15")).await;
+    add_film(db, ARRIVAL, "Arrival", Some("2016-11-10")).await;
+    add_film(db, STALKER, "Stalker", None).await;
+    common::profile_service(db, EventBus::default())
+}
+
+async fn username(db: &PgPool, user: UserId) -> String {
+    sqlx::query_scalar("SELECT username::text FROM identity.users WHERE id = $1")
+        .bind(user)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+fn actor(user: UserId, role: Role) -> Actor {
+    Actor {
+        id: user,
+        role,
+        session: SessionId(Uuid::now_v7()),
+    }
+}
+
+fn card(film: FilmId) -> FilmCard {
+    let (title, year) = match film {
+        DUNE => ("Dune", Some(2021)),
+        ARRIVAL => ("Arrival", Some(2016)),
+        _ => ("Stalker", None),
+    };
+    FilmCard {
+        id: film,
+        title: title.to_owned(),
+        release_year: year,
+        poster_path: Some(format!("/{}.jpg", film.0)),
+    }
+}
+
+fn log(film: FilmId, watched_on: &str) -> LogFilm {
+    LogFilm {
+        film,
+        watched_on: watched_on.to_owned(),
+        rating: None,
+        rewatch: false,
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_lobby_shows_the_username_and_favorite_cards_in_order(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    service
+        .set_favorites(owner, &[STALKER, DUNE])
+        .await
+        .unwrap();
+
+    let lobby = service.lobby(None, &name.to_uppercase()).await.unwrap();
+
+    assert_eq!(lobby.user, owner);
+    assert_eq!(lobby.username, name);
+    assert_eq!(lobby.favorites, vec![card(STALKER), card(DUNE)]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_unknown_username_is_not_found_in_every_section(db: PgPool) {
+    let service = setup(&db).await;
+
+    assert!(matches!(
+        service.lobby(None, "nobody_here").await,
+        Err(AppError::NotFound)
+    ));
+    assert!(matches!(
+        service
+            .visible_diary(None, "nobody_here", None, None, 1)
+            .await,
+        Err(AppError::NotFound)
+    ));
+    assert!(matches!(
+        service.visible_watchlist(None, "nobody_here", 1).await,
+        Err(AppError::NotFound)
+    ));
+}
+
+/// The privacy check runs on every section (FR-07.8): a suspended owner is hidden from
+/// visitors and anonymous viewers, but not from themselves or a moderator.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_hidden_owner_is_not_found_except_by_themselves_and_staff(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let visitor = new_user(&db).await;
+    let moderator = new_user(&db).await;
+    let name = username(&db, owner).await;
+    service.add_to_watchlist(owner, DUNE).await.unwrap();
+    service
+        .log_film(owner, log(ARRIVAL, "2026-11-01"))
+        .await
+        .unwrap();
+    suspend(&db, owner).await;
+
+    let visitor = actor(visitor, Role::User);
+    for viewer in [None, Some(&visitor)] {
+        assert!(matches!(
+            service.lobby(viewer, &name).await,
+            Err(AppError::NotFound)
+        ));
+        assert!(matches!(
+            service.visible_diary(viewer, &name, None, None, 1).await,
+            Err(AppError::NotFound)
+        ));
+        assert!(matches!(
+            service.visible_watchlist(viewer, &name, 1).await,
+            Err(AppError::NotFound)
+        ));
+    }
+
+    for viewer in [actor(owner, Role::User), actor(moderator, Role::Moderator)] {
+        assert!(service.lobby(Some(&viewer), &name).await.is_ok());
+        let diary = service
+            .visible_diary(Some(&viewer), &name, None, None, 1)
+            .await
+            .unwrap();
+        assert_eq!(diary.items.len(), 1);
+        let watchlist = service
+            .visible_watchlist(Some(&viewer), &name, 1)
+            .await
+            .unwrap();
+        assert_eq!(watchlist.items, vec![card(DUNE)]);
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_visited_diary_has_film_cards_newest_first_and_is_filtered(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    service
+        .log_film(owner, log(DUNE, "2025-12-31"))
+        .await
+        .unwrap();
+    let rewatch = service
+        .log_film(owner, log(ARRIVAL, "2026-01-05"))
+        .await
+        .unwrap();
+    service
+        .edit_entry(
+            owner,
+            rewatch,
+            EntryChange {
+                watched_on: "2026-01-05".to_owned(),
+                rating: Some(4.5),
+                rewatch: true,
+            },
+        )
+        .await
+        .unwrap();
+    service
+        .log_film(owner, log(ARRIVAL, "2026-02-01"))
+        .await
+        .unwrap();
+
+    let all = service
+        .visible_diary(None, &name, None, None, 1)
+        .await
+        .unwrap();
+    let films: Vec<FilmId> = all.items.iter().map(|item| item.film.id).collect();
+    assert_eq!(films, vec![ARRIVAL, ARRIVAL, DUNE]);
+    assert_eq!(all.items[1].film, card(ARRIVAL));
+    assert_eq!(all.items[1].entry.id, rewatch);
+    assert_eq!(all.items[1].entry.rating, Some(4.5));
+    assert!(all.items[1].entry.rewatch);
+    assert!(!all.has_more);
+
+    let january = service
+        .visible_diary(None, &name, Some(2026), Some(1), 1)
+        .await
+        .unwrap();
+    assert_eq!(january.items.len(), 1);
+    assert_eq!(january.items[0].entry.id, rewatch);
+
+    assert!(matches!(
+        service.visible_diary(None, &name, None, Some(1), 1).await,
+        Err(AppError::Validation(_))
+    ));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn lists_come_in_pages_of_thirty(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    for day in 1..=31 {
+        service
+            .log_film(owner, log(STALKER, &format!("2026-01-{day:02}")))
+            .await
+            .unwrap();
+    }
+
+    let first = service
+        .visible_diary(None, &name, None, None, 1)
+        .await
+        .unwrap();
+    assert_eq!(first.items.len(), 30);
+    assert_eq!(first.items[0].entry.watched_on, "2026-01-31");
+    assert!(first.has_more);
+
+    let second = service
+        .visible_diary(None, &name, None, None, 2)
+        .await
+        .unwrap();
+    assert_eq!(second.page, 2);
+    assert_eq!(second.items.len(), 1);
+    assert_eq!(second.items[0].entry.watched_on, "2026-01-01");
+    assert!(!second.has_more);
+
+    for page in [0, 101] {
+        assert!(matches!(
+            service.visible_diary(None, &name, None, None, page).await,
+            Err(AppError::Validation(_))
+        ));
+        assert!(matches!(
+            service.visible_watchlist(None, &name, page).await,
+            Err(AppError::Validation(_))
+        ));
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_visited_watchlist_is_newest_first(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    for film in [DUNE, STALKER, ARRIVAL] {
+        service.add_to_watchlist(owner, film).await.unwrap();
+    }
+
+    let page = service.visible_watchlist(None, &name, 1).await.unwrap();
+
+    assert_eq!(page.items, vec![card(ARRIVAL), card(STALKER), card(DUNE)]);
+    assert!(!page.has_more);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_film_state_is_the_callers_rating_and_watchlist_mark(db: PgPool) {
+    let service = setup(&db).await;
+    let user = new_user(&db).await;
+    service.rate(user, DUNE, 3.5).await.unwrap();
+    service.add_to_watchlist(user, ARRIVAL).await.unwrap();
+
+    assert_eq!(
+        service.film_state(user, DUNE).await.unwrap(),
+        FilmState {
+            rating: Some(3.5),
+            on_watchlist: false
+        }
+    );
+    assert_eq!(
+        service.film_state(user, ARRIVAL).await.unwrap(),
+        FilmState {
+            rating: None,
+            on_watchlist: true
+        }
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn writes_are_limited_per_user(db: PgPool) {
+    let service = setup(&db).await;
+    let busy = new_user(&db).await;
+    let other = new_user(&db).await;
+
+    for _ in 0..60 {
+        service.check_write_limit(busy).unwrap();
+    }
+    assert!(matches!(
+        service.check_write_limit(busy),
+        Err(AppError::RateLimited { .. })
+    ));
+    service.check_write_limit(other).unwrap();
+}
