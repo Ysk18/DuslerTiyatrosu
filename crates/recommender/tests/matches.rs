@@ -61,7 +61,10 @@ async fn decline_days_ago(db: &PgPool, requester: UserId, target: UserId, days: 
 const ADA: u128 = 1;
 const DENIZ: u128 = 2;
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn a_match_exists_only_after_the_other_user_approves(db: PgPool) {
     let (service, mut events) = service(db);
     let (ada, deniz) = (user(ADA), user(DENIZ));
@@ -102,7 +105,10 @@ async fn a_match_exists_only_after_the_other_user_approves(db: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn a_declined_request_gives_no_match_and_cannot_be_sent_again(db: PgPool) {
     let (service, mut events) = service(db);
     let (ada, deniz) = (user(ADA), user(DENIZ));
@@ -117,7 +123,10 @@ async fn a_declined_request_gives_no_match_and_cannot_be_sent_again(db: PgPool) 
 }
 
 /// Design decision: the user who declined can still ask themself.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn the_user_who_declined_can_ask_later(db: PgPool) {
     let (service, _events) = service(db);
     let (ada, deniz) = (user(ADA), user(DENIZ));
@@ -131,7 +140,10 @@ async fn the_user_who_declined_can_ask_later(db: PgPool) {
 }
 
 /// Design decision: if both ask, both want it, so the match is created at once.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn asking_someone_who_already_asked_you_matches_at_once(db: PgPool) {
     let (service, mut events) = service(db);
     let (ada, deniz) = (user(ADA), user(DENIZ));
@@ -154,7 +166,10 @@ async fn asking_someone_who_already_asked_you_matches_at_once(db: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn requests_that_make_no_sense_are_refused(db: PgPool) {
     let (service, _events) = service(db);
     let (ada, deniz) = (user(ADA), user(DENIZ));
@@ -175,7 +190,10 @@ async fn requests_that_make_no_sense_are_refused(db: PgPool) {
 }
 
 /// Only the target can answer, and only a request that exists.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn answering_a_request_that_does_not_exist_is_not_found(db: PgPool) {
     let (service, _events) = service(db);
     let (ada, deniz) = (user(ADA), user(DENIZ));
@@ -193,7 +211,10 @@ async fn answering_a_request_that_does_not_exist_is_not_found(db: PgPool) {
 }
 
 /// identity asks through its trait for the *matches only* privacy level.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn identity_sees_matches_through_relationship_lookup(db: PgPool) {
     let (service, _events) = service(db);
     let (ada, deniz) = (user(ADA), user(DENIZ));
@@ -218,7 +239,10 @@ async fn identity_sees_matches_through_relationship_lookup(db: PgPool) {
 ///
 /// Protects: FR-09.4 (match after mutual consent), NFR-09 (no internal error reaches the user),
 /// R-12 (a race found late would only show up in the final regression).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn deadlock_regression_simultaneous_requests_match_the_pair(db: PgPool) {
     let (service, _events) = service(db);
     for pair in 0..30 {
@@ -256,7 +280,10 @@ async fn deadlock_regression_simultaneous_requests_match_the_pair(db: PgPool) {
 /// announced once.
 ///
 /// Protects: FR-09.4 (one match per pair), NFR-30 (one `MatchApproved`, so one notification).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn approving_twice_at_once_matches_and_announces_once(db: PgPool) {
     let (service, mut events) = service(db);
     let (ada, deniz) = (user(ADA), user(DENIZ));
@@ -286,7 +313,10 @@ async fn approving_twice_at_once_matches_and_announces_once(db: PgPool) {
 /// it was already sent; one request exists.
 ///
 /// Protects: FR-09.4 (one request per direction), NFR-09 (a 409, not a 500).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn sending_a_request_twice_at_once_stores_one_request(db: PgPool) {
     let (service, _events) = service(db);
     for pair in 0..30 {
@@ -318,7 +348,10 @@ async fn sending_a_request_twice_at_once_stores_one_request(db: PgPool) {
 /// the pair is matched, or the request is declined and there is no match. Never both.
 ///
 /// Protects: FR-09.4 ("no match exists ... after it is declined").
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn approve_and_decline_at_once_have_one_winner(db: PgPool) {
     let (service, mut events) = service(db);
     for pair in 0..30 {
@@ -365,7 +398,10 @@ async fn approve_and_decline_at_once_have_one_winner(db: PgPool) {
 /// matched once, with one `MatchApproved` and no request left behind.
 ///
 /// Protects: FR-09.4 (one match per pair), NFR-30 (one notification).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn approving_while_asking_back_matches_once(db: PgPool) {
     let (service, mut events) = service(db);
     for pair in 0..30 {
@@ -409,7 +445,10 @@ async fn approving_while_asking_back_matches_once(db: PgPool) {
 /// Design decision (2026-11-14, replaces "never again"): a declined request can be sent again
 /// after `DECLINED_REQUEST_RETRY_DAYS` (30), not before; the sender never learns it was declined.
 /// Protects: FR-09.4.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn a_declined_request_can_be_sent_again_after_thirty_days(db: PgPool) {
     let (service, mut events) = service(db.clone());
     let (ada, deniz) = (user(ADA), user(DENIZ));
@@ -437,7 +476,10 @@ async fn a_declined_request_can_be_sent_again_after_thirty_days(db: PgPool) {
 
 /// Withdrawing a pending request deletes it, so it can be sent again at once; it never counted
 /// as declined. Protects: FR-09.4.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn a_withdrawn_request_disappears_and_can_be_sent_again(db: PgPool) {
     let (service, _events) = service(db);
     let (ada, deniz) = (user(ADA), user(DENIZ));
@@ -466,7 +508,10 @@ async fn a_withdrawn_request_disappears_and_can_be_sent_again(db: PgPool) {
 
 /// Withdrawing a declined request answers like a pending one (the decline stays hidden) and
 /// does not shorten the 30 days. Protects: FR-09.4.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn withdrawing_a_declined_request_keeps_the_waiting_time(db: PgPool) {
     let (service, _events) = service(db);
     let (ada, deniz) = (user(ADA), user(DENIZ));
@@ -481,7 +526,10 @@ async fn withdrawing_a_declined_request_keeps_the_waiting_time(db: PgPool) {
 /// Every listed user shows where the viewer stands, like follow requests on Instagram: the one
 /// who was asked sees "Accept" right on the list, and a decline is never shown to the sender.
 /// Protects: FR-09.2, FR-09.4.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn each_user_on_a_list_shows_where_the_viewer_stands(db: PgPool) {
     let (service, _events) = service(db.clone());
     let (ada, deniz, baran, cem, ece) = (user(1), user(2), user(3), user(4), user(5));
