@@ -26,8 +26,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    About, DiaryItem, EntryChange, FilmCard, FilmState, ListSummary, ListTexts, ListView, Lobby,
-    LogFilm, Page, ProfileService, ShelfFilm, ShelfSort,
+    About, DiaryItem, EntryChange, FilmCard, FilmReviews, FilmState, ListSummary, ListTexts,
+    ListView, Lobby, LogFilm, Page, ProfileService, ShelfFilm, ShelfSort, YearStats,
 };
 use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
 
@@ -55,6 +55,8 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         diary,
         shelves,
         watchlist,
+        stats,
+        film_reviews,
         create_list,
         change_list,
         delete_list,
@@ -82,6 +84,13 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         DiaryEntryDto,
         DiaryPageDto,
         WatchlistPageDto,
+        YearStatsDto,
+        MonthCountDto,
+        RatingCountDto,
+        GenreCountDto,
+        DirectorCountDto,
+        FilmReviewDto,
+        FilmReviewsDto,
         ShelfFilmDto,
         ShelvesPageDto,
         ListRequest,
@@ -123,6 +132,8 @@ pub fn router(service: ProfileService) -> Router {
         .route("/profiles/{username}/diary", get(diary))
         .route("/profiles/{username}/shelves", get(shelves))
         .route("/profiles/{username}/watchlist", get(watchlist))
+        .route("/profiles/{username}/stats", get(stats))
+        .route("/films/{film_id}/reviews", get(film_reviews))
         .route("/profiles/{username}/lists", get(lists))
         .route("/lists", axum::routing::post(create_list))
         .route(
@@ -807,7 +818,7 @@ pub struct DiaryQuery {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PageQuery {
-    /// 1–100, default 1; 30 films per page.
+    /// 1–100, default 1; 30 items per page.
     page: Option<u32>,
 }
 
@@ -1011,6 +1022,233 @@ pub(crate) async fn watchlist(
         page: page.page,
         has_more: page.has_more,
     }))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Yearly statistics (FR-08.8)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct StatsQuery {
+    /// The year, 1–9999 (required). A year without viewings answers zeros.
+    year: Option<i32>,
+}
+
+/// Viewings in one month.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MonthCountDto {
+    /// 1–12.
+    month: u32,
+    viewings: u32,
+}
+
+/// Films of the year with one current rating.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RatingCountDto {
+    /// 0.5–5.
+    stars: f32,
+    films: u32,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GenreCountDto {
+    name: String,
+    films: u32,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DirectorCountDto {
+    /// Catalog's person id (`GET /api/people/{id}`).
+    id: i64,
+    name: String,
+    films: u32,
+}
+
+/// The statistics of one year (FR-08.8). Every figure follows the watch date.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct YearStatsDto {
+    year: i32,
+    /// Different films watched; a rewatch does not add a film.
+    films: u32,
+    /// Diary entries, rewatches included.
+    viewings: u32,
+    /// Runtime of every viewing in minutes (divide by 60 for hours).
+    minutes_watched: i64,
+    /// Viewings of films without a known runtime: when not 0, `minutes_watched` is a lower bound.
+    viewings_without_runtime: u32,
+    /// Twelve months, January first, each with its viewings.
+    per_month: Vec<MonthCountDto>,
+    /// Ten half-star steps from 0.5 to 5, each with the films of the year that have that
+    /// current rating.
+    ratings: Vec<RatingCountDto>,
+    /// Films of the year without a current rating.
+    unrated_films: u32,
+    /// At most 10, most films first.
+    genres: Vec<GenreCountDto>,
+    /// At most 10, most films first.
+    directors: Vec<DirectorCountDto>,
+}
+
+impl From<YearStats> for YearStatsDto {
+    fn from(stats: YearStats) -> Self {
+        Self {
+            year: stats.year,
+            films: stats.films,
+            viewings: stats.viewings,
+            minutes_watched: stats.minutes,
+            viewings_without_runtime: stats.viewings_without_runtime,
+            per_month: (1..)
+                .zip(stats.per_month)
+                .map(|(month, viewings)| MonthCountDto { month, viewings })
+                .collect(),
+            ratings: (1i16..)
+                .zip(stats.ratings)
+                .map(|(half_stars, films)| RatingCountDto {
+                    stars: crate::domain::stars_from_half(half_stars),
+                    films,
+                })
+                .collect(),
+            unrated_films: stats.unrated_films,
+            genres: stats
+                .genres
+                .into_iter()
+                .map(|genre| GenreCountDto {
+                    name: genre.name,
+                    films: genre.films,
+                })
+                .collect(),
+            directors: stats
+                .directors
+                .into_iter()
+                .map(|director| DirectorCountDto {
+                    id: director.id.0,
+                    name: director.name,
+                    films: director.films,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The yearly statistics of a cinema (FR-08.8). They have their own privacy level (FR-02.3), so
+/// the owner can share the page (SC-08.1). Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}/stats",
+    tag = "profile",
+    params(("username" = String, Path, description = "Any case"), StatsQuery),
+    responses(
+        (status = 200, description = "The statistics of the year", body = YearStatsDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, or the statistics are hidden"),
+        (status = 422, description = "`validation`: no year, or a year outside 1–9999"),
+    )
+)]
+pub(crate) async fn stats(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+    query: Result<Query<StatsQuery>, QueryRejection>,
+) -> Result<Json<YearStatsDto>, AppError> {
+    let Query(query) = query.map_err(bad_query)?;
+    let year = query
+        .year
+        .ok_or_else(|| AppError::Validation("Choose a year for the statistics.".to_owned()))?;
+    let stats = service
+        .visible_stats(actor.as_ref(), &username, year)
+        .await?;
+    Ok(Json(stats.into()))
+}
+
+// ---------------------------------------------------------------------------------------------
+// The film page (FR-08.7)
+// ---------------------------------------------------------------------------------------------
+
+/// A review on the film page. With `spoiler`, show the text only after the reader chooses to.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FilmReviewDto {
+    id: Uuid,
+    /// The author; their cinema is `GET /api/profiles/{username}`.
+    username: String,
+    text: String,
+    spoiler: bool,
+    /// The viewing the review belongs to; `null` when the caller may not see the author's
+    /// diary (the date is diary data). The author always gets it.
+    #[schema(format = Date)]
+    watched_on: Option<String>,
+    /// The rating given in that log, in stars; `null` when not rated, or when the caller may
+    /// not see the author's diary.
+    rating: Option<f32>,
+    /// Whether that log is a rewatch; `null` when the caller may not see the author's diary.
+    rewatch: Option<bool>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FilmReviewsDto {
+    /// Average of the current ratings, in stars with two decimals; `null` without ratings.
+    /// Every rating counts, whatever the rater's privacy levels, also a single one, except the
+    /// ratings of suspended users.
+    average_rating: Option<f32>,
+    /// The ratings in the average.
+    rating_count: i64,
+    /// Newest first; only reviews the caller may see.
+    reviews: Vec<FilmReviewDto>,
+    page: u32,
+    has_more: bool,
+}
+
+impl From<FilmReviews> for FilmReviewsDto {
+    fn from(film: FilmReviews) -> Self {
+        Self {
+            average_rating: film.average_rating,
+            rating_count: film.rating_count,
+            reviews: film
+                .reviews
+                .items
+                .into_iter()
+                .map(|review| FilmReviewDto {
+                    id: review.id,
+                    username: review.username,
+                    text: review.text,
+                    spoiler: review.spoiler,
+                    watched_on: review.watched_on,
+                    rating: review.rating,
+                    rewatch: review.rewatch,
+                })
+                .collect(),
+            page: film.reviews.page,
+            has_more: film.reviews.has_more,
+        }
+    }
+}
+
+/// The film page's Solaris rating and reviews (FR-08.7), newest first. Reviews of hidden,
+/// blocked or suspended authors and removed reviews are left out. Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/films/{film_id}/reviews",
+    tag = "profile",
+    params(("film_id" = i64, Path, description = "TMDB film id"), PageQuery),
+    responses(
+        (status = 200, description = "The average and one page of reviews", body = FilmReviewsDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: the film is not in the catalogue"),
+        (status = 422, description = "`validation`: bad page"),
+    )
+)]
+pub(crate) async fn film_reviews(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    path: FilmPath,
+    query: Result<Query<PageQuery>, QueryRejection>,
+) -> Result<Json<FilmReviewsDto>, AppError> {
+    let film = film(path)?;
+    let Query(query) = query.map_err(bad_query)?;
+    let reviews = service
+        .film_reviews(actor.as_ref(), film, query.page.unwrap_or(1))
+        .await?;
+    Ok(Json(reviews.into()))
 }
 
 // ---------------------------------------------------------------------------------------------
