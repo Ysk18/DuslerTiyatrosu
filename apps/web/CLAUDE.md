@@ -4,7 +4,9 @@ React 19 + Vite + TypeScript + Tailwind CSS v4 + Motion. Every user-facing featu
 admin and moderation screens (web only).
 
 - **Shell (routing, API client, layout):** WBS-16.3, @cigdemahmet27
-- **Design system (cinema theme, shared with Flutter):** WBS-16.5, whole team
+- **Design system (cinema theme, shared with Flutter):** WBS-16.5, whole team. The design is in
+  `/design` (rules in `design/CLAUDE.md`): web, admin and moderation screens in `design/web/`
+  (`W-…` IDs), tokens in `design/tokens/solaris.tokens.json`, texts in `design/copy.md`.
 - **Feature screens:** each feature's owner (see `/CLAUDE.md`)
 
 ## Commands
