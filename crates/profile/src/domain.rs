@@ -38,6 +38,23 @@ pub fn stars_from_half(half_stars: i16) -> f32 {
     f32::from(half_stars) / 2.0
 }
 
+/// What a film page shows of the viewing a review belongs to (FR-08.7, SEC-PROF-10): the watch
+/// date and the log's rating are diary data, so they are shown only when the viewer may see the
+/// author's diary (`diary_visible`) or wrote the review (`own`); otherwise both are `None`.
+/// The review's text is governed by the reviews level instead.
+pub fn shown_viewing(
+    diary_visible: bool,
+    own: bool,
+    watched_on: String,
+    rating: Option<f32>,
+) -> (Option<String>, Option<f32>) {
+    if diary_visible || own {
+        (Some(watched_on), rating)
+    } else {
+        (None, None)
+    }
+}
+
 /// A watch date must be written as `YYYY-MM-DD`. Whether the day exists (`2026-02-30`) and
 /// whether it is in the future are checked by the database, which knows the calendar and today.
 pub fn check_date_format(date: &str) -> Result<(), AppError> {

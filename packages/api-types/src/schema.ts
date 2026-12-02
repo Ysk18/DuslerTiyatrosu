@@ -1041,7 +1041,8 @@ export interface components {
       id: string;
       /**
        * Format: float
-       * @description The rating given in that log, in stars.
+       * @description The rating given in that log, in stars; `null` when not rated, or when the caller may
+       *     not see the author's diary.
        */
       rating?: number | null;
       rewatch: boolean;
@@ -1051,9 +1052,10 @@ export interface components {
       username: string;
       /**
        * Format: date
-       * @description The viewing the review belongs to.
+       * @description The viewing the review belongs to; `null` when the caller may not see the author's
+       *     diary (the date is diary data). The author always gets it.
        */
-      watched_on: string;
+      watched_on?: string | null;
     };
     FilmReviewsDto: {
       /**

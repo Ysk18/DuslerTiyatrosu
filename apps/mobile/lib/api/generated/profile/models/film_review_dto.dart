@@ -5,7 +5,8 @@ class FilmReviewDto {
   const FilmReviewDto({
     required this.id,
 
-    /// The rating given in that log, in stars.
+    /// The rating given in that log, in stars; `null` when not rated, or when the caller may
+    /// not see the author's diary.
     this.rating,
     required this.rewatch,
     required this.spoiler,
@@ -14,8 +15,9 @@ class FilmReviewDto {
     /// The author; their cinema is `GET /api/profiles/{username}`.
     required this.username,
 
-    /// The viewing the review belongs to.
-    required this.watchedOn,
+    /// The viewing the review belongs to; `null` when the caller may not see the author's
+    /// diary (the date is diary data). The author always gets it.
+    this.watchedOn,
     this.additionalProperties = const {},
   });
 
@@ -26,7 +28,7 @@ class FilmReviewDto {
     spoiler: json["spoiler"] as bool,
     text: json["text"] as String,
     username: json["username"] as String,
-    watchedOn: json["watched_on"] as String,
+    watchedOn: json.containsKey("watched_on") ? json["watched_on"] as String? : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -35,7 +37,8 @@ class FilmReviewDto {
 
   final String id;
 
-  /// The rating given in that log, in stars.
+  /// The rating given in that log, in stars; `null` when not rated, or when the caller may
+  /// not see the author's diary.
   final num? rating;
 
   final bool rewatch;
@@ -47,8 +50,9 @@ class FilmReviewDto {
   /// The author; their cinema is `GET /api/profiles/{username}`.
   final String username;
 
-  /// The viewing the review belongs to.
-  final String watchedOn;
+  /// The viewing the review belongs to; `null` when the caller may not see the author's
+  /// diary (the date is diary data). The author always gets it.
+  final String? watchedOn;
 
   static const _knownKeys = <String>{
     "id",
@@ -71,6 +75,6 @@ class FilmReviewDto {
     "spoiler": this.spoiler,
     "text": this.text,
     "username": this.username,
-    "watched_on": this.watchedOn,
+    if (this.watchedOn != null) "watched_on": this.watchedOn,
   };
 }
