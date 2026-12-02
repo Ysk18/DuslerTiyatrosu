@@ -278,3 +278,18 @@ pub(crate) async fn usernames(
         .fetch_all(conn)
         .await
 }
+
+/// The id of the verified account named `username` (compared case-insensitively). Pending
+/// registrations are not found: nobody can visit an account that does not exist yet.
+pub(crate) async fn verified_id_by_username(
+    conn: &mut PgConnection,
+    username: &str,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT id FROM identity.users
+         WHERE username = $1::citext AND email_verified_at IS NOT NULL",
+    )
+    .bind(username)
+    .fetch_optional(conn)
+    .await
+}
