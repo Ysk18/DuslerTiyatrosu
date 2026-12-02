@@ -1,0 +1,112 @@
+import type { Schemas } from '@solaris/api-types';
+import { act } from '@testing-library/react';
+import { vi } from 'vitest';
+
+type Notification = Schemas['NotificationView'];
+
+/** One answer of the fake API, given the request body. */
+export type Handler = (body: unknown) => Response | Promise<Response>;
+
+/**
+ * A fake API for the notification tests: `fetch` answers from `routes` by "METHOD /path?query"
+ * and records each call. An unknown route answers `404`.
+ */
+export function fakeApi(routes: Record<string, Handler>) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const key = `${init.method ?? 'GET'} ${String(input)}`;
+      calls.push(key);
+      const route = routes[key];
+      const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
+      return route ? route(body) : new Response('no such route in the test', { status: 404 });
+    }),
+  );
+  return {
+    keys: () => [...calls],
+    count: (key: string) => calls.filter((call) => call === key).length,
+  };
+}
+
+export const json =
+  (body: unknown, status = 200) =>
+  () =>
+    Response.json(body, { status });
+
+export const noContent = () => () => new Response(null, { status: 204 });
+
+/** Lets answers that already arrived reach the screen. */
+export const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+/** A time `ms` before now, as the API writes it. */
+export const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+export { DAY, MINUTE };
+
+export const mert: Schemas['NotificationUser'] = { id: 'u-mert', username: 'mert', verified: true };
+export const deniz: Schemas['NotificationUser'] = {
+  id: 'u-deniz',
+  username: 'deniz',
+  verified: false,
+};
+
+export const matchRequest: Notification = {
+  id: 'n-match',
+  kind: 'match_requested',
+  text: 'Match request from mert',
+  actor: mert,
+  target_kind: 'user',
+  target_id: 'u-mert',
+  room: null,
+  count: 1,
+  read: false,
+  time: ago(5 * MINUTE),
+};
+
+export const messages: Notification = {
+  id: 'n-messages',
+  kind: 'direct_message',
+  text: '3 new messages from deniz',
+  actor: deniz,
+  target_kind: 'conversation',
+  target_id: 'r-deniz',
+  room: 'r-deniz',
+  count: 3,
+  read: false,
+  time: ago(30 * MINUTE),
+};
+
+export const voteReminder: Notification = {
+  id: 'n-vote',
+  kind: 'vote_reminder',
+  text: 'Voting closes in 1 hour',
+  actor: null,
+  target_kind: 'movie_night',
+  target_id: 'night-1',
+  room: 'r-club',
+  count: 1,
+  read: true,
+  time: ago(3 * DAY),
+};
+
+export const removedReview: Notification = {
+  id: 'n-removed',
+  kind: 'content_removed',
+  text: 'Your review was removed because it broke the community rules. Spam.',
+  actor: null,
+  target_kind: 'review',
+  target_id: 'review-1',
+  room: null,
+  count: 1,
+  read: true,
+  time: ago(20 * DAY),
+};
+
+/** A page answer of `GET /api/notifications`. */
+export const page = (items: Notification[], unread: number): Schemas['NotificationPage'] => ({
+  items,
+  unread,
+});

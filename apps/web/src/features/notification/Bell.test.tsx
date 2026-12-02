@@ -1,0 +1,262 @@
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { signIn, signOutLocally } from '../../api/session.ts';
+import { appRoutes } from '../../app/router.tsx';
+import { type FakeSocket, fakeSockets } from '../../test/fakeSocket.ts';
+import {
+  fakeApi,
+  type Handler,
+  json,
+  matchRequest,
+  messages,
+  noContent,
+  page,
+  removedReview,
+  settle,
+  voteReminder,
+} from './testing.ts';
+
+// W-NOTIF-01: the bell in the header, its dropdown and the live arrival toast (FR-12.9).
+
+const latest = [matchRequest, messages, voteReminder, removedReview];
+
+function renderApp(routes: Record<string, Handler> = {}) {
+  const api = fakeApi({
+    'POST /api/auth/ws-ticket': json({ ticket: 't-1', expires_in: 30 }),
+    'GET /api/notifications/unread': json({ unread: 2 }),
+    'GET /api/notifications?page=0': json(page(latest, 2)),
+    ...routes,
+  });
+  const sockets = fakeSockets();
+  const router = createMemoryRouter(appRoutes, { initialEntries: ['/'] });
+  render(<RouterProvider router={router} />);
+  return { api, sockets, router };
+}
+
+const bell = (unread: number) =>
+  screen.findByRole('button', {
+    name: unread ? `Notifications, ${unread} unread` : 'Notifications',
+  });
+
+/**
+ * Opens the bell's connection, as the server does, and waits for the counter it reads again on
+ * opening (the fake API answers that with the same data, older than the frames sent next).
+ */
+async function connected(
+  sockets: ReturnType<typeof fakeSockets>,
+  api: ReturnType<typeof fakeApi>,
+): Promise<FakeSocket> {
+  await vi.waitFor(() => expect(sockets.all()).toHaveLength(1));
+  const socket = sockets.last();
+  const counts = api.count('GET /api/notifications/unread');
+  act(() => socket.open());
+  await vi.waitFor(() => expect(api.count('GET /api/notifications/unread')).toBe(counts + 1));
+  await settle();
+  return socket;
+}
+
+function receive(socket: FakeSocket, type: string, data: unknown) {
+  act(() => socket.receive({ type, data }));
+}
+
+beforeEach(() => signIn('token'));
+afterEach(() => {
+  signOutLocally();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  document.title = 'Solaris';
+});
+
+describe('the bell', () => {
+  test('a signed-out visitor has no bell', () => {
+    signOutLocally();
+    fakeApi({});
+    const router = createMemoryRouter(appRoutes, { initialEntries: ['/'] });
+    render(<RouterProvider router={router} />);
+
+    expect(screen.queryByRole('button', { name: /Notifications/ })).not.toBeInTheDocument();
+  });
+
+  test('shows the unread counter in the header and the tab title', async () => {
+    renderApp();
+
+    const button = await bell(2);
+
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: /Notifications/ })).toBe(
+      button,
+    );
+    expect(button).toHaveTextContent('2');
+    expect(document.title).toBe('(2) Solaris');
+  });
+
+  test('opens the latest five, with "Mark all as read" and "See all"', async () => {
+    const six = [...latest, { ...voteReminder, id: 'n-5' }, { ...voteReminder, id: 'n-6' }];
+    renderApp({ 'GET /api/notifications?page=0': json(page(six, 2)) });
+    const user = userEvent.setup();
+
+    await user.click(await bell(2));
+
+    const dropdown = await screen.findByRole('region', { name: 'Latest notifications' });
+    const rows = await within(dropdown).findAllByRole('listitem');
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toHaveTextContent('Match request from mert');
+    expect(within(rows[0]).getByLabelText('Verified')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('Unread')).toBeInTheDocument();
+    expect(within(rows[2]).queryByText('Unread')).not.toBeInTheDocument();
+    expect(within(dropdown).getByRole('link', { name: 'See all' })).toHaveAttribute(
+      'href',
+      '/notifications',
+    );
+    expect(within(dropdown).getByRole('button', { name: 'Mark all as read' })).toBeInTheDocument();
+  });
+
+  test('a row opens its target, marks it read and closes the dropdown', async () => {
+    const { api, router } = renderApp({
+      'POST /api/notifications/n-match/read': noContent(),
+    });
+    const user = userEvent.setup();
+    await user.click(await bell(2));
+
+    await user.click(await screen.findByRole('link', { name: /Match request from mert/ }));
+
+    expect(router.state.location.pathname).toBe('/twins');
+    expect(router.state.location.search).toBe('?tab=requests');
+    expect(api.keys()).toContain('POST /api/notifications/n-match/read');
+    expect(screen.queryByRole('region', { name: 'Latest notifications' })).not.toBeInTheDocument();
+    expect(await bell(1)).toBeInTheDocument();
+  });
+
+  test('each kind opens the page where it can be acted on; removals open nothing', async () => {
+    renderApp();
+    const user = userEvent.setup();
+    await user.click(await bell(2));
+    const dropdown = await screen.findByRole('region', { name: 'Latest notifications' });
+
+    expect(within(dropdown).getByRole('link', { name: /new messages from deniz/ })).toHaveAttribute(
+      'href',
+      '/rooms/r-deniz',
+    );
+    expect(within(dropdown).getByRole('link', { name: /Voting closes/ })).toHaveAttribute(
+      'href',
+      '/movie-nights/night-1',
+    );
+    expect(within(dropdown).queryByRole('link', { name: /review was removed/ })).toBeNull();
+    expect(within(dropdown).getByText(/review was removed/)).toBeInTheDocument();
+  });
+
+  test('"Mark all as read" clears the counter', async () => {
+    const { api } = renderApp({ 'POST /api/notifications/read-all': noContent() });
+    const user = userEvent.setup();
+    await user.click(await bell(2));
+
+    await user.click(await screen.findByRole('button', { name: 'Mark all as read' }));
+
+    expect(api.keys()).toContain('POST /api/notifications/read-all');
+    expect(await bell(0)).toBeInTheDocument();
+    expect(document.title).toBe('Solaris');
+  });
+
+  test('arrow keys move through the rows; Esc closes and gives focus back to the bell', async () => {
+    renderApp();
+    const user = userEvent.setup();
+    const button = await bell(2);
+    await user.click(button);
+    await screen.findAllByRole('listitem');
+
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('link', { name: /Match request from mert/ })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('link', { name: /new messages from deniz/ })).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('link', { name: /Match request from mert/ })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('region', { name: 'Latest notifications' })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+});
+
+describe('live', () => {
+  test('a new notification raises the counter and shows a toast that opens it', async () => {
+    const { api, sockets, router } = renderApp({
+      'POST /api/notifications/n-new/read': noContent(),
+    });
+    const user = userEvent.setup();
+    await bell(2);
+    const socket = await connected(sockets, api);
+
+    const arrived = { ...messages, id: 'n-new', text: 'New message from deniz', count: 1 };
+    receive(socket, 'notification.created', { notification: arrived, unread: 3 });
+
+    expect(await bell(3)).toBeInTheDocument();
+    expect(document.title).toBe('(3) Solaris');
+    const toast = await screen.findByRole('status', { name: 'New notification' });
+    expect(toast).toHaveTextContent('New message from deniz');
+
+    await user.click(within(toast).getByRole('link', { name: /New message from deniz/ }));
+    expect(router.state.location.pathname).toBe('/rooms/r-deniz');
+    expect(screen.queryByRole('status', { name: 'New notification' })).not.toBeInTheDocument();
+  });
+
+  test('the toast leaves after 6 s, waits while hovered, and ✕ dismisses it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { api, sockets } = renderApp();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await bell(2);
+    const socket = await connected(sockets, api);
+    const toast = () => screen.queryByRole('status', { name: 'New notification' });
+
+    receive(socket, 'notification.created', { notification: matchRequest, unread: 3 });
+    expect(toast()).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(6000));
+    expect(toast()).not.toBeInTheDocument();
+
+    receive(socket, 'notification.updated', { notification: messages, unread: 3 });
+    await user.hover(toast()!);
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(toast()).toBeInTheDocument();
+    await user.unhover(toast()!);
+    act(() => vi.advanceTimersByTime(6000));
+    expect(toast()).not.toBeInTheDocument();
+
+    receive(socket, 'notification.created', { notification: voteReminder, unread: 4 });
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(toast()).not.toBeInTheDocument();
+    expect(await bell(4)).toBeInTheDocument();
+  });
+
+  test('reading on another device lowers the counter here', async () => {
+    const { api, sockets } = renderApp();
+    const user = userEvent.setup();
+    await user.click(await bell(2));
+    await screen.findAllByRole('listitem');
+    const socket = await connected(sockets, api);
+
+    receive(socket, 'notification.read', { id: 'n-match', unread: 1 });
+
+    expect(await bell(1)).toBeInTheDocument();
+    const row = screen.getByRole('link', { name: /Match request from mert/ }).closest('li')!;
+    await vi.waitFor(() => expect(within(row).queryByText('Unread')).not.toBeInTheDocument());
+
+    receive(socket, 'notification.read', { id: null, unread: 0 });
+    expect(await bell(0)).toBeInTheDocument();
+    expect(screen.queryAllByText('Unread')).toEqual([]);
+  });
+
+  test('when the connection opens, the counter is read again', async () => {
+    let unread = 2;
+    const { sockets, api } = renderApp({
+      'GET /api/notifications/unread': () => Response.json({ unread }),
+    });
+    await bell(2);
+
+    unread = 5;
+    await connected(sockets, api);
+
+    expect(await bell(5)).toBeInTheDocument();
+    expect(api.count('GET /api/notifications/unread')).toBe(2);
+  });
+});
