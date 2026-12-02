@@ -2,9 +2,10 @@
 //! depend on each other, so the adapter lives here, where every area is visible.
 
 use async_trait::async_trait;
-use kernel::{AppError, UserId};
-use moderation::{ContentKind, ContentRef, ModerationService};
-use profile::{ProfileText, TextScreen};
+use kernel::{Actor, AppError, UserId};
+use moderation::{ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService};
+use profile::{ListSource, ProfileText, ReviewSource, TextScreen};
+use uuid::Uuid;
 
 /// `profile`'s text screen, implemented by the moderation filter (moderation contract, K1).
 #[derive(Clone)]
@@ -41,5 +42,55 @@ impl TextScreen for ModerationTextScreen {
             },
         };
         self.moderation.screen(author, target, text).await
+    }
+}
+
+/// Moderation's `ContentSource` for reviews (`ContentKind::Review`, K5), over profile's
+/// [`ReviewSource`]. It only maps types: the rules are profile's.
+#[derive(Clone)]
+pub struct ProfileReviewSource {
+    reviews: ReviewSource,
+}
+
+impl ProfileReviewSource {
+    pub fn new(reviews: ReviewSource) -> Self {
+        Self { reviews }
+    }
+}
+
+#[async_trait]
+impl ContentSource for ProfileReviewSource {
+    async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
+        let (author, text) = self.reviews.snapshot(viewer, id).await?;
+        Ok(ContentSnapshot { author, text })
+    }
+
+    async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        self.reviews.remove(id).await
+    }
+}
+
+/// Moderation's `ContentSource` for custom lists (`ContentKind::List`, K5), over profile's
+/// [`ListSource`].
+#[derive(Clone)]
+pub struct ProfileListSource {
+    lists: ListSource,
+}
+
+impl ProfileListSource {
+    pub fn new(lists: ListSource) -> Self {
+        Self { lists }
+    }
+}
+
+#[async_trait]
+impl ContentSource for ProfileListSource {
+    async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
+        let (author, text) = self.lists.snapshot(viewer, id).await?;
+        Ok(ContentSnapshot { author, text })
+    }
+
+    async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        self.lists.remove(id).await
     }
 }
