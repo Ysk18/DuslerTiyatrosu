@@ -264,4 +264,49 @@ void main() {
     expect(byId('$_id.session-expired'), findsNothing);
     expect(Routes.public, contains(Routes.logIn));
   });
+
+  testWidgets('an unexpected failure stops the spinner and says so', (
+    tester,
+  ) async {
+    // An answer without a refresh token cannot start a mobile session.
+    final app = await _openLogIn(
+      tester,
+      (_) => json(200, {'access_token': 'access-1', 'user': meJson()}),
+    );
+    // Bounded pumps: a spinner that never stops must fail the test, not hang it.
+    Future<void> settle() async {
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    await _fillAndSubmit(tester);
+    await settle();
+
+    expect(
+      find.text('Something went wrong on the way. Try again.'),
+      findsOneWidget,
+    );
+    expect(app.session.status, SessionStatus.signedOut);
+    await tester.tap(byId('$_id.log-in'));
+    await settle();
+    expect(app.to('/api/auth/login'), hasLength(2));
+  });
+
+  testWidgets('after deleting the account Log in does not prefill its e-mail', (
+    tester,
+  ) async {
+    final app = await _openLogIn(tester, (_) => json(200, tokenJson()));
+    await _fillAndSubmit(tester);
+    await tester.pumpAndSettle();
+    expect(app.session.lastEmail, 'ece@solaris.test');
+    await app.session.end(SessionEnd.deleted);
+    await tester.pumpAndSettle();
+    await app.go(tester, Routes.logIn);
+
+    final field = tester.widget<TextField>(
+      find.descendant(of: byId('$_id.email'), matching: find.byType(TextField)),
+    );
+    expect(field.controller!.text, isEmpty);
+  });
 }

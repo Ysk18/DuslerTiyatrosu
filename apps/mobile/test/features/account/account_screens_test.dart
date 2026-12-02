@@ -516,4 +516,102 @@ void main() {
     expect(byId(ScreenIds.welcome), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
   });
+
+  group('review fixes', () {
+    testWidgets('closing the delete sheet mid-request still ends the session', (
+      tester,
+    ) async {
+      final answer = Completer<void>();
+      final app = await _signedIn(
+        tester,
+        api(
+          routes: {
+            'DELETE /api/auth/account': (_) async {
+              await answer.future;
+              return noContent();
+            },
+          },
+        ),
+      );
+      await _tap(tester, '$_account.delete-account');
+      await tester.enterText(
+        byId('$_account.delete-confirmation'),
+        'my-password-1',
+      );
+      await tester.tap(byId('$_account.delete-confirm'));
+      await tester.pump();
+      // Tap the barrier above the sheet, then the system back.
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(byId(ScreenIds.welcome), findsOneWidget);
+      expect(find.text('Your account was deleted.'), findsOneWidget);
+      expect(await app.store.read(), isNull);
+    });
+
+    testWidgets('a typed @ before the username is not part of it', (
+      tester,
+    ) async {
+      final app = await _signedIn(
+        tester,
+        api(
+          me: meJson(hasPassword: false),
+          routes: {'DELETE /api/auth/account': (_) => noContent()},
+        ),
+      );
+      await _tap(tester, '$_account.delete-account');
+      await tester.enterText(byId('$_account.delete-confirmation'), '@ece ');
+      await _tap(tester, '$_account.delete-confirm');
+      expect(TestApp.body(app.to('/api/auth/account').single), {
+        'username': 'ece',
+      });
+    });
+
+    testWidgets('a 409 on delete (made Admin elsewhere) gives the Admin text', (
+      tester,
+    ) async {
+      await _signedIn(
+        tester,
+        api(
+          routes: {
+            'DELETE /api/auth/account': (_) =>
+                apiError(409, 'conflict', 'admins cannot delete their account'),
+          },
+        ),
+      );
+      await _tap(tester, '$_account.delete-account');
+      await tester.enterText(
+        byId('$_account.delete-confirmation'),
+        'my-password-1',
+      );
+      await _tap(tester, '$_account.delete-confirm');
+      expect(
+        find.text(
+          "You're an Admin. Another Admin has to remove your Admin role first.",
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a wait of hours is shown with hours', (tester) async {
+      await _signedIn(
+        tester,
+        api(
+          routes: {
+            'PATCH /api/users/me/username': (_) => rateLimited(4 * 3600),
+          },
+        ),
+        at: Routes.changeUsername,
+      );
+      await tester.enterText(byId('$_username.username'), 'ece_films');
+      await tester.tap(byId('$_username.save'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Try again in 4:00:00'), findsOneWidget);
+    });
+  });
 }

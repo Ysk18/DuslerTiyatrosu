@@ -252,4 +252,13 @@ void main() {
     expect(session.me?.username, 'ece_films');
     expect(calls, 1);
   });
+
+  test('a suspension forgets why an earlier session ended', () async {
+    final session = SessionController(MemoryTokenStore(_tokens));
+    await session.restore();
+    await session.expire();
+    expect(session.ended, SessionEnd.expired);
+    await session.markSuspended();
+    expect(session.ended, isNull);
+  });
 }
