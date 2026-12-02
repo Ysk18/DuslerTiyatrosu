@@ -283,6 +283,59 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/diary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Logs a viewing in the caller's diary (FR-08.1); the film leaves the watchlist (FR-08.6). */
+    post: operations['log_film'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/diary/{entry_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Changes one of the caller's diary entries (FR-08.4). The film of an entry does not change. */
+    put: operations['edit_entry'];
+    post?: never;
+    /** Deletes one of the caller's diary entries (FR-08.4); the current rating stays. */
+    delete: operations['delete_entry'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/diary/{entry_id}/review': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Writes or replaces the review of one of the caller's diary entries (FR-08.3). */
+    put: operations['write_review'];
+    post?: never;
+    /** Deletes the review of one of the caller's diary entries; an entry without one is fine. */
+    delete: operations['delete_review'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/films': {
     parameters: {
       query?: never;
@@ -344,6 +397,93 @@ export interface paths {
     /** Liveness of the API and its database. */
     get: operations['health'];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/lists': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Creates a custom list (FR-07.7); at most 100 per user. */
+    post: operations['create_list'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/lists/{list_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A list with one page of its films (FR-07.7, FR-07.8). Login is optional. */
+    get: operations['list'];
+    /** Changes the title and description of one of the caller's lists. */
+    put: operations['change_list'];
+    post?: never;
+    /** Deletes one of the caller's lists with its films. */
+    delete: operations['delete_list'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/lists/{list_id}/films': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Adds a film at the end of one of the caller's lists; a film already on it is refused. */
+    post: operations['add_to_list'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/lists/{list_id}/films/{film_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Takes a film off one of the caller's lists; one that is not on it is fine. */
+    delete: operations['remove_from_list'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/lists/{list_id}/order': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Puts the films of one of the caller's lists in a new order. */
+    put: operations['reorder_list'];
     post?: never;
     delete?: never;
     options?: never;
@@ -417,6 +557,146 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/profiles/me/favorites': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Replaces the caller's favorite films (FR-07.2): add, reorder and remove all send the list. */
+    put: operations['set_favorites'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/profiles/me/films/{film_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The caller's rating of a film and whether it is on their watchlist, for a film page. */
+    get: operations['film_state'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/profiles/{username}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The lobby of a cinema (FR-07.1, FR-07.8). Login is optional. */
+    get: operations['lobby'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/profiles/{username}/diary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The diary of a cinema (FR-08.5), newest viewing first. Login is optional. */
+    get: operations['diary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/profiles/{username}/lists': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The lists of a cinema (FR-07.7, FR-07.8), newest first. Login is optional. */
+    get: operations['lists'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/profiles/{username}/shelves': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The shelves of a cinema (FR-07.6): each watched film once. They show the diary, so they
+     *     follow the diary's privacy. Login is optional.
+     */
+    get: operations['shelves'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/profiles/{username}/watchlist': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The watchlist of a cinema (FR-07.5, FR-08.6), most recently added first. Login is optional. */
+    get: operations['watchlist'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/ratings/{film_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Sets the caller's current rating of a film (FR-08.2). */
+    put: operations['rate'];
+    post?: never;
+    /** Removes the caller's rating of a film; removing none is fine (FR-08.4). */
+    delete: operations['remove_rating'];
     options?: never;
     head?: never;
     patch?: never;
@@ -518,6 +798,24 @@ export interface paths {
     patch: operations['change_username'];
     trace?: never;
   };
+  '/api/watchlist/{film_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Adds a film to the caller's watchlist; adding it again is fine (FR-08.6). */
+    put: operations['add_to_watchlist'];
+    post?: never;
+    /** Takes a film off the caller's watchlist; removing one that is not there is fine. */
+    delete: operations['remove_from_watchlist'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -525,6 +823,10 @@ export interface components {
     ActedFilmDto: {
       character?: string | null;
       film: components['schemas']['FilmCardDto'];
+    };
+    AddFilmRequest: {
+      /** Format: int64 */
+      film_id: number;
     };
     /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
     AlsoLikedFilms: {
@@ -555,22 +857,61 @@ export interface components {
       id: string;
       kind: components['schemas']['ContentKind'];
     };
+    CreatedList: {
+      /** Format: uuid */
+      id: string;
+    };
     DeleteAccountRequest: {
       /** @description The current password (accounts with a password). */
       password?: string | null;
       /** @description The username, for accounts without a password (Google-only). */
       username?: string | null;
     };
+    DiaryEntryDto: {
+      film: components['schemas']['ProfileFilmCard'];
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: float
+       * @description The rating given in this log, in stars.
+       */
+      rating?: number | null;
+      review?: components['schemas']['ReviewDto'] | null;
+      rewatch: boolean;
+      /** Format: date */
+      watched_on: string;
+    };
+    DiaryPageDto: {
+      /** @description Newest viewing first. */
+      entries: components['schemas']['DiaryEntryDto'][];
+      has_more: boolean;
+      /** Format: int32 */
+      page: number;
+    };
     DirectorDto: {
       /** Format: int64 */
       id: number;
       name: string;
+    };
+    EditEntryRequest: {
+      /** Format: float */
+      rating?: number | null;
+      rewatch?: boolean;
+      /**
+       * Format: date
+       * @example 2026-11-26
+       */
+      watched_on: string;
     };
     /**
      * @description Why popular films were returned instead of a personal list (D8).
      * @enum {string}
      */
     FallbackReason: 'too_few_ratings' | 'unavailable';
+    FavoritesRequest: {
+      /** @description The whole new list in order: at most four films, none twice. */
+      films: number[];
+    };
     /** @description A film in a list. Image paths are TMDB paths (`/abc.jpg`); clients build the CDN URL. */
     FilmCardDto: {
       genres: string[];
@@ -621,6 +962,14 @@ export interface components {
       details?: components['schemas']['FilmDetailsDto'] | null;
       film: components['schemas']['FilmInfoDto'];
     };
+    FilmStateDto: {
+      on_watchlist: boolean;
+      /**
+       * Format: float
+       * @description The caller's current rating in stars.
+       */
+      rating?: number | null;
+    };
     ForgotPasswordRequest: {
       email: string;
     };
@@ -635,6 +984,71 @@ export interface components {
     };
     /** @enum {string} */
     HealthStatus: 'ok' | 'unavailable';
+    ListDto: {
+      description?: string | null;
+      /** @description One page of the films, in the owner's order. */
+      films: components['schemas']['ProfileFilmCard'][];
+      has_more: boolean;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      page: number;
+      title: string;
+      /** @description The owner. */
+      username: string;
+    };
+    ListOrderRequest: {
+      /** @description Every film of the list exactly once, in the new order. */
+      films: number[];
+    };
+    ListRequest: {
+      /** @description At most 1000 characters; empty or missing means none. */
+      description?: string | null;
+      /** @description 1–100 characters; passes the content filter with the description. */
+      title: string;
+    };
+    ListSummaryDto: {
+      description?: string | null;
+      /** Format: int64 */
+      film_count: number;
+      /** Format: uuid */
+      id: string;
+      /** @description The first four films, for the poster preview. */
+      preview: components['schemas']['ProfileFilmCard'][];
+      title: string;
+    };
+    ListsPageDto: {
+      has_more: boolean;
+      /** @description Newest first. */
+      lists: components['schemas']['ListSummaryDto'][];
+      /** Format: int32 */
+      page: number;
+    };
+    LobbyDto: {
+      /** @description At most four, in the owner's order. */
+      favorites: components['schemas']['ProfileFilmCard'][];
+      username: string;
+    };
+    LogFilmRequest: {
+      /** Format: int64 */
+      film_id: number;
+      /**
+       * Format: float
+       * @description 0.5 to 5 in half-star steps; it also becomes the current rating.
+       */
+      rating?: number | null;
+      rewatch?: boolean;
+      /**
+       * Format: date
+       * @description `YYYY-MM-DD`: today by default in the app, never later than tomorrow in UTC.
+       * @example 2026-11-26
+       */
+      watched_on: string;
+    };
+    LoggedEntry: {
+      /** Format: uuid */
+      id: string;
+    };
     LoginRequest: {
       email: string;
       password: string;
@@ -698,6 +1112,16 @@ export interface components {
        *     platform's app on it where it can (FR-05.9).
        */
       search_url: string;
+    };
+    /** @description A film in a profile list: enough for a poster card. */
+    ProfileFilmCard: {
+      /** Format: int64 */
+      id: number;
+      /** @description TMDB image path (`/abc.jpg`); clients build the image URL. */
+      poster_path?: string | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      title: string;
     };
     QueueFlag: {
       /** Format: date-time */
@@ -768,6 +1192,14 @@ export interface components {
       /** @description The content as the reporter saw it. */
       text: string;
     };
+    RateRequest: {
+      /**
+       * Format: float
+       * @description 0.5 to 5 in half-star steps.
+       * @example 4.5
+       */
+      stars: number;
+    };
     /**
      * @description Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,
      *     `flagged_word`, `insecure_link`, `blocked_domain`.
@@ -810,6 +1242,39 @@ export interface components {
       new_password: string;
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
+    };
+    /** @description A review (FR-08.3). With `spoiler`, show the text only after the reader chooses to. */
+    ReviewDto: {
+      /** Format: uuid */
+      id: string;
+      spoiler: boolean;
+      text: string;
+    };
+    ReviewRequest: {
+      /** @description Contains spoilers: readers see it only after choosing to show it. */
+      spoiler?: boolean;
+      /** @description 1 to 5000 characters after trimming; it passes the content filter. */
+      text: string;
+    };
+    /** @description A film on the shelves: watched at least once. */
+    ShelfFilmDto: {
+      film: components['schemas']['ProfileFilmCard'];
+      /**
+       * Format: date
+       * @description The latest watch date in the chosen year, or ever.
+       */
+      last_watched: string;
+      /**
+       * Format: float
+       * @description The owner's current rating in stars.
+       */
+      rating?: number | null;
+    };
+    ShelvesPageDto: {
+      films: components['schemas']['ShelfFilmDto'][];
+      has_more: boolean;
+      /** Format: int32 */
+      page: number;
     };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
@@ -859,6 +1324,13 @@ export interface components {
     VerifyEmailRequest: {
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
+    };
+    WatchlistPageDto: {
+      /** @description Most recently added first. */
+      films: components['schemas']['ProfileFilmCard'][];
+      has_more: boolean;
+      /** Format: int32 */
+      page: number;
     };
     /** @description `POST /api/auth/web-handoff`: open `/stats#code=…` within 60 seconds. */
     WebHandoff: {
@@ -1457,6 +1929,255 @@ export interface operations {
       };
     };
   };
+  log_film: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LogFilmRequest'];
+      };
+    };
+    responses: {
+      /** @description Logged */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LoggedEntry'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not a film in the catalogue */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad rating or watch date */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  edit_entry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Diary entry id */
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EditEntryRequest'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such entry of the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad rating or watch date */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  delete_entry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Diary entry id */
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such entry of the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  write_review: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Diary entry id */
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReviewRequest'];
+      };
+    };
+    responses: {
+      /** @description Saved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such entry of the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: a moderator removed this review */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: empty, over 5000 characters, or blocked by the content filter */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  delete_review: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Diary entry id */
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No review now */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such entry of the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   search_films: {
     parameters: {
       query?: {
@@ -1585,6 +2306,371 @@ export interface operations {
         content: {
           'application/json': components['schemas']['HealthResponse'];
         };
+      };
+    };
+  };
+  create_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ListRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreatedList'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad or blocked texts, or 100 lists already */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list: {
+    parameters: {
+      query?: {
+        /** @description 1–100, default 1; 30 films per page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ListDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such list, or it is hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ListRequest'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: a moderator removed the list */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad or blocked texts */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  delete_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  add_to_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AddFilmRequest'];
+      };
+    };
+    responses: {
+      /** @description Added */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list, or not a film */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already on the list, or the list was removed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the list holds 500 films */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  remove_from_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+        /** @description TMDB movie id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Not on the list now */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the list was removed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  reorder_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ListOrderRequest'];
+      };
+    };
+    responses: {
+      /** @description Reordered */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the list was removed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not exactly the list's films */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -1731,6 +2817,424 @@ export interface operations {
       };
       /** @description `not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  set_favorites: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FavoritesRequest'];
+      };
+    };
+    responses: {
+      /** @description Saved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: a film is not in the catalogue */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: more than four films, or one twice */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  film_state: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description TMDB movie id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's state of the film */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmStateDto'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not a film id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  lobby: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Any case */
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The lobby */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LobbyDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or the profile is hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  diary: {
+    parameters: {
+      query?: {
+        /** @description Only viewings of this year. */
+        year?: number;
+        /** @description 1–12, only together with `year`. */
+        month?: number;
+        /** @description 1–100, default 1; 30 entries per page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Any case */
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the diary */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DiaryPageDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or the diary is hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad year, month or page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  lists: {
+    parameters: {
+      query?: {
+        /** @description 1–100, default 1; 30 films per page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Any case */
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of lists */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ListsPageDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or the lists are hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  shelves: {
+    parameters: {
+      query?: {
+        /**
+         * @description `watched` (default, latest watch first), `rating` (highest first, unrated last) or
+         *     `release` (newest first, unknown last).
+         */
+        sort?: string;
+        /** @description Only films watched in this year. */
+        year?: number;
+        /** @description 1–100, default 1; 30 films per page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Any case */
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the shelves */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShelvesPageDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or the diary is hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad sort, year or page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  watchlist: {
+    parameters: {
+      query?: {
+        /** @description 1–100, default 1; 30 films per page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Any case */
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the watchlist */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WatchlistPageDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or the watchlist is hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: bad page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  rate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description TMDB movie id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RateRequest'];
+      };
+    };
+    responses: {
+      /** @description Rated */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not a film in the catalogue */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not 0.5–5 stars in half-star steps */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  remove_rating: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description TMDB movie id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No rating now */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not a film id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
         headers: {
           [name: string]: unknown;
         };
@@ -1935,6 +3439,90 @@ export interface operations {
         content?: never;
       };
       /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  add_to_watchlist: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description TMDB movie id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description On the watchlist */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not a film in the catalogue */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  remove_from_watchlist: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description TMDB movie id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Not on the watchlist now */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not a film id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
       429: {
         headers: {
           [name: string]: unknown;

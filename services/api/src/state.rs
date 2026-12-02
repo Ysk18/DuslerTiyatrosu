@@ -13,6 +13,8 @@ use recommender::RecommenderService;
 use screenings::ScreeningsService;
 use sqlx::PgPool;
 
+use crate::adapters::{ModerationTextScreen, ProfileListSource, ProfileReviewSource};
+
 /// Every service of the application, built once at startup.
 ///
 /// This is the only place where areas are wired together: when a service needs another one
@@ -54,6 +56,22 @@ impl AppState {
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        let profile = ProfileService::new(
+            db.clone(),
+            events.clone(),
+            identity.clone(),
+            catalog.clone(),
+            Arc::new(ModerationTextScreen::new(moderation.clone())),
+        );
+        // Reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no cycle.
+        moderation.set_source(
+            ContentKind::Review,
+            Arc::new(ProfileReviewSource::new(profile.review_source())),
+        );
+        moderation.set_source(
+            ContentKind::List,
+            Arc::new(ProfileListSource::new(profile.list_source())),
+        );
         Self {
             screenings: ScreeningsService::new(
                 db.clone(),
@@ -63,9 +81,9 @@ impl AppState {
                 // Until recommender has group suggestions (NFR-22 fallback, screenings C3).
                 Arc::new(screenings::PopularFilms::new(catalog.clone())),
             ),
+            profile,
             identity,
             verification: VerificationService::new(db.clone()),
-            profile: ProfileService::new(db.clone(), events.clone()),
             moderation,
             // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
             // adapter over `profile` replaces this empty source.
