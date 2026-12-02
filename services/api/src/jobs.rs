@@ -10,7 +10,36 @@ use crate::AppState;
 /// Starts every background task. Call once, after the state is built.
 pub fn spawn(state: &AppState) {
     forward_events(state);
+    close_ended_connections(state);
     recompute_twins(state);
+    sync_upcoming(state);
+}
+
+/// "Coming Soon" (WBS-6.1), every hour from startup: the upcoming sync (runs once a day, only
+/// with `TMDB_ACCESS_TOKEN`), then the release reminders of the day (FR-06.7).
+fn sync_upcoming(state: &AppState) {
+    let catalog = state.catalog.clone();
+    tokio::spawn(async move {
+        let mut ticks = interval(std::time::Duration::from_secs(60 * 60));
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            ticks.tick().await;
+            let today = catalog::today_in_istanbul();
+            if let Err(error) = catalog.sync_upcoming_if_due(today).await {
+                tracing::error!(%error, "upcoming sync failed; retrying within the hour");
+            }
+            // After the sync, so a date it moved to today is announced the same day.
+            match catalog.publish_release_reminders(today).await {
+                Ok(films) if !films.is_empty() => {
+                    tracing::info!(films = films.len(), "release reminders published")
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::error!(%error, "release reminders failed; retrying within the hour")
+                }
+            }
+        }
+    });
 }
 
 /// Forwards domain events to the areas that react to them.
@@ -37,6 +66,33 @@ async fn handle(recommender: &recommender::RecommenderService, event: &DomainEve
     if let Err(error) = recommender.handle_event(event).await {
         tracing::error!(%error, ?event, "recommender could not handle an event");
     }
+}
+
+/// Closes the WebSocket connections of suspended users and ended sessions (SEC-05). Its own
+/// subscription, so a slow recommender cannot delay a disconnect. Public for the `/ws` tests,
+/// which start only this task (the recommender's first refit is too heavy for many parallel
+/// tests).
+pub fn close_ended_connections(state: &AppState) {
+    let mut events = state.events.subscribe();
+    let hub = state.realtime.clone();
+    tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(event) => hub.handle_event(&event),
+                // A missed event may have ended a session or suspended a user, and the hub
+                // cannot tell whose: every client reconnects with a new ticket, which is checked.
+                Err(RecvError::Lagged(missed)) => {
+                    let dropped = hub.drop_all();
+                    tracing::warn!(
+                        missed,
+                        dropped,
+                        "hub missed events; dropped every connection"
+                    );
+                }
+                Err(RecvError::Closed) => break,
+            }
+        }
+    });
 }
 
 /// The taste model behind the twin lists (FR-09.1), every `recommender::RECOMPUTE_EVERY`; the

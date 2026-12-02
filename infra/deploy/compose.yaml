@@ -1,0 +1,44 @@
+# Staging / production stack on the VM (docs/deployment.md). The deploy workflow copies this
+# file to /opt/solaris on the server and runs `docker compose pull && docker compose up -d`.
+# PostgreSQL and file storage are on Supabase (ADR 0004), so nothing here keeps app data.
+#
+# Settings and secrets come from /opt/solaris/.env on the server (see .env.example); never
+# commit that file.
+name: solaris
+
+services:
+  api:
+    image: ghcr.io/ysk18/duslertiyatrosu/api:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Only Caddy, on this network, may set X-Real-IP (ADR 0015).
+      TRUSTED_PROXIES: 172.30.0.0/24
+    networks: [solaris]
+    # No published port: the API is reached only through Caddy.
+
+  web:
+    image: ghcr.io/ysk18/duslertiyatrosu/web:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      # TLS certificates; keeping them avoids Let's Encrypt rate limits on redeploys.
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api]
+    networks: [solaris]
+
+networks:
+  solaris:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  caddy-data:
+  caddy-config:

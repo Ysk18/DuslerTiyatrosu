@@ -133,6 +133,22 @@ pub async fn watchers(db: &PgPool, films: &[FilmId]) -> Result<Vec<(UserId, Film
         .await
 }
 
+/// Every `(user, film)` that one of `users` rated or logged in the diary, each pair once.
+pub async fn watched_films(
+    db: &PgPool,
+    users: &[UserId],
+) -> Result<Vec<(UserId, FilmId)>, sqlx::Error> {
+    let user_ids: Vec<Uuid> = users.iter().map(|user| user.0).collect();
+    sqlx::query_as(
+        "SELECT user_id, film_id FROM profile.ratings WHERE user_id = ANY($1)
+         UNION
+         SELECT user_id, film_id FROM profile.diary_entries WHERE user_id = ANY($1)",
+    )
+    .bind(&user_ids)
+    .fetch_all(db)
+    .await
+}
+
 /// Whether `date` (`YYYY-MM-DD`) is at most tomorrow in UTC. Fails with PostgreSQL's
 /// "invalid date" error codes (`22007`, `22008`) for a date that does not exist.
 pub async fn date_not_after_tomorrow(

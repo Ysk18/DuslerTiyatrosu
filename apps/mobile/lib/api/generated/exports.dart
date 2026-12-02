@@ -29,6 +29,8 @@ export 'catalog/models/genre_dto.dart';
 export 'catalog/models/person_card_dto.dart';
 export 'catalog/models/person_page_dto.dart';
 export 'catalog/models/platform_dto.dart';
+export 'catalog/models/upcoming_film_dto.dart';
+export 'catalog/models/upcoming_films_dto.dart';
 export 'moderation/models/content_kind.dart';
 export 'moderation/models/content_ref.dart';
 export 'moderation/models/new_report.dart';
