@@ -53,21 +53,17 @@ pub async fn members(db: impl PgExecutor<'_>, room: Uuid) -> sqlx::Result<Vec<Uu
     .await
 }
 
-/// The direct room of the pair `(low, high)`, if it exists.
-#[cfg_attr(
-    not(feature = "test-util"),
-    allow(
-        dead_code,
-        reason = "used by open_conversation (FR-11.12) once #44 is merged"
-    )
-)]
+/// The direct room of the pair `(low, high)` and whether it is open, if the pair has one.
 pub async fn conversation(
     db: impl PgExecutor<'_>,
     low: Uuid,
     high: Uuid,
-) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar(
-        "SELECT room_id FROM chat.conversations WHERE user_low = $1 AND user_high = $2",
+) -> sqlx::Result<Option<(Uuid, bool)>> {
+    sqlx::query_as(
+        "SELECT c.room_id, r.closed_at IS NULL
+           FROM chat.conversations c
+           JOIN chat.rooms r ON r.id = c.room_id
+          WHERE c.user_low = $1 AND c.user_high = $2",
     )
     .bind(low)
     .bind(high)
@@ -76,13 +72,6 @@ pub async fn conversation(
 }
 
 /// Records `room` as the conversation of `(low, high)`. False when the pair already has one.
-#[cfg_attr(
-    not(feature = "test-util"),
-    allow(
-        dead_code,
-        reason = "used by open_conversation (FR-11.12) once #44 is merged"
-    )
-)]
 pub async fn insert_conversation(
     db: impl PgExecutor<'_>,
     low: Uuid,

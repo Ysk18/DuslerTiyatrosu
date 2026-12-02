@@ -46,6 +46,16 @@ impl AppState {
         let realtime = Hub::new();
         let moderation = ModerationService::new(db.clone(), identity.clone());
         let verification = VerificationService::new(db.clone());
+        // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
+        // adapter over `profile` replaces this empty source.
+        let recommender = RecommenderService::new(
+            db.clone(),
+            events.clone(),
+            Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
+        )
+        // Popular films for the fallback of every recommendation list (FR-10.4).
+        .with_popular(Arc::new(catalog.clone()));
+        // Chat asks recommender whether two users are matched (FR-11.12).
         let chat = ChatService::new(
             db.clone(),
             events.clone(),
@@ -53,6 +63,7 @@ impl AppState {
             realtime.clone(),
             identity.clone(),
             verification.clone(),
+            recommender.clone(),
         );
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
@@ -70,15 +81,7 @@ impl AppState {
             verification,
             profile: ProfileService::new(db.clone()),
             moderation,
-            // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
-            // adapter over `profile` replaces this empty source.
-            recommender: RecommenderService::new(
-                db.clone(),
-                events.clone(),
-                Arc::new(HashMap::<UserId, recommender::Ratings>::new()),
-            )
-            // Popular films for the fallback of every recommendation list (FR-10.4).
-            .with_popular(Arc::new(catalog.clone())),
+            recommender,
             notification: NotificationService::new(db.clone()),
             catalog,
             chat,
