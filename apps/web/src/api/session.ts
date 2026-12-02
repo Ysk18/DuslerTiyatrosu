@@ -38,12 +38,20 @@ export function signOutLocally() {
   update({ status: 'anonymous' }, null);
 }
 
-function subscribe(listener: () => void) {
+/** Shows the suspended screen: the server said the account is suspended (FR-04.7). */
+export function markSuspended() {
+  update({ status: 'suspended' }, null);
+}
+
+/** Calls `listener` after every session change; returns the function that stops it. */
+export function onSessionChange(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
 }
+
+const subscribe = onSessionChange;
 
 /** The current session in a component; it re-renders when the session changes. */
 export function useSession(): Session {
@@ -90,7 +98,7 @@ async function refreshOnce(): Promise<ApiError | null> {
   }
   const error = await errorFromResponse(response);
   if (error.code === 'account_suspended') {
-    update({ status: 'suspended' }, null);
+    markSuspended();
   } else if (error.status === 429) {
     return keepSessionAfter(error);
   } else {
