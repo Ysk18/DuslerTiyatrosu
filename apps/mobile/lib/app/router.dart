@@ -3,6 +3,10 @@ import 'package:go_router/go_router.dart';
 
 import '../core/session/session_controller.dart';
 import '../core/widgets/placeholder_screen.dart';
+import '../features/auth/check_inbox_screen.dart';
+import '../features/auth/create_account_screen.dart';
+import '../features/auth/forgot_password_screen.dart';
+import '../features/auth/log_in_screen.dart';
 import '../features/auth/suspended_screen.dart';
 import '../features/auth/welcome_screen.dart';
 import '../features/catalog/film_screen.dart';
@@ -67,23 +71,28 @@ GoRouter buildRouter(SessionController session) {
       ),
       GoRoute(
         path: Routes.welcome,
-        builder: (context, state) => const WelcomeScreen(),
+        builder: (context, state) => WelcomeScreen(session: session),
       ),
       GoRoute(
         path: Routes.logIn,
-        builder: (context, state) => const PlaceholderScreen(
-          id: ScreenIds.logIn,
-          title: 'Log in',
-          workItem: 'WBS-1.3',
-        ),
+        builder: (context, state) => LogInScreen(session: session),
+      ),
+      GoRoute(
+        path: Routes.forgotPassword,
+        builder: (context, state) =>
+            ForgotPasswordScreen(email: state.extra as String? ?? ''),
       ),
       GoRoute(
         path: Routes.createAccount,
-        builder: (context, state) => const PlaceholderScreen(
-          id: ScreenIds.createAccount,
-          title: 'Create account',
-          workItem: 'WBS-1.3',
-        ),
+        builder: (context, state) => const CreateAccountScreen(),
+      ),
+      GoRoute(
+        path: Routes.checkInbox,
+        // Only reachable with the address the link went to.
+        redirect: (context, state) =>
+            state.extra is CheckInbox ? null : Routes.welcome,
+        builder: (context, state) =>
+            CheckInboxScreen(inbox: state.extra! as CheckInbox),
       ),
       GoRoute(
         path: Routes.suspended,

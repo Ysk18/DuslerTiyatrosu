@@ -162,10 +162,10 @@ void main() {
 
       await tester.tap(byId('$_id.log-in'));
       await tester.pump();
-      expect(app.to('/api/auth/login'), hasLength(1));
 
       answer.complete();
       await tester.pumpAndSettle();
+      expect(app.to('/api/auth/login'), hasLength(1));
       expect(byId(ScreenIds.home), findsOneWidget);
     },
   );
