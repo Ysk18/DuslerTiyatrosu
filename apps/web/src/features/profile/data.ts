@@ -18,6 +18,8 @@ export const paths = {
     `/api/profiles/${encodeURIComponent(username)}/watchlist?page=${page}`,
   lists: (username: string, page: number) =>
     `/api/profiles/${encodeURIComponent(username)}/lists?page=${page}`,
+  stats: (username: string, year: number) =>
+    `/api/profiles/${encodeURIComponent(username)}/stats?year=${year}`,
   list: (id: string, page: number) => `/api/lists/${encodeURIComponent(id)}?page=${page}`,
   me: '/api/auth/me',
   filmSearch: (query: string) => `/api/films?q=${encodeURIComponent(query)}`,
