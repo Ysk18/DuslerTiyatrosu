@@ -13,7 +13,7 @@ use sqlx::PgPool;
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_room_moderator_removes_a_member_who_cannot_come_back_until_it_is_lifted(db: PgPool) {
     let h = harness(&db);
-    let (owner, moderator, troll) = (user(), user(), user());
+    let (owner, moderator, troll) = (user(&db).await, user(&db).await, user(&db).await);
     let room = public_room(&h.chat, &owner, &[&moderator, &troll]).await;
     testing::set_role(&h.chat, room, moderator.id, RoomRole::Moderator).await;
 
@@ -37,7 +37,7 @@ async fn a_room_moderator_removes_a_member_who_cannot_come_back_until_it_is_lift
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_owner_cannot_be_removed_and_moderators_cannot_remove_each_other(db: PgPool) {
     let h = harness(&db);
-    let (owner, first, second) = (user(), user(), user());
+    let (owner, first, second) = (user(&db).await, user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&first, &second]).await;
     testing::set_role(&h.chat, room, first.id, RoomRole::Moderator).await;
     testing::set_role(&h.chat, room, second.id, RoomRole::Moderator).await;
@@ -52,19 +52,19 @@ async fn the_owner_cannot_be_removed_and_moderators_cannot_remove_each_other(db:
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_plain_member_cannot_remove_anyone_and_a_stranger_finds_no_room(db: PgPool) {
     let h = harness(&db);
-    let (owner, member, other) = (user(), user(), user());
+    let (owner, member, other) = (user(&db).await, user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&member, &other]).await;
 
     assert_forbidden(h.chat.remove_member(&member, room, other.id).await);
-    assert_not_found(h.chat.remove_member(&user(), room, other.id).await);
-    assert_not_found(h.chat.remove_member(&owner, room, user().id).await);
+    assert_not_found(h.chat.remove_member(&user(&db).await, room, other.id).await);
+    assert_not_found(h.chat.remove_member(&owner, room, user(&db).await.id).await);
     assert_invalid(h.chat.remove_member(&owner, room, owner.id).await, "Leave");
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_removed_member_stops_receiving_the_room_and_is_told(db: PgPool) {
     let mut h = harness(&db);
-    let (owner, troll) = (user(), user());
+    let (owner, troll) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&troll]).await;
     let mut phone = h.connect(&troll);
     h.hub.join_room(troll.id, room);
@@ -85,12 +85,15 @@ async fn a_removed_member_stops_receiving_the_room_and_is_told(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn only_the_owner_and_room_moderators_see_and_lift_removals(db: PgPool) {
     let h = harness(&db);
-    let (owner, member) = (user(), user());
+    let (owner, member) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&member]).await;
 
     assert_forbidden(h.chat.removed_users(&member, room).await);
-    assert_forbidden(h.chat.lift_removal(&member, room, user().id).await);
-    h.chat.lift_removal(&owner, room, user().id).await.unwrap();
+    assert_forbidden(h.chat.lift_removal(&member, room, user(&db).await.id).await);
+    h.chat
+        .lift_removal(&owner, room, user(&db).await.id)
+        .await
+        .unwrap();
 }
 
 // Room roles (FR-11.6)
@@ -98,7 +101,7 @@ async fn only_the_owner_and_room_moderators_see_and_lift_removals(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_owner_appoints_and_dismisses_room_moderators(db: PgPool) {
     let mut h = harness(&db);
-    let (owner, deniz) = (user(), user());
+    let (owner, deniz) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&deniz]).await;
 
     h.chat
@@ -137,7 +140,7 @@ async fn the_owner_appoints_and_dismisses_room_moderators(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn only_the_owner_gives_room_roles_and_never_the_owner_role(db: PgPool) {
     let h = harness(&db);
-    let (owner, moderator, member) = (user(), user(), user());
+    let (owner, moderator, member) = (user(&db).await, user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&moderator, &member]).await;
     testing::set_role(&h.chat, room, moderator.id, RoomRole::Moderator).await;
 
@@ -160,7 +163,7 @@ async fn only_the_owner_gives_room_roles_and_never_the_owner_role(db: PgPool) {
     );
     assert_not_found(
         h.chat
-            .set_room_role(&owner, room, user().id, RoomRole::Moderator)
+            .set_room_role(&owner, room, user(&db).await.id, RoomRole::Moderator)
             .await,
     );
 }
@@ -168,7 +171,7 @@ async fn only_the_owner_gives_room_roles_and_never_the_owner_role(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn members_see_the_member_list_with_roles(db: PgPool) {
     let h = harness(&db);
-    let (owner, moderator, member) = (user(), user(), user());
+    let (owner, moderator, member) = (user(&db).await, user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&moderator, &member]).await;
     testing::set_role(&h.chat, room, moderator.id, RoomRole::Moderator).await;
 
@@ -189,5 +192,5 @@ async fn members_see_the_member_list_with_roles(db: PgPool) {
             },
         ]
     );
-    assert_not_found(h.chat.member_list(&user(), room).await);
+    assert_not_found(h.chat.member_list(&user(&db).await, room).await);
 }

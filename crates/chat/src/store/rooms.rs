@@ -133,7 +133,8 @@ pub async fn my_rooms(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<MyRoomRow>> {
         "SELECT r.id, r.kind, r.name, other.user_id AS other, m.role,
                 (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id) AS members,
                 (SELECT count(*) FROM chat.messages g
-                  WHERE g.room_id = r.id AND g.author_id <> m.user_id
+                  WHERE g.room_id = r.id
+                    AND COALESCE(g.author_id, g.card_author_id) IS DISTINCT FROM m.user_id
                     AND g.deleted_at IS NULL AND g.removed_at IS NULL
                     AND g.created_at > COALESCE(rm.last_read_at, m.joined_at)) AS unread
            FROM chat.members m
