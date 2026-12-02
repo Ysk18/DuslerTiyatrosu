@@ -61,8 +61,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `visible_photo(viewer, username)` (`Scope::Profile`, like the lobby). `Lobby::photo_version`
   is `None` without a photo. Files go to a `PhotoStore` (`photos.rs`): `MemoryPhotoStore` by
   default (a restart forgets the files, the `GET` then answers `404`), another store with
-  `with_photo_store`. Apps fetch the photo with their token (it follows the privacy level), not
-  with a bare `<img src>`. Tests: `profile::photo_samples` builds small JPEG/PNG/WebP files.
+  `with_photo_store` (`MemoryPhotoStore` is for development only: the S3 / Supabase Storage store
+  must be wired in `services/api` before staging, #52). Apps fetch the photo with their token (it
+  follows the privacy level), not with a bare `<img src>`, at `?v=<photo_version>`: the route
+  answers `private, no-cache` with the version as `ETag`, so every view is checked again and an
+  unchanged photo is a `304` (sent only after the privacy check). Tests: `profile::photo_samples` builds small JPEG/PNG/WebP files.
 - `ProfileService::visible_stats(viewer, username, year)` → `YearStats` (FR-08.8, SEC-PROF-09):
   `Scope::Stats`; films (distinct) and viewings, minutes (runtime × viewings), viewings per
   month, films per current rating, top 10 genres and directors by films. Grouped in SQL over

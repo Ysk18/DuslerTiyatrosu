@@ -895,7 +895,9 @@ async fn a_profile_photo_is_uploaded_served_and_removed(db: PgPool) {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers[header::CONTENT_TYPE], "image/png");
     assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
-    assert_eq!(headers[header::CACHE_CONTROL], "private, max-age=3600");
+    // Checked again on every view (block, privacy, suspension); the version is in the URL.
+    assert_eq!(headers[header::CACHE_CONTROL], "private, no-cache");
+    assert_eq!(headers[header::ETAG], format!("\"{version}\"").as_str());
     assert!(
         headers[header::CONTENT_SECURITY_POLICY]
             .to_str()
@@ -916,6 +918,73 @@ async fn a_profile_photo_is_uploaded_served_and_removed(db: PgPool) {
         StatusCode::NOT_FOUND,
         "not_found",
     );
+}
+
+/// `GET /photo` with an `If-None-Match` header.
+async fn photo_if_none_match(
+    app: &TestApp,
+    uri: &str,
+    etag: &str,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let request = Request::builder()
+        .uri(uri)
+        .header(header::IF_NONE_MATCH, etag)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, bytes.to_vec())
+}
+
+/// SEC-PROF-06: a browser keeps the photo but asks again on every view. An unchanged photo
+/// answers `304` only after the privacy check, so a viewer whose access ended gets `404`, not
+/// the cached image. The `v` query only changes the URL: a wrong one serves the current photo.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_cached_photo_is_checked_again_on_every_view(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, token) = app.user("ada").await;
+    let upload = profile::photo_samples::png(50, 50, "x");
+    let saved = raw(
+        &app,
+        Method::PUT,
+        "/api/profiles/me/photo",
+        Some(&token),
+        upload,
+    )
+    .await;
+    let saved: Value = serde_json::from_slice(&saved.2).unwrap();
+    let version = saved["photo_version"].as_str().unwrap().to_owned();
+    let uri = format!("/api/profiles/ada/photo?v={version}");
+    let etag = format!("\"{version}\"");
+
+    let (status, headers, body) = photo_if_none_match(&app, &uri, &etag).await;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+    assert_eq!(headers[header::ETAG], etag.as_str());
+    assert_eq!(headers[header::CACHE_CONTROL], "private, no-cache");
+    assert!(body.is_empty());
+
+    // Another version's tag (the photo was replaced) gets the image again.
+    let (status, _, body) = photo_if_none_match(&app, &uri, "\"old\"").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.starts_with(b"\x89PNG"));
+
+    // The query parameter is only a cache key: a made-up one still serves the current photo.
+    let (status, headers, _) = raw(
+        &app,
+        Method::GET,
+        "/api/profiles/ada/photo?v=%3Cscript%3E",
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::ETAG], etag.as_str());
+
+    identity::testing::suspend(&app.db, ada).await;
+    let hidden = photo_if_none_match(&app, &uri, &etag).await;
+    assert_error(&json_error(&hidden), StatusCode::NOT_FOUND, "not_found");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

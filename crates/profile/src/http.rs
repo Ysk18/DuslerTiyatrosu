@@ -16,7 +16,7 @@ use axum::{
         DefaultBodyLimit, Path, Query, State,
         rejection::{BytesRejection, PathRejection, QueryRejection},
     },
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::IntoResponse,
     routing::{get, put},
 };
@@ -685,11 +685,12 @@ pub(crate) async fn remove_photo(
         ("v" = Option<String>, Query, description = "The lobby's `photo_version`; only makes the URL change with the photo"),
     ),
     responses(
-        (status = 200, description = "The image", content(
+        (status = 200, description = "The image; `Cache-Control: private, no-cache` with the version as `ETag`", content(
             (PhotoFile = "image/jpeg"),
             (PhotoFile = "image/png"),
             (PhotoFile = "image/webp"),
         )),
+        (status = 304, description = "`If-None-Match` names the current version; sent only after the privacy check"),
         (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
         (status = 404, description = "`not_found`: no such user, the profile is hidden, or no photo"),
     )
@@ -698,13 +699,25 @@ pub(crate) async fn photo(
     State(service): State<ProfileService>,
     actor: Option<Actor>,
     Path(username): Path<String>,
+    request: HeaderMap,
 ) -> Result<impl IntoResponse, AppError> {
+    // The privacy check runs first, so a `304` is never an answer to a hidden viewer.
     let photo = service.visible_photo(actor.as_ref(), &username).await?;
+    let etag = format!("\"{}\"", photo.version);
+    let headers = [
+        (header::ETAG, etag.clone()),
+        // Kept only in the viewer's own browser and checked again on every view, so a block,
+        // a privacy change or a suspension takes effect at once (SEC-PROF-06). The apps put the
+        // version in the URL; an unchanged photo costs a `304`.
+        (header::CACHE_CONTROL, "private, no-cache".to_owned()),
+    ];
+    if not_modified(&request, &etag) {
+        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
+    }
     Ok((
+        headers,
         [
             (header::CONTENT_TYPE, photo.content_type),
-            // Only in the viewer's own browser: the photo follows the profile's privacy level.
-            (header::CACHE_CONTROL, "private, max-age=3600".to_owned()),
             // An image only: never sniffed as another type, never run as a page.
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
             (
@@ -713,7 +726,19 @@ pub(crate) async fn photo(
             ),
         ],
         photo.bytes,
-    ))
+    )
+        .into_response())
+}
+
+/// Whether the request's `If-None-Match` names `etag` (or is `*`).
+fn not_modified(request: &HeaderMap, etag: &str) -> bool {
+    request
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(|tag| tag.trim().trim_start_matches("W/"))
+        .any(|tag| tag == etag || tag == "*")
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
