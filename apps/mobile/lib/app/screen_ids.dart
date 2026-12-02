@@ -10,6 +10,7 @@ abstract final class ScreenIds {
   static const home = 'M-HOME-01';
   static const search = 'M-SEARCH-02';
   static const rooms = 'M-CHAT-01';
+  static const visitedCinema = 'M-PROFILE-01';
   static const myCinema = 'M-PROFILE-02';
   static const notifications = 'M-NOTIF-01';
 
@@ -23,6 +24,7 @@ abstract final class ScreenIds {
     home,
     search,
     rooms,
+    visitedCinema,
     myCinema,
     notifications,
   ];
