@@ -67,7 +67,7 @@ impl AppState {
             // Application links also meet moderation's blocked domains (SEC-VER-02).
             verification: VerificationService::new(db.clone())
                 .with_link_check(Arc::new(moderation.clone())),
-            profile: ProfileService::new(db.clone()),
+            profile: ProfileService::new(db.clone(), events.clone()),
             moderation,
             // No ratings exist until profile's ratings table (WBS-8.1) is built; then an
             // adapter over `profile` replaces this empty source.

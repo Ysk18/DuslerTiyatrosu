@@ -4,7 +4,7 @@
 mod common;
 
 use common::new_user;
-use kernel::{AppError, FilmId};
+use kernel::{AppError, EventBus, FilmId};
 use profile::ProfileService;
 use sqlx::PgPool;
 
@@ -31,7 +31,7 @@ async fn setup(db: &PgPool) -> ProfileService {
             .await
             .unwrap();
     }
-    ProfileService::new(db.clone())
+    ProfileService::new(db.clone(), EventBus::default())
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
