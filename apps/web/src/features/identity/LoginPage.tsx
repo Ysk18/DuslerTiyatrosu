@@ -73,6 +73,13 @@ export default function LoginPage() {
 
   return (
     <AuthFrame testId="W-AUTH-02" eyebrow="WELCOME BACK" title="Log in">
+      {next === '/stats' && (
+        // Opened from the app for the statistics, and its code did not work
+        // (W-STATS-01.opened-from-the-app-log-in-first).
+        <p role="note" className="rounded-xl bg-neutral-900 px-4 py-3 text-sm text-neutral-300">
+          You're in your browser. Close this tab to return to Solaris.
+        </p>
+      )}
       {problem?.kind === 'unverified' && (
         <Banner
           testId="W-AUTH-02.banner"
