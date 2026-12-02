@@ -1,0 +1,13 @@
+# Vulnerabilities the image scan in .github/workflows/deploy.yml ignores (SEC-OPS-05).
+# Every entry says why it does not affect Solaris; remove it once the base image is fixed.
+
+# golang.org/x/net/html in the Caddy binary (web image): denial of service through crafted HTML.
+# Caddy parses HTML only for the `templates` directive, which our Caddyfile does not use; it
+# serves the built app as static files. Fixed in x/net 0.62; goes away with a Caddy release
+# built against it (checked 2026-11-22).
+CVE-2026-78661
+
+# libssl3 in gcr.io/distroless/cc-debian12 (api image): information disclosure in DTLS. The API
+# does not load libssl at all: it uses rustls, and `ldd` shows only libc, libm and libgcc_s.
+# Fixed in Debian 3.0.22-1~deb12u2; goes away when distroless rebuilds (checked 2026-11-22).
+CVE-2026-84782

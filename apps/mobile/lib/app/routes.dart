@@ -18,6 +18,14 @@ abstract final class Routes {
   /// A custom list (FR-07.7).
   static String list(String id) => '/lists/${Uri.encodeComponent(id)}';
 
+  /// The film page of a TMDB film id (M-FILM-01).
+  static const film = '/film/:id';
+  static String filmOf(int id) => '/film/$id';
+
+  /// The person page of a TMDB person id (M-PERSON-01).
+  static const person = '/person/:id';
+  static String personOf(int id) => '/person/$id';
+
   /// Reachable without a session.
   static const public = {welcome, logIn, createAccount};
 }
