@@ -101,6 +101,19 @@ pub async fn public_rooms(
     .await
 }
 
+/// The ids of the open rooms and conversations of `user`, for a new `/ws` connection.
+pub async fn open_room_ids(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT m.room_id
+           FROM chat.members m
+           JOIN chat.rooms r ON r.id = m.room_id
+          WHERE m.user_id = $1 AND r.closed_at IS NULL",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await
+}
+
 /// A row of a user's own room list.
 #[derive(Debug, sqlx::FromRow)]
 pub struct MyRoomRow {
