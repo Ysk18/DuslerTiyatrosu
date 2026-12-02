@@ -7,6 +7,7 @@ import { FavoritesDialog } from './ListDialogs.tsx';
 import { LogDialog } from './OwnerDialogs.tsx';
 import { FilmCaption, LoadState, Poster, Toast } from './parts.tsx';
 import { PhotoEditor, ProfilePhoto } from './ProfilePhoto.tsx';
+import { StatsTab } from './StatsTab.tsx';
 import { buttonStyles } from './styles.ts';
 
 const TABS = [
@@ -14,13 +15,15 @@ const TABS = [
   { id: 'diary', label: 'Diary', Panel: DiaryTab },
   { id: 'watchlist', label: 'Watchlist', Panel: WatchlistTab },
   { id: 'lists', label: 'Lists', Panel: ListsTab },
+  { id: 'stats', label: 'Stats', Panel: StatsTab },
 ] as const;
 
 const FAVORITE_FRAMES = 4;
 
 /**
  * A cinema (W-PROFILE-01 visited, W-PROFILE-05 own; FR-07.1, FR-07.6, FR-07.8, FR-07.9): the
- * lobby with the four favorite frames, then the shelves, diary, watchlist and lists as tabs.
+ * lobby with the four favorite frames, then the shelves, diary, watchlist, lists and yearly
+ * statistics (FR-08.8) as tabs.
  * Every section answers `404` when it is private, so each tab says so on its own.
  */
 export default function CinemaPage() {
@@ -166,7 +169,7 @@ function Cinema({
         <div
           role="tablist"
           aria-label="Cinema sections"
-          className="flex gap-1 border-b border-neutral-800"
+          className="flex gap-1 overflow-x-auto border-b border-neutral-800"
         >
           {TABS.map((tab) => (
             <button
@@ -177,7 +180,7 @@ function Cinema({
               aria-selected={tab.id === selected.id}
               aria-controls={`panel-${tab.id}`}
               onClick={() => setSearchParams(tab.id === 'watched' ? {} : { tab: tab.id })}
-              className={`-mb-px border-b-2 px-3 py-2 text-sm ${
+              className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-sm ${
                 tab.id === selected.id
                   ? 'border-rose-500 font-semibold text-neutral-50'
                   : 'border-transparent text-neutral-400 hover:text-neutral-200'
