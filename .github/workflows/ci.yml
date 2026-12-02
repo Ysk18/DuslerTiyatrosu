@@ -39,6 +39,18 @@ jobs:
       - run: yarn install --immutable
       - run: yarn format:check
 
+  azure:
+    name: Azure VM setup (shellcheck, cloud-init schema)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck infra/azure/create-vm.sh
+      - name: The cloud-init file is valid
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq cloud-init
+          cloud-init schema --config-file infra/azure/cloud-init.yaml
+
   rust:
     name: Rust (fmt, clippy, test)
     runs-on: ubuntu-latest
