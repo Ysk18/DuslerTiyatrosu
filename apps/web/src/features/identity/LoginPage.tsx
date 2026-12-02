@@ -3,7 +3,7 @@ import { type FormEvent, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
-import { startSessionWith, useSession } from '../../api/session.ts';
+import { getSession, refreshSession, startSessionWith, useSession } from '../../api/session.ts';
 import { useCountdown } from './hooks.ts';
 import { safeNext } from './next.ts';
 import { AuthFrame, Banner, Field, PasswordField } from './parts.tsx';
@@ -40,6 +40,10 @@ export default function LoginPage() {
     if (busy || wait > 0) return;
     setBusy(true);
     setProblem(null);
+    // A startup refresh still in flight must answer first: arriving after the login, it would
+    // replace the new session (and its cookie). If it signed the user in, the page goes on.
+    if (getSession().status === 'unknown') await refreshSession();
+    if (getSession().status === 'authenticated') return;
     try {
       const answer = await api<Schemas['TokenResponse']>('/api/auth/login', {
         method: 'POST',

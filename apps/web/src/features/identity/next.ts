@@ -19,6 +19,8 @@ export function safeNext(raw: string | null): string {
     return '/';
   }
   if (url.origin !== PLACEHOLDER_ORIGIN) return '/';
+  // Dot segments can normalise to another host's path: "/..//evil.example" → "//evil.example".
+  if (url.pathname.startsWith('//')) return '/';
   if (ENTRY_PAGES.some((page) => url.pathname === page || url.pathname.startsWith(`${page}/`))) {
     return '/';
   }

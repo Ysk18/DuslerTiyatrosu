@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
 import { endSession, logOut, setUser, useCurrentUser } from '../../api/session.ts';
+import { callWithFreshToken } from './bearer.ts';
 import {
   DeleteAccountDialog,
   LogOutEverywhereDialog,
@@ -33,7 +34,7 @@ export default function AccountPage() {
   // The session's copy may be older than a change made in another tab or device.
   useEffect(() => {
     const controller = new AbortController();
-    api<Me>('/api/auth/me', { signal: controller.signal })
+    callWithFreshToken<Me>('/api/auth/me', { signal: controller.signal })
       .then(setUser)
       .catch(() => {
         // The session's copy stays; a refused session is handled by the API client.

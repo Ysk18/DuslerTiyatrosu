@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
 import Toast from './Toast.tsx';
 import { PosterWall } from './parts.tsx';
 import { buttonStyles, linkStyle } from './styles.ts';
@@ -34,6 +34,12 @@ export default function LandingPage() {
     (location.state as { accountDeleted?: unknown } | null)?.accountDeleted === true,
   );
   const hideDeleted = useCallback(() => setDeleted(false), []);
+  const navigate = useNavigate();
+
+  // Said once: clear the state, so a reload or Back does not say it again.
+  useEffect(() => {
+    if (deleted) void navigate('.', { replace: true, state: null });
+  }, [deleted, navigate]);
 
   return (
     <section data-testid="W-AUTH-01" className="flex flex-1 flex-col gap-12 py-8">

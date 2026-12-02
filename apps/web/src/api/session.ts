@@ -23,32 +23,62 @@ export type Session =
 // The access token lives only in this variable (ADR 0013): never in localStorage,
 // sessionStorage, a cookie or a URL. The refresh token is an HttpOnly cookie the browser handles.
 let accessToken: string | null = null;
+/** When the access token expires (`Date.now()` time), from the answer's `expires_in`. */
+let expiresAt = 0;
 let session: Session = { status: 'unknown' };
+/**
+ * Counts session changes (login, logout, suspension; not a changed `Me`). A refresh whose answer
+ * arrives after the session changed drops it, so it cannot undo a login or a logout.
+ */
+let generation = 0;
 const listeners = new Set<() => void>();
 
-function update(next: Session, token: string | null) {
+function update(next: Session, token: string | null, expiresInSeconds = 0) {
   accessToken = token;
+  expiresAt = token ? Date.now() + expiresInSeconds * 1000 : 0;
   session = next;
+  generation += 1;
+  notify();
+}
+
+function notify() {
   for (const listener of listeners) listener();
 }
 
 export const getAccessToken = () => accessToken;
 export const getSession = () => session;
 
-/** Starts a session with the access token from a login or a refresh, and the account. */
-export function signIn(token: string, user?: Me) {
-  update(user ? { status: 'authenticated', user } : { status: 'authenticated' }, token);
+/**
+ * Starts a session with the access token from a login or a refresh, and the account.
+ * `expiresInSeconds` is the answer's `expires_in` (15 minutes when not given).
+ */
+export function signIn(token: string, user?: Me, expiresInSeconds = 900) {
+  update(
+    user ? { status: 'authenticated', user } : { status: 'authenticated' },
+    token,
+    expiresInSeconds,
+  );
   listenToOtherTabs();
 }
 
 /** Starts a session from a `TokenResponse` (login, refresh, hand-off redeem). */
 export function startSessionWith(answer: TokenResponse) {
-  signIn(answer.access_token, answer.user);
+  signIn(answer.access_token, answer.user, answer.expires_in);
+}
+
+/**
+ * True when the access token expires within a minute: refresh before a call that must not be
+ * sent twice (password change).
+ */
+export function accessTokenExpiresSoon(): boolean {
+  return accessToken !== null && expiresAt - Date.now() < 60_000;
 }
 
 /** Replaces the account after a change (`PATCH /api/users/me/...` answers `Me`). */
 export function setUser(user: Me) {
-  if (session.status === 'authenticated') update({ status: 'authenticated', user }, accessToken);
+  if (session.status !== 'authenticated') return;
+  session = { status: 'authenticated', user };
+  notify();
 }
 
 /** Forgets the access token in this tab only (see `logOut` and `endSession`). */
@@ -154,17 +184,22 @@ function withRefreshLock<T>(refresh: () => Promise<T>): Promise<T> {
 }
 
 async function refreshOnce(): Promise<ApiError | null> {
+  const startedAt = generation;
   let response: Response;
   try {
     response = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' });
   } catch {
     return keepSessionAfter(networkError());
   }
+  // The session changed meanwhile (a login, a logout): this answer is about the old one.
+  if (generation !== startedAt) return null;
   if (response.ok) {
-    startSessionWith((await response.json()) as TokenResponse);
+    const answer = (await response.json()) as TokenResponse;
+    if (generation === startedAt) startSessionWith(answer);
     return null;
   }
   const error = await errorFromResponse(response);
+  if (generation !== startedAt) return error;
   if (error.code === 'account_suspended') {
     markSuspended();
   } else if (error.status === 429) {
@@ -172,8 +207,8 @@ async function refreshOnce(): Promise<ApiError | null> {
   } else if (session.status === 'authenticated') {
     // 401 while logged in: the session was revoked or expired.
     update({ status: 'anonymous', ended: 'elsewhere' }, null);
-  } else {
-    // 401: no valid refresh cookie.
+  } else if (session.status !== 'anonymous') {
+    // 401: no valid refresh cookie. An anonymous session keeps the reason it ended.
     signOutLocally();
   }
   return error;

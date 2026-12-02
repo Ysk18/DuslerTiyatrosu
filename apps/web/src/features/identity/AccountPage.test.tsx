@@ -139,7 +139,7 @@ describe('W-ACCOUNT-01 · Account', () => {
       expect(
         within(dialog).getByText('Changing it logs you out on every other device.'),
       ).toBeVisible();
-      await userEvent.type(within(dialog).getByLabelText('Current password'), current);
+      if (current) await userEvent.type(within(dialog).getByLabelText('Current password'), current);
       await userEvent.type(within(dialog).getByLabelText('New password'), next);
       await userEvent.click(within(dialog).getByTestId('W-ACCOUNT-02.change-password'));
       return dialog;

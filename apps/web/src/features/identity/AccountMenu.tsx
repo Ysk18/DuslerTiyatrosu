@@ -88,7 +88,7 @@ function UserMenu({ username }: { username: string | null }) {
         type="button"
         data-testid="W-SYSTEM-05.user-menu"
         aria-expanded={open}
-        aria-controls={menuId}
+        aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((value) => !value)}
         className="rounded-lg px-3 py-1.5 text-sm font-semibold hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-rose-400"
       >
