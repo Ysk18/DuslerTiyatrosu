@@ -1,0 +1,286 @@
+//! Blocking (FR-02.5, FR-02.6, FR-02.7, UC-02.3): a block hides each user from the other in both
+//! directions, answers `NotFound` (never `Forbidden`), and the blocked user is never told.
+
+use std::time::Duration;
+
+use identity::{
+    BLOCKED_PAGE_SIZE, IdentityService,
+    testing::{self, subscribe, test_service},
+};
+use kernel::{Actor, AppError, DomainEvent, Role, SessionId, UserId};
+use sqlx::PgPool;
+use tokio::sync::broadcast::{Receiver, error::TryRecvError};
+use uuid::Uuid;
+
+fn actor(id: UserId) -> Actor {
+    Actor {
+        id,
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    }
+}
+
+async fn service(db: &PgPool) -> IdentityService {
+    test_service(db.clone()).0
+}
+
+/// Every event published so far, without waiting.
+fn drain(events: &mut Receiver<DomainEvent>) -> Vec<DomainEvent> {
+    let mut seen = Vec::new();
+    loop {
+        match events.try_recv() {
+            Ok(event) => seen.push(event),
+            Err(TryRecvError::Empty | TryRecvError::Closed) => return seen,
+            Err(TryRecvError::Lagged(_)) => continue,
+        }
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn blocking_hides_both_ways(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    let baran = testing::user(&db).await;
+    let cem = testing::user(&db).await;
+
+    svc.block(&actor(ada), baran).await.unwrap();
+
+    let policy = svc.policy();
+    assert!(policy.is_blocked(ada, baran).await.unwrap());
+    assert!(policy.is_blocked(baran, ada).await.unwrap());
+    assert!(!policy.is_blocked(ada, cem).await.unwrap());
+    for (a, b) in [(ada, baran), (baran, ada)] {
+        assert!(matches!(
+            policy.ensure_not_blocked(a, b).await,
+            Err(AppError::NotFound)
+        ));
+    }
+    policy.ensure_not_blocked(ada, cem).await.unwrap();
+    assert_eq!(
+        policy.blocked_with(ada).await.unwrap(),
+        [baran].into_iter().collect()
+    );
+    assert_eq!(
+        policy.blocked_with(baran).await.unwrap(),
+        [ada].into_iter().collect()
+    );
+    assert!(policy.blocked_with(cem).await.unwrap().is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn blocking_yourself_is_invalid(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+
+    assert!(matches!(
+        svc.block(&actor(ada), ada).await,
+        Err(AppError::Validation(_))
+    ));
+}
+
+/// Unknown, not yet verified, suspended, or having blocked me: the user does not exist for me,
+/// so the block route says so too (`404`), and a block from me is never stored.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn blocking_an_unknown_or_hidden_user_is_not_found(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    let pending = UserId(Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO identity.users (id, email, username) VALUES ($1, 'p@solaris.test', 'pending')",
+    )
+    .bind(pending.0)
+    .execute(&db)
+    .await
+    .unwrap();
+    let suspended = testing::user(&db).await;
+    testing::suspend(&db, suspended).await;
+    let blocker = testing::user(&db).await;
+    svc.block(&actor(blocker), ada).await.unwrap();
+
+    for target in [UserId(Uuid::now_v7()), pending, suspended, blocker] {
+        assert!(matches!(
+            svc.block(&actor(ada), target).await,
+            Err(AppError::NotFound)
+        ));
+    }
+    let mine: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.blocks WHERE blocker = $1")
+        .bind(ada.0)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(mine, 0);
+}
+
+/// UC-02.3 A2: an existing block is kept and confirmed; the event goes out once.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn blocking_twice_keeps_one_block_and_one_event(db: PgPool) {
+    let svc = service(&db).await;
+    let mut events = subscribe(&svc);
+    let ada = testing::user(&db).await;
+    let baran = testing::user(&db).await;
+
+    svc.block(&actor(ada), baran).await.unwrap();
+    svc.block(&actor(ada), baran).await.unwrap();
+
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.blocks")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(rows, 1);
+    assert_eq!(
+        drain(&mut events),
+        vec![DomainEvent::UserBlocked {
+            blocker: ada,
+            blocked: baran
+        }]
+    );
+}
+
+/// Both blocked each other: one unblock leaves the other direction, so they stay hidden.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unblocking_removes_only_my_direction(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    let baran = testing::user(&db).await;
+    svc.block(&actor(ada), baran).await.unwrap();
+    testing::block(&db, baran, ada).await;
+
+    svc.unblock(&actor(ada), baran).await.unwrap();
+
+    assert!(svc.policy().is_blocked(ada, baran).await.unwrap());
+    assert!(
+        svc.blocked_users(&actor(ada), 1)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert_eq!(
+        svc.blocked_users(&actor(baran), 1).await.unwrap().items[0].id,
+        ada
+    );
+}
+
+/// FR-02.7: after unblocking, the normal rules apply again. Unblocking someone never blocked,
+/// or an unknown id, is fine.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unblocking_restores_visibility(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    let baran = testing::user(&db).await;
+    svc.block(&actor(ada), baran).await.unwrap();
+    let policy = svc.policy();
+    assert!(matches!(
+        policy
+            .ensure_can_view(Some(&actor(baran)), ada, identity::Scope::Profile)
+            .await,
+        Err(AppError::NotFound)
+    ));
+
+    svc.unblock(&actor(ada), baran).await.unwrap();
+    svc.unblock(&actor(ada), baran).await.unwrap();
+    svc.unblock(&actor(ada), UserId(Uuid::now_v7()))
+        .await
+        .unwrap();
+
+    assert!(!policy.is_blocked(ada, baran).await.unwrap());
+    policy
+        .ensure_can_view(Some(&actor(baran)), ada, identity::Scope::Profile)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_blocked_list_is_paged_newest_first(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    let mut blocked = Vec::new();
+    for _ in 0..=BLOCKED_PAGE_SIZE {
+        let other = testing::user(&db).await;
+        testing::block(&db, ada, other).await;
+        blocked.push(other);
+        // Distinct `created_at` values (microsecond resolution).
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let names = svc.usernames(&blocked).await.unwrap();
+
+    let first = svc.blocked_users(&actor(ada), 1).await.unwrap();
+    assert_eq!(first.items.len(), BLOCKED_PAGE_SIZE);
+    assert!(first.has_more);
+    assert_eq!(first.items[0].id, *blocked.last().unwrap());
+    assert_eq!(
+        first.items[0].username,
+        names[blocked.last().unwrap()].clone()
+    );
+    let second = svc.blocked_users(&actor(ada), 2).await.unwrap();
+    assert_eq!(second.page, 2);
+    assert_eq!(
+        second.items.iter().map(|b| b.id).collect::<Vec<_>>(),
+        vec![blocked[0]]
+    );
+    assert!(!second.has_more);
+    for page in [0, 1001] {
+        assert!(matches!(
+            svc.blocked_users(&actor(ada), page).await,
+            Err(AppError::Validation(_))
+        ));
+    }
+}
+
+/// A suspended user I blocked stays in my list, so I can unblock them later.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_user_stays_in_my_blocked_list(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    let baran = testing::user(&db).await;
+    svc.block(&actor(ada), baran).await.unwrap();
+    testing::suspend(&db, baran).await;
+
+    let list = svc.blocked_users(&actor(ada), 1).await.unwrap();
+    assert_eq!(
+        list.items.iter().map(|b| b.id).collect::<Vec<_>>(),
+        vec![baran]
+    );
+}
+
+/// The block route is limited per user (30 an hour); unblocking is not.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_block_route_is_rate_limited(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    let baran = testing::user(&db).await;
+    for _ in 0..30 {
+        svc.block(&actor(ada), baran).await.unwrap();
+    }
+    assert!(matches!(
+        svc.block(&actor(ada), baran).await,
+        Err(AppError::RateLimited { .. })
+    ));
+    svc.unblock(&actor(ada), baran).await.unwrap();
+    // Another user has their own budget.
+    svc.block(&actor(baran), ada).await.unwrap();
+}
+
+/// Deleting either account removes the block (both keys cascade).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_deleted_account_takes_its_blocks_along(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    let baran = testing::user(&db).await;
+    let cem = testing::user(&db).await;
+    testing::block(&db, ada, baran).await;
+    testing::block(&db, cem, ada).await;
+
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(ada.0)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.blocks")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+    assert!(svc.policy().blocked_with(baran).await.unwrap().is_empty());
+}
