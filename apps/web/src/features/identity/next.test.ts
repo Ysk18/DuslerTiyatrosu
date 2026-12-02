@@ -22,6 +22,10 @@ describe('safeNext: where to go after logging in', () => {
     ['javascript:alert(1)'],
     ['/%0d%0aSet-Cookie:x'.replace('%0d%0a', '\r\n')],
     ['\t/rooms'],
+    // Dot segments that normalise to another host's path ("//host").
+    ['/..//evil.example'],
+    ['/%2e%2e//evil.example'],
+    ['/a/..//evil.example/x'],
   ])('anything else goes home: %j', (raw) => {
     expect(safeNext(raw)).toBe('/');
   });

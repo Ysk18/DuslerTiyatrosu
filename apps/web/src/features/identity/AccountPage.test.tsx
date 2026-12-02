@@ -67,6 +67,18 @@ describe('W-ACCOUNT-01 · Account', () => {
     );
   });
 
+  test('the account is read fresh even after the access token expired', async () => {
+    fakeApi({
+      'GET /api/auth/me': [failure(401, 'unauthorized'), json(user({ username: 'ada_r' }))],
+      'POST /api/auth/refresh': json(tokenResponse('fresh')),
+    });
+    renderAccount();
+
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('W-ACCOUNT-01.username')).toHaveTextContent('@ada_r'),
+    );
+  });
+
   test('the account is read fresh from /api/auth/me', async () => {
     fakeApi(meRoute(user({ username: 'ada_l' })));
     renderAccount();
@@ -150,7 +162,7 @@ describe('W-ACCOUNT-01 · Account', () => {
     });
 
     test('a wrong current password is shown under it, and the user stays logged in', async () => {
-      fakeApi({
+      const server = fakeApi({
         ...meRoute(),
         'POST /api/auth/password/change': failure(401, 'unauthorized'),
         'POST /api/auth/refresh': json(tokenResponse('t2')),
@@ -163,22 +175,42 @@ describe('W-ACCOUNT-01 · Account', () => {
         'Your current password is incorrect.',
       );
       expect(getSession()).toMatchObject({ status: 'authenticated' });
+      // Sent once: every attempt counts against the limit of 5 per 15 minutes.
+      expect(server.count('POST /api/auth/password/change')).toBe(1);
+      expect(server.count('POST /api/auth/refresh')).toBe(0);
     });
 
-    test('an expired access token is refreshed and the change sent again', async () => {
+    test('an empty current password asks for it, without sending anything', async () => {
+      const server = fakeApi(meRoute());
+      renderAccount();
+
+      await openAndFill('', 'projector velvet harbour');
+
+      expect(await screen.findByTestId('W-ACCOUNT-02.current-password-error')).toHaveTextContent(
+        'Enter your current password.',
+      );
+      expect(server.count('POST /api/auth/password/change')).toBe(0);
+    });
+
+    test('an access token about to expire is refreshed before the change is sent', async () => {
       const server = fakeApi({
         ...meRoute(),
-        'POST /api/auth/password/change': [failure(401, 'unauthorized'), empty(204)],
+        'POST /api/auth/password/change': empty(204),
         'POST /api/auth/refresh': json(tokenResponse('fresh')),
       });
-      renderAccount();
+      startSessionWith({ ...tokenResponse('stale'), expires_in: 30 });
+      render(
+        <RouterProvider
+          router={createMemoryRouter(appRoutes, { initialEntries: ['/settings/account'] })}
+        />,
+      );
 
       await openAndFill('old password 123', 'projector velvet harbour');
 
       expect(await screen.findByRole('status')).toHaveTextContent('Password changed.');
-      expect(server.count('POST /api/auth/refresh')).toBe(1);
-      const [, retry] = server.calls('POST /api/auth/password/change');
-      expect(new Headers(retry.init.headers).get('Authorization')).toBe('Bearer fresh');
+      const [change] = server.calls('POST /api/auth/password/change');
+      expect(new Headers(change.init.headers).get('Authorization')).toBe('Bearer fresh');
+      expect(server.count('POST /api/auth/password/change')).toBe(1);
     });
 
     test('a weak new password: the reason goes under the new password', async () => {
@@ -296,6 +328,8 @@ describe('W-ACCOUNT-01 · Account', () => {
       expect(await screen.findByTestId('W-AUTH-01')).toBeInTheDocument();
       expect(screen.getByRole('status')).toHaveTextContent('Your account was deleted.');
       expect(router.state.location.pathname).toBe('/');
+      // Shown once: a reload or Back does not say it again.
+      await vi.waitFor(() => expect(router.state.location.state).toBeNull());
       expect(server.bodies('DELETE /api/auth/account')).toEqual([{ password: 'my password 123' }]);
       expect(getSession()).toEqual({ status: 'anonymous' });
     });
@@ -352,6 +386,24 @@ describe('W-ACCOUNT-01 · Account', () => {
 
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
         'Too many attempts. Try again in 10 minutes.',
+      );
+    });
+
+    test('a wait of a minute or less says "1 minute"', async () => {
+      fakeApi({
+        ...meRoute(),
+        'DELETE /api/auth/account': failure(429, 'rate_limited', 'too many requests', {
+          'Retry-After': '45',
+        }),
+      });
+      renderAccount();
+
+      const dialog = await openDelete();
+      await userEvent.type(within(dialog).getByLabelText('Password'), 'my password 123');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete account' }));
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'Too many attempts. Try again in 1 minute.',
       );
     });
 
