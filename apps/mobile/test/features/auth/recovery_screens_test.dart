@@ -126,12 +126,43 @@ void main() {
       await tester.pump(const Duration(seconds: 60));
     });
 
+    testWidgets(
+      'a server failure (5xx) does not say sent; the form stays for a retry',
+      (tester) async {
+        var calls = 0;
+        final app = await openForgot(
+          tester,
+          (_) => ++calls == 1
+              ? apiError(500, 'internal', 'internal error')
+              : accepted(),
+        );
+        await tester.enterText(byId('$_forgot.email'), 'ece@solaris.test');
+        await tester.tap(byId('$_forgot.send-link'));
+        await tester.pumpAndSettle();
+
+        expect(byId(ScreenIds.checkInbox), findsNothing);
+        expect(byId('$_forgot.error'), findsOneWidget);
+        expect(
+          find.text('Something went wrong on the way. Try again.'),
+          findsOneWidget,
+        );
+        expect(find.text('ece@solaris.test'), findsOneWidget);
+
+        await tester.tap(byId('$_forgot.send-link'));
+        await tester.pumpAndSettle();
+        expect(app.to('/api/auth/password/forgot'), hasLength(2));
+        expect(byId(ScreenIds.checkInbox), findsOneWidget);
+        await tester.pump(const Duration(seconds: 60));
+      },
+    );
+
     testWidgets('offline: the banner, and the e-mail stays', (tester) async {
       await openForgot(tester, offline);
       await tester.enterText(byId('$_forgot.email'), 'ece@solaris.test');
       await tester.tap(byId('$_forgot.send-link'));
       await tester.pumpAndSettle();
       expect(byId('$_forgot.network-error'), findsOneWidget);
+      expect(byId(ScreenIds.checkInbox), findsNothing);
       expect(find.text('ece@solaris.test'), findsOneWidget);
     });
   });
