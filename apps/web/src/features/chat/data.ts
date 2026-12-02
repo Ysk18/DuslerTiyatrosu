@@ -54,6 +54,14 @@ export function useApiData<T>(path: string | null): [Loaded<T>, () => void] {
 }
 
 /** What a room is, as the list and the info pane say it. */
+/**
+ * The API path of a room. The id comes from the address, and React Router decodes `%2F`, so it
+ * is encoded to stay one path segment (`/rooms/..%2Fauth%2Fme` must not reach `/api/auth/me`).
+ */
+export function roomPath(roomId: string, rest = ''): string {
+  return `/api/rooms/${encodeURIComponent(roomId)}${rest}`;
+}
+
 export function kindLabel(kind: RoomKind): string {
   switch (kind) {
     case 'public':

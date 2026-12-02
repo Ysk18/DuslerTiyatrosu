@@ -180,3 +180,24 @@ test('a failed list offers to try again', async () => {
     expect(api.keys().filter((key) => key === 'GET /api/rooms/mine')).toHaveLength(2),
   );
 });
+
+test('opening a conversation from a link shows the Messages tab again', async () => {
+  fakeApi({
+    ...base,
+    'GET /api/rooms/r-club': json(clubDetails),
+    'POST /api/rooms/r-club/read': noContent(),
+    'GET /api/rooms/r-club/messages': json([]),
+    'GET /api/rooms/r-deniz': json({ ...clubDetails, id: 'r-deniz', kind: 'direct', name: null }),
+    'POST /api/rooms/r-deniz/read': noContent(),
+    'GET /api/rooms/r-deniz/messages': json([]),
+  });
+  const user = userEvent.setup();
+  const router = renderAt('/rooms/r-club');
+  await screen.findByRole('list', { name: 'Your rooms' });
+  await user.click(screen.getByRole('tab', { name: /^Rooms/ }));
+
+  await router.navigate('/rooms/r-deniz');
+
+  expect(await screen.findByRole('list', { name: 'Your conversations' })).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: /^Messages/ })).toHaveAttribute('aria-selected', 'true');
+});

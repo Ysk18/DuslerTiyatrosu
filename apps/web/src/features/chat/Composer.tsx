@@ -1,7 +1,7 @@
-import { type FormEvent, type KeyboardEvent, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
-import { MESSAGE_MAX, type Message, errorText } from './data.ts';
+import { MESSAGE_MAX, type Message, errorText, roomPath } from './data.ts';
 import { type FilmCard, searchFilms } from './films.ts';
 import { buttonStyles, fieldStyle } from './styles.ts';
 
@@ -37,7 +37,7 @@ export default function Composer({ roomId, onSent, onRemoved }: Props) {
     if (!canSend) return;
     setStatus({ kind: 'sending' });
     try {
-      const sent = await api<Message>(`/api/rooms/${roomId}/messages`, {
+      const sent = await api<Message>(roomPath(roomId, '/messages'), {
         method: 'POST',
         body: { text, spoiler: spoiler ? { film: film?.id ?? null } : null },
       });
@@ -152,14 +152,18 @@ function FilmPicker({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<FilmCard[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // Only the newest search may show its answer: an older one can come back later (#106).
+  const latest = useRef(0);
 
   async function search() {
     if (query.trim() === '') return;
+    const asked = ++latest.current;
     setFailed(false);
     try {
-      setResults(await searchFilms(query));
+      const films = await searchFilms(query);
+      if (asked === latest.current) setResults(films);
     } catch {
-      setFailed(true);
+      if (asked === latest.current) setFailed(true);
     }
   }
 
