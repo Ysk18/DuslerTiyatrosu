@@ -7,6 +7,7 @@ import 'models/film_page_dto.dart' as models show FilmPageDto;
 import 'models/genre_dto.dart' as models show GenreDto;
 import 'models/person_card_dto.dart' as models show PersonCardDto;
 import 'models/person_page_dto.dart' as models show PersonPageDto;
+import 'models/upcoming_films_dto.dart' as models show UpcomingFilmsDto;
 
 class CatalogClient {
   CatalogClient(this._transport);
@@ -170,5 +171,37 @@ class CatalogClient {
       cancelToken: cancelToken,
     );
     return models.PersonPageDto.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// "Coming Soon": upcoming films from today (Istanbul) on, nearest first, 20 per page
+  /// (FR-06.2–FR-06.5).
+  Future<models.UpcomingFilmsDto> upcoming({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Only films of this genre id
+    int? genre,
+
+    /// 1 to 50, default 1
+    int? page,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/releases/upcoming",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (genre != null) "genre": genre,
+        if (page != null) "page": page,
+      },
+      cancelToken: cancelToken,
+    );
+    return models.UpcomingFilmsDto.fromJson(response.data as Map<String, Object?>);
   }
 }

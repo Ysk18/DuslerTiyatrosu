@@ -4,12 +4,16 @@ use std::sync::Arc;
 
 use api::{
     AppState,
-    adapters::{ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileReviewSource},
+    adapters::{
+        ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileRatingsSource,
+        ProfileReviewSource,
+    },
 };
 use identity::mail::MemoryMailer;
 use kernel::{Actor, AppError, FilmId, Role, SessionId, UserId};
 use moderation::{ContentSnapshot, ContentSource, ModerationService};
 use profile::{ListTexts, LogFilm, ProfileText, TextScreen};
+use recommender::RatingsSource;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -102,6 +106,47 @@ async fn moderation_reads_and_removes_reviews_through_profile(db: PgPool) {
         source.snapshot(&moderator, id).await,
         Err(AppError::NotFound)
     ));
+}
+
+/// The recommender reads profile's ratings and watched films (recommender D10).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_recommender_reads_ratings_and_watched_films_from_profile(db: PgPool) {
+    sqlx::query(
+        "INSERT INTO catalog.films (id, title, original_title) VALUES (1, 'A', 'A'), (2, 'B', 'B')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let mailer = Arc::new(MemoryMailer::default());
+    let state = AppState::new(db, identity::testing::test_config(), mailer.clone());
+    let user = identity::testing::register_and_verify(
+        &state.identity,
+        &mailer,
+        "ada@solaris.test",
+        "ada",
+        "correct horse battery staple",
+    )
+    .await;
+    state.profile.rate(user, FilmId(1), 4.5).await.unwrap();
+    state
+        .profile
+        .log_film(
+            user,
+            LogFilm {
+                film: FilmId(2),
+                watched_on: "2026-11-01".to_owned(),
+                rating: None,
+                rewatch: false,
+            },
+        )
+        .await
+        .unwrap();
+    let source = ProfileRatingsSource::new(state.profile.clone());
+
+    assert_eq!(source.all_ratings().await.unwrap()[&user][&FilmId(1)], 4.5);
+    assert_eq!(source.ratings_of(&[user]).await.unwrap()[&user].len(), 1);
+    let watched = source.watched_films(&[user]).await.unwrap();
+    assert!(watched[&user].contains(&FilmId(1)) && watched[&user].contains(&FilmId(2)));
 }
 
 /// Moderation reads and removes custom lists through profile (K5, FR-15.6).

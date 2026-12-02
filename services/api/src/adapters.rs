@@ -1,10 +1,13 @@
 //! Implementations of one area's port by another area in the same layer. Such areas cannot
 //! depend on each other, so the adapter lives here, where every area is visible.
 
+use std::collections::{HashMap, HashSet};
+
 use async_trait::async_trait;
-use kernel::{Actor, AppError, UserId};
+use kernel::{Actor, AppError, FilmId, UserId};
 use moderation::{ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService};
-use profile::{AboutSource, ListSource, ProfileText, ReviewSource, TextScreen};
+use profile::{AboutSource, ListSource, ProfileService, ProfileText, ReviewSource, TextScreen};
+use recommender::{Ratings, RatingsSource};
 use uuid::Uuid;
 
 /// `profile`'s text screen, implemented by the moderation filter (moderation contract, K1).
@@ -67,6 +70,39 @@ impl ContentSource for ProfileReviewSource {
 
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         self.reviews.remove(id).await
+    }
+}
+
+/// The recommender's `RatingsSource` over profile's ratings and diary (recommender design D10):
+/// matching and recommendations read the ratings users log, and leave out every film a user
+/// rated or logged. `recommender` is a layer above `profile` and could call it directly; the
+/// port keeps its rule "ratings only through `RatingsSource`", and this adapter only forwards.
+#[derive(Clone)]
+pub struct ProfileRatingsSource {
+    profile: ProfileService,
+}
+
+impl ProfileRatingsSource {
+    pub fn new(profile: ProfileService) -> Self {
+        Self { profile }
+    }
+}
+
+#[async_trait]
+impl RatingsSource for ProfileRatingsSource {
+    async fn all_ratings(&self) -> Result<HashMap<UserId, Ratings>, AppError> {
+        self.profile.all_ratings().await
+    }
+
+    async fn ratings_of(&self, users: &[UserId]) -> Result<HashMap<UserId, Ratings>, AppError> {
+        self.profile.ratings_of(users).await
+    }
+
+    async fn watched_films(
+        &self,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, HashSet<FilmId>>, AppError> {
+        self.profile.watched_films(users).await
     }
 }
 
