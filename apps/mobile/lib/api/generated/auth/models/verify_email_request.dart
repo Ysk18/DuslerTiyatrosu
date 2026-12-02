@@ -7,13 +7,14 @@ class VerifyEmailRequest {
     this.additionalProperties = const {},
   });
 
-  factory VerifyEmailRequest.fromJson(Map<String, Object?> json) => VerifyEmailRequest(
-    token: json["token"] as String,
-    additionalProperties: {
-      for (final entry in json.entries)
-        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-    },
-  );
+  factory VerifyEmailRequest.fromJson(Map<String, Object?> json) =>
+      VerifyEmailRequest(
+        token: json["token"] as String,
+        additionalProperties: {
+          for (final entry in json.entries)
+            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+        },
+      );
 
   /// The token from the link's fragment (`#token=…`).
   final String token;

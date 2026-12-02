@@ -15,6 +15,9 @@ abstract final class ScreenIds {
 
   // Diary (WBS-8.3).
   static const logFilm = 'M-DIARY-01';
+  static const reviewEditor = 'M-DIARY-02';
+  static const diaryEntry = 'M-DIARY-03';
+  static const diary = 'M-DIARY-04';
 
   static const all = [
     launch,
@@ -29,5 +32,8 @@ abstract final class ScreenIds {
     myCinema,
     notifications,
     logFilm,
+    reviewEditor,
+    diaryEntry,
+    diary,
   ];
 }

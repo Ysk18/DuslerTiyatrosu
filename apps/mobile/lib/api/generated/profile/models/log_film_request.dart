@@ -34,7 +34,12 @@ class LogFilmRequest {
   /// `YYYY-MM-DD`: today by default in the app, never later than tomorrow in UTC.
   final String watchedOn;
 
-  static const _knownKeys = <String>{"film_id", "rating", "rewatch", "watched_on"};
+  static const _knownKeys = <String>{
+    "film_id",
+    "rating",
+    "rewatch",
+    "watched_on",
+  };
 
   final Map<String, Object?> additionalProperties;
 

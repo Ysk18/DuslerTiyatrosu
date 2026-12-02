@@ -2,7 +2,10 @@
 
 /// "People who liked this also liked" (FR-10.2): film ids only, best first.
 class AlsoLikedFilms {
-  const AlsoLikedFilms({required this.films, this.additionalProperties = const {}});
+  const AlsoLikedFilms({
+    required this.films,
+    this.additionalProperties = const {},
+  });
 
   factory AlsoLikedFilms.fromJson(Map<String, Object?> json) => AlsoLikedFilms(
     films: (json["films"] as List<Object?>).map((item) => item as int).toList(),

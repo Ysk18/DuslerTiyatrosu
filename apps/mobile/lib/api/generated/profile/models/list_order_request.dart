@@ -7,13 +7,16 @@ class ListOrderRequest {
     this.additionalProperties = const {},
   });
 
-  factory ListOrderRequest.fromJson(Map<String, Object?> json) => ListOrderRequest(
-    films: (json["films"] as List<Object?>).map((item) => item as int).toList(),
-    additionalProperties: {
-      for (final entry in json.entries)
-        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-    },
-  );
+  factory ListOrderRequest.fromJson(Map<String, Object?> json) =>
+      ListOrderRequest(
+        films: (json["films"] as List<Object?>)
+            .map((item) => item as int)
+            .toList(),
+        additionalProperties: {
+          for (final entry in json.entries)
+            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+        },
+      );
 
   /// Every film of the list exactly once, in the new order.
   final List<int> films;

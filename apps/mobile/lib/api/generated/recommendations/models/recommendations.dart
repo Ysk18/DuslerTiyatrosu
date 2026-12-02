@@ -14,19 +14,22 @@ class Recommendations {
     this.additionalProperties = const {},
   });
 
-  factory Recommendations.fromJson(Map<String, Object?> json) => Recommendations(
-    films: (json["films"] as List<Object?>).map((item) => item as int).toList(),
-    reason: json.containsKey("reason")
-        ? json["reason"] == null
-              ? null
-              : FallbackReason.fromJson(json["reason"])
-        : null,
-    source: RecommendationSource.fromJson(json["source"]),
-    additionalProperties: {
-      for (final entry in json.entries)
-        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-    },
-  );
+  factory Recommendations.fromJson(Map<String, Object?> json) =>
+      Recommendations(
+        films: (json["films"] as List<Object?>)
+            .map((item) => item as int)
+            .toList(),
+        reason: json.containsKey("reason")
+            ? json["reason"] == null
+                  ? null
+                  : FallbackReason.fromJson(json["reason"])
+            : null,
+        source: RecommendationSource.fromJson(json["source"]),
+        additionalProperties: {
+          for (final entry in json.entries)
+            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+        },
+      );
 
   final List<int> films;
 

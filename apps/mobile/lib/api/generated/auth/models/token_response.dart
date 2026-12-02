@@ -24,7 +24,9 @@ class TokenResponse {
   factory TokenResponse.fromJson(Map<String, Object?> json) => TokenResponse(
     accessToken: json["access_token"] as String,
     expiresIn: json["expires_in"] as int,
-    refreshToken: json.containsKey("refresh_token") ? json["refresh_token"] as String? : null,
+    refreshToken: json.containsKey("refresh_token")
+        ? json["refresh_token"] as String?
+        : null,
     tokenType: json["token_type"] as String,
     user: Me.fromJson(json["user"] as Map<String, Object?>),
     additionalProperties: {

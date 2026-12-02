@@ -11,17 +11,20 @@ class WatchlistPageDto {
     this.additionalProperties = const {},
   });
 
-  factory WatchlistPageDto.fromJson(Map<String, Object?> json) => WatchlistPageDto(
-    films: (json["films"] as List<Object?>)
-        .map((item) => ProfileFilmCard.fromJson(item as Map<String, Object?>))
-        .toList(),
-    hasMore: json["has_more"] as bool,
-    page: json["page"] as int,
-    additionalProperties: {
-      for (final entry in json.entries)
-        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
-    },
-  );
+  factory WatchlistPageDto.fromJson(Map<String, Object?> json) =>
+      WatchlistPageDto(
+        films: (json["films"] as List<Object?>)
+            .map(
+              (item) => ProfileFilmCard.fromJson(item as Map<String, Object?>),
+            )
+            .toList(),
+        hasMore: json["has_more"] as bool,
+        page: json["page"] as int,
+        additionalProperties: {
+          for (final entry in json.entries)
+            if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+        },
+      );
 
   /// Most recently added first.
   final List<ProfileFilmCard> films;

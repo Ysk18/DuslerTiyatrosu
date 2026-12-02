@@ -6,9 +6,8 @@ import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/tokens.g.dart';
 import 'diary_format.dart';
-import 'diary_widgets.dart';
 import 'film_picker.dart';
-import 'star_rating.dart';
+import 'form_parts.dart';
 
 const _id = ScreenIds.logFilm;
 
@@ -42,35 +41,15 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
   bool _busy = false;
   String? _error;
 
-  /// The logged entry, once the log is saved: the fields above it are then fixed.
+  /// The logged entry, once the log is saved: the fields above the review are then fixed.
   String? _entryId;
 
   bool get _logged => _entryId != null;
 
   @override
-  void initState() {
-    super.initState();
-    _review.addListener(() => setState(() {}));
-  }
-
-  @override
   void dispose() {
     _review.dispose();
     super.dispose();
-  }
-
-  int get _reviewLength => _review.text.runes.length;
-
-  Future<void> _pickDate() async {
-    final last = dateOnly(widget.today());
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date.isAfter(last) ? last : _date,
-      firstDate: DateTime(1888),
-      lastDate: last,
-      helpText: 'Date watched',
-    );
-    if (picked != null && mounted) setState(() => _date = picked);
   }
 
   Future<void> _save() async {
@@ -79,8 +58,8 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
       setState(() => _error = 'Choose the film you watched.');
       return;
     }
-    if (_reviewLength > maxReviewLength) {
-      setState(() => _error = 'Reviews can be up to 5,000 characters.');
+    if (reviewLength(_review.text) > maxReviewLength) {
+      setState(() => _error = reviewTooLong);
       return;
     }
     final profile = AppScope.of(context).api.profile;
@@ -136,158 +115,66 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final film = _film;
     final open = !_busy && !_logged;
-    final over = _reviewLength > maxReviewLength;
 
-    return TestId(
-      _id,
-      child: Scaffold(
-        appBar: AppBar(
-          leading: TestId(
-            '$_id.close',
-            child: IconButton(
-              icon: const Icon(Icons.close),
-              tooltip: 'Close',
-              onPressed: () => Navigator.of(context).pop(_logged ? true : null),
+    return FormScreen(
+      id: _id,
+      title: 'Log a film',
+      busy: _busy,
+      error: _error,
+      onSave: _save,
+      onClose: () => Navigator.of(context).pop(_logged ? true : null),
+      children: [
+        if (film == null)
+          FilmPicker(
+            idPrefix: _id,
+            onPick: (picked) => setState(() {
+              _film = picked;
+              _error = null;
+            }),
+          )
+        else
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.movie_outlined),
+            title: Text(
+              filmLabel(film),
+              style: Theme.of(context).textTheme.titleMedium,
             ),
+            trailing: widget.film == null && open
+                ? TestId(
+                    '$_id.change-film',
+                    child: TextButton(
+                      onPressed: () => setState(() => _film = null),
+                      child: const Text('Change'),
+                    ),
+                  )
+                : null,
           ),
-          title: const Text('Log a film'),
-          actions: [
-            TestId(
-              '$_id.save',
-              child: TextButton(
-                onPressed: _busy ? null : _save,
-                child: Text(_busy ? 'Saving…' : 'Save'),
-              ),
-            ),
-          ],
+        const SizedBox(height: SolarisSpacing.s4),
+        ViewingFields(
+          idPrefix: _id,
+          today: widget.today,
+          enabled: open,
+          date: _date,
+          onDate: (date) => setState(() => _date = date),
+          rating: _rating,
+          onRating: (stars) => setState(() => _rating = stars),
+          rewatch: _rewatch,
+          onRewatch: (value) => setState(() => _rewatch = value),
         ),
-        body: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Above the scrolling form, so a failure is seen wherever the user scrolled to.
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SolarisSpacing.s4,
-                  ),
-                  child: ErrorLine(text: _error!),
-                ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(SolarisSpacing.s4),
-                  children: [
-                    if (film == null)
-                      FilmPicker(
-                        idPrefix: _id,
-                        onPick: (picked) => setState(() {
-                          _film = picked;
-                          _error = null;
-                        }),
-                      )
-                    else
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.movie_outlined),
-                        title: Text(
-                          filmLabel(film),
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        trailing: widget.film == null && open
-                            ? TestId(
-                                '$_id.change-film',
-                                child: TextButton(
-                                  onPressed: () => setState(() => _film = null),
-                                  child: const Text('Change'),
-                                ),
-                              )
-                            : null,
-                      ),
-                    const SizedBox(height: SolarisSpacing.s4),
-                    TestId(
-                      '$_id.date',
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.event_outlined),
-                        title: const Text('Date watched'),
-                        subtitle: Text(watchDate(isoDay(_date))),
-                        enabled: open,
-                        onTap: _pickDate,
-                      ),
-                    ),
-                    const SizedBox(height: SolarisSpacing.s2),
-                    Text('Rating', style: theme.textTheme.titleSmall),
-                    StarRating(
-                      idPrefix: '$_id.rating',
-                      value: _rating,
-                      enabled: open,
-                      onChanged: (stars) => setState(() => _rating = stars),
-                      onClear: () => setState(() => _rating = null),
-                    ),
-                    Text(
-                      _rating == null
-                          ? 'Not rated'
-                          : '${starsNumber(_rating!)} stars',
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                    TestId(
-                      '$_id.rewatch',
-                      child: SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Rewatch'),
-                        value: _rewatch,
-                        onChanged: open
-                            ? (value) => setState(() => _rewatch = value)
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(height: SolarisSpacing.s4),
-                    TestId(
-                      '$_id.review',
-                      child: TextField(
-                        controller: _review,
-                        enabled: !_busy,
-                        minLines: 4,
-                        maxLines: 12,
-                        keyboardType: TextInputType.multiline,
-                        decoration: const InputDecoration(
-                          labelText: 'Review (optional)',
-                          alignLabelWithHint: true,
-                        ),
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        '$_reviewLength / $maxReviewLength',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: over ? theme.colorScheme.error : null,
-                        ),
-                      ),
-                    ),
-                    TestId(
-                      '$_id.spoiler',
-                      child: CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: const Text('Contains spoilers'),
-                        value: _spoiler,
-                        onChanged: _busy
-                            ? null
-                            : (value) =>
-                                  setState(() => _spoiler = value ?? false),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        const SizedBox(height: SolarisSpacing.s4),
+        ReviewFields(
+          idPrefix: _id,
+          textElement: 'review',
+          label: 'Review (optional)',
+          controller: _review,
+          enabled: !_busy,
+          spoiler: _spoiler,
+          onSpoiler: (value) => setState(() => _spoiler = value),
         ),
-      ),
+      ],
     );
   }
 }

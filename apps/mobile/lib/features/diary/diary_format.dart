@@ -5,6 +5,12 @@ import '../../core/api/api_error.dart';
 /// The longest review the API takes (FR-08.3), in characters after trimming.
 const maxReviewLength = 5000;
 
+/// What a review over [maxReviewLength] gets.
+const reviewTooLong = 'Reviews can be up to 5,000 characters.';
+
+/// The length of a review as the API counts it (Unicode code points).
+int reviewLength(String text) => text.runes.length;
+
 /// 0.5 to 5 in half-star steps (FR-08.2).
 const ratingSteps = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0];
 
@@ -37,6 +43,24 @@ String watchDate(String day) {
   final parsed = DateTime.parse(day);
   return '${parsed.day} ${_months[parsed.month - 1]} ${parsed.year}';
 }
+
+const _monthNames = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/// A month as a heading: `November 2026`.
+String monthTitle(int year, int month) => '${_monthNames[month - 1]} $year';
 
 /// The name of a month (1–12), short: `Nov`.
 String monthShort(int month) => _months[month - 1];

@@ -5,7 +5,9 @@ import 'dart:convert' as convert;
 import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 
 import '../auth/models/me.dart' as models show Me;
-import 'models/change_username_request.dart' as models show ChangeUsernameRequest;
+import 'models/change_username_request.dart'
+    as models
+    show ChangeUsernameRequest;
 
 class UsersClient {
   UsersClient(this._transport);
@@ -37,7 +39,8 @@ class UsersClient {
       extra: {...?options?.extra, ...extra},
       contentType: "application/json",
       headers: {
-        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+        for (final entry
+            in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },

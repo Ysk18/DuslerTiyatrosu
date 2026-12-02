@@ -14,7 +14,9 @@ class QueueFlag {
 
   factory QueueFlag.fromJson(Map<String, Object?> json) => QueueFlag(
     createdAt: DateTime.parse(json["created_at"] as String).toUtc(),
-    reasons: (json["reasons"] as List<Object?>).map((item) => Reason.fromJson(item)).toList(),
+    reasons: (json["reasons"] as List<Object?>)
+        .map((item) => Reason.fromJson(item))
+        .toList(),
     text: json["text"] as String,
     additionalProperties: {
       for (final entry in json.entries)

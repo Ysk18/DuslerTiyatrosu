@@ -86,3 +86,46 @@ Map<String, Object?> filmPage(List<Map<String, Object?>> films) => {
   'has_more': false,
   'page': 1,
 };
+
+Map<String, Object?> me(String username) => {
+  'created_at': '2026-01-01T00:00:00Z',
+  'email': '$username@example.com',
+  'google_linked': false,
+  'has_password': true,
+  'id': 'u-$username',
+  'passkey_count': 0,
+  'role': 'user',
+  'username': username,
+};
+
+Map<String, Object?> entry(
+  String id, {
+  int filmId = 603,
+  String title = 'The Matrix',
+  int? year = 1999,
+  String watchedOn = '2026-12-02',
+  num? rating,
+  bool rewatch = false,
+  String? review,
+  bool spoiler = false,
+}) => {
+  'id': id,
+  'film': {
+    'id': filmId,
+    'title': title,
+    'release_year': year,
+    'poster_path': null,
+  },
+  'watched_on': watchedOn,
+  'rating': rating,
+  'rewatch': rewatch,
+  'review': review == null
+      ? null
+      : {'id': 'r-$id', 'text': review, 'spoiler': spoiler},
+};
+
+Map<String, Object?> diaryPage(
+  List<Map<String, Object?>> entries, {
+  int page = 1,
+  bool hasMore = false,
+}) => {'entries': entries, 'has_more': hasMore, 'page': page};

@@ -14,6 +14,9 @@ abstract final class Routes {
   /// Log a film (M-DIARY-01); `extra` may carry the film as a `FilmCardDto`.
   static const logFilm = '/log';
 
+  /// A diary (M-DIARY-04): the caller's own, or `?user=<username>`'s.
+  static const diary = '/diary';
+
   /// Reachable without a session.
   static const public = {welcome, logIn, createAccount};
 }
