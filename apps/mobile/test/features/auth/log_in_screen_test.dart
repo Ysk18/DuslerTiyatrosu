@@ -66,6 +66,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(byId('$_id.password-error'), findsOneWidget);
+      // The design's state id (id-map.json), for the acceptance tests.
+      expect(byId('$_id.wrong-e-mail-or-password'), findsOneWidget);
       expect(find.text('E-mail or password is incorrect.'), findsOneWidget);
       expect(find.text('wrong-password'), findsOneWidget);
       expect(app.session.status, SessionStatus.signedOut);

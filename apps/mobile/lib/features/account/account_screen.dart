@@ -183,41 +183,45 @@ class _LogOutEverywhereSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(SolarisSpacing.s6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Log out of all devices?', style: text.titleLarge),
-            const SizedBox(height: SolarisSpacing.s2),
-            Text(
-              "You'll need to log in again everywhere, including here.",
-              style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-            ),
-            const SizedBox(height: SolarisSpacing.s6),
-            TestId(
-              '$_id.log-out-everywhere-confirm',
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: palette.dangerText,
-                  side: BorderSide(color: palette.dangerText, width: 1.5),
-                  backgroundColor: Colors.transparent,
+    // The design's state id for this sheet (id-map.json).
+    return TestId(
+      '$_id.log-out-of-all-devices',
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(SolarisSpacing.s6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Log out of all devices?', style: text.titleLarge),
+              const SizedBox(height: SolarisSpacing.s2),
+              Text(
+                "You'll need to log in again everywhere, including here.",
+                style: text.bodyMedium?.copyWith(color: palette.textSecondary),
+              ),
+              const SizedBox(height: SolarisSpacing.s6),
+              TestId(
+                '$_id.log-out-everywhere-confirm',
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: palette.dangerText,
+                    side: BorderSide(color: palette.dangerText, width: 1.5),
+                    backgroundColor: Colors.transparent,
+                  ),
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Log out everywhere'),
                 ),
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('Log out everywhere'),
               ),
-            ),
-            const SizedBox(height: SolarisSpacing.s2),
-            TestId(
-              '$_id.log-out-everywhere-cancel',
-              child: OutlinedButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Cancel'),
+              const SizedBox(height: SolarisSpacing.s2),
+              TestId(
+                '$_id.log-out-everywhere-cancel',
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel'),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

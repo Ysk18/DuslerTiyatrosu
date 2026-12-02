@@ -145,6 +145,8 @@ void main() {
         );
         await _tap(tester, '$_account.log-out-everywhere');
         expect(find.text('Log out of all devices?'), findsOneWidget);
+        // The design's state id (id-map.json), for the acceptance tests.
+        expect(byId('$_account.log-out-of-all-devices'), findsOneWidget);
         expect(
           find.text("You'll need to log in again everywhere, including here."),
           findsOneWidget,

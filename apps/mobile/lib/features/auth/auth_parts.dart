@@ -135,7 +135,7 @@ class AuthBanner extends StatelessWidget {
     required this.tone,
     required this.icon,
     required this.title,
-    required this.text,
+    this.text,
     this.action,
   });
 
@@ -143,7 +143,7 @@ class AuthBanner extends StatelessWidget {
   final BannerTone tone;
   final IconData icon;
   final String title;
-  final String text;
+  final String? text;
   final Widget? action;
 
   @override
@@ -180,13 +180,15 @@ class AuthBanner extends StatelessWidget {
                       title,
                       style: textTheme.titleMedium?.copyWith(color: foreground),
                     ),
-                    const SizedBox(height: SolarisSpacing.s1),
-                    Text(
-                      text,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: palette.textSecondary,
+                    if (text != null) ...[
+                      const SizedBox(height: SolarisSpacing.s1),
+                      Text(
+                        text!,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: palette.textSecondary,
+                        ),
                       ),
-                    ),
+                    ],
                     if (action != null) ...[
                       const SizedBox(height: SolarisSpacing.s2),
                       action!,
@@ -218,7 +220,8 @@ class NetworkErrorBanner extends StatelessWidget {
   );
 }
 
-/// A labelled text field. Its test id is [id]; its error text is `<id>-error`.
+/// A labelled text field. Its test id is [id]; its error text is `<id>-error`, wrapped in
+/// [errorStateId] when the error stands for a design state (`M-AUTH-04.wrong-e-mail-or-password`).
 class AuthField extends StatelessWidget {
   const AuthField({
     super.key,
@@ -239,6 +242,7 @@ class AuthField extends StatelessWidget {
     this.onSubmitted,
     this.focusNode,
     this.autocorrect = true,
+    this.errorStateId,
   });
 
   final String id;
@@ -258,6 +262,7 @@ class AuthField extends StatelessWidget {
   final ValueChanged<String>? onSubmitted;
   final FocusNode? focusNode;
   final bool autocorrect;
+  final String? errorStateId;
 
   @override
   Widget build(BuildContext context) {
@@ -287,19 +292,21 @@ class AuthField extends StatelessWidget {
             suffixIcon: suffix,
             error: error == null
                 ? null
-                : TestId(
-                    '$id-error',
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.error_outline,
-                          size: SolarisSpacing.s4,
-                          color: errorStyle?.color,
-                        ),
-                        const SizedBox(width: SolarisSpacing.s1),
-                        Expanded(child: Text(error!, style: errorStyle)),
-                      ],
+                : _withState(
+                    TestId(
+                      '$id-error',
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.error_outline,
+                            size: SolarisSpacing.s4,
+                            color: errorStyle?.color,
+                          ),
+                          const SizedBox(width: SolarisSpacing.s1),
+                          Expanded(child: Text(error!, style: errorStyle)),
+                        ],
+                      ),
                     ),
                   ),
           ),
@@ -307,6 +314,10 @@ class AuthField extends StatelessWidget {
       ),
     );
   }
+
+  /// Nested `TestId`s are separate semantics nodes, so both ids stay findable.
+  Widget _withState(Widget error) =>
+      errorStateId == null ? error : TestId(errorStateId!, child: error);
 }
 
 /// A password field with the show/hide button `<screenId>.<showId>` (48 dp, "Show password").
@@ -325,10 +336,12 @@ class PasswordField extends StatefulWidget {
     this.readOnly = false,
     this.onSubmitted,
     this.focusNode,
+    this.errorStateId,
   });
 
   final String id;
   final String showId;
+  final String? errorStateId;
   final FocusNode? focusNode;
   final TextEditingController controller;
   final String label;
@@ -354,6 +367,7 @@ class _PasswordFieldState extends State<PasswordField> {
     focusNode: widget.focusNode,
     label: widget.label,
     error: widget.error,
+    errorStateId: widget.errorStateId,
     helper: widget.helper,
     hint: widget.hint,
     obscure: !_shown,
