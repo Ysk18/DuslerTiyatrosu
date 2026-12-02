@@ -206,3 +206,38 @@ test('the header links to Coming soon', async () => {
     '/coming-soon',
   );
 });
+
+test('W-SOON-01: a next page that answers after a genre change does not replace the new wall', async () => {
+  let answerPage2: (response: Response) => void = () => {};
+  const answers: Record<string, unknown> = {
+    '/api/genres': GENRES,
+    '/api/releases/upcoming': page([LONG_LIGHT], true),
+    '/api/releases/upcoming?genre=35': page([PAPER]),
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/api/releases/upcoming?page=2') {
+        return new Promise<Response>((resolve) => {
+          answerPage2 = resolve;
+        });
+      }
+      return Response.json(answers[path]);
+    }),
+  );
+
+  open('/coming-soon');
+
+  await screen.findByRole('link', { name: /The Long Light/ });
+  await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Comedy' }));
+  expect(await screen.findByRole('link', { name: /Paper Moons/ })).toBeInTheDocument();
+
+  answerPage2(Response.json(page([NORTHBOUND], false, 2)));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  expect(screen.getByRole('link', { name: /Paper Moons/ })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /Northbound/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+});
