@@ -85,26 +85,27 @@ export default function ComingSoonPage() {
 
   const wall: Wall = result?.key === key ? result.wall : { status: 'loading' };
 
-  const loading = useRef(false);
+  // The wall a next page is loading for; an answer for an older wall (another genre, a
+  // retry) is dropped, so it cannot replace the wall on screen.
+  const loadingFor = useRef<string | null>(null);
   async function loadMore() {
-    if (wall.status !== 'ok' || !wall.hasMore || loading.current) return;
-    loading.current = true;
+    if (wall.status !== 'ok' || !wall.hasMore || loadingFor.current === key) return;
+    loadingFor.current = key;
+    const forThisWall = (next: Wall) =>
+      setResult((current) => (current?.key === key ? { key, wall: next } : current));
     try {
       const next = await api<Schemas['UpcomingFilmsDto']>(upcomingPath(genre, wall.page + 1));
-      setResult({
-        key,
-        wall: {
-          status: 'ok',
-          films: [...wall.films, ...next.films],
-          page: next.page,
-          hasMore: next.has_more,
-          moreFailed: false,
-        },
+      forThisWall({
+        status: 'ok',
+        films: [...wall.films, ...next.films],
+        page: next.page,
+        hasMore: next.has_more,
+        moreFailed: false,
       });
     } catch {
-      setResult({ key, wall: { ...wall, moreFailed: true } });
+      forThisWall({ ...wall, moreFailed: true });
     } finally {
-      loading.current = false;
+      if (loadingFor.current === key) loadingFor.current = null;
     }
   }
 
