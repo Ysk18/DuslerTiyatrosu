@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../api/generated/solaris_api.dart';
 import '../../core/test_id.dart';
 
 import '../../theme/solaris_theme.dart';
@@ -47,9 +46,15 @@ void showToast(BuildContext context, String text) {
 /// A review (FR-08.3). A spoiler review stays veiled until the reader chooses to show it, like
 /// the web's `ReviewText`. Its button is `<idPrefix>.show-spoiler`.
 class ReviewText extends StatefulWidget {
-  const ReviewText({super.key, required this.review, required this.idPrefix});
+  const ReviewText({
+    super.key,
+    required this.text,
+    required this.spoiler,
+    required this.idPrefix,
+  });
 
-  final ReviewDto review;
+  final String text;
+  final bool spoiler;
   final String idPrefix;
 
   @override
@@ -57,14 +62,13 @@ class ReviewText extends StatefulWidget {
 }
 
 class _ReviewTextState extends State<ReviewText> {
-  late bool _shown = !widget.review.spoiler;
+  late bool _shown = !widget.spoiler;
 
   @override
   void didUpdateWidget(ReviewText old) {
     super.didUpdateWidget(old);
-    if (old.review.id != widget.review.id ||
-        old.review.spoiler != widget.review.spoiler) {
-      _shown = !widget.review.spoiler;
+    if (old.text != widget.text || old.spoiler != widget.spoiler) {
+      _shown = !widget.spoiler;
     }
   }
 
@@ -73,7 +77,7 @@ class _ReviewTextState extends State<ReviewText> {
     final theme = Theme.of(context);
     final palette = context.palette;
     if (_shown) {
-      return Text(widget.review.text, style: theme.textTheme.bodyMedium);
+      return Text(widget.text, style: theme.textTheme.bodyMedium);
     }
     return Container(
       padding: const EdgeInsets.symmetric(
