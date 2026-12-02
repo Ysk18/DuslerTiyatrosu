@@ -42,3 +42,4 @@
 /.devcontainer/                     @akifdundar
 /infra/                             @akifdundar
 /scripts/                           @akifdundar
+/tests/acceptance/                  @cigdemahmet27

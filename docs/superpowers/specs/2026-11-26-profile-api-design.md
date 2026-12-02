@@ -1,7 +1,7 @@
 # Profile API: routes for ratings, watchlist, diary, favorites and visiting (design)
 
 - **Plan:** T-07 (WBS-7.1), T-08 (WBS-8.1)
-- **Requirements:** FR-07.1, FR-07.2, FR-07.8, FR-08.1, FR-08.2, FR-08.4, FR-08.5, FR-08.6, FR-08.7, FR-08.8
+- **Requirements:** FR-07.1, FR-07.2, FR-07.3, FR-07.8, FR-08.1, FR-08.2, FR-08.4, FR-08.5, FR-08.6, FR-08.7, FR-08.8
 - **Owner:** @cigdemahmet27
 - **Builds on:** #54 (ratings, watchlist, diary) and #55 (favorites), merged into this task branch
 - **Later parts of this task:** reviews (FR-08.3), shelves (FR-07.6), lists (FR-07.7), display
@@ -82,7 +82,7 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
   `services/api` adapts it to moderation's `ContentSource` for `ContentKind::Review`. It holds
   only the database and identity, not `ProfileService`, so no reference cycle forms
   (`tests/state_drop.rs`).
-- **Later:** the film page's reviews and average (FR-08.7), §10.
+- **Later:** the film page's reviews and average (FR-08.7), §11.
 
 ## 7. Shelves (FR-07.6)
 
@@ -112,7 +112,39 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
   `ContentKind::List`. A removed list is hidden from everyone, `409` for changes, and the owner can
   still delete it.
 
-## 9. Yearly statistics (FR-08.8)
+## 9. Display name and bio (FR-07.3)
+
+- **Ownership:** identity stores only the username (`identity.users`); the display name and bio
+  are profile texts, in `profile.about` (one row per user, `ON DELETE CASCADE`). No row means
+  neither is set.
+- **Route:** `PUT /api/profiles/me/about` `{display_name, bio?}` → `200 {display_name, bio}` as
+  stored (`422` with the reason, `429`). Both are sent together, as the lobby's edit form saves
+  them (UC-07.1 step 3); a request that only changes the bio sends the current name again.
+- **Rules (`domain::about_texts`):** both trimmed; the display name has 1–50 characters
+  (UC-07.1 E4: empty is refused, so a name, once set, cannot be removed) on one line; the bio
+  has at most 300 characters, line breaks allowed, and a blank or missing bio removes it. Other
+  control characters are refused. Characters are counted, not bytes, also in the table checks.
+- **Filter:** name and bio pass `TextScreen` as one text (name, blank line, bio) with
+  `ProfileText::Profile(user)` (moderation's `ContentKind::User`); a block stores nothing and
+  keeps the previous texts (UC-07.1 E2). Every save counts against the write limit (SEC-PROF-01).
+- **Reading:** the lobby (`GET /api/profiles/{username}`) carries `display_name` and `bio`, under
+  `Scope::Profile` like the rest of the lobby; `null` display name: the apps show the username
+  alone. The owner's edit form reads their own lobby.
+- **Decided with the product owner of this area (2026-11-29):**
+  1. Without a display name the lobby answers `display_name: null`, and the apps show the
+     username alone; a new account does not copy its username into the display name.
+  2. A display name, once set, cannot be cleared: 1–50 characters are required (UC-07.1 E4).
+  3. Control characters stay refused (line breaks only in the bio).
+  4. Name and bio are saved together with one `PUT`; a bio-only change sends the current name.
+- **Moderation (K5, SEC-PROF-08):** `profile::AboutSource`, adapted as `ProfileAboutSource` for
+  `ContentKind::User` (the content id is the `UserId`). The snapshot text is
+  `Display name: …`, `Bio: …`, `Photo: set` on three lines (`(none)` for what is missing), read
+  behind `Scope::Profile`, so a report of an unknown or hidden user is `404`. A profile with
+  nothing set can still be reported. `remove` clears name, bio, photo row and photo file together
+  (moderation contract: the three are judged as one); the account stays visible, and the user
+  can set new texts, which pass the filter again.
+
+## 10. Yearly statistics (FR-08.8)
 
 - **Route:** `GET /api/profiles/{username}/stats?year=` (login optional) → `YearStatsDto`.
   `year` is required, 1–9999 (the years a `YYYY-MM-DD` watch date can have); a year without
@@ -139,7 +171,7 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
   one `CatalogService::summaries` call for the year's distinct films (runtime, genres,
   directors). No migration.
 
-## 10. The film page: average rating and reviews (FR-08.7)
+## 11. The film page: average rating and reviews (FR-08.7)
 
 - **Route:** `GET /api/films/{film_id}/reviews?page=` (login optional) →
   `{average_rating, rating_count, reviews: [{id, username, text, spoiler, watched_on, rating,
