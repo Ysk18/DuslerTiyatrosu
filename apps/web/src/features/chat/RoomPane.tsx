@@ -1,7 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.ts';
 import RoomInfo from './RoomInfo.tsx';
-import { type MyRoom, type RoomDetails, roomName, roomPath, useApiData } from './data.ts';
+import {
+  type MyRoom,
+  type RoomDetails,
+  roomName,
+  roomPath,
+  useApiData,
+  useDebounced,
+} from './data.ts';
 import { LoadFailed, Loading, NothingHere, Tick } from './parts.tsx';
 import Timeline from './Timeline.tsx';
 import { buttonStyles } from './styles.ts';
@@ -19,6 +26,9 @@ interface Props {
   onChanged: () => void;
 }
 
+/** Messages arriving close together mark the room read once. */
+const READ_AFTER_MS = 500;
+
 /** The open room: its timeline and, beside it, its info pane (W-CHAT-07). */
 export default function RoomPane({ roomId, row, meId, onRead, onLeft, onChanged }: Props) {
   const [details, reload] = useApiData<RoomDetails>(roomPath(roomId));
@@ -27,13 +37,16 @@ export default function RoomPane({ roomId, row, meId, onRead, onLeft, onChanged 
   const [edited, setEdited] = useState<RoomDetails | null>(null);
   const ready = details.status === 'ready';
 
-  // Opening the room marks it read (FR-11.14).
-  useEffect(() => {
-    if (!ready) return;
+  const markRead = useCallback(() => {
     api(roomPath(roomId, '/read'), { method: 'POST' })
       .then(onRead)
       .catch(() => {});
-  }, [ready, roomId, onRead]);
+  }, [roomId, onRead]);
+  // Opening the room marks it read (FR-11.14), and so does a message arriving while it is open.
+  useEffect(() => {
+    if (ready) markRead();
+  }, [ready, markRead]);
+  const markReadSoon = useDebounced(markRead, READ_AFTER_MS);
 
   if (details.status === 'loading') return <Loading />;
   if (details.status === 'failed') {
@@ -61,7 +74,13 @@ export default function RoomPane({ roomId, row, meId, onRead, onLeft, onChanged 
           </button>
         </header>
         {/* A new room starts a new timeline: no answer of the previous one can land in it. */}
-        <Timeline key={roomId} roomId={roomId} role={room.role} meId={meId} />
+        <Timeline
+          key={roomId}
+          roomId={roomId}
+          role={room.role}
+          meId={meId}
+          onIncoming={markReadSoon}
+        />
       </section>
       <aside
         id="room-info"
