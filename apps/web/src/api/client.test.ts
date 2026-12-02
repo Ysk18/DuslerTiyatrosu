@@ -74,7 +74,9 @@ class FakeChannel {
   static all: FakeChannel[] = [];
   onmessage: ((event: MessageEvent) => void) | null = null;
   readonly sent: unknown[] = [];
-  constructor(readonly name: string) {
+  readonly name: string;
+  constructor(name: string) {
+    this.name = name;
     FakeChannel.all.push(this);
   }
   postMessage(data: unknown) {
