@@ -57,6 +57,8 @@ export 'profile/models/lists_page_dto.dart';
 export 'profile/models/lobby_dto.dart';
 export 'profile/models/log_film_request.dart';
 export 'profile/models/logged_entry.dart';
+export 'profile/models/photo_file.dart';
+export 'profile/models/photo_saved.dart';
 export 'profile/models/profile_film_card.dart';
 export 'profile/models/rate_request.dart';
 export 'profile/models/review_dto.dart';

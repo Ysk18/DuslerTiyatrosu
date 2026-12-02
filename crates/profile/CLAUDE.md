@@ -16,16 +16,18 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`) and `list_films` (one row per film, ordered by `position`). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Planned: photos. Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`) and `list_films` (one row per film, ordered by `position`), `photos` (one per user: the stored object's key, type and size; the file itself is in the `PhotoStore`). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`): own data with a
   login: `PUT|DELETE /api/ratings/{film_id}`, `PUT|DELETE /api/watchlist/{film_id}`,
   `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT|DELETE /api/diary/{entry_id}/review`,
-  `PUT /api/profiles/me/favorites`,
+  `PUT /api/profiles/me/favorites`, `PUT|DELETE /api/profiles/me/photo` (raw image body),
   `GET /api/profiles/me/films/{film_id}`; visiting, login optional:
-  `GET /api/profiles/{username}`, `/diary`, `/shelves`, `/watchlist`, `/lists`. Lists:
+  `GET /api/profiles/{username}`, `/diary`, `/shelves`, `/watchlist`, `/lists`, `/photo`. Lists:
   `POST /api/lists`, `GET|PUT|DELETE /api/lists/{list_id}`, `POST /api/lists/{list_id}/films`,
   `DELETE /api/lists/{list_id}/films/{film_id}`, `PUT /api/lists/{list_id}/order`.
-- Jobs: `ProfileService::retain_recent` (forget idle write-limit keys), run hourly by `services/api`
+- Jobs: `ProfileService::retain_recent` (forget idle write- and photo-limit keys) and
+  `sweep_photos` (remove stored photo files no row names, older than an hour: replaced photos,
+  failed uploads, deleted accounts), run hourly by `services/api`
 - Events: publishes `RatingLogged` (after commit) whenever a user's rating of a film is set, replaced or removed; nothing is published when nothing changed
 
 ## Public API
@@ -52,6 +54,17 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   and `visible_list` (`Scope::Lists`). At most 100 lists per user and 500 films per list; texts
   pass `TextScreen` as `ProfileText::List(id)`. `list_source()` → `ListSource` for moderation,
   like `review_source()`.
+- Photos (FR-07.4, SEC-PROF-06): `set_photo(user, bytes)` → the new `photo_version`
+  (`domain::photo::check_photo` judges the type by the bytes, limits 5 MB and 4096 px, refuses
+  animated files and strips EXIF/XMP/text metadata without decoding), `remove_photo(user)`,
+  `visible_photo(viewer, username)` (`Scope::Profile`, like the lobby). `Lobby::photo_version`
+  is `None` without a photo. Files go to a `PhotoStore` (`photos.rs`): `MemoryPhotoStore` by
+  default (a restart forgets the files, the `GET` then answers `404`), another store with
+  `with_photo_store` (`MemoryPhotoStore` is for development only: the S3 / Supabase Storage store
+  must be wired in `services/api` before staging, #52). Apps fetch the photo with their token (it
+  follows the privacy level), not with a bare `<img src>`, at `?v=<photo_version>`: the route
+  answers `private, no-cache` with the version as `ETag`, so every view is checked again and an
+  unchanged photo is a `304` (sent only after the privacy check). Tests: `profile::photo_samples` builds small JPEG/PNG/WebP files.
 - `ProfileService::film_state(user, film)`: the caller's rating and watchlist mark.
 - `ProfileService::check_write_limit(user)`: every write route calls it first (SEC-PROF-01).
 - `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
@@ -67,9 +80,10 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 Planned:
 
 - The film page's reviews and average rating (FR-08.7)
-- Display name, bio and photo in the lobby (FR-07.1, FR-07.3, FR-07.4)
+- Display name and bio in the lobby (FR-07.1, FR-07.3)
 - `stats(user, year)`: top genre, favourite director, total watch time
-- `PhotoStore` trait: S3 API, Supabase Storage in production
+- An S3 `PhotoStore` (SeaweedFS in development, a private Supabase Storage bucket in production,
+  issue #52, ADR 0004), wired with `with_photo_store`
 
 ## Rules for this area
 

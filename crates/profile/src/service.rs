@@ -3,13 +3,19 @@ use std::{
     sync::Arc,
 };
 
+use axum::body::Bytes;
 use catalog::CatalogService;
 use identity::{AccessPolicy, IdentityService, KeyedLimit, Quota, Scope};
 use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, UserId};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{ProfileText, TextScreen, domain, domain::Stars, store};
+use crate::{
+    ProfileText, TextScreen, domain,
+    domain::Stars,
+    photos::{MemoryPhotoStore, PhotoStore},
+    store,
+};
 
 /// A film to log in the diary (FR-08.1).
 #[derive(Debug, Clone, PartialEq)]
@@ -128,6 +134,17 @@ pub struct Lobby {
     pub username: String,
     /// In the owner's order, at most four.
     pub favorites: Vec<FilmCard>,
+    /// Changes with every new photo (FR-07.4); `None`: no photo, the apps show the default image.
+    pub photo_version: Option<String>,
+}
+
+/// A profile photo as it is served.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Photo {
+    pub content_type: String,
+    pub bytes: Bytes,
+    /// The lobby's `photo_version`, used as the HTTP `ETag`.
+    pub version: String,
 }
 
 /// The caller's own state of one film, for the buttons of a film page.
@@ -149,6 +166,10 @@ pub struct ProfileService {
     screen: Arc<dyn TextScreen>,
     /// SEC-PROF-01: every profile write route counts here first.
     write_limit: KeyedLimit,
+    /// Photo files (FR-07.4); in memory until the S3 store ([`ProfileService::with_photo_store`]).
+    photos: Arc<dyn PhotoStore>,
+    /// SEC-PROF-06: photo uploads per user, on top of the write limit.
+    photo_limit: KeyedLimit,
 }
 
 impl ProfileService {
@@ -169,7 +190,18 @@ impl ProfileService {
                 "profile_write_per_user",
                 Quota::per_minute(domain::WRITES_PER_MINUTE),
             ),
+            photos: Arc::new(MemoryPhotoStore::default()),
+            photo_limit: KeyedLimit::new(
+                "profile_photo_per_user",
+                Quota::per_hour(domain::PHOTO_UPLOADS_PER_HOUR),
+            ),
         }
+    }
+
+    /// Sets where photo files are stored (the default keeps them in memory).
+    pub fn with_photo_store(mut self, photos: Arc<dyn PhotoStore>) -> Self {
+        self.photos = photos;
+        self
     }
 
     /// Counts one write of `user` (SEC-PROF-01): every profile write route calls it before the
@@ -181,6 +213,7 @@ impl ProfileService {
     /// Every hour: forget idle rate-limit keys (identity's `KeyedLimit` rule).
     pub fn retain_recent(&self) {
         self.write_limit.retain_recent();
+        self.photo_limit.retain_recent();
     }
 
     /// Sets `user`'s current rating of `film`, replacing an older one (FR-08.2), and publishes
@@ -809,11 +842,103 @@ impl ProfileService {
             .remove(&owner)
             .ok_or(AppError::NotFound)?;
         let favorites = self.favorites(owner).await?;
+        let photo = store::photo_of(&self.db, owner)
+            .await
+            .map_err(AppError::internal)?;
         Ok(Lobby {
             user: owner,
             username,
             favorites: self.cards(&favorites).await?,
+            photo_version: photo.map(|(key, _)| photo_version(&key).to_owned()),
         })
+    }
+
+    /// Makes `upload` `user`'s profile photo, replacing an older one (FR-07.4), and returns the
+    /// new [`Lobby::photo_version`]. The file type is judged by its bytes and its metadata is
+    /// removed first (SEC-PROF-06).
+    ///
+    /// - `RateLimited`: over [`domain::PHOTO_UPLOADS_PER_HOUR`] uploads in an hour.
+    /// - `Validation`: over 5 MB, not a JPEG, PNG or WebP, broken, animated or too many pixels.
+    pub async fn set_photo(&self, user: UserId, upload: &[u8]) -> Result<String, AppError> {
+        self.photo_limit.check(&user.0.to_string())?;
+        let photo = domain::photo::check_photo(upload)?;
+        let key = format!("{}.{}", Uuid::now_v7(), photo.format.extension());
+        let size = i32::try_from(photo.bytes.len()).map_err(AppError::internal)?;
+        let content_type = photo.format.content_type();
+        // The object first: if the row fails, the hourly clean-up removes the unnamed object.
+        self.photos
+            .put(&key, content_type, Bytes::from(photo.bytes))
+            .await?;
+        let old = store::replace_photo(&self.db, user, &key, content_type, size)
+            .await
+            .map_err(AppError::internal)?;
+        if let Some(old) = old {
+            self.forget_photo(&old).await;
+        }
+        Ok(photo_version(&key).to_owned())
+    }
+
+    /// Removes `user`'s photo; the lobby shows the default image again. Harmless without one.
+    pub async fn remove_photo(&self, user: UserId) -> Result<(), AppError> {
+        let old = store::remove_photo(&self.db, user)
+            .await
+            .map_err(AppError::internal)?;
+        if let Some(old) = old {
+            self.forget_photo(&old).await;
+        }
+        Ok(())
+    }
+
+    /// The photo of `username` for `viewer`, with the lobby's privacy rule (`Scope::Profile`).
+    /// `NotFound`: no such user, the profile is hidden, no photo, or its file is gone.
+    pub async fn visible_photo(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+    ) -> Result<Photo, AppError> {
+        let owner = self.visible_owner(viewer, username, Scope::Profile).await?;
+        let (key, content_type) = store::photo_of(&self.db, owner)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?;
+        let bytes = self.photos.get(&key).await?.ok_or(AppError::NotFound)?;
+        Ok(Photo {
+            content_type,
+            bytes,
+            version: photo_version(&key).to_owned(),
+        })
+    }
+
+    /// Every hour: removes stored photo files that no photo row names (a replaced photo whose
+    /// removal failed, an upload whose row failed, a deleted account's photo, SEC-ID-09).
+    /// Files younger than an hour are left alone, so an upload in progress keeps its file.
+    /// Returns how many files were removed.
+    pub async fn sweep_photos(&self) -> Result<usize, AppError> {
+        let old = self
+            .photos
+            .keys_older_than(std::time::Duration::from_secs(60 * 60))
+            .await?;
+        if old.is_empty() {
+            return Ok(0);
+        }
+        let named: std::collections::HashSet<String> = store::named_photo_keys(&self.db, &old)
+            .await
+            .map_err(AppError::internal)?
+            .into_iter()
+            .collect();
+        let mut removed = 0;
+        for key in old.iter().filter(|key| !named.contains(*key)) {
+            self.photos.delete(key).await?;
+            removed += 1;
+        }
+        Ok(removed)
+    }
+
+    /// Removes a replaced photo's file. A failure is only logged: the hourly clean-up retries.
+    async fn forget_photo(&self, key: &str) {
+        if let Err(error) = self.photos.delete(key).await {
+            tracing::warn!(%error, "profile: removing a replaced photo failed; the clean-up retries");
+        }
     }
 
     /// One page of the diary of `username` (FR-08.5), newest viewing first, optionally of a year
@@ -1184,4 +1309,9 @@ fn unknown_film_is_not_found(error: sqlx::Error) -> AppError {
         }
         _ => AppError::internal(error),
     }
+}
+
+/// The part of an object key that changes with every photo: its random name without the type.
+fn photo_version(key: &str) -> &str {
+    key.split('.').next().unwrap_or(key)
 }

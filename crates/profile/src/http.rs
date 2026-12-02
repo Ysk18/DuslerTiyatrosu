@@ -11,11 +11,13 @@
 
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{
-        Path, Query, State,
-        rejection::{PathRejection, QueryRejection},
+        DefaultBodyLimit, Path, Query, State,
+        rejection::{BytesRejection, PathRejection, QueryRejection},
     },
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
+    response::IntoResponse,
     routing::{get, put},
 };
 use kernel::{Actor, AppError, FilmId, JsonBody};
@@ -27,6 +29,7 @@ use crate::{
     DiaryItem, EntryChange, FilmCard, FilmState, ListSummary, ListTexts, ListView, Lobby, LogFilm,
     Page, ProfileService, ShelfFilm, ShelfSort,
 };
+use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
 
 /// OpenAPI description of the profile routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
@@ -45,6 +48,9 @@ use crate::{
         set_favorites,
         film_state,
         lobby,
+        set_photo,
+        remove_photo,
+        photo,
         diary,
         shelves,
         watchlist,
@@ -68,6 +74,8 @@ use crate::{
         FilmStateDto,
         ProfileFilmCard,
         LobbyDto,
+        PhotoFile,
+        PhotoSaved,
         DiaryEntryDto,
         DiaryPageDto,
         WatchlistPageDto,
@@ -100,7 +108,14 @@ pub fn router(service: ProfileService) -> Router {
         )
         .route("/profiles/me/favorites", put(set_favorites))
         .route("/profiles/me/films/{film_id}", get(film_state))
+        .route(
+            "/profiles/me/photo",
+            put(set_photo)
+                .delete(remove_photo)
+                .layer(DefaultBodyLimit::max(PHOTO_MAX_BYTES)),
+        )
         .route("/profiles/{username}", get(lobby))
+        .route("/profiles/{username}/photo", get(photo))
         .route("/profiles/{username}/diary", get(diary))
         .route("/profiles/{username}/shelves", get(shelves))
         .route("/profiles/{username}/watchlist", get(watchlist))
@@ -536,6 +551,10 @@ pub struct LobbyDto {
     username: String,
     /// At most four, in the owner's order.
     favorites: Vec<ProfileFilmCard>,
+    /// `null`: no photo, show the default image. Otherwise the photo is at
+    /// `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
+    /// photo, so the URL can be cached.
+    photo_version: Option<String>,
 }
 
 impl From<Lobby> for LobbyDto {
@@ -543,6 +562,7 @@ impl From<Lobby> for LobbyDto {
         Self {
             username: lobby.username,
             favorites: lobby.favorites.into_iter().map(Into::into).collect(),
+            photo_version: lobby.photo_version,
         }
     }
 }
@@ -565,6 +585,149 @@ pub(crate) async fn lobby(
     Path(username): Path<String>,
 ) -> Result<Json<LobbyDto>, AppError> {
     Ok(Json(service.lobby(actor.as_ref(), &username).await?.into()))
+}
+
+/// A photo file in the contract: the raw bytes of a JPEG, PNG or WebP image.
+pub struct PhotoFile;
+
+impl utoipa::PartialSchema for PhotoFile {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{KnownFormat, ObjectBuilder, SchemaFormat, Type};
+        ObjectBuilder::new()
+            .schema_type(Type::String)
+            .format(Some(SchemaFormat::KnownFormat(KnownFormat::Binary)))
+            .into()
+    }
+}
+
+impl ToSchema for PhotoFile {}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PhotoSaved {
+    /// The lobby's new `photo_version`.
+    photo_version: String,
+}
+
+/// Sets the caller's profile photo (FR-07.4), replacing an older one. The body is the image
+/// itself, at most 5 MB; its type is judged by its bytes, not by `Content-Type`. Metadata
+/// (EXIF, GPS position, comments) is removed before it is stored.
+#[utoipa::path(
+    put,
+    path = "/api/profiles/me/photo",
+    tag = "profile",
+    security(("bearer" = [])),
+    request_body(content = PhotoFile, content_type = "application/octet-stream"),
+    responses(
+        (status = 200, description = "Saved", body = PhotoSaved),
+        (status = 401, description = "`unauthorized`"),
+        (status = 422, description = "`validation`: over 5 MB, not a JPEG, PNG or WebP, animated, or more than 4096 pixels on a side"),
+        (status = 429, description = "`rate_limited`: too many writes, or more than 10 photos in an hour"),
+    )
+)]
+pub(crate) async fn set_photo(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<PhotoSaved>, AppError> {
+    service.check_write_limit(actor.id)?;
+    let body = body.map_err(|rejection| {
+        if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            too_large()
+        } else {
+            AppError::Validation("Couldn't read the photo. Try again.".to_owned())
+        }
+    })?;
+    let photo_version = service.set_photo(actor.id, &body).await?;
+    Ok(Json(PhotoSaved { photo_version }))
+}
+
+/// Removes the caller's profile photo; the lobby shows the default image. Harmless without one.
+#[utoipa::path(
+    delete,
+    path = "/api/profiles/me/photo",
+    tag = "profile",
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn remove_photo(
+    State(service): State<ProfileService>,
+    actor: Actor,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service.remove_photo(actor.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The profile photo of a cinema, with the lobby's privacy rule. Login is optional; apps send
+/// their token (fetch the image with the API client, not a bare `<img src>`), so a match sees a
+/// matches-only profile's photo.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}/photo",
+    tag = "profile",
+    params(
+        ("username" = String, Path, description = "Any case"),
+        ("v" = Option<String>, Query, description = "The lobby's `photo_version`; only makes the URL change with the photo"),
+    ),
+    responses(
+        (status = 200, description = "The image; `Cache-Control: private, no-cache` with the version as `ETag`", content(
+            (PhotoFile = "image/jpeg"),
+            (PhotoFile = "image/png"),
+            (PhotoFile = "image/webp"),
+        )),
+        (status = 304, description = "`If-None-Match` names the current version; sent only after the privacy check"),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, the profile is hidden, or no photo"),
+    )
+)]
+pub(crate) async fn photo(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+    request: HeaderMap,
+) -> Result<impl IntoResponse, AppError> {
+    // The privacy check runs first, so a `304` is never an answer to a hidden viewer.
+    let photo = service.visible_photo(actor.as_ref(), &username).await?;
+    let etag = format!("\"{}\"", photo.version);
+    let headers = [
+        (header::ETAG, etag.clone()),
+        // Kept only in the viewer's own browser and checked again on every view, so a block,
+        // a privacy change or a suspension takes effect at once (SEC-PROF-06). The apps put the
+        // version in the URL; an unchanged photo costs a `304`.
+        (header::CACHE_CONTROL, "private, no-cache".to_owned()),
+    ];
+    if not_modified(&request, &etag) {
+        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
+    }
+    Ok((
+        headers,
+        [
+            (header::CONTENT_TYPE, photo.content_type),
+            // An image only: never sniffed as another type, never run as a page.
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; sandbox".to_owned(),
+            ),
+        ],
+        photo.bytes,
+    )
+        .into_response())
+}
+
+/// Whether the request's `If-None-Match` names `etag` (or is `*`).
+fn not_modified(request: &HeaderMap, etag: &str) -> bool {
+    request
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(|tag| tag.trim().trim_start_matches("W/"))
+        .any(|tag| tag == etag || tag == "*")
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

@@ -9,6 +9,13 @@ export interface Reply {
 
 export const reply = (status: number, body?: unknown): Reply => ({ status, body });
 
+/** A fake image answer (`200` with `type` and some bytes), e.g. for a profile photo. */
+export interface ImageReply {
+  image: string;
+}
+
+export const imageReply = (type: string): ImageReply => ({ image: type });
+
 /**
  * A fake API for the profile tests. Keys are paths for `GET` (`/api/profiles/deniz`) or
  * `METHOD path` for writes (`POST /api/diary`); values are JSON for `200` or a `reply(...)`.
@@ -26,6 +33,10 @@ export function stubApi(answers: Record<string, unknown>) {
       );
     }
     const answer = answers[key];
+    if (answer && typeof answer === 'object' && 'image' in answer) {
+      const type = (answer as ImageReply).image;
+      return new Response('image-bytes', { headers: { 'Content-Type': type } });
+    }
     if (answer && typeof answer === 'object' && 'status' in answer) {
       const { status, body } = answer as Reply;
       return body === undefined ? new Response(null, { status }) : Response.json(body, { status });

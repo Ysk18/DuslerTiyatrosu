@@ -596,6 +596,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/profiles/me/photo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Sets the caller's profile photo (FR-07.4), replacing an older one. The body is the image
+     *     itself, at most 5 MB; its type is judged by its bytes, not by `Content-Type`. Metadata
+     *     (EXIF, GPS position, comments) is removed before it is stored.
+     */
+    put: operations['set_photo'];
+    post?: never;
+    /** Removes the caller's profile photo; the lobby shows the default image. Harmless without one. */
+    delete: operations['remove_photo'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/profiles/{username}': {
     parameters: {
       query?: never;
@@ -639,6 +661,27 @@ export interface paths {
     };
     /** The lists of a cinema (FR-07.7, FR-07.8), newest first. Login is optional. */
     get: operations['lists'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/profiles/{username}/photo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The profile photo of a cinema, with the lobby's privacy rule. Login is optional; apps send
+     *     their token (fetch the image with the API client, not a bare `<img src>`), so a match sees a
+     *     matches-only profile's photo.
+     */
+    get: operations['photo'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1027,6 +1070,12 @@ export interface components {
     LobbyDto: {
       /** @description At most four, in the owner's order. */
       favorites: components['schemas']['ProfileFilmCard'][];
+      /**
+       * @description `null`: no photo, show the default image. Otherwise the photo is at
+       *     `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
+       *     photo, so the URL can be cached.
+       */
+      photo_version?: string | null;
       username: string;
     };
     LogFilmRequest: {
@@ -1102,6 +1151,12 @@ export interface components {
       id: number;
       name: string;
       profile_path?: string | null;
+    };
+    /** Format: binary */
+    PhotoFile: string;
+    PhotoSaved: {
+      /** @description The lobby's new `photo_version`. */
+      photo_version: string;
     };
     PlatformDto: {
       /** @description `netflix`, `prime_video`, `disney_plus`, `apple_tv` or `hbo_max`: picks the icon. */
@@ -2911,6 +2966,83 @@ export interface operations {
       };
     };
   };
+  set_photo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/octet-stream': components['schemas']['PhotoFile'];
+      };
+    };
+    responses: {
+      /** @description Saved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PhotoSaved'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: over 5 MB, not a JPEG, PNG or WebP, animated, or more than 4096 pixels on a side */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`: too many writes, or more than 10 photos in an hour */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  remove_photo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   lobby: {
     parameters: {
       query?: never;
@@ -3039,6 +3171,55 @@ export interface operations {
       };
       /** @description `validation`: bad page */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  photo: {
+    parameters: {
+      query?: {
+        /** @description The lobby's `photo_version`; only makes the URL change with the photo */
+        v?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Any case */
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The image; `Cache-Control: private, no-cache` with the version as `ETag` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/jpeg': components['schemas']['PhotoFile'];
+          'image/png': components['schemas']['PhotoFile'];
+          'image/webp': components['schemas']['PhotoFile'];
+        };
+      };
+      /** @description `If-None-Match` names the current version; sent only after the privacy check */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, the profile is hidden, or no photo */
+      404: {
         headers: {
           [name: string]: unknown;
         };

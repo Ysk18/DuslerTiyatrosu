@@ -4,14 +4,17 @@
 
 mod domain;
 mod http;
+mod photos;
 mod screen;
 mod service;
 mod store;
 
 pub use domain::ShelfSort;
+pub use domain::photo::{PHOTO_MAX_BYTES, samples as photo_samples};
 pub use http::{ApiDoc, router};
+pub use photos::{MemoryPhotoStore, PhotoStore};
 pub use screen::{ProfileText, TextScreen};
 pub use service::{
     DiaryEntry, DiaryItem, EntryChange, FilmCard, FilmState, ListSource, ListSummary, ListTexts,
-    ListView, Lobby, LogFilm, Page, ProfileService, Review, ReviewSource, ShelfFilm,
+    ListView, Lobby, LogFilm, Page, Photo, ProfileService, Review, ReviewSource, ShelfFilm,
 };
