@@ -11,6 +11,14 @@ abstract final class Routes {
   static const profile = '/profile';
   static const notifications = '/notifications';
 
+  /// The film page of a TMDB film id (M-FILM-01).
+  static const film = '/film/:id';
+  static String filmOf(int id) => '/film/$id';
+
+  /// The person page of a TMDB person id (M-PERSON-01).
+  static const person = '/person/:id';
+  static String personOf(int id) => '/person/$id';
+
   /// Reachable without a session.
   static const public = {welcome, logIn, createAccount};
 }

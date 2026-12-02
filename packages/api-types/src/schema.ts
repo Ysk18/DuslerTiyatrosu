@@ -787,6 +787,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/releases/upcoming': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * "Coming Soon": upcoming films from today (Istanbul) on, nearest first, 20 per page
+     *     (FR-06.2–FR-06.5).
+     */
+    get: operations['upcoming'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/reports': {
     parameters: {
       query?: never;
@@ -1324,6 +1344,32 @@ export interface components {
       /** @description Always `Bearer`. */
       token_type: string;
       user: components['schemas']['Me'];
+    };
+    /**
+     * @description A film on "Coming Soon". Show `release_date` with a "not the Turkish date" note when
+     *     `turkish_date` is `false` (FR-06.3).
+     */
+    UpcomingFilmDto: {
+      genres: string[];
+      /** Format: int64 */
+      id: number;
+      original_title: string;
+      poster_path?: string | null;
+      /**
+       * Format: date
+       * @description `YYYY-MM-DD`: the Turkish release date when known, else the primary release date.
+       */
+      release_date: string;
+      title: string;
+      /** @description `release_date` is the Turkish release date. */
+      turkish_date: boolean;
+    };
+    UpcomingFilmsDto: {
+      films: components['schemas']['UpcomingFilmDto'][];
+      /** @description Another page follows. */
+      has_more: boolean;
+      /** Format: int32 */
+      page: number;
     };
     /**
      * @description The role as clients see it (`Me.role`).
@@ -3441,6 +3487,38 @@ export interface operations {
       };
       /** @description `account_suspended` */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  upcoming: {
+    parameters: {
+      query?: {
+        /** @description Only films of this genre id */
+        genre?: number;
+        /** @description 1 to 50, default 1 */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of upcoming films */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UpcomingFilmsDto'];
+        };
+      };
+      /** @description `validation` */
+      422: {
         headers: {
           [name: string]: unknown;
         };

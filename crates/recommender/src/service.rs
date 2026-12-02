@@ -34,8 +34,8 @@ pub trait RatingsSource: Send + Sync {
     /// Films each of `users` watched: rated or logged in the diary (D10). Recommendations leave
     /// them out.
     ///
-    /// Temporary (D10): until `profile` offers the diary's films, the default counts the rated
-    /// films only. The adapter over profile overrides it then.
+    /// The default counts the rated films only (for sources without a diary, such as tests).
+    /// `ProfileRatingsSource` in `services/api` overrides it with the diary's films.
     async fn watched_films(
         &self,
         users: &[UserId],
