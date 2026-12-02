@@ -87,15 +87,15 @@ generated Dart client (`lib/api/generated`). Acceptance: Cucumber + Appium (`tes
 - `ApiError.retryAfter` (`Duration?`).
 - `redirectFor(SessionStatus status, String path, {SessionEnd? ended})`.
 
-- [ ] Tests (red first): login stores both tokens and `me`; login without a refresh token in the
+- [x] Tests (red first): login stores both tokens and `me`; login without a refresh token in the
       answer fails and stores nothing; `403 account_suspended` on login → `suspended`; `401` → still
       signed out, tokens untouched; logout clears tokens and sends `{refresh_token}` to
       `/api/auth/logout`; logout when the API is unreachable still ends signed out; `expire()` sets
       `ended == expired`, keeps `lastEmail`; interceptor: rejected refresh → `ended == expired`;
       `retryAfter` reads `Retry-After: 42`; router: signed out + `expired` → `/login`, + `loggedOut` →
       `/welcome`.
-- [ ] Implement; `main.dart` builds one `AuthClient(createBaseDio(...))` for the refresher and the session.
-- [ ] Gate, merge `--no-ff`, push, delete the part branch.
+- [x] Implement; `main.dart` builds one `AuthClient(createBaseDio(...))` for the refresher and the session.
+- [x] Gate, merge `--no-ff`, push, delete the part branch.
 
 ### Task 2 (`--entry`): Welcome, Create account, Check your inbox, Log in, Forgot password, Suspended
 
@@ -113,7 +113,7 @@ e-mail and kind travel as `extra`, never in the path); ids `checkInbox = 'M-AUTH
 `.show-password`, `.create-account`, `.log-in`; `M-AUTH-03.resend`, `.log-in`, `.change-email`,
 `.back-to-log-in`; `M-AUTH-07.email`, `.send-link`; `M-AUTH-08.log-out`.
 
-- [ ] Widget tests (red first), per screen, against a `FakeAdapter`: texts from copy; Log in
+- [x] Widget tests (red first), per screen, against a `FakeAdapter`: texts from copy; Log in
       `401` → "E-mail or password is incorrect." with the password kept; `403 email_not_verified` →
       banner, Resend → `/verify-email/resend` with the e-mail → M-AUTH-03; `429 Retry-After: 42` →
       button "Try again in 0:42", disabled, enabled at 0:00; network error → "No connection" banner,
@@ -123,7 +123,7 @@ e-mail and kind travel as `extra`, never in the path); ids `checkInbox = 'M-AUTH
       link" cools down 60 s ("Resend link in 0:59"). Forgot: `202` (and any answer except network) →
       M-AUTH-03 `.reset`. Suspended: "Until it's lifted.", Log out → Welcome. Welcome after deletion
       shows "Your account was deleted.". Acceptance dry run lists the new steps as defined.
-- [ ] Implement; gate; merge.
+- [x] Implement; gate; merge.
 
 ### Task 3 (`--account`): settings hub, account and security, username, password, set a password, delete, region
 
@@ -135,7 +135,7 @@ routes `settings = '/settings'`, `account = '/settings/account'`, `changeUsernam
 `changePassword = 'M-ACCOUNT-03'`, `setPassword = 'M-ACCOUNT-04'`; `SettingsButton(screenId:)`
 in `app_shell.dart` on the Profile tab placeholder.
 
-- [ ] Widget tests (red first): hub rows and "Log out?" confirmation → Welcome; account shows
+- [x] Widget tests (red first): hub rows and "Log out?" confirmation → Welcome; account shows
       e-mail, username, password row by `has_password`; log out (no confirmation) → Welcome; log out
       of all devices sheet → `/api/auth/logout-all` → Log in without banner; change username `200` →
       pops and shows the new name, `409` → "That username is taken."; change password `204` → toast
@@ -145,7 +145,7 @@ in `app_shell.dart` on the Profile tab placeholder.
       `429` → minutes text, `204` → Welcome + toast, a second tap sends nothing; Admin → button
       disabled with the Admin text; region lists 8 countries, Turkey Default, picking one sends
       `PATCH /api/users/me/country` and shows "Saved.".
-- [ ] Implement; gate; merge.
+- [x] Implement; gate; merge.
 
 ### Task 4 (`--handoff`): statistics on the web (FR-01.20)
 
@@ -156,10 +156,10 @@ in `app_shell.dart` on the Profile tab placeholder.
 `Future<void> openStatsOnWeb(BuildContext context, {OpenLink openLink = openExternally})`
 (shows the API error as a snack bar); `OpenStatsOnWebButton({required String id})`.
 
-- [ ] Tests (red first): URI is `{base}/stats#code=<code>` with no query, trailing slash of the
+- [x] Tests (red first): URI is `{base}/stats#code=<code>` with no query, trailing slash of the
       base ignored; the button posts `/api/auth/web-handoff` once and opens that URI; an API failure
       opens nothing and shows the message.
-- [ ] Implement; gate; merge.
+- [x] Implement; gate; merge.
 
 ### Task 5 (`--docs`)
 
