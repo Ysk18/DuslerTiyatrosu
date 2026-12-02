@@ -15,6 +15,7 @@ export const copy = {
   noConnection: "We couldn't reach Solaris. Check your network and try again.",
   failed: "Couldn't load this. Check your connection and try again.",
   currentWrong: 'Your current password is incorrect.',
+  currentMissing: 'Enter your current password.',
   adminCannotDelete: "You're an Admin. Another Admin has to remove your Admin role first.",
   saveFailed: "Couldn't save. Your changes are still here.",
 };

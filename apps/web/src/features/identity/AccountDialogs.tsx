@@ -116,16 +116,18 @@ export function PasswordDialog({
     if (busy || wait > 0) return;
     const invalid = passwordError(next);
     if (invalid || !current) {
-      setErrors({ next: invalid ?? undefined, current: current ? undefined : copy.currentWrong });
+      setErrors({ next: invalid ?? undefined, current: current ? undefined : copy.currentMissing });
       return;
     }
     setErrors({});
     setBusy(true);
     try {
-      await callWithFreshToken('/api/auth/password/change', {
-        method: 'POST',
-        body: { current_password: current, new_password: next },
-      });
+      // No retry: a 401 is a wrong password, and every attempt counts (5 per 15 minutes).
+      await callWithFreshToken(
+        '/api/auth/password/change',
+        { method: 'POST', body: { current_password: current, new_password: next } },
+        { retry: false },
+      );
       onChanged();
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) {
@@ -320,7 +322,7 @@ function deleteFailure(failure: unknown, hasPassword: boolean): string {
   }
   if (failure.code === 'rate_limited') {
     const minutes = Math.max(1, Math.ceil((failure.retryAfterSeconds ?? 60) / 60));
-    return `Too many attempts. Try again in ${minutes} minutes.`;
+    return `Too many attempts. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;
   }
   if (failure.code === 'conflict') return copy.adminCannotDelete;
   return generalFailure(failure);

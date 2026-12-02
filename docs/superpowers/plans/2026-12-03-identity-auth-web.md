@@ -23,8 +23,9 @@ Cucumber/Selenium acceptance scenarios (ADR 0024).
 - Access token in memory only; never `localStorage`, `sessionStorage`, a URL or a log line.
 - Every call through `api()` (`credentials: 'same-origin'`), types from `Schemas[...]` only.
 - `next` accepts only same-site relative paths (`/x`, never `//x`, `/\x` or a scheme); else `/`.
-- Link tokens and hand-off codes come from `location.hash` and are removed with
-  `history.replaceState` before the request is sent.
+- Link tokens and hand-off codes come from `location.hash`, are read once and removed from the
+  address with a replace navigation right after reading (the request may start first; a
+  fragment never reaches a server or a `Referer`).
 - Paths the e-mails link to: `/login`, `/register`, `/verify-email`, `/forgot-password`,
   `/reset-password`; hand-off at `/stats#code=`; settings under `/settings/...`.
 - Texts from `design/copy.md`; test ids `W-…` / `W-….<element>` (`apps/web/CLAUDE.md`).

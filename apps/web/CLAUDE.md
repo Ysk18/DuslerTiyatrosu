@@ -28,7 +28,8 @@ admin and moderation screens (web only).
   `Layout`; an area exports its routes from `src/features/<area>/routes.tsx` and adds them to
   `featureRoutes` (`src/features/README.md`). `RouterProvider` comes from `react-router/dom`,
   everything else from `react-router`.
-- Call the API only through `api()` from `src/api/client.ts` (never `fetch` directly): it adds the
+- Call the API only through `api()` from `src/api/client.ts` (never `fetch` directly; the only
+  exceptions are refresh and logout inside `src/api/session.ts`, which `api()` itself uses): it adds the
   token, refreshes once on `401`, and turns the error shape `{"error": {"code", "message"}}`
   into one `ApiError` (`status`, `code`, `retryAfterSeconds`). React to sign-in state with
   `useSession()` from `src/api/session.ts`.
@@ -51,7 +52,9 @@ admin and moderation screens (web only).
   did not pass `safeNext()` (`features/identity/next.ts`, same-site paths only).
 - `api()` does not refresh on `401` for `/api/auth/*` (a wrong password is a `401` there). For an
   auth route that needs the Bearer token (password change, logout-all, account deletion), use
-  `callWithFreshToken()` (`features/identity/bearer.ts`): it refreshes once and sends again.
+  `callWithFreshToken()` (`features/identity/bearer.ts`): it refreshes a token about to expire
+  first, and on `401` refreshes once and sends again. Pass `{ retry: false }` when a `401` answers
+  what the user typed and attempts are limited (password change).
 - Pages the app opens in the browser get a one-time code in `#code=`: redeem it with
   `redeemHandoffCode()` (`features/identity/handoff.ts`) after reading it with
   `useFragmentValue('code')`, which removes it from the address. `/stats` does this for the

@@ -223,6 +223,31 @@ describe('W-AUTH-02 · Log in', () => {
     expect(server.count('POST /api/auth/login')).toBe(1);
   });
 
+  test('a login during the startup refresh waits for it, so it cannot undo the login', async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const server = fakeApi({
+      ...health,
+      'POST /api/auth/refresh': async () => {
+        await answered;
+        return Response.json({ error: { code: 'unauthorized', message: 'x' } }, { status: 401 });
+      },
+      'POST /api/auth/login': json(tokenResponse('from-login')),
+    });
+    const started = startSession();
+    renderAt('/login');
+
+    await fillIn('ada@solaris.test', 'correct horse battery');
+    await userEvent.click(screen.getByTestId('W-AUTH-02.log-in'));
+    expect(server.count('POST /api/auth/login')).toBe(0);
+    answer();
+    await started;
+
+    expect(await screen.findByTestId('W-HOME-01')).toBeInTheDocument();
+    expect(server.count('POST /api/auth/login')).toBe(1);
+    expect(getAccessToken()).toBe('from-login');
+  });
+
   test('a logout in another tab: Log in says so', async () => {
     fakeApi({ 'POST /api/auth/refresh': json(tokenResponse('t')) });
     await startSession();

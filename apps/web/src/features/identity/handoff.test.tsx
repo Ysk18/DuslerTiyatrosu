@@ -4,7 +4,13 @@ import { StrictMode } from 'react';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { getAccessToken, getSession, signOutLocally, startSessionWith } from '../../api/session.ts';
+import {
+  getAccessToken,
+  getSession,
+  signOutLocally,
+  startSession,
+  startSessionWith,
+} from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
 import { redeemHandoffCode } from './handoff.ts';
 import { FakeChannel, failure, fakeApi, json, tokenResponse, user } from './testing.ts';
@@ -44,6 +50,28 @@ describe('redeemHandoffCode', () => {
       'same-origin',
     );
     expect(getSession()).toEqual({ status: 'authenticated', user: user() });
+    expect(getAccessToken()).toBe('web-1');
+  });
+
+  test('waits for a startup refresh in flight, so its answer cannot replace the session', async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const server = fakeApi({
+      'POST /api/auth/refresh': async () => {
+        await answered;
+        return Response.json({ error: { code: 'unauthorized', message: 'x' } }, { status: 401 });
+      },
+      'POST /api/auth/web-handoff/redeem': json(tokenResponse('web-1')),
+    });
+    const started = startSession();
+
+    const redeemed = redeemHandoffCode('code-1');
+    await Promise.resolve();
+    expect(server.count('POST /api/auth/web-handoff/redeem')).toBe(0);
+    answer();
+    await started;
+
+    await expect(redeemed).resolves.toBe('signed-in');
     expect(getAccessToken()).toBe('web-1');
   });
 

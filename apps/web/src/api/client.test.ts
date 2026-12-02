@@ -3,10 +3,12 @@ import { api } from './client.ts';
 import { ApiError } from './errors.ts';
 import type { Schemas } from '@solaris/api-types';
 import {
+  accessTokenExpiresSoon,
   endSession,
   getAccessToken,
   getSession,
   logOut,
+  refreshSession,
   setUser,
   signIn,
   signOutLocally,
@@ -414,6 +416,66 @@ describe('session', () => {
     await started;
 
     expect(getSession()).toEqual({ status: 'authenticated', user: ada });
+  });
+
+  test('a login that answers before the startup refresh keeps its session', async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    fakeApi({
+      'POST /api/auth/refresh': async () => {
+        await answered;
+        return error(401, 'unauthorized')();
+      },
+    });
+
+    const started = startSession();
+    startSessionWith(tokenResponse('from-login'));
+    answer();
+    await started;
+
+    expect(getSession()).toEqual({ status: 'authenticated', user: ada });
+    expect(getAccessToken()).toBe('from-login');
+  });
+
+  test('a refresh still in flight when the user logs out does not sign them back in', async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    fakeApi({
+      'POST /api/auth/refresh': async () => {
+        await answered;
+        return Response.json(tokenResponse('late'));
+      },
+    });
+    signIn('old', ada);
+
+    const refreshing = refreshSession();
+    signOutLocally();
+    answer();
+    await refreshing;
+
+    expect(getSession()).toEqual({ status: 'anonymous' });
+    expect(getAccessToken()).toBeNull();
+  });
+
+  test('a refused refresh after a logout elsewhere keeps the reason for Log in', async () => {
+    fakeApi({ 'POST /api/auth/refresh': error(401, 'unauthorized') });
+    signIn('t', ada);
+    new FakeChannel('solaris-session').postMessage({ type: 'logged-out' });
+    expect(getSession()).toEqual({ status: 'anonymous', ended: 'other-tab' });
+
+    await refreshSession();
+
+    expect(getSession()).toEqual({ status: 'anonymous', ended: 'other-tab' });
+  });
+
+  test('a session knows when its access token is about to expire', () => {
+    vi.useFakeTimers();
+    startSessionWith({ ...tokenResponse('t'), expires_in: 900 });
+    expect(accessTokenExpiresSoon()).toBe(false);
+
+    vi.advanceTimersByTime(850_000);
+    expect(accessTokenExpiresSoon()).toBe(true);
+    vi.useRealTimers();
   });
 
   test('the access token is never written to browser storage', async () => {
