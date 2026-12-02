@@ -267,15 +267,21 @@ mod tests {
             Some("Spam."),
         );
         let profile = text(NotificationKind::ContentRemoved, None, 1, "user", None);
-        assert_eq!(night, "Your movie night was removed by moderation: Spam.");
-        assert_eq!(profile, "Your profile was removed by moderation");
+        assert_eq!(
+            night,
+            "Your movie night was removed because it broke the community rules. Spam."
+        );
+        assert_eq!(
+            profile,
+            "Your profile was removed because it broke the community rules."
+        );
     }
 
     #[test]
     fn a_missing_actor_reads_as_someone() {
         assert_eq!(
             text(NotificationKind::MatchRequested, None, 1, "user", None),
-            "Someone sent you a match request"
+            "Match request from Someone"
         );
     }
 
