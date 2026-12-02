@@ -648,6 +648,11 @@ async fn a_film_page_shows_the_average_and_the_reviews(db: PgPool) {
     assert_eq!(reviews[0]["rating"], 2.0);
     assert_eq!(reviews[1]["username"], "ada");
     assert_eq!(reviews[1]["watched_on"], "2026-11-01");
+    // SEC-PROF-10: the author always gets the viewing of their own review.
+    let (status, own) = app.get(&uri, Some(ada.as_str())).await;
+    assert_eq!(status, StatusCode::OK, "{own}");
+    assert_eq!(own["reviews"][1]["watched_on"], "2026-11-01");
+    assert_eq!(own["reviews"][1]["rating"], 4.5);
 
     let (status, _) = app.get(&format!("/api/films/{DUNE}"), None).await;
     assert_ne!(status, StatusCode::NOT_FOUND);

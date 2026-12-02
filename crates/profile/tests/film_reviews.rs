@@ -213,7 +213,7 @@ async fn reviews_come_newest_first_with_author_rating_and_spoiler_mark(db: PgPoo
     assert_eq!(oldest.id, first);
     assert!(!oldest.spoiler);
     assert_eq!(oldest.rating, Some(4.0));
-    assert_eq!(oldest.watched_on, "2026-11-01");
+    assert_eq!(oldest.watched_on.as_deref(), Some("2026-11-01"));
     let name: String =
         sqlx::query_scalar("SELECT username::text FROM identity.users WHERE id = $1")
             .bind(ada)
@@ -305,8 +305,56 @@ async fn a_suspended_authors_reviews_are_missing(db: PgPool) {
 #[ignore = "needs identity's AccessPolicy (authz-policy): blocks are not stored yet"]
 fn reviews_of_a_blocked_user_are_missing() {
     // FR-02.6, FR-08.7: while a block exists in either direction, neither user sees the
-    // other's reviews on a film page. `film_reviews` already filters with `visible_owners` and
+    // other's reviews on a film page, not even without their viewing (SEC-PROF-10): the whole
+    // review is left out. `film_reviews` already filters with `visible_owners` and
     // `blocked_with`, so no profile change.
+    todo!()
+}
+
+/// SEC-PROF-10: the watch date and the log's rating belong to the diary, so the film page shows
+/// them when the viewer may see the author's diary. Until authz-policy every diary is visible
+/// to guests and users, except a suspended author's, whose reviews are hidden anyway.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_review_shows_its_viewing_when_the_diary_is_visible(db: PgPool) {
+    let service = setup(&db).await;
+    let ada = new_user(&db).await;
+    reviewed(&service, ada, DUNE, Some(4.5), "Loved it.", false).await;
+
+    let visitor = actor(new_user(&db).await, Role::User);
+    let moderator = actor(new_user(&db).await, Role::Moderator);
+    for viewer in [None, Some(&visitor), Some(&moderator)] {
+        let page = service.film_reviews(viewer, DUNE, 1).await.unwrap();
+        let review = &page.reviews.items[0];
+        assert_eq!(review.watched_on.as_deref(), Some("2026-11-01"));
+        assert_eq!(review.rating, Some(4.5));
+    }
+}
+
+/// SEC-PROF-10: the author always sees the date and rating of their own review, whatever their
+/// own diary level.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_author_sees_the_viewing_of_their_own_review(db: PgPool) {
+    let service = setup(&db).await;
+    let ada = new_user(&db).await;
+    reviewed(&service, ada, DUNE, Some(3.0), "Mine.", false).await;
+
+    let author = actor(ada, Role::User);
+    let page = service.film_reviews(Some(&author), DUNE, 1).await.unwrap();
+    let review = &page.reviews.items[0];
+    assert_eq!(review.text, "Mine.");
+    assert_eq!(review.watched_on.as_deref(), Some("2026-11-01"));
+    assert_eq!(review.rating, Some(3.0));
+}
+
+/// SEC-PROF-10 (Akif's review on #113, Q1): the author's reviews are public and their diary
+/// private.
+#[test]
+#[ignore = "needs identity's AccessPolicy (authz-policy): no privacy levels are stored yet"]
+fn a_private_diary_hides_the_viewing_of_a_public_review() {
+    // With reviews `public` and diary `private`, a guest and another user get the review's text
+    // and spoiler mark with `watched_on` and `rating` `None`; with diary `matches only`, only a
+    // match gets them; the author and staff always do. `film_reviews` already asks
+    // `visible_owners(viewer, authors, Scope::Diary)` once for the page's authors.
     todo!()
 }
 

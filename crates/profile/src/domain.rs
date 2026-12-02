@@ -242,6 +242,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_review_shows_its_viewing_only_with_the_authors_diary() {
+        let date = || "2026-11-01".to_owned();
+        // SEC-PROF-10: the date and the rating of the log belong to the diary.
+        assert_eq!(shown_viewing(false, false, date(), Some(4.5)), (None, None));
+        assert_eq!(
+            shown_viewing(true, false, date(), Some(4.5)),
+            (Some(date()), Some(4.5))
+        );
+        assert_eq!(
+            shown_viewing(true, false, date(), None),
+            (Some(date()), None)
+        );
+        // The author always sees their own.
+        assert_eq!(
+            shown_viewing(false, true, date(), Some(2.0)),
+            (Some(date()), Some(2.0))
+        );
+    }
+
+    #[test]
     fn the_review_window_covers_the_last_page_and_one_more() {
         assert_eq!(REVIEW_WINDOW, i64::from(MAX_PAGE) * PAGE_SIZE + 1);
         assert_eq!(offset(MAX_PAGE) + PAGE_SIZE + 1, REVIEW_WINDOW);
