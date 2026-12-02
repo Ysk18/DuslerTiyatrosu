@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
+import { useLive } from '../../api/live.ts';
 import Composer from './Composer.tsx';
 import Dialog from './Dialog.tsx';
-import { HISTORY_PAGE, type Message, type RoomRole, roomPath } from './data.ts';
+import { chatFrame, HISTORY_PAGE, type Message, type RoomRole, roomPath } from './data.ts';
 import { useFilmTitle } from './films.ts';
 import { LoadFailed, Loading, UserName } from './parts.tsx';
 import { buttonStyles } from './styles.ts';
@@ -12,50 +13,136 @@ interface Props {
   /** The viewer's role: the owner and room moderators delete any message (FR-11.10). */
   role: RoomRole;
   meId: string;
+  /** Another member's message arrived live (the room marks itself read). */
+  onIncoming?: () => void;
 }
 
-type State =
-  | { status: 'loading' }
-  | { status: 'failed' }
-  | { status: 'ready'; items: Message[]; more: boolean };
+/** The items shown, oldest first, and whether older ones exist. */
+interface Shown {
+  items: Message[];
+  more: boolean;
+}
+
+type State = { status: 'loading' } | { status: 'failed' } | ({ status: 'ready' } & Shown);
+
+type Change = (shown: Shown) => Shown;
+
+/** Why the composer is gone: removed (a send answered 404), left elsewhere, or closed. */
+type Ended = 'removed' | 'left' | 'closed';
+
+const ENDED_TEXT: Record<Ended, string> = {
+  removed: "You were removed from this room. You can't send messages here any more.",
+  left: "You're no longer a member of this room.",
+  closed: 'This room was closed.',
+};
 
 /** The room's timeline, oldest first, and the composer under it (FR-11.8–FR-11.11, FR-11.15). */
-export default function Timeline({ roomId, role, meId }: Props) {
+export default function Timeline({ roomId, role, meId, onIncoming }: Props) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [version, setVersion] = useState(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [deleting, setDeleting] = useState<Message | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [removed, setRemoved] = useState(false);
+  const [ended, setEnded] = useState<Ended | null>(null);
+  // Changes that arrive live before the history has loaded wait here, so none is lost.
+  const loaded = useRef(false);
+  const waiting = useRef<Change[]>([]);
+  // Live changes while a catch-up request is out: its answer may be older than they are.
+  const sinceCatchUp = useRef<Change[] | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    loaded.current = false;
     api<Message[]>(roomPath(roomId, '/messages'), { signal: controller.signal })
-      .then((page) =>
-        setState({
-          status: 'ready',
-          items: [...page].reverse(),
-          more: page.length === HISTORY_PAGE,
-        }),
-      )
+      .then((page) => {
+        const first = { items: [...page].reverse(), more: page.length === HISTORY_PAGE };
+        const shown = waiting.current.reduce((current, change) => change(current), first);
+        waiting.current = [];
+        loaded.current = true;
+        setState({ status: 'ready', ...shown });
+      })
       .catch(() => {
         if (!controller.signal.aborted) setState({ status: 'failed' });
       });
     return () => controller.abort();
   }, [roomId, version]);
 
+  // Applies `change` to the items as they are when it runs, not as they were when the request
+  // started: loading older messages, deleting, sending and live frames can come in any order
+  // (#106).
+  const apply = (change: Change) => {
+    if (!loaded.current) {
+      waiting.current.push(change);
+      return;
+    }
+    setState((current) =>
+      current.status === 'ready' ? { status: 'ready', ...change(current) } : current,
+    );
+  };
+  const update = (change: (items: Message[]) => Message[], nextMore?: boolean) =>
+    apply((current) => ({ items: change(current.items), more: nextMore ?? current.more }));
+
+  /** A change a frame brings; replayed after a catch-up answer that may predate it. */
+  const live = (change: (items: Message[]) => Message[]) => {
+    const asChange: Change = (current) => ({ ...current, items: change(current.items) });
+    sinceCatchUp.current?.push(asChange);
+    apply(asChange);
+  };
+
+  /** Reloads the newest page after the connection (re)opened: frames may have been missed. */
+  async function catchUp() {
+    sinceCatchUp.current = [];
+    try {
+      const page = await api<Message[]>(roomPath(roomId, '/messages'));
+      const since = sinceCatchUp.current ?? [];
+      apply((current) =>
+        since.reduce(
+          (shown, change) => change(shown),
+          withNewest(current, [...page].reverse(), page.length === HISTORY_PAGE),
+        ),
+      );
+    } catch {
+      // The next opening tries again; what is shown stays.
+    } finally {
+      sinceCatchUp.current = null;
+    }
+  }
+
+  useLive({
+    frame: (raw) => {
+      const frame = chatFrame(raw);
+      if (!frame || frame.data.room !== roomId) return;
+      switch (frame.type) {
+        case 'chat.message': {
+          const message = frame.data;
+          live((current) => withMessage(current, message));
+          if (message.author?.id !== meId) onIncoming?.();
+          break;
+        }
+        case 'chat.message_deleted': {
+          const { id } = frame.data;
+          live((current) => current.map((item) => (item.id === id ? asDeleted(item) : item)));
+          break;
+        }
+        case 'chat.message_removed': {
+          const { id } = frame.data;
+          live((current) => current.filter((item) => item.id !== id));
+          break;
+        }
+        case 'chat.member_left':
+          if (frame.data.user === meId) setEnded('left');
+          break;
+        case 'chat.room_closed':
+          setEnded('closed');
+          break;
+      }
+    },
+    resync: () => void catchUp(),
+  });
+
   if (state.status === 'loading') return <Loading />;
   if (state.status === 'failed') return <LoadFailed retry={() => setVersion((v) => v + 1)} />;
   const { items, more } = state;
-
-  // Applies `change` to the items as they are when it runs, not as they were when the request
-  // started: loading older messages, deleting and sending can finish in any order (#106).
-  const update = (change: (items: Message[]) => Message[], nextMore?: boolean) =>
-    setState((current) =>
-      current.status === 'ready'
-        ? { status: 'ready', items: change(current.items), more: nextMore ?? current.more }
-        : current,
-    );
 
   async function loadOlder() {
     const oldest = items[0];
@@ -79,13 +166,7 @@ export default function Timeline({ roomId, role, meId }: Props) {
       await api(roomPath(roomId, `/messages/${encodeURIComponent(message.id)}`), {
         method: 'DELETE',
       });
-      update((current) =>
-        current.map((item) =>
-          item.id === message.id
-            ? { ...item, kind: 'deleted', body: undefined, spoiler: undefined }
-            : item,
-        ),
-      );
+      update((current) => current.map((item) => (item.id === message.id ? asDeleted(item) : item)));
     } catch {
       setProblem("Couldn't delete the message. Try again.");
     }
@@ -132,15 +213,15 @@ export default function Timeline({ roomId, role, meId }: Props) {
           </ul>
         )}
       </div>
-      {removed ? (
+      {ended ? (
         <p role="status" className="border-t border-neutral-800 p-3 text-neutral-300">
-          You were removed from this room. You can't send messages here any more.
+          {ENDED_TEXT[ended]}
         </p>
       ) : (
         <Composer
           roomId={roomId}
-          onSent={(message) => update((current) => [...current, message])}
-          onRemoved={() => setRemoved(true)}
+          onSent={(message) => update((current) => withMessage(current, message))}
+          onRemoved={() => setEnded('removed')}
         />
       )}
       {deleting && (
@@ -166,6 +247,37 @@ export default function Timeline({ roomId, role, meId }: Props) {
       )}
     </div>
   );
+}
+
+const asDeleted = (item: Message): Message => ({
+  ...item,
+  kind: 'deleted',
+  body: undefined,
+  spoiler: undefined,
+});
+
+/** `message` added at the end, or replacing the item with its id (the frame and the answer of
+ * one's own send both bring it). */
+function withMessage(items: Message[], message: Message): Message[] {
+  return items.some((item) => item.id === message.id)
+    ? items.map((item) => (item.id === message.id ? message : item))
+    : [...items, message];
+}
+
+/**
+ * The newest page (oldest first) merged into what is shown. When it does not reach what is shown
+ * and older messages exist, it replaces it: the gap between them is loaded with "older".
+ */
+function withNewest(shown: Shown, newest: Message[], full: boolean): Shown {
+  const known = new Set(shown.items.map((item) => item.id));
+  if (full && !newest.some((message) => known.has(message.id))) {
+    return { items: newest, more: true };
+  }
+  const byId = new Map(shown.items.map((item) => [item.id, item]));
+  for (const message of newest) byId.set(message.id, message);
+  // Message ids are UUIDv7: in text order they are in time order.
+  const items = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { items, more: shown.more };
 }
 
 function Item({
