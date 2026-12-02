@@ -33,6 +33,7 @@ export const paths = {
   listEdit: (id: string) => `/api/lists/${encodeURIComponent(id)}`,
   listFilm: (id: string, film: number) => `/api/lists/${encodeURIComponent(id)}/films/${film}`,
   listOrder: (id: string) => `/api/lists/${encodeURIComponent(id)}/order`,
+  filmReviews: (film: number, page: number) => `/api/films/${film}/reviews?page=${page}`,
 };
 
 /**
@@ -134,17 +135,18 @@ export function useResource<T>(path: string): [Loaded<T>, () => void] {
   return [current(result, key, path) ?? loading, retry];
 }
 
-export interface Paged<T> {
-  state: Loaded<{ items: T[]; hasMore: boolean }>;
+export interface Paged<T, P = unknown> {
+  /** `first`: the whole answer for page 1, for what a page carries besides its items. */
+  state: Loaded<{ items: T[]; hasMore: boolean; first: P }>;
   loadingMore: boolean;
   loadMore: () => void;
   retry: () => void;
 }
 
-interface PagedResult<T> {
+interface PagedResult<T, P> {
   key: string;
   path: string;
-  loaded: Loaded<{ items: T[]; hasMore: boolean }>;
+  loaded: Loaded<{ items: T[]; hasMore: boolean; first: P }>;
   /** The last page read. */
   page: number;
 }
@@ -156,11 +158,11 @@ interface PagedResult<T> {
 export function usePaged<P extends { has_more: boolean }, T>(
   pathFor: (page: number) => string,
   itemsOf: (page: P) => T[],
-): Paged<T> {
+): Paged<T, P> {
   const [attempt, setAttempt] = useState(0);
   const firstPath = pathFor(1);
   const key = `${firstPath}#${attempt}`;
-  const [result, setResult] = useState<PagedResult<T> | null>(null);
+  const [result, setResult] = useState<PagedResult<T, P> | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   // The latest callbacks, so a new arrow function each render does not reload the list.
   const latest = useRef({ pathFor, itemsOf });
@@ -178,7 +180,11 @@ export function usePaged<P extends { has_more: boolean }, T>(
           page: 1,
           loaded: {
             status: 'ready',
-            data: { items: latest.current.itemsOf(answer), hasMore: answer.has_more },
+            data: {
+              items: latest.current.itemsOf(answer),
+              hasMore: answer.has_more,
+              first: answer,
+            },
           },
         }),
       )
@@ -210,6 +216,7 @@ export function usePaged<P extends { has_more: boolean }, T>(
                   data: {
                     items: [...previous.loaded.data.items, ...latest.current.itemsOf(answer)],
                     hasMore: answer.has_more,
+                    first: previous.loaded.data.first,
                   },
                 },
               }

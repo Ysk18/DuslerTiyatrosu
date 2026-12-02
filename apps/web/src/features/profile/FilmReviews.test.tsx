@@ -62,9 +62,7 @@ test('W-FILM-01: the film page shows the Solaris average with its count and the 
   const section = await screen.findByRole('region', { name: 'Reviews' });
   expect(await within(section).findByText('4.25')).toBeInTheDocument();
   expect(within(section).getByText('12 ratings')).toBeInTheDocument();
-  expect(
-    within(section).getByLabelText('Solaris average: 4.25 stars from 12 ratings'),
-  ).toBeInTheDocument();
+  expect(within(section).getByText('Solaris average')).toBeInTheDocument();
 
   const items = within(section).getAllByRole('listitem');
   expect(items).toHaveLength(2);

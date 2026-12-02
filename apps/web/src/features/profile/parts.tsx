@@ -43,7 +43,7 @@ export function Stars({ rating }: { rating: number }) {
 /**
  * A review (FR-08.3). A spoiler review stays hidden until the reader chooses to show it.
  */
-export function ReviewText({ review }: { review: Schemas['ReviewDto'] }) {
+export function ReviewText({ review }: { review: Pick<Schemas['ReviewDto'], 'text' | 'spoiler'> }) {
   const [shown, setShown] = useState(!review.spoiler);
   if (!shown) {
     return (
