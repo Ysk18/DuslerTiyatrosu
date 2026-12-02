@@ -8,6 +8,7 @@ import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
 import '../system/not_found_screen.dart';
 import 'cinema_tabs.dart';
+import 'favorites_screen.dart';
 import 'profile_parts.dart';
 import 'profile_photo.dart';
 
@@ -92,7 +93,8 @@ class _CinemaViewState extends State<CinemaView> {
   }
 
   Future<void> _load() async {
-    setState(() => _status = _Status.loading);
+    // A reload after a change keeps the lobby on screen until the answer arrives.
+    if (_lobby == null) setState(() => _status = _Status.loading);
     final api = AppScope.of(context).api.profile;
     try {
       final lobby = await api.lobby(username: widget.username);
@@ -157,14 +159,28 @@ class _CinemaViewState extends State<CinemaView> {
           ],
         ),
         const SizedBox(height: SolarisSpacing.s6),
-        Semantics(
-          header: true,
-          child: Text(
-            'NOW SHOWING · FAVORITES',
-            style: SolarisText.monoS.copyWith(
-              color: context.palette.textSecondary,
+        Wrap(
+          spacing: SolarisSpacing.s3,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'NOW SHOWING · FAVORITES',
+                style: SolarisText.monoS.copyWith(
+                  color: context.palette.textSecondary,
+                ),
+              ),
             ),
-          ),
+            if (_own)
+              TestId(
+                '$id.edit-favorites',
+                child: TextButton(
+                  onPressed: () => _editFavorites(lobby),
+                  child: const Text('Edit favorites'),
+                ),
+              ),
+          ],
         ),
         const SizedBox(height: SolarisSpacing.s3),
         _favorites(context, id, lobby),
@@ -174,6 +190,12 @@ class _CinemaViewState extends State<CinemaView> {
         _panel(id, username),
       ],
     );
+  }
+
+  Future<void> _editFavorites(LobbyDto lobby) async {
+    if (!await editFavorites(context, lobby.favorites) || !mounted) return;
+    showToast(context, 'Your lobby is saved');
+    await _load();
   }
 
   Widget _tabBar(String id) => DefaultTabController(
@@ -195,7 +217,7 @@ class _CinemaViewState extends State<CinemaView> {
     return switch (_tab) {
       1 => DiaryTab(key: key, screen: id, username: username),
       2 => WatchlistTab(key: key, screen: id, username: username),
-      3 => ListsTab(key: key, screen: id, username: username),
+      3 => ListsTab(key: key, screen: id, username: username, own: _own),
       _ => ShelvesTab(key: key, screen: id, username: username),
     };
   }

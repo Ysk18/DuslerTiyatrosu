@@ -15,6 +15,9 @@ abstract final class Routes {
   static String cinema(String username) =>
       '/u/${Uri.encodeComponent(username)}';
 
+  /// A custom list (FR-07.7).
+  static String list(String id) => '/lists/${Uri.encodeComponent(id)}';
+
   /// Reachable without a session.
   static const public = {welcome, logIn, createAccount};
 }

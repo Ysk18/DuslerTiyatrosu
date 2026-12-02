@@ -93,6 +93,7 @@ void main() {
     await tapIn(tester, 'M-PROFILE-02.new-list');
     expect(byId('M-LISTS-03'), findsOneWidget);
     await tester.enterText(byId('M-LISTS-03.title'), 'Noir');
+    await tester.pump();
     await tester.tap(byId('M-LISTS-03.save'));
     await settle(tester);
 

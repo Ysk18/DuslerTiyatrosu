@@ -16,15 +16,98 @@ const couldNotLoad = "Couldn't load this. Check your connection.";
 bool isNotFound(Object error) =>
     error is DioException && error.response?.statusCode == 404;
 
-/// The message to show for a failed write: the API's own sentence, which is written for users.
-String messageOf(Object error) {
+/// What to show when a write failed: the server's reason for a refusal it explains (`422`,
+/// `409`), else [generic] (the design's text, `copy.md`).
+String failureText(Object error, String generic) {
   if (error is DioException) {
     final failure = ApiError.from(error);
-    return failure.code == 'rate_limited'
-        ? 'Too many changes at once. Wait a moment and try again.'
-        : failure.message;
+    if (failure.code == 'validation' || failure.code == 'conflict') {
+      return failure.message;
+    }
+    if (failure.code == 'rate_limited') {
+      return 'Too many changes at once. Wait a moment and try again.';
+    }
   }
-  return 'Something went wrong. Try again.';
+  return generic;
+}
+
+/// A short confirmation at the bottom of the screen (`C-TOAST`).
+void showToast(BuildContext context, String text) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+}
+
+/// A red line for a refused action, read out by screen readers.
+class ErrorLine extends StatelessWidget {
+  const ErrorLine(this.message, {super.key});
+
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = message;
+    if (text == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: SolarisSpacing.s2),
+      child: Semantics(
+        liveRegion: true,
+        child: Text(text, style: TextStyle(color: context.palette.dangerText)),
+      ),
+    );
+  }
+}
+
+/// Asks to confirm a destructive step; `true` when confirmed.
+Future<bool> confirm(
+  BuildContext context, {
+  required String id,
+  required String title,
+  required String text,
+  required String action,
+}) async {
+  final answer = await showDialog<bool>(
+    context: context,
+    builder: (context) => TestId(
+      id,
+      child: AlertDialog(
+        title: Text(title),
+        content: Text(text),
+        actions: [
+          TestId(
+            '$id.cancel',
+            child: TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+          ),
+          TestId(
+            '$id.confirm',
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: context.palette.dangerContainer,
+                foregroundColor: context.palette.dangerText,
+              ),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(action),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+  return answer ?? false;
+}
+
+/// Moves the item at [index] by [step] (-1 up, +1 down) and returns the new list.
+List<T> moved<T>(List<T> items, int index, int step) {
+  final target = index + step;
+  if (target < 0 || target >= items.length) return items;
+  final next = [...items];
+  final item = next[index];
+  next[index] = next[target];
+  next[target] = item;
+  return next;
 }
 
 const _months = [

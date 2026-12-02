@@ -276,6 +276,12 @@ void main() {
     });
 
     expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(
+      byId('M-LISTS-04.film-2.remove'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.takeException(), isNull);
     expect(byId('M-LISTS-04.film-1.remove'), findsOneWidget);
   });
 }
