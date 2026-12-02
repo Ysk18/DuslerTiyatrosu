@@ -78,6 +78,7 @@ ResponseBody Function() me(Map<String, Object?>? app) =>
 const form = ScreenIds.verifiedForm;
 
 Future<void> openForm(WidgetTester tester) async {
+  await tester.ensureVisible(byId('${ScreenIds.verifiedIntro}.apply'));
   await tester.tap(byId('${ScreenIds.verifiedIntro}.apply'));
   await tester.pumpAndSettle();
 }

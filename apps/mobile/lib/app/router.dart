@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/session/session_controller.dart';
 import '../core/widgets/placeholder_screen.dart';
+import '../features/verification/verified_screen.dart';
 import '../features/auth/suspended_screen.dart';
 import '../features/auth/welcome_screen.dart';
 import '../features/system/launch_screen.dart';
@@ -83,6 +84,11 @@ GoRouter buildRouter(SessionController session) {
           title: 'Notifications',
           workItem: 'WBS-12.3',
         ),
+      ),
+      GoRoute(
+        path: Routes.verified,
+        parentNavigatorKey: root,
+        builder: (context, state) => const VerifiedScreen(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
