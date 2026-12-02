@@ -46,4 +46,29 @@ void main() {
     expect(ApiConfig.devBaseUrl(android: true), 'http://10.0.2.2:8080');
     expect(ApiConfig.devBaseUrl(android: false), 'http://localhost:8080');
   });
+
+  test('a rate limit carries the wait from Retry-After (seconds)', () {
+    final request = RequestOptions(path: '/api/auth/login');
+    final error = ApiError.from(
+      DioException.badResponse(
+        statusCode: 429,
+        requestOptions: request,
+        response: Response(
+          requestOptions: request,
+          statusCode: 429,
+          headers: Headers.fromMap({
+            'retry-after': ['42'],
+          }),
+          data: {
+            'error': {'code': 'rate_limited', 'message': 'too many requests'},
+          },
+        ),
+      ),
+    );
+    expect(error.retryAfter, const Duration(seconds: 42));
+  });
+
+  test('other errors have no wait', () {
+    expect(ApiError.from(_failed(422, null)).retryAfter, isNull);
+  });
 }

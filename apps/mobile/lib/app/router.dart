@@ -14,19 +14,29 @@ import 'app_shell.dart';
 import 'routes.dart';
 import 'screen_ids.dart';
 
-/// Where the session sends a user who asks for [path], or `null` to let them stay.
-String? redirectFor(SessionStatus status, String path) => switch (status) {
-  SessionStatus.loading => path == Routes.launch ? null : Routes.launch,
-  SessionStatus.suspended => path == Routes.suspended ? null : Routes.suspended,
-  SessionStatus.signedOut =>
-    Routes.public.contains(path) ? null : Routes.welcome,
-  SessionStatus.signedIn =>
-    Routes.public.contains(path) ||
-            path == Routes.launch ||
-            path == Routes.suspended
-        ? Routes.home
-        : null,
-};
+/// Where the session sends a user who asks for [path], or `null` to let them stay. After a
+/// session [ended] on the server (expired, or "log out of all devices") a signed-out user goes to
+/// Log in; otherwise to Welcome.
+String? redirectFor(SessionStatus status, String path, {SessionEnd? ended}) =>
+    switch (status) {
+      SessionStatus.loading => path == Routes.launch ? null : Routes.launch,
+      SessionStatus.suspended =>
+        path == Routes.suspended ? null : Routes.suspended,
+      SessionStatus.signedOut =>
+        Routes.public.contains(path)
+            ? null
+            : switch (ended) {
+                SessionEnd.expired ||
+                SessionEnd.loggedOutEverywhere => Routes.logIn,
+                _ => Routes.welcome,
+              },
+      SessionStatus.signedIn =>
+        Routes.public.contains(path) ||
+                path == Routes.launch ||
+                path == Routes.suspended
+            ? Routes.home
+            : null,
+    };
 
 /// The app's routes. The router listens to [session], so signing in, out or a suspension moves
 /// the user at once.
@@ -47,7 +57,8 @@ GoRouter buildRouter(SessionController session) {
     navigatorKey: root,
     initialLocation: Routes.launch,
     refreshListenable: session,
-    redirect: (context, state) => redirectFor(session.status, state.uri.path),
+    redirect: (context, state) =>
+        redirectFor(session.status, state.uri.path, ended: session.ended),
     errorBuilder: (context, state) => const NotFoundScreen(),
     routes: [
       GoRoute(

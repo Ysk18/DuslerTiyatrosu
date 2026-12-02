@@ -147,6 +147,8 @@ void main() {
       ),
     );
     expect(s.session.status, SessionStatus.signedOut);
+    // Log in shows "You've been logged out" (M-AUTH-04.session-expired).
+    expect(s.session.ended, SessionEnd.expired);
     expect(await s.session.tokens.read(), isNull);
   });
 
