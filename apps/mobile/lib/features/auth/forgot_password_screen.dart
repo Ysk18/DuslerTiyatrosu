@@ -12,9 +12,10 @@ import 'check_inbox_screen.dart';
 
 const _id = ScreenIds.forgotPassword;
 
-/// M-AUTH-07 Forgot password (FR-01.12). Whatever the e-mail, the next screen is the same
-/// (M-AUTH-03.reset): the API answers `202` for known and unknown addresses. The new password is
-/// set on the web page the link opens.
+/// M-AUTH-07 Forgot password (FR-01.12). Whatever the e-mail, a `202` leads to the same next
+/// screen (M-AUTH-03.reset): the API answers it for known and unknown addresses. A server error
+/// or no network keeps the form with an error for a retry. The new password is set on the web
+/// page the link opens.
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key, this.email = ''});
 
@@ -30,6 +31,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   String? _emailError;
   bool _busy = false;
   bool _offline = false;
+  bool _failed = false;
 
   @override
   void dispose() {
@@ -43,6 +45,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     setState(() {
       _emailError = emailError(email);
       _offline = false;
+      _failed = false;
     });
     if (_emailError != null) return;
     setState(() => _busy = true);
@@ -66,7 +69,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         });
         return;
       }
-      // Any other answer reveals nothing either: the same next screen.
+      // The API answers 202 for every case it handles (unknown e-mail, rate limit, mail outage),
+      // so anything else is a real failure: say so and keep the form for a retry.
+      setState(() {
+        _busy = false;
+        _failed = true;
+      });
+      return;
     }
     if (!mounted) return;
     context.pushReplacement(
@@ -92,6 +101,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     ],
     children: [
       if (_offline) const NetworkErrorBanner(screenId: _id),
+      if (_failed)
+        const AuthBanner(
+          id: '$_id.error',
+          tone: BannerTone.danger,
+          icon: Icons.error_outline,
+          title: 'Something went wrong on the way. Try again.',
+        ),
       AuthField(
         id: '$_id.email',
         controller: _email,

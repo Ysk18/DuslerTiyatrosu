@@ -15,6 +15,9 @@ import 'check_inbox_screen.dart';
 
 const _id = ScreenIds.logIn;
 
+/// One message for an unknown e-mail and a wrong password (M-AUTH-04.wrong-e-mail-or-password).
+const _wrongCredentials = 'E-mail or password is incorrect.';
+
 /// The wait when a `429` comes without `Retry-After` (it always has one; this is a fallback).
 const _defaultWait = Duration(seconds: 60);
 
@@ -98,7 +101,7 @@ class _LogInScreenState extends State<LogInScreen> {
           case ApiError(isNetwork: true):
             _banner = _Banner.network;
           case ApiError(status: 401):
-            _passwordError = 'E-mail or password is incorrect.';
+            _passwordError = _wrongCredentials;
           case ApiError(code: 'email_not_verified'):
             _banner = _Banner.notVerified;
             _sentTo = email;
@@ -202,6 +205,9 @@ class _LogInScreenState extends State<LogInScreen> {
                 focusNode: _passwordFocus,
                 hint: 'Your password',
                 error: _passwordError,
+                errorStateId: _passwordError == _wrongCredentials
+                    ? '$_id.wrong-e-mail-or-password'
+                    : null,
                 readOnly: _busy,
                 onSubmitted: (_) => _logIn(),
               ),
