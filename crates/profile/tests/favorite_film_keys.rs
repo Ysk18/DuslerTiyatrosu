@@ -5,7 +5,7 @@
 mod common;
 
 use common::new_user;
-use kernel::FilmId;
+use kernel::{EventBus, FilmId};
 use profile::ProfileService;
 use sqlx::PgPool;
 
@@ -19,7 +19,7 @@ async fn setup(db: &PgPool) -> ProfileService {
     .execute(db)
     .await
     .unwrap();
-    ProfileService::new(db.clone())
+    common::profile_service(db, EventBus::default())
 }
 
 /// Tries to delete the film the way a faulty job or a manual delete would.

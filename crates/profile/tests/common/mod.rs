@@ -1,6 +1,11 @@
 //! Helpers shared by the profile tests.
 
-use kernel::UserId;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use catalog::CatalogService;
+use kernel::{AppError, EventBus, UserId};
+use profile::{ProfileService, ProfileText, TextScreen};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -23,4 +28,35 @@ pub async fn new_user(db: &PgPool) -> UserId {
     .await
     .expect("insert a test user");
     UserId(id)
+}
+
+/// A profile service over `db` with real identity and catalog services, as `services/api`
+/// wires it.
+pub fn profile_service(db: &PgPool, events: EventBus) -> ProfileService {
+    let (identity, _) = identity::testing::test_service(db.clone());
+    ProfileService::new(
+        db.clone(),
+        events,
+        identity,
+        CatalogService::new(db.clone()),
+        Arc::new(FakeScreen),
+    )
+}
+
+/// The word the fake content filter blocks.
+pub const BLOCKED_WORD: &str = "forbiddenword";
+
+/// A content filter that blocks every text containing [`BLOCKED_WORD`] and lets the rest through
+/// (the real one is moderation's, through `services/api`).
+pub struct FakeScreen;
+
+#[async_trait]
+impl TextScreen for FakeScreen {
+    async fn screen(&self, _: UserId, _: ProfileText, text: &str) -> Result<(), AppError> {
+        if text.contains(BLOCKED_WORD) {
+            Err(AppError::Validation("blocked by the filter".to_owned()))
+        } else {
+            Ok(())
+        }
+    }
 }

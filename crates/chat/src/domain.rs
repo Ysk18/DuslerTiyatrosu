@@ -196,7 +196,8 @@ pub struct NewMessage {
 pub struct TimelineItem {
     pub id: MessageId,
     pub room: RoomId,
-    pub author: UserId,
+    /// `None` only for a card whose creator deleted their account (ADR 0020).
+    pub author: Option<UserId>,
     /// RFC 3339 UTC (D9).
     pub created_at: String,
     #[serde(flatten)]
@@ -452,7 +453,7 @@ mod tests {
         let item = TimelineItem {
             id: MessageId(Uuid::nil()),
             room: RoomId(Uuid::nil()),
-            author: UserId(Uuid::nil()),
+            author: Some(UserId(Uuid::nil())),
             created_at: "2026-11-16T09:00:00.000000Z".into(),
             content: ItemContent::Text {
                 body: "hi".into(),
