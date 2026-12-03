@@ -69,10 +69,12 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   owner, a block either way and the stricter of section and profile level hide (`NotFound`);
   **staff follow the same rules when browsing** and see everything only through
   `ensure_can_view_in_tools` (FR-02.4). Never call `ensure_can_view_in_tools` on a browsing
-  route.
-- Blocks and privacy (authz-policy): `block(actor, user)`, `unblock`, `blocked_users(actor,
-page)`; `privacy(actor)`, `change_privacy(actor, PrivacyChange)`. Routes
-  `GET /api/users/me/blocks`, `PUT`/`DELETE /api/users/me/blocks/{user_id}`,
+  route. One deliberate exception: moderation's sources take their snapshot when a report is
+  filed, so staff may report content hidden from them while browsing (decision 6 counts these
+  snapshots as a tool). Unverified accounts are `NotFound` for the policy, as for blocking.
+- Blocks and privacy (authz-policy): `block(actor, user)`, `unblock`,
+  `blocked_users(actor, page)`; `privacy(actor)`, `change_privacy(actor, PrivacyChange)`.
+  Routes `GET /api/users/me/blocks`, `PUT`/`DELETE /api/users/me/blocks/{user_id}`,
   `GET`/`PATCH /api/users/me/privacy` (spec §24).
 - `IdentityService::suspend(by, user, reason, ends_at)` (FR-02.10, FR-04.4, FR-15.7):
   service only; moderation (#124) and admin-api add the routes. Moderator: an end at most 30
