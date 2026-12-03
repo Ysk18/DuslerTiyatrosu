@@ -7,6 +7,7 @@ use crate::IdentityService;
 
 pub(crate) mod auth;
 pub(crate) mod blocks;
+pub(crate) mod google;
 pub(crate) mod privacy;
 pub(crate) mod transport;
 pub(crate) mod users;
@@ -28,6 +29,7 @@ pub(crate) mod users;
         auth::redeem_web_handoff,
         auth::forgot_password,
         auth::reset_password,
+        google::google_sign_in,
         users::me,
         users::change_password,
         users::change_username,
@@ -51,6 +53,8 @@ pub(crate) mod users;
         crate::WebHandoff,
         transport::RefreshRequest,
         transport::TokenResponse,
+        transport::GoogleTokenResponse,
+        google::GoogleSignInRequest,
         users::ChangePasswordRequest,
         users::ChangeUsernameRequest,
         users::ChangeCountryRequest,
@@ -70,6 +74,7 @@ pub struct ApiDoc;
 pub fn router(service: IdentityService) -> Router {
     Router::new()
         .merge(auth::router())
+        .merge(google::router())
         .merge(users::router())
         .merge(blocks::router())
         .merge(privacy::router())
