@@ -4278,6 +4278,21 @@
           }
         }
       },
+      "MemberLeftFrame": {
+        "type": "object",
+        "description": "`chat.member_left`: `user` left or was removed. Sent before that user's own sockets leave the\nroom, so their other devices and the removed user learn it too (FR-11.5).",
+        "required": ["room", "user"],
+        "properties": {
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "MemberView": {
         "type": "object",
         "description": "A member and their role (FR-11.16).",
@@ -4308,9 +4323,24 @@
           }
         }
       },
+      "MessageGoneFrame": {
+        "type": "object",
+        "description": "`chat.message_deleted` (the author or a room moderator deleted it: show \"Message deleted\",\nFR-11.10) and `chat.message_removed` (a Moderator removed it: drop it, FR-15.6).",
+        "required": ["room", "id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "MessageView": {
         "type": "object",
-        "description": "One item of the room timeline (FR-11.9, FR-11.15). `kind` says which fields are there: `body`\n(and maybe `spoiler`) for `text`, `card` for `card`, neither for `deleted`. The live frame\n`chat.message` has the same fields with `author` as a user id; the client names it from the\nmember list. Flat rather than a `oneOf`, which the Dart client generator cannot read.",
+        "description": "One item of the room timeline (FR-11.9, FR-11.15), and the data of the `chat.message` frame.\n`kind` says which fields are there: `body` (and maybe `spoiler`) for `text`, `card` for\n`card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator\ncannot read.",
         "required": ["id", "room", "created_at", "kind"],
         "properties": {
           "author": {
@@ -4961,6 +4991,17 @@
       "RoomCardKind": {
         "type": "string",
         "enum": ["movie_night", "film_event"]
+      },
+      "RoomClosedFrame": {
+        "type": "object",
+        "description": "`chat.room_closed`: a Moderator removed the room, or its last member left (FR-15.6).",
+        "required": ["room"],
+        "properties": {
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "RoomDetails": {
         "type": "object",

@@ -374,7 +374,13 @@ async fn joining_starts_and_leaving_stops_the_room_frames(db: PgPool) {
         .send(&owner, room, text("still there?"))
         .await
         .unwrap();
-    assert_eq!(frames(&mut phone), vec![]);
+    let received = frames(&mut phone);
+    assert_eq!(
+        kinds(&received),
+        vec!["chat.member_left"],
+        "the leaver's devices are told first (design D17), then hear nothing more"
+    );
+    assert_eq!(received[0].data["user"], serde_json::json!(deniz.id));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

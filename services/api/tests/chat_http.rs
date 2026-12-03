@@ -473,6 +473,20 @@ async fn ten_wrong_codes_answer_429_with_retry_after(db: PgPool) {
 }
 
 #[test]
+fn every_chat_frame_is_in_the_contract() {
+    let doc = api::openapi::document();
+    let schemas = &doc.components.as_ref().unwrap().schemas;
+    for frame in [
+        "MessageView",
+        "MessageGoneFrame",
+        "MemberLeftFrame",
+        "RoomClosedFrame",
+    ] {
+        assert!(schemas.contains_key(frame), "{frame} is missing");
+    }
+}
+
+#[test]
 fn every_chat_route_is_in_the_contract() {
     let doc = api::openapi::document();
     let paths: Vec<&str> = doc.paths.paths.keys().map(String::as_str).collect();

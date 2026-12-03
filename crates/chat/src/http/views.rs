@@ -5,11 +5,9 @@ use kernel::{MessageId, RoomId};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::domain::{
-    ChatUser, ItemContent, MyRoom, PublicRoom, RoomCard, RoomCardSchema, RoomKind, RoomRole,
-    Spoiler, TimelineItem,
-};
+use crate::domain::{ChatUser, MyRoom, PublicRoom, RoomKind, RoomRole};
 use crate::service::People;
+pub(crate) use crate::service::{ItemKind, MessageView};
 
 /// A row of the public room list (FR-11.2), most members first.
 #[derive(Serialize, ToSchema)]
@@ -69,65 +67,6 @@ impl MyRoomView {
 pub(crate) struct MemberView {
     pub(super) user: ChatUser,
     pub(super) role: RoomRole,
-}
-
-/// One item of the room timeline (FR-11.9, FR-11.15). `kind` says which fields are there: `body`
-/// (and maybe `spoiler`) for `text`, `card` for `card`, neither for `deleted`. The live frame
-/// `chat.message` has the same fields with `author` as a user id; the client names it from the
-/// member list. Flat rather than a `oneOf`, which the Dart client generator cannot read.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct MessageView {
-    #[schema(value_type = uuid::Uuid)]
-    id: MessageId,
-    #[schema(value_type = uuid::Uuid)]
-    room: RoomId,
-    /// `null` only for a card whose creator deleted their account.
-    author: Option<ChatUser>,
-    /// RFC 3339 UTC.
-    created_at: String,
-    kind: ItemKind,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    body: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    spoiler: Option<Spoiler>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<RoomCardSchema>)]
-    card: Option<RoomCard>,
-    /// Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    removed: bool,
-}
-
-impl MessageView {
-    pub(super) fn new(item: TimelineItem, people: &People) -> Self {
-        let (kind, body, spoiler, card) = match item.content {
-            ItemContent::Text { body, spoiler } => (ItemKind::Text, Some(body), spoiler, None),
-            ItemContent::Deleted => (ItemKind::Deleted, None, None, None),
-            ItemContent::Card { card } => (ItemKind::Card, None, None, Some(card)),
-        };
-        Self {
-            id: item.id,
-            room: item.room,
-            author: item.author.and_then(|author| people.get(author)),
-            created_at: item.created_at,
-            kind,
-            body,
-            spoiler,
-            card,
-            removed: item.removed,
-        }
-    }
-}
-
-/// What a timeline item is.
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum ItemKind {
-    Text,
-    /// "Message deleted" (FR-11.10): the text is gone.
-    Deleted,
-    /// A Movie Night or Film Event card (FR-11.15).
-    Card,
 }
 
 #[derive(Deserialize, ToSchema)]
