@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import Dialog from '../identity/Dialog.tsx';
 import {
   actionError,
+  isStale,
   formatLongDateTime,
   formatLongDay,
+  localDay,
   paths,
   REASON_MAX,
   type AdminUser,
@@ -65,10 +67,13 @@ function endFor(duration: Duration, custom: Date | null, now: number): string | 
 export default function SuspendDialog({
   user,
   onClose,
+  onStale,
   onSuspended,
 }: {
   user: AdminUser;
   onClose: () => void;
+  /** The page is out of date (`403`, `404`, `409`): read the user again. */
+  onStale: () => void;
   onSuspended: (endsAt: string | null) => void;
 }) {
   const [reason, setReason] = useState('');
@@ -83,6 +88,9 @@ export default function SuspendDialog({
   // When the dialog opened: the preview of a 1, 7 or 30 day end counts from it.
   const [openedAt] = useState(() => Date.now());
   const chip = split(reason).chip;
+
+  // The reason is what the Admin writes first, not the first chip.
+  useEffect(() => reasonField.current?.focus(), []);
   const custom = endOfDay(date);
 
   function pick(next: string) {
@@ -114,6 +122,7 @@ export default function SuspendDialog({
       onSuspended(end);
     } catch (error) {
       setFailed(actionError(error, 'suspend', user.username));
+      if (isStale(error)) onStale();
       setSending(false);
     }
   }
@@ -211,6 +220,7 @@ export default function SuspendDialog({
               id={`${id}-date`}
               data-testid={`${id}.custom-date`}
               type="date"
+              min={localDay(openedAt)}
               value={date}
               aria-invalid={dateError || undefined}
               aria-describedby={dateError ? `${id}-date-error` : undefined}

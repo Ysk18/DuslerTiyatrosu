@@ -1,7 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import Dialog from '../identity/Dialog.tsx';
-import { actionError, paths, ROLE_LABELS, ROLES, type AdminUser, type UserRole } from './data.ts';
+import {
+  actionError,
+  isStale,
+  paths,
+  ROLE_LABELS,
+  ROLES,
+  type AdminUser,
+  type UserRole,
+} from './data.ts';
 import { ActionError, Who } from './dialogParts.tsx';
 import { dialogButtons } from './styles.ts';
 
@@ -23,17 +31,24 @@ export default function ChangeRoleDialog({
   user,
   preselect,
   onClose,
+  onStale,
   onChanged,
 }: {
   user: AdminUser;
   /** The role chosen when the dialog opens (Undo opens it on the previous role). */
   preselect?: UserRole;
   onClose: () => void;
+  /** The page is out of date (`403`, `404`, `409`): read the user again. */
+  onStale: () => void;
   onChanged: (role: UserRole) => void;
 }) {
   const [role, setRole] = useState<UserRole>(preselect ?? user.role);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const chosen = useRef<HTMLInputElement>(null);
+
+  // Open on the chosen role rather than the first one (C-DIALOG focuses the first field).
+  useEffect(() => chosen.current?.focus(), []);
 
   async function confirm() {
     setSending(true);
@@ -43,6 +58,7 @@ export default function ChangeRoleDialog({
       onChanged(role);
     } catch (failure) {
       setError(actionError(failure, 'role', user.username));
+      if (isStale(failure)) onStale();
       setSending(false);
     }
   }
@@ -66,6 +82,7 @@ export default function ChangeRoleDialog({
               name="role"
               value={option}
               checked={option === role}
+              ref={option === role ? chosen : undefined}
               onChange={() => setRole(option)}
               data-testid={`${id}.role-${option}`}
               aria-describedby={`${id}-${option}`}

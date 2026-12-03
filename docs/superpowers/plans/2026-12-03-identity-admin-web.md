@@ -81,7 +81,7 @@ gate.ts,admin.test.tsx,testing.ts}`; modify `app/router.tsx` (`...adminRoutes`),
 **Files:** `features/admin/{ChangeRoleDialog.tsx,SuspendDialog.tsx,LiftDialog.tsx}` + tests.
 
 - [ ] Tests: role dialog confirm names the result and is disabled on the current role; `PUT
-…/role` body; inline "@x is now a Moderator…" with Undo reopening the dialog on the old role;
+…/role` body; inline "@x is now a Moderator…" without Undo (decisions are final, `design/open-questions.md`);
       suspend: chips prefix the reason, missing reason → error + focus + no call, 7 days sends now +
       7 d, Until lifted sends `null`, custom date sends 23:59 local of that day and refuses the past;
       success toast and history reload; failure keeps the dialog filled with "Try again"; `409`,

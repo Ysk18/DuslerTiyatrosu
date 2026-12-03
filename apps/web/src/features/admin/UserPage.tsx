@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { useCurrentUser } from '../../api/session.ts';
@@ -15,25 +15,29 @@ import {
   initials,
   paths,
   statusLabel,
-  ROLE_LABELS,
   type HistoryEntry,
   type Load,
   type UserRole,
+  withArticle,
 } from './data.ts';
 import History from './History.tsx';
 import LiftDialog from './LiftDialog.tsx';
-import { Badge, LoadError, RoleBadge, smallButton, Tick } from './parts.tsx';
+import { Badge, LoadError, RoleBadge, Tick } from './parts.tsx';
 import SuspendDialog from './SuspendDialog.tsx';
 
 const id = 'W-ADMIN-03';
-const PAGE_SIZE = 50;
 
-type Open = null | { kind: 'role'; preselect?: UserRole } | { kind: 'suspend' } | { kind: 'lift' };
+type Open =
+  | null
+  | { kind: 'role' }
+  | { kind: 'suspend' }
+  // The suspension as it was when the dialog opened: a re-read must not close the dialog.
+  | { kind: 'lift'; suspension: Schemas['ActiveSuspension'] };
 
 interface UserData {
   detail: Schemas['AdminUserDetail'];
   entries: HistoryEntry[];
-  /** The last history page read; the history is complete when it held fewer than 50. */
+  /** The last history page read; the history is complete when it held less than a page. */
   page: number;
   complete: boolean;
 }
@@ -57,9 +61,18 @@ export default function UserPage() {
   });
   const [open, setOpen] = useState<Open>(null);
   const [toast, setToast] = useState<{ testId: string; message: string } | null>(null);
-  const [roleChanged, setRoleChanged] = useState<{ role: UserRole; previous: UserRole } | null>(
-    null,
-  );
+  const [roleChanged, setRoleChanged] = useState<UserRole | null>(null);
+  // Another user's page starts clean.
+  const [shownUser, setShownUser] = useState(userId);
+  if (shownUser !== userId) {
+    setShownUser(userId);
+    setRoleChanged(null);
+    setOpen(null);
+    setMore({ loading: false, failed: false });
+  }
+  // Which load a "Show older" answer belongs to: a reload or another user drops it.
+  const loadKey = useRef('');
+  const olderController = useRef<AbortController | null>(null);
   const load = state.userId === userId ? state.load : { kind: 'loading' as const };
   const username = load.kind === 'ready' ? load.data.detail.user.username : null;
   const mine = load.kind === 'ready' && load.data.detail.user.id === me?.id;
@@ -68,6 +81,8 @@ export default function UserPage() {
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
+    loadKey.current = `${userId}:${version}`;
+    olderController.current?.abort();
     Promise.all([
       api<Schemas['AdminUserDetail']>(paths.user(userId), { signal }),
       api<Schemas['HistoryPage']>(paths.history(userId, 1), { signal }),
@@ -81,7 +96,7 @@ export default function UserPage() {
               detail,
               entries: history.entries,
               page: 1,
-              complete: history.entries.length < PAGE_SIZE,
+              complete: history.entries.length < history.page_size,
             },
           },
         }),
@@ -97,9 +112,15 @@ export default function UserPage() {
   const closeToast = useCallback(() => setToast(null), []);
 
   async function showOlder(data: UserData) {
+    const key = loadKey.current;
+    const controller = new AbortController();
+    olderController.current = controller;
     setMore({ loading: true, failed: false });
     try {
-      const next = await api<Schemas['HistoryPage']>(paths.history(userId, data.page + 1));
+      const next = await api<Schemas['HistoryPage']>(paths.history(userId, data.page + 1), {
+        signal: controller.signal,
+      });
+      if (loadKey.current !== key) return;
       setState({
         userId,
         load: {
@@ -108,13 +129,13 @@ export default function UserPage() {
             ...data,
             entries: [...data.entries, ...next.entries],
             page: data.page + 1,
-            complete: next.entries.length < PAGE_SIZE,
+            complete: next.entries.length < next.page_size,
           },
         },
       });
       setMore({ loading: false, failed: false });
     } catch {
-      setMore({ loading: false, failed: true });
+      if (loadKey.current === key) setMore({ loading: false, failed: true });
     }
   }
 
@@ -155,7 +176,9 @@ export default function UserPage() {
           testId={`${id}.lift-suspension`}
           label="Lift suspension"
           variant="secondary"
-          onClick={() => setOpen({ kind: 'lift' })}
+          onClick={() =>
+            detail.suspension && setOpen({ kind: 'lift', suspension: detail.suspension })
+          }
         />
       ) : (
         <ActionButton
@@ -183,17 +206,8 @@ export default function UserPage() {
           className="flex items-center gap-3 rounded-lg border border-emerald-900 bg-emerald-950 px-4 py-2.5 text-sm"
         >
           <span className="flex-1">
-            @{user.username} is now a {ROLE_LABELS[roleChanged.role]}. It applies from their next
-            request.
+            @{user.username} is now {withArticle(roleChanged)}. It applies from their next request.
           </span>
-          <button
-            type="button"
-            data-testid="W-ADMIN-04.undo"
-            onClick={() => setOpen({ kind: 'role', preselect: roleChanged.previous })}
-            className={smallButton}
-          >
-            Undo
-          </button>
         </div>
       )}
       <UserHead detail={detail} actions={actions} />
@@ -208,11 +222,11 @@ export default function UserPage() {
       {open?.kind === 'role' && (
         <ChangeRoleDialog
           user={user}
-          preselect={open.preselect}
+          onStale={reload}
           onClose={() => setOpen(null)}
           onChanged={(role) => {
             setOpen(null);
-            setRoleChanged({ role, previous: user.role });
+            setRoleChanged(role);
             reload();
           }}
         />
@@ -220,6 +234,7 @@ export default function UserPage() {
       {open?.kind === 'suspend' && (
         <SuspendDialog
           user={user}
+          onStale={reload}
           onClose={() => setOpen(null)}
           onSuspended={(endsAt) => {
             setOpen(null);
@@ -234,10 +249,11 @@ export default function UserPage() {
           }}
         />
       )}
-      {open?.kind === 'lift' && detail.suspension && (
+      {open?.kind === 'lift' && (
         <LiftDialog
           user={user}
-          suspension={detail.suspension}
+          onStale={reload}
+          suspension={open.suspension}
           onClose={() => setOpen(null)}
           onLifted={() => {
             setOpen(null);
