@@ -2,8 +2,10 @@
 //! the areas, which stay as they are:
 //!
 //! - a budget per client IP for all of `/api` and the `/ws` upgrade (`429` + `Retry-After`);
-//! - a size limit for JSON bodies (`413 payload_too_large`); other bodies (the profile photo)
-//!   keep their route's own limit;
+//! - a size limit for every body (`413 payload_too_large`), 64 KiB by default; a route that
+//!   sets its own `DefaultBodyLimit` (the profile photo: 5 MB) keeps it. JSON bodies are read
+//!   here, through the limit; other bodies are cut by their extractor, and its plain-text `413`
+//!   is answered in the error contract;
 //! - a timeout for the whole request, body included (`503 timeout`).
 //!
 //! The budget uses identity's shared limiter and `ClientIp` (`X-Real-IP` only from
@@ -16,7 +18,7 @@ use std::{net::IpAddr, time::Duration};
 use axum::{
     Json, Router,
     body::Body,
-    extract::{FromRequestParts, Request, State},
+    extract::{DefaultBodyLimit, FromRequestParts, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -31,7 +33,7 @@ use serde_json::json;
 pub struct RequestLimitSettings {
     /// Requests per minute per client IP (an IPv6 client: per /64), `/api` and `/ws` together.
     pub per_ip_per_minute: u32,
-    /// Largest JSON request body in bytes.
+    /// Largest request body in bytes, unless a route sets its own (`DefaultBodyLimit`).
     pub max_json_body_bytes: usize,
     /// Longest time a request may take, reading its body included.
     pub timeout: Duration,
@@ -82,9 +84,14 @@ impl Default for RequestLimits {
     }
 }
 
-/// Puts the limits around every route of `router`.
+/// Puts the limits around every route of `router`. The body limit is the default of every
+/// extractor (`Bytes`, `String`, `JsonBody`); a route's own `DefaultBodyLimit` sits closer to
+/// its handler and wins.
 pub fn apply(router: Router, limits: RequestLimits) -> Router {
-    router.layer(middleware::from_fn_with_state(limits, limit))
+    let max = limits.settings.max_json_body_bytes;
+    router
+        .layer(DefaultBodyLimit::max(max))
+        .layer(middleware::from_fn_with_state(limits, limit))
 }
 
 async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next) -> Response {
@@ -101,7 +108,7 @@ async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next
     let settings = limits.settings;
     let work = async move {
         match limit_json_body(request, settings.max_json_body_bytes).await {
-            Ok(request) => next.run(request).await,
+            Ok(request) => in_contract(next.run(request).await, settings.max_json_body_bytes),
             Err(response) => response,
         }
     };
@@ -158,6 +165,16 @@ async fn limit_json_body(request: Request, max: usize) -> Result<Request, Respon
     }
 }
 
+/// An extractor's own `413` (plain text) in the error contract; a route's own `413`, already
+/// in the contract (the profile photo), passes as it is.
+fn in_contract(response: Response, max: usize) -> Response {
+    if response.status() == StatusCode::PAYLOAD_TOO_LARGE && !is_json(response.headers()) {
+        too_large(max)
+    } else {
+        response
+    }
+}
+
 /// `application/json` or `application/<something>+json`, as `axum::Json` accepts them.
 fn is_json(headers: &HeaderMap) -> bool {
     let Some(content_type) = headers
@@ -180,8 +197,17 @@ fn too_large(max: usize) -> Response {
     error_response(
         StatusCode::PAYLOAD_TOO_LARGE,
         "payload_too_large",
-        &format!("the request body is larger than {} KiB", max / 1024),
+        &format!("the request body is larger than {}", size_text(max)),
     )
+}
+
+/// `64 KiB` when the size is whole KiB, else the bytes, so the message never rounds.
+fn size_text(bytes: usize) -> String {
+    if bytes >= 1024 && bytes % 1024 == 0 {
+        format!("{} KiB", bytes / 1024)
+    } else {
+        format!("{bytes} bytes")
+    }
 }
 
 /// The error contract of `kernel::AppError`, for the two answers it has no variant for.
