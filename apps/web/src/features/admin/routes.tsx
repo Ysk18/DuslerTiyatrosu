@@ -2,6 +2,7 @@ import type { RouteObject } from 'react-router';
 import NotFoundPage from '../../app/NotFoundPage.tsx';
 import AdminLayout from './AdminLayout.tsx';
 import RequireAdmin from './RequireAdmin.tsx';
+import StatisticsPage from './StatisticsPage.tsx';
 import UserPage from './UserPage.tsx';
 import UsersPage from './UsersPage.tsx';
 
@@ -18,6 +19,7 @@ export const adminRoutes: RouteObject[] = [
       </RequireAdmin>
     ),
     children: [
+      { index: true, element: <StatisticsPage /> },
       { path: 'users', element: <UsersPage /> },
       { path: 'users/:userId', element: <UserPage /> },
       { path: '*', element: <NotFoundPage /> },
