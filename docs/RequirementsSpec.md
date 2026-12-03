@@ -1737,7 +1737,7 @@ The user is logged in.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — Wrong password or username (occurs at step 4):** The system answers "wrong password" (or that the Google sign-in does not belong to this account) and deletes nothing; the flow returns to step 3.
+- **E1 — Wrong password or Google sign-in (occurs at step 4):** The system answers "wrong password" (or that the Google sign-in does not belong to this account) and deletes nothing; the flow returns to step 3.
 - **E2 — The user is an Admin (occurs at step 2):** The system explains that another Admin must remove the Admin role first (FR-04.3) and deletes nothing. The use case ends.
 - **E3 — Too many attempts (occurs at step 4):** More than 5 attempts in 15 minutes. The system answers "too many requests" with the waiting time and deletes nothing.
 
