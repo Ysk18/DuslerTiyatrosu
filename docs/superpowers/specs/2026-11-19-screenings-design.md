@@ -121,7 +121,9 @@ night or event, a winner and `ends_at` together (V6), text lengths and `https://
   "time changed" is `time_changed_at`; "6 of 7 voted" and "too late to join" are computed (#56,
   question 35).
 - **D2.** `live` and `ended` are never cancelled; a live night can only be removed by
-  moderation, which hides it (FR-15.6).
+  moderation, which hides it (FR-15.6). A removed night is skipped by the minute job (J1), so a
+  removed live night stays `live` and never reaches `ended`. Nobody but staff sees it, so this
+  is harmless (#92 review).
 - **D3.** Every transition is one conditional `UPDATE … WHERE state = <from>`, so two callers
   (a job and a user) can never apply the same step twice (NFR-33).
 
@@ -266,6 +268,9 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   and staff; `remove` cancels the night or event (`moderation`), notifies its participants as a
   cancellation does and hides it from everyone except staff (FR-15.6). Both are idempotent.
   `services/api` registers them with `set_source`. A live night is hidden and stays live (D2).
+  A removal sends no `screenings.night_updated` / `event_updated` frame yet: the sources hold
+  `RoomAccess`, which cannot broadcast, so an open room shows the card until it reloads. Planned:
+  a `broadcast` on chat's `RoomAccess` (chat owner, #92 review).
   The sources hold the pool and `chat::RoomAccess` (membership without a `ChatService`), never a
   service: both services hold moderation, which holds the sources (dev log 2026-11-22). A night
   or event whose creator deleted their account has no author to report, so its snapshot is
