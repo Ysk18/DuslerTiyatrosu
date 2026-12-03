@@ -57,11 +57,13 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 
 ## Web screens
 
-`apps/web/src/features/moderation/` (WBS-15.2): the queue with the item panel and the remove
-dialog at `/moderation` (W-MOD-01, W-MOD-02), and the histories at `/moderation/users/:userId`
-(W-MOD-04) and `/moderation/content/:kind/:contentId` (W-MOD-05). Offensive text and spoilers
-are veiled until revealed. Not built yet: the suspend dialog (W-MOD-03, waits for identity), the
-keyboard shortcuts, word lists, domains and flag-only settings (W-MOD-06 to 08, FR-15.9).
+`apps/web/src/features/moderation/` (WBS-15.2): the queue with the item panel, the remove
+dialog and the suspend dialog at `/moderation` (W-MOD-01, W-MOD-02, W-MOD-03: a removal with
+`suspend_days` of 1, 7 or 30), and the histories at `/moderation/users/:userId` (W-MOD-04) and
+`/moderation/content/:kind/:contentId` (W-MOD-05). Offensive text and spoilers are veiled until
+revealed. Not built yet: the keyboard shortcuts, the author's role badge (the queue item has no
+role, so a staff author is refused by the server instead of a disabled button), word lists,
+domains and flag-only settings (W-MOD-06 to 08, FR-15.9).
 
 ## Rules for this area
 
