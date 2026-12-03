@@ -100,6 +100,32 @@ void main() {
     );
   });
 
+  testWidgets(
+    'a session the API will not hand off asks the user to log in again',
+    (tester) async {
+      // Since the hand-off fix (SEC-ID-05), only app sessions issue codes; an app session from
+      // before that change counts as a web one and gets the missing route's `404`.
+      final opened = <Uri>[];
+      await _pumpButton(
+        tester,
+        handler: (_) => json(404, {
+          'error': {'code': 'not_found', 'message': 'Not found.'},
+        }),
+        opened: opened,
+      );
+
+      await tester.tap(byId('M-PROFILE-02.stats-on-web'));
+      await tester.pumpAndSettle();
+
+      expect(opened, isEmpty);
+      expect(
+        find.text('Log in again to open statistics on the web.'),
+        findsOneWidget,
+      );
+      expect(find.text('Not found.'), findsNothing);
+    },
+  );
+
   testWidgets('a browser that does not open is reported', (tester) async {
     final opened = <Uri>[];
     await _pumpButton(
