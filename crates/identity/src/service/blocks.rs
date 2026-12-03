@@ -34,9 +34,11 @@ pub struct BlockedPage {
 }
 
 impl IdentityService {
-    /// Blocks `target` for the actor. The target is not told. Blocking twice keeps the block
-    /// (UC-02.3 A2). `Validation` for oneself; `NotFound` for a user who does not exist for the
-    /// actor: unknown, not verified, suspended, or having blocked the actor (FR-02.5).
+    /// Blocks `target` for the actor and stores the actor's own direction; a block the target
+    /// made stays independent. The target is not told. Blocking twice keeps the block (UC-02.3
+    /// A2). Any verified account can be blocked, whatever it is to the actor (it blocked them,
+    /// is private or suspended), so the answer never reveals a block (FR-02.5, FR-02.6).
+    /// `Validation` for oneself; `NotFound` only for an unknown or unverified account.
     pub async fn block(&self, actor: &Actor, target: UserId) -> Result<(), AppError> {
         self.inner
             .limits
@@ -45,12 +47,9 @@ impl IdentityService {
             return Err(AppError::Validation("you cannot block yourself".to_owned()));
         }
         let mut tx = self.inner.db.begin().await?;
-        // Idempotent (spec §24): my own block stays mine, also once the target is suspended or
-        // blocked me back; answering it reveals nothing I did not know.
-        if blocks::exists(&mut tx, actor.id.0, target.0).await? {
-            return Ok(());
-        }
-        if !blocks::is_blockable(&mut tx, actor.id.0, target.0, self.now()).await? {
+        // The same two statements for every existing target, whatever it is to the actor, so
+        // neither the answer nor its cost reveals a block (FR-02.5, FR-02.6).
+        if !blocks::is_blockable(&mut tx, target.0).await? {
             return Err(AppError::NotFound);
         }
         let created = match blocks::insert(&mut tx, actor.id.0, target.0, self.now()).await {

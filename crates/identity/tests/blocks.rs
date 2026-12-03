@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use identity::{
-    BLOCKED_PAGE_SIZE, IdentityService,
+    BLOCKED_PAGE_SIZE, IdentityService, PrivacyLevel, Scope,
     testing::{self, subscribe, test_service},
 };
 use kernel::{Actor, AppError, DomainEvent, Role, SessionId, UserId};
@@ -78,10 +78,10 @@ async fn blocking_yourself_is_invalid(db: PgPool) {
     ));
 }
 
-/// Unknown, not yet verified, suspended, or having blocked me: the user does not exist for me,
-/// so the block route says so too (`404`), and a block from me is never stored.
+/// Only a user who does not exist (or never verified their e-mail) is `NotFound`; nothing is
+/// stored.
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn blocking_an_unknown_or_hidden_user_is_not_found(db: PgPool) {
+async fn blocking_an_unknown_or_unverified_user_is_not_found(db: PgPool) {
     let svc = service(&db).await;
     let ada = testing::user(&db).await;
     let pending = UserId(Uuid::now_v7());
@@ -92,12 +92,8 @@ async fn blocking_an_unknown_or_hidden_user_is_not_found(db: PgPool) {
     .execute(&db)
     .await
     .unwrap();
-    let suspended = testing::user(&db).await;
-    testing::suspend(&db, suspended).await;
-    let blocker = testing::user(&db).await;
-    svc.block(&actor(blocker), ada).await.unwrap();
 
-    for target in [UserId(Uuid::now_v7()), pending, suspended, blocker] {
+    for target in [UserId(Uuid::now_v7()), pending] {
         assert!(matches!(
             svc.block(&actor(ada), target).await,
             Err(AppError::NotFound)
@@ -109,6 +105,76 @@ async fn blocking_an_unknown_or_hidden_user_is_not_found(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(mine, 0);
+}
+
+/// FR-02.5, FR-02.6: blocking never reveals a block. Any existing account other than myself
+/// can be blocked, whatever it is to me (it blocked me, its profile is private, it is
+/// suspended): the same `Ok` as for anyone, my own direction stored, the event published.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn blocking_a_user_who_blocked_me_private_or_suspended_is_ok(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    let blocker = testing::user(&db).await;
+    svc.block(&actor(blocker), ada).await.unwrap();
+    let private = testing::user(&db).await;
+    testing::set_privacy(&db, private, Scope::Profile, PrivacyLevel::Private).await;
+    let suspended = testing::user(&db).await;
+    testing::suspend(&db, suspended).await;
+    let mut events = subscribe(&svc);
+
+    for target in [blocker, private, suspended] {
+        svc.block(&actor(ada), target).await.unwrap();
+    }
+
+    let mut mine: Vec<Uuid> =
+        sqlx::query_scalar("SELECT blocked FROM identity.blocks WHERE blocker = $1")
+            .bind(ada.0)
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    mine.sort();
+    let mut expected = vec![blocker.0, private.0, suspended.0];
+    expected.sort();
+    assert_eq!(mine, expected);
+    assert_eq!(drain(&mut events).len(), 3);
+}
+
+/// Blocking back: both directions exist independently; each unblock removes only its own, and
+/// the two stay hidden from each other until both are gone.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn blocking_back_keeps_two_independent_blocks(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    let baran = testing::user(&db).await;
+    svc.block(&actor(baran), ada).await.unwrap();
+
+    svc.block(&actor(ada), baran).await.unwrap();
+
+    let directions = |db: PgPool| async move {
+        let mut rows: Vec<(Uuid, Uuid)> =
+            sqlx::query_as("SELECT blocker, blocked FROM identity.blocks")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        rows.sort();
+        rows
+    };
+    let mut both = vec![(ada.0, baran.0), (baran.0, ada.0)];
+    both.sort();
+    assert_eq!(directions(db.clone()).await, both);
+
+    svc.unblock(&actor(ada), baran).await.unwrap();
+    assert_eq!(directions(db.clone()).await, vec![(baran.0, ada.0)]);
+    assert!(svc.policy().is_blocked(ada, baran).await.unwrap());
+
+    svc.block(&actor(ada), baran).await.unwrap();
+    svc.unblock(&actor(baran), ada).await.unwrap();
+    assert_eq!(directions(db.clone()).await, vec![(ada.0, baran.0)]);
+    assert!(svc.policy().is_blocked(ada, baran).await.unwrap());
+
+    svc.unblock(&actor(ada), baran).await.unwrap();
+    assert!(directions(db).await.is_empty());
+    assert!(!svc.policy().is_blocked(ada, baran).await.unwrap());
 }
 
 /// UC-02.3 A2: an existing block is kept and confirmed; the event goes out once.

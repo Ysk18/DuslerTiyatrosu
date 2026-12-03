@@ -2330,7 +2330,7 @@
     "/api/users/me/blocks/{user_id}": {
       "put": {
         "tags": ["users"],
-        "summary": "Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send\neach other messages or match requests. The blocked user is not told. Blocking twice is fine.",
+        "summary": "Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send\neach other messages or match requests. The blocked user is not told. Blocking twice is fine.\nAny existing account can be blocked, also one that blocked the caller, so the answer never\nreveals a block; the two directions are independent.",
         "operationId": "block",
         "parameters": [
           {
@@ -2352,7 +2352,7 @@
             "description": "`unauthorized`"
           },
           "404": {
-            "description": "`not_found`: no such user, as far as the caller can tell"
+            "description": "`not_found`: no such (verified) account"
           },
           "422": {
             "description": "`validation`: the caller's own id"

@@ -4,43 +4,18 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// Whether `target` may be blocked by `blocker`: a verified account that is not suspended at
-/// `now` and has not blocked `blocker`. Anything else does not exist for `blocker`.
+/// Whether `target` is an account that can be blocked: any verified account, whatever it is
+/// to the blocker (it blocked them, is private or suspended), so the answer never reveals a
+/// block (FR-02.5, FR-02.6). The same single query for every target.
 pub(crate) async fn is_blockable(
     conn: &mut PgConnection,
-    blocker: Uuid,
     target: Uuid,
-    now: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT EXISTS (
-             SELECT 1 FROM identity.users u
-              WHERE u.id = $2 AND u.email_verified_at IS NOT NULL
-                AND NOT EXISTS (SELECT 1 FROM identity.suspensions s
-                                 WHERE s.user_id = u.id AND s.lifted_at IS NULL
-                                   AND s.starts_at <= $3
-                                   AND (s.ends_at IS NULL OR s.ends_at > $3))
-                AND NOT EXISTS (SELECT 1 FROM identity.blocks b
-                                 WHERE b.blocker = u.id AND b.blocked = $1))",
+        "SELECT EXISTS (SELECT 1 FROM identity.users
+                         WHERE id = $1 AND email_verified_at IS NOT NULL)",
     )
-    .bind(blocker)
     .bind(target)
-    .bind(now)
-    .fetch_one(conn)
-    .await
-}
-
-/// Whether `blocker` has blocked `blocked` (one direction).
-pub(crate) async fn exists(
-    conn: &mut PgConnection,
-    blocker: Uuid,
-    blocked: Uuid,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM identity.blocks WHERE blocker = $1 AND blocked = $2)",
-    )
-    .bind(blocker)
-    .bind(blocked)
     .fetch_one(conn)
     .await
 }

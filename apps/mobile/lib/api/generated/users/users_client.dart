@@ -55,6 +55,8 @@ class UsersClient {
 
   /// Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send
   /// each other messages or match requests. The blocked user is not told. Blocking twice is fine.
+  /// Any existing account can be blocked, also one that blocked the caller, so the answer never
+  /// reveals a block; the two directions are independent.
   Future<void> block({
     Map<String, Object?> extra = const {
       "openapi.security": [
