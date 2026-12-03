@@ -80,7 +80,7 @@ void main() {
     });
 
     testWidgets('loads the next page while there is more', (tester) async {
-      // Pages hold 50 users (identity spec §24); the list asks for page 2 at its end.
+      // Pages hold 50 users (identity spec, "Blocks, privacy levels and suspensions"); the list asks for page 2 at its end.
       final first = [
         _mert,
         for (var i = 1; i < 50; i++)

@@ -8,8 +8,7 @@ import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
-import '../auth/auth_parts.dart'
-    show Countdown, SubmitButton, formatWait, sentence;
+import '../auth/auth_parts.dart' show Countdown, SubmitButton, formatWait;
 import '../system/not_found_screen.dart';
 import 'safety_parts.dart';
 
@@ -107,7 +106,8 @@ class _BlockSheetState extends State<_BlockSheet> {
         if (failure.code == 'rate_limited') {
           _wait.start(failure.retryAfter ?? const Duration(seconds: 60));
         } else {
-          _error = sentence(failure.message);
+          // The web's words (W-SAFETY-02, #146) for every other failure.
+          _error = "Couldn't send. Try again.";
         }
       });
     }

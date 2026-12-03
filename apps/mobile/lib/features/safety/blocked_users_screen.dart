@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import '../../api/generated/users/models/blocked_user.dart';
 import '../../app/app_scope.dart';
 import '../../app/screen_ids.dart';
-import '../../core/api/api_error.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
@@ -14,7 +13,8 @@ import 'safety_parts.dart';
 
 const _id = ScreenIds.blockedUsers;
 
-/// Users per page of `GET /api/users/me/blocks` (identity spec §24).
+/// Users per page of `GET /api/users/me/blocks` (identity spec, "Blocks, privacy levels and
+/// suspensions").
 const _pageSize = 50;
 
 /// M-SAFETY-03 Blocked users (FR-02.7), from the settings hub: who I blocked, newest first, 50 a
@@ -101,8 +101,9 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
       if (!mounted) return;
       setState(() => _users.removeWhere((other) => other.id == user.id));
       showToast(context, '@${user.username} is unblocked');
-    } on DioException catch (error) {
-      if (mounted) showToast(context, ApiError.from(error).message);
+    } on DioException {
+      // The web's words (W-SAFETY-01, #146).
+      if (mounted) showToast(context, "Couldn't send. Try again.");
     } finally {
       if (mounted) setState(() => _unblocking.remove(user.id));
     }
@@ -194,7 +195,7 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
   }
 }
 
-/// M-SAFETY-03.empty.
+/// M-SAFETY-03.empty: the web's sentence (#146) with the design's hint.
 class _Empty extends StatelessWidget {
   const _Empty();
 
@@ -215,7 +216,7 @@ class _Empty extends StatelessWidget {
               color: palette.textTertiary,
             ),
             const SizedBox(height: SolarisSpacing.s4),
-            Text('No one blocked', style: text.titleMedium),
+            Text("You haven't blocked anyone.", style: text.titleMedium),
             const SizedBox(height: SolarisSpacing.s2),
             Text(
               'If someone bothers you, you can block them from their cinema or from a message.',
@@ -239,9 +240,8 @@ class _UnblockSheet extends StatelessWidget {
   Widget build(BuildContext context) => SafetySheet(
     id: '$_id.unblock-confirmation',
     title: 'Unblock @$username?',
-    // copy.md also says "Earlier matches, conversations and match requests won't come back.";
-    // identity spec §24 brings matches and requests back on unblock, so that sentence is left
-    // out until Emre confirms the wording.
+    // Decision 6 (identity spec, "Blocks, privacy levels and suspensions"; copy.md in #146):
+    // matches and requests come back on unblock, so nothing is said about them.
     text:
         "They'll be able to find your cinema and contact you again, as your privacy settings "
         'allow.',
