@@ -191,10 +191,11 @@ pub(crate) async fn replace_password_hash(
     Ok(replaced.rows_affected() == 1)
 }
 
-/// Locks the user row for deletion (`FOR UPDATE`) and returns the current role; `None` when the
-/// user is already gone. Account deletion takes it before anything else (user → sessions →
-/// tokens), the order every other writer follows.
-pub(crate) async fn lock_for_delete(
+/// Locks the user row (`FOR UPDATE`) and returns the current role; `None` when the user is
+/// already gone. Account deletion and suspension take it before anything else (user → sessions
+/// → tokens, the order every other writer follows), so a concurrent role change cannot slip
+/// between their role check and their write.
+pub(crate) async fn lock_for_update(
     conn: &mut PgConnection,
     id: Uuid,
 ) -> Result<Option<Role>, sqlx::Error> {

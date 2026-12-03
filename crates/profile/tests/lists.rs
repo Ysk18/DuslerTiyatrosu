@@ -285,7 +285,9 @@ async fn a_hidden_owners_lists_are_not_found(db: PgPool) {
         .unwrap();
     suspend(&db, owner).await;
 
-    for viewer in [None, Some(&visitor)] {
+    // Staff browsing the site are visitors like anyone (FR-02.4); they see hidden lists only
+    // through moderation's source (`a_moderator_reads_and_removes_a_list`).
+    for viewer in [None, Some(&visitor), Some(&moderator)] {
         assert!(matches!(
             service.visible_lists(viewer, &name, 1).await,
             Err(AppError::NotFound)
@@ -295,18 +297,6 @@ async fn a_hidden_owners_lists_are_not_found(db: PgPool) {
             Err(AppError::NotFound)
         ));
     }
-    assert!(
-        service
-            .visible_list(Some(&moderator), list, 1)
-            .await
-            .is_ok()
-    );
-    assert!(
-        service
-            .visible_lists(Some(&moderator), &name, 1)
-            .await
-            .is_ok()
-    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

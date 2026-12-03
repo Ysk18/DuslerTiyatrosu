@@ -1,7 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './client.ts';
 import { ApiError } from './errors.ts';
-import { getSession, signIn, signOutLocally, startSession } from './session.ts';
+import type { Schemas } from '@solaris/api-types';
+import {
+  accessTokenExpiresSoon,
+  endSession,
+  getAccessToken,
+  getSession,
+  logOut,
+  refreshSession,
+  setUser,
+  signIn,
+  signOutLocally,
+  startSession,
+  startSessionWith,
+} from './session.ts';
 
 type Handler = (init: RequestInit) => Response | Promise<Response>;
 
@@ -37,10 +50,53 @@ const error = (status: number, code: string, message = code, headers?: HeadersIn
   json({ error: { code, message } }, status, headers);
 const authorization = (init: RequestInit) => new Headers(init.headers).get('Authorization');
 
+const ada: Schemas['Me'] = {
+  id: '0190e6c0-0000-7000-8000-00000000000a',
+  email: 'ada@solaris.test',
+  username: 'ada',
+  role: 'user',
+  country: 'TR',
+  created_at: '2026-11-01T00:00:00Z',
+  google_linked: false,
+  has_password: true,
+  passkey_count: 0,
+};
+const tokenResponse = (token: string, user = ada): Schemas['TokenResponse'] => ({
+  access_token: token,
+  token_type: 'Bearer',
+  expires_in: 900,
+  user,
+});
+
+/**
+ * A fake `BroadcastChannel`: a message posted on one instance reaches every other instance with
+ * the same name, as between browser tabs. `new FakeChannel(name)` in a test plays another tab.
+ */
+class FakeChannel {
+  static all: FakeChannel[] = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  readonly sent: unknown[] = [];
+  readonly name: string;
+  constructor(name: string) {
+    this.name = name;
+    FakeChannel.all.push(this);
+  }
+  postMessage(data: unknown) {
+    this.sent.push(data);
+    for (const other of FakeChannel.all) {
+      if (other !== this && other.name === this.name) {
+        other.onmessage?.(new MessageEvent('message', { data }));
+      }
+    }
+  }
+  close() {}
+}
+
 beforeEach(() => {
   signOutLocally();
   // jsdom has no Web Locks; tests that need it stub it.
   vi.stubGlobal('navigator', { ...navigator, locks: undefined });
+  vi.stubGlobal('BroadcastChannel', FakeChannel);
 });
 
 afterEach(() => {
@@ -85,6 +141,12 @@ describe('requests', () => {
     fakeApi({ 'DELETE /api/lists/l1': () => new Response(null, { status: 204 }) });
 
     await expect(api('/api/lists/l1', { method: 'DELETE' })).resolves.toBeUndefined();
+  });
+
+  test('a 202 answer without a body (register, resend, forgot) gives undefined', async () => {
+    fakeApi({ 'POST /api/auth/register': () => new Response(null, { status: 202 }) });
+
+    await expect(api('/api/auth/register', { method: 'POST', body: {} })).resolves.toBeUndefined();
   });
 
   test('only relative /api paths are allowed', async () => {
@@ -211,7 +273,8 @@ describe('refresh on 401', () => {
 
     expect(server.count('POST /api/auth/refresh')).toBe(1);
     expect(server.count('GET /api/films')).toBe(1);
-    expect(getSession()).toEqual({ status: 'anonymous' });
+    // The session was revoked (logout elsewhere, password change): Log in says so.
+    expect(getSession()).toEqual({ status: 'anonymous', ended: 'elsewhere' });
   });
 
   test('a retry that gets 401 again is not refreshed a second time', async () => {
@@ -280,12 +343,52 @@ describe('refresh on 401', () => {
 });
 
 describe('session', () => {
-  test('on startup a valid refresh cookie signs the user in', async () => {
-    fakeApi({ 'POST /api/auth/refresh': json({ access_token: 'from-cookie' }) });
+  test('on startup a valid refresh cookie signs the user in, with who they are', async () => {
+    fakeApi({ 'POST /api/auth/refresh': json(tokenResponse('from-cookie')) });
 
     await startSession();
 
-    expect(getSession()).toEqual({ status: 'authenticated' });
+    expect(getSession()).toEqual({ status: 'authenticated', user: ada });
+    expect(getAccessToken()).toBe('from-cookie');
+  });
+
+  test('a login answer starts the session with its user', () => {
+    startSessionWith(tokenResponse('from-login'));
+
+    expect(getSession()).toEqual({ status: 'authenticated', user: ada });
+    expect(getAccessToken()).toBe('from-login');
+  });
+
+  test('a changed account (new username or country) replaces the user, keeping the token', () => {
+    startSessionWith(tokenResponse('t'));
+
+    setUser({ ...ada, username: 'ada_l', country: 'DE' });
+
+    expect(getSession()).toEqual({
+      status: 'authenticated',
+      user: { ...ada, username: 'ada_l', country: 'DE' },
+    });
+    expect(getAccessToken()).toBe('t');
+  });
+
+  test('a request refused because the account is suspended shows the suspended state', async () => {
+    startSessionWith(tokenResponse('t'));
+    fakeApi({ 'GET /api/films': error(403, 'account_suspended') });
+
+    await expect(api('/api/films')).rejects.toMatchObject({ code: 'account_suspended' });
+
+    expect(getSession()).toEqual({ status: 'suspended' });
+    expect(getAccessToken()).toBeNull();
+  });
+
+  test('a suspended account that logs in gets the suspended state too', async () => {
+    fakeApi({ 'POST /api/auth/login': error(403, 'account_suspended') });
+
+    await expect(api('/api/auth/login', { method: 'POST', body: {} })).rejects.toBeInstanceOf(
+      ApiError,
+    );
+
+    expect(getSession()).toEqual({ status: 'suspended' });
   });
 
   test('on startup no session, or no auth route yet, means anonymous', async () => {
@@ -295,6 +398,84 @@ describe('session', () => {
     expect(getSession()).toEqual({ status: 'anonymous' });
     await startSession();
     expect(getSession()).toEqual({ status: 'anonymous' });
+  });
+
+  test('until the startup refresh answers, the session is unknown', async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    fakeApi({
+      'POST /api/auth/refresh': async () => {
+        await answered;
+        return Response.json(tokenResponse('t'));
+      },
+    });
+
+    const started = startSession();
+    expect(getSession()).toEqual({ status: 'unknown' });
+    answer();
+    await started;
+
+    expect(getSession()).toEqual({ status: 'authenticated', user: ada });
+  });
+
+  test('a login that answers before the startup refresh keeps its session', async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    fakeApi({
+      'POST /api/auth/refresh': async () => {
+        await answered;
+        return error(401, 'unauthorized')();
+      },
+    });
+
+    const started = startSession();
+    startSessionWith(tokenResponse('from-login'));
+    answer();
+    await started;
+
+    expect(getSession()).toEqual({ status: 'authenticated', user: ada });
+    expect(getAccessToken()).toBe('from-login');
+  });
+
+  test('a refresh still in flight when the user logs out does not sign them back in', async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    fakeApi({
+      'POST /api/auth/refresh': async () => {
+        await answered;
+        return Response.json(tokenResponse('late'));
+      },
+    });
+    signIn('old', ada);
+
+    const refreshing = refreshSession();
+    signOutLocally();
+    answer();
+    await refreshing;
+
+    expect(getSession()).toEqual({ status: 'anonymous' });
+    expect(getAccessToken()).toBeNull();
+  });
+
+  test('a refused refresh after a logout elsewhere keeps the reason for Log in', async () => {
+    fakeApi({ 'POST /api/auth/refresh': error(401, 'unauthorized') });
+    signIn('t', ada);
+    new FakeChannel('solaris-session').postMessage({ type: 'logged-out' });
+    expect(getSession()).toEqual({ status: 'anonymous', ended: 'other-tab' });
+
+    await refreshSession();
+
+    expect(getSession()).toEqual({ status: 'anonymous', ended: 'other-tab' });
+  });
+
+  test('a session knows when its access token is about to expire', () => {
+    vi.useFakeTimers();
+    startSessionWith({ ...tokenResponse('t'), expires_in: 900 });
+    expect(accessTokenExpiresSoon()).toBe(false);
+
+    vi.advanceTimersByTime(850_000);
+    expect(accessTokenExpiresSoon()).toBe(true);
+    vi.useRealTimers();
   });
 
   test('the access token is never written to browser storage', async () => {
@@ -309,5 +490,65 @@ describe('session', () => {
 
     expect(setItem).not.toHaveBeenCalled();
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('secret');
+  });
+});
+
+describe('logging out', () => {
+  test('log out ends the server session with the cookie, forgets the token and tells other tabs', async () => {
+    startSessionWith(tokenResponse('t'));
+    const otherTab = new FakeChannel('solaris-session');
+    const heard: unknown[] = [];
+    otherTab.onmessage = (event) => heard.push(event.data);
+    const server = fakeApi({ 'POST /api/auth/logout': () => new Response(null, { status: 204 }) });
+
+    await logOut();
+
+    const [{ init }] = server.calls('POST /api/auth/logout');
+    expect(init.credentials).toBe('same-origin');
+    expect(getSession()).toEqual({ status: 'anonymous' });
+    expect(getAccessToken()).toBeNull();
+    expect(heard).toEqual([{ type: 'logged-out' }]);
+  });
+
+  test('log out forgets the session even when the server cannot be reached', async () => {
+    startSessionWith(tokenResponse('t'));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+    await logOut();
+
+    expect(getSession()).toEqual({ status: 'anonymous' });
+    expect(getAccessToken()).toBeNull();
+  });
+
+  test('ending the session after "log out of all devices" or a deletion tells other tabs', () => {
+    startSessionWith(tokenResponse('t'));
+    const otherTab = new FakeChannel('solaris-session');
+    const heard: unknown[] = [];
+    otherTab.onmessage = (event) => heard.push(event.data);
+
+    endSession();
+
+    expect(getSession()).toEqual({ status: 'anonymous' });
+    expect(heard).toEqual([{ type: 'logged-out' }]);
+  });
+
+  test('a logout in another tab signs this tab out and says why', async () => {
+    fakeApi({ 'POST /api/auth/refresh': json(tokenResponse('t')) });
+    await startSession();
+
+    new FakeChannel('solaris-session').postMessage({ type: 'logged-out' });
+
+    expect(getSession()).toEqual({ status: 'anonymous', ended: 'other-tab' });
+    expect(getAccessToken()).toBeNull();
+  });
+
+  test('a message that is not a logout changes nothing', async () => {
+    fakeApi({ 'POST /api/auth/refresh': json(tokenResponse('t')) });
+    await startSession();
+
+    new FakeChannel('solaris-session').postMessage({ type: 'something-else' });
+    new FakeChannel('solaris-session').postMessage('logged-out');
+
+    expect(getSession()).toEqual({ status: 'authenticated', user: ada });
   });
 });
