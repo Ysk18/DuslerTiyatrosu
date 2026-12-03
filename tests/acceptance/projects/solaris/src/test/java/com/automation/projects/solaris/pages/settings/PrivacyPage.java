@@ -4,8 +4,8 @@ import com.automation.core.pages.Locator;
 import com.automation.core.pages.annotations.PageAnchor;
 
 /**
- * Settings → Privacy (web W-PRIVACY-01, mobile M-PRIVACY-01). The same class as authz-web (#146) with the app's
- * locators added; fields without a mobile id are web only, the ones at the end mobile only.
+ * Settings → Privacy (web W-PRIVACY-01, mobile M-PRIVACY-01). The same class in authz-web (#146) and
+ * authz-mobile (#147): fields without a mobile id are web only, the ones at the end mobile only.
  */
 public class PrivacyPage {
 

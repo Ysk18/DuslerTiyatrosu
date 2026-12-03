@@ -4,8 +4,8 @@ import com.automation.core.pages.Locator;
 import com.automation.core.pages.annotations.PageAnchor;
 
 /**
- * Settings → Blocked users (web W-SAFETY-01, mobile M-SAFETY-03). The same class as authz-web (#146) with the
- * app's locators added. The app keys each row by user id (`M-SAFETY-03.row.<id>`, `….unblock`), so its rows have
+ * Settings → Blocked users (web W-SAFETY-01, mobile M-SAFETY-03). The same class in authz-web (#146) and
+ * authz-mobile (#147). The app keys each row by user id (`M-SAFETY-03.row.<id>`, `….unblock`), so its rows have
  * no fixed locator here.
  */
 public class BlockedUsersPage {
