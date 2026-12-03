@@ -1086,7 +1086,7 @@ through `yarn db:reset`; deployment never loads `db/seed`.
 2. _(Closed by admin-api, ADR 0026: option (b). Each owning crate implements
    `identity::StatsSource` with a pool-only struct, registered in `state.rs` with
    `AdminService::with_stats_source`; `GET /api/admin/statistics` stays in identity's admin
-   router. Section 25.)_
+   router. Section 29.)_
 3. _(Closed by #56 Q18/Q25 and FR-02.3: six sections, `Scope::Watchlist` added.)_
 
 ## 17. Security notes
