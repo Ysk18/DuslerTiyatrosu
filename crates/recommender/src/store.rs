@@ -343,7 +343,10 @@ mod tests {
         Ok(request_or_match(db, requester, target).await? == Requested::Pending)
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn dirty_users_are_taken_once(db: PgPool) {
         mark_dirty(&db, user(2)).await.unwrap();
         mark_dirty(&db, user(1)).await.unwrap();
@@ -354,7 +357,10 @@ mod tests {
     }
 
     /// FR-09.4: no match while the request is pending or after it is declined.
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn a_match_exists_only_after_approval(db: PgPool) {
         let (ada, deniz) = (user(1), user(2));
         assert!(insert_request(&db, ada, deniz).await.unwrap());
@@ -370,7 +376,10 @@ mod tests {
         assert_eq!(matches_of(&db, deniz).await.unwrap(), [ada]);
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn a_declined_request_creates_no_match_and_cannot_be_approved(db: PgPool) {
         let (baran, cem) = (user(4), user(5));
         insert_request(&db, baran, cem).await.unwrap();
@@ -386,7 +395,10 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn asking_someone_who_asked_you_matches_the_pair(db: PgPool) {
         let (ada, deniz) = (user(1), user(2));
         let first = request_or_match(&db, ada, deniz).await.unwrap();
@@ -404,7 +416,10 @@ mod tests {
 
     /// Design decision: a declined request can never be resent (no harassment), but the user who
     /// declined can still send a request themself if they change their mind.
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn the_user_who_declined_can_still_send_a_request(db: PgPool) {
         let (baran, cem) = (user(4), user(5));
         insert_request(&db, baran, cem).await.unwrap();
@@ -415,13 +430,19 @@ mod tests {
         assert!(are_matched(&db, baran, cem).await.unwrap());
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn approving_without_a_request_does_nothing(db: PgPool) {
         assert!(!approve_request(&db, user(1), user(2)).await.unwrap());
         assert!(!are_matched(&db, user(1), user(2)).await.unwrap());
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
     async fn a_user_cannot_request_themself(db: PgPool) {
         assert!(insert_request(&db, user(1), user(1)).await.is_err());
     }
