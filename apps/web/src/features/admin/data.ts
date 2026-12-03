@@ -191,5 +191,23 @@ export function actionError(error: unknown, action: Action, username: string): s
   }
 }
 
+/**
+ * Whether a failed action means the page is out of date (another staff member acted first, the
+ * account is gone, or the caller is no longer an Admin): the page then reads the user again.
+ */
+export function isStale(error: unknown): boolean {
+  return error instanceof ApiError && [403, 404, 409].includes(error.status);
+}
+
+/** "a Moderator", "an Admin". */
+export const withArticle = (role: UserRole) =>
+  `${role === 'admin' ? 'an' : 'a'} ${ROLE_LABELS[role]}`;
+
+/** Today as `YYYY-MM-DD` in the local time zone (a date input's `min`). */
+export function localDay(time: number): string {
+  const date = new Date(time);
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
 /** The longest reason the API takes (the suspend and the lift reason alike). */
 export const REASON_MAX = 1000;

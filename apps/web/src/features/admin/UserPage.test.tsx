@@ -194,6 +194,18 @@ describe('the user page (W-ADMIN-03)', () => {
     expect(api.count(historyPath(2))).toBe(1);
   });
 
+  test('the history page size comes from the server', async () => {
+    fakeApi({
+      [detailPath]: json({ user: mert, suspension: null }),
+      [historyPath()]: json({ entries: MERT_HISTORY.slice(0, 2), page: 1, page_size: 2 }),
+    });
+    openAsAdmin(`/admin/users/${mert.id}`);
+
+    const history = await screen.findByRole('region', { name: 'History' });
+    expect(await within(history).findByRole('button', { name: 'Show older' })).toBeVisible();
+    expect(within(history).queryByText('Account created')).not.toBeInTheDocument();
+  });
+
   test.each([404, 403])('a %s shows the not-found page', async (status) => {
     fakeApi({
       [detailPath]: failure(status, status === 404 ? 'not_found' : 'forbidden'),

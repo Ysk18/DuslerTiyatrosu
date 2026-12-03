@@ -90,30 +90,40 @@ describe('change role (W-ADMIN-04)', () => {
     await waitFor(() => expect(api.count(`GET ${at(zeynep)}`)).toBe(2));
   });
 
-  test('Undo opens the dialog again with the previous role chosen', async () => {
+  test('the inline result has no Undo (decisions are final), and says "an Admin"', async () => {
     routes(
       zeynep,
       [
         { user: zeynep, suspension: null },
-        { user: { ...zeynep, role: 'moderator' }, suspension: null },
+        { user: { ...zeynep, role: 'admin' }, suspension: null },
       ],
       { [`PUT ${at(zeynep)}/role`]: empty(204) },
     );
     const head = await openUser(zeynep);
     await userEvent.click(within(head).getByRole('button', { name: 'Change role' }));
-    await userEvent.click(screen.getByRole('radio', { name: /^Moderator/ }));
-    await userEvent.click(screen.getByRole('button', { name: 'Make Moderator' }));
+    await userEvent.click(screen.getByRole('radio', { name: /^Admin/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Make Admin' }));
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    const done = await screen.findByTestId('W-ADMIN-04.role-changed');
+    expect(done).toHaveTextContent(
+      '@zeyneparslan is now an Admin. It applies from their next request.',
+    );
+    expect(within(done).queryByRole('button')).not.toBeInTheDocument();
+  });
 
-    const dialog = screen.getByRole('dialog', { name: 'Change role for @zeyneparslan' });
-    expect(within(dialog).getByRole('radio', { name: /^User/ })).toBeChecked();
-    expect(within(dialog).getByRole('button', { name: 'Make User' })).toBeEnabled();
+  test('the dialog opens with the focus on the current role', async () => {
+    const deniz = adminUser({ ...zeynep, role: 'moderator' });
+    routes(deniz, [{ user: deniz, suspension: null }]);
+    const head = await openUser(deniz);
+
+    await userEvent.click(within(head).getByRole('button', { name: 'Change role' }));
+
+    expect(screen.getByRole('radio', { name: /^Moderator/ })).toHaveFocus();
   });
 
   test('a 409 says to lift the suspension first and keeps the dialog', async () => {
     const mert = adminUser();
-    routes(mert, [suspended(mert, null)], {
+    const api = routes(mert, [suspended(mert, null)], {
       [`PUT ${at(mert)}/role`]: failure(
         409,
         'conflict',
@@ -129,6 +139,8 @@ describe('change role (W-ADMIN-04)', () => {
       '@mertkaya is suspended. Lift the suspension before making them staff.',
     );
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    // The page reads the user again, so it shows what changed.
+    await waitFor(() => expect(api.count(`GET ${at(mert)}`)).toBe(2));
   });
 
   test('a 429 says how long to wait', async () => {
@@ -299,8 +311,8 @@ describe('suspend (W-ADMIN-05)', () => {
     expect(api.count(`POST ${at(zeynep)}/suspension`)).toBe(2);
   });
 
-  test('a 409 says the user is already suspended', async () => {
-    routes(zeynep, [{ user: zeynep, suspension: null }], {
+  test('a 409 says the user is already suspended, and the page catches up', async () => {
+    const api = routes(zeynep, [{ user: zeynep, suspension: null }, suspended(zeynep, null)], {
       [`POST ${at(zeynep)}/suspension`]: failure(409, 'conflict'),
     });
     const dialog = await openSuspend();
@@ -313,6 +325,24 @@ describe('suspend (W-ADMIN-05)', () => {
     expect(await within(dialog).findByTestId('W-ADMIN-05.error')).toHaveTextContent(
       '@zeyneparslan is already suspended. Nothing has changed.',
     );
+    await waitFor(() => expect(api.count(`GET ${at(zeynep)}`)).toBe(2));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(
+      await within(screen.getByTestId('W-ADMIN-03')).findByRole('button', {
+        name: 'Lift suspension',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test('the dialog opens with the focus on the reason, and past days cannot be picked', async () => {
+    routes(zeynep, [{ user: zeynep, suspension: null }]);
+    const dialog = await openSuspend();
+
+    expect(within(dialog).getByRole('textbox', { name: 'Reason · required' })).toHaveFocus();
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Custom date' }));
+    const local = new Date(NOW);
+    const today = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, '0')}-${String(local.getDate()).padStart(2, '0')}`;
+    expect(within(dialog).getByLabelText('End date')).toHaveAttribute('min', today);
   });
 
   test('a Moderator cannot be suspended here until their role is User', async () => {
@@ -376,8 +406,8 @@ describe('lift (W-ADMIN-06)', () => {
     await waitFor(() => expect(api.count(`GET ${at(mert)}`)).toBe(2));
   });
 
-  test('a 409 says the suspension already ended', async () => {
-    routes(mert, [suspended(mert, null)], {
+  test('a 409 says the suspension already ended, and the page catches up', async () => {
+    const api = routes(mert, [suspended(mert, null), { user: mert, suspension: null }], {
       [`DELETE ${at(mert)}/suspension`]: failure(409, 'conflict'),
     });
     const head = await openUser(mert);
@@ -390,6 +420,13 @@ describe('lift (W-ADMIN-06)', () => {
     expect(await within(dialog).findByTestId('W-ADMIN-06.error')).toHaveTextContent(
       '@mertkaya is no longer suspended. Nothing has changed.',
     );
+    await waitFor(() => expect(api.count(`GET ${at(mert)}`)).toBe(2));
+    // The message stays readable while the page behind it catches up.
+    expect(within(dialog).getByTestId('W-ADMIN-06.error')).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(
+      await within(screen.getByTestId('W-ADMIN-03')).findByRole('button', { name: 'Suspend' }),
+    ).toBeInTheDocument();
   });
 });
 

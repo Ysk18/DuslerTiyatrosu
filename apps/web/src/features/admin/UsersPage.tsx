@@ -254,6 +254,8 @@ function UserTable({
   const first = page ? (page.page - 1) * page.per_page + 1 : 0;
   const last = page ? Math.min(page.page * page.per_page, page.total) : 0;
   const empty = page !== null && page.users.length === 0;
+  // An old link or a shrunk list: the page is past the end, though users exist.
+  const pastEnd = empty && page.total > 0;
 
   return (
     <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
@@ -348,20 +350,32 @@ function UserTable({
           data-testid={`${id}.empty`}
           className="flex flex-col items-center gap-2 px-4 py-12 text-center"
         >
-          <span className="font-semibold">
-            {query.q ? `No users match "${query.q}"` : 'No users match these filters'}
-          </span>
-          <span className="max-w-sm text-sm text-neutral-300">
-            {query.q
-              ? 'Check the spelling, or search by the full username or e-mail.'
-              : 'Try fewer filters.'}
-          </span>
-          <button type="button" onClick={onClear} className={smallButton}>
-            {query.q ? 'Clear search' : 'Clear filters'}
-          </button>
+          {pastEnd ? (
+            <>
+              <span className="font-semibold">This page is past the end of the list</span>
+              <span className="max-w-sm text-sm text-neutral-300">The list is shorter now.</span>
+              <button type="button" onClick={() => onPage(1)} className={smallButton}>
+                First page
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="font-semibold">
+                {query.q ? `No users match "${query.q}"` : 'No users match these filters'}
+              </span>
+              <span className="max-w-sm text-sm text-neutral-300">
+                {query.q
+                  ? 'Check the spelling, or search by the full username or e-mail.'
+                  : 'Try fewer filters.'}
+              </span>
+              <button type="button" onClick={onClear} className={smallButton}>
+                {query.q ? 'Clear search' : 'Clear filters'}
+              </button>
+            </>
+          )}
         </div>
       )}
-      {!empty && (
+      {(!empty || pastEnd) && (
         <div className="flex h-[52px] items-center gap-3 border-t border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-300">
           <label className="flex items-center gap-2">
             Rows per page

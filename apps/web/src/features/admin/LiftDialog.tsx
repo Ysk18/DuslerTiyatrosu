@@ -4,6 +4,7 @@ import { api } from '../../api/client.ts';
 import Dialog from '../identity/Dialog.tsx';
 import {
   actionError,
+  isStale,
   formatLongDay,
   paths,
   REASON_MAX,
@@ -24,11 +25,14 @@ export default function LiftDialog({
   user,
   suspension,
   onClose,
+  onStale,
   onLifted,
 }: {
   user: AdminUser;
   suspension: Schemas['ActiveSuspension'];
   onClose: () => void;
+  /** The page is out of date (`403`, `404`, `409`): read the user again. */
+  onStale: () => void;
   onLifted: () => void;
 }) {
   const [reason, setReason] = useState('');
@@ -56,6 +60,7 @@ export default function LiftDialog({
       onLifted();
     } catch (error) {
       setFailed(actionError(error, 'lift', user.username));
+      if (isStale(error)) onStale();
       setSending(false);
     }
   }
