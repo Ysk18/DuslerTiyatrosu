@@ -7,7 +7,6 @@ import 'package:solaris/app/routes.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/session/google_auth.dart';
 import 'package:solaris/core/session/session_controller.dart';
-import 'package:solaris/features/auth/google_parts.dart';
 
 import '../../support/accounts.dart';
 import '../../support/app.dart';
@@ -738,85 +737,54 @@ void main() {
       expect(app.to('/api/auth/google/link'), isEmpty);
     });
 
-    /// Opens Connect: the sheet that asks for the password before Google.
-    Future<void> openConnect(WidgetTester tester, {String? password}) async {
-      await _tap(tester, '$_account.connect-google');
+    /// Connect is one step (ADR 0027): it opens Google's picker at once, no password and no
+    /// sheet.
+    Future<void> connect(WidgetTester tester) =>
+        _tap(tester, '$_account.connect-google');
+
+    void expectNoPasswordAsked() {
       expect(
-        find.text(
-          'Enter your password, then choose the Google account to connect.',
-        ),
-        findsOneWidget,
+        find.byWidgetPredicate((w) => w is TextField && w.obscureText),
+        findsNothing,
       );
-      if (password != null) {
-        await tester.enterText(
-          byId('$_account.connect-google-password'),
-          password,
-        );
-      }
-      await _tap(tester, '$_account.connect-google-confirm');
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.textContaining('Enter your password'), findsNothing);
     }
 
-    testWidgets(
-      'Connect asks for the password, then links the Google account',
-      (tester) async {
-        var linked = false;
-        final app = await _signedIn(tester, (request) {
-          final key = '${request.method} ${request.path}';
-          if (key == 'POST /api/auth/google/link') {
-            linked = true;
-            return noContent();
-          }
-          if (key == 'GET /api/auth/me') {
-            return json(
-              200,
-              meJson(googleEmail: linked ? 'ece@gmail.test' : null),
-            );
-          }
-          return apiError(404, 'not_found');
-        }, google: FakeGoogle(['link-1']));
-        expect(find.text('Not connected'), findsOneWidget);
-
-        await openConnect(tester, password: 'my password 123');
-
-        expect(TestApp.body(app.to('/api/auth/google/link').single), {
-          'id_token': 'link-1',
-          'password': 'my password 123',
-        });
-        expect(find.text('Google connected.'), findsOneWidget);
-        expect(find.text('Connected · ece@gmail.test'), findsOneWidget);
-      },
-    );
-
-    testWidgets('Google without a password typed asks for it first', (
+    testWidgets('Connect asks for no password and links the Google account', (
       tester,
     ) async {
-      final google = FakeGoogle();
-      final app = await _signedIn(tester, api(), google: google);
-      await openConnect(tester);
-      expect(find.text('Enter your password first.'), findsOneWidget);
-      expect(google.calls, 0);
-      expect(app.to('/api/auth/google/link'), isEmpty);
-    });
+      var linked = false;
+      final google = FakeGoogle(['link-1']);
+      final app = await _signedIn(tester, (request) {
+        final key = '${request.method} ${request.path}';
+        if (key == 'POST /api/auth/google/link') {
+          linked = true;
+          return noContent();
+        }
+        if (key == 'GET /api/auth/me') {
+          return json(
+            200,
+            meJson(googleEmail: linked ? 'ece@gmail.test' : null),
+          );
+        }
+        return apiError(404, 'not_found');
+      }, google: google);
+      expect(find.text('Not connected'), findsOneWidget);
 
-    testWidgets('a wrong password is refused and the session stays', (
-      tester,
-    ) async {
-      final app = await _signedIn(
-        tester,
-        api(
-          routes: {
-            'POST /api/auth/google/link': (_) => apiError(403, 'forbidden'),
-          },
-        ),
-        google: FakeGoogle(),
-      );
-      await openConnect(tester, password: 'not it at all');
-      expect(find.text('Your password is incorrect.'), findsOneWidget);
-      expect(app.session.status, SessionStatus.signedIn);
+      await connect(tester);
+
+      expect(google.calls, 1);
+      expect(TestApp.body(app.to('/api/auth/google/link').single), {
+        'id_token': 'link-1',
+      });
+      expectNoPasswordAsked();
+      expect(find.text('Google connected.'), findsOneWidget);
+      expect(find.text('Connected · ece@gmail.test'), findsOneWidget);
     });
 
     testWidgets("someone else's Google account is refused", (tester) async {
-      await _signedIn(
+      final app = await _signedIn(
         tester,
         api(
           routes: {
@@ -825,13 +793,15 @@ void main() {
         ),
         google: FakeGoogle(),
       );
-      await openConnect(tester, password: 'my password 123');
+      await connect(tester);
+      expectNoPasswordAsked();
       expect(
         find.text(
           'That Google account is connected to another Solaris account.',
         ),
         findsOneWidget,
       );
+      expect(app.session.status, SessionStatus.signedIn);
     });
 
     testWidgets('a cancelled picker says so and links nothing', (tester) async {
@@ -840,7 +810,7 @@ void main() {
         api(),
         google: FakeGoogle([GoogleFailure.cancelled]),
       );
-      await openConnect(tester, password: 'my password 123');
+      await connect(tester);
       expect(find.text('Google sign-in was cancelled.'), findsOneWidget);
       expect(app.to('/api/auth/google/link'), isEmpty);
     });
@@ -853,15 +823,15 @@ void main() {
         api(),
         google: FakeGoogle([Exception('PlatformException')]),
       );
-      await openConnect(tester, password: 'my password 123');
+      await connect(tester);
       expect(find.text("Couldn't connect Google. Try again."), findsOneWidget);
-      final confirm = tester.widget<GoogleButton>(
-        find.ancestor(
-          of: byId('$_account.connect-google-confirm'),
-          matching: find.byType(GoogleButton),
+      final button = tester.widget<TextButton>(
+        find.descendant(
+          of: byId('$_account.connect-google'),
+          matching: find.byType(TextButton),
         ),
       );
-      expect(confirm.busy, isFalse);
+      expect(button.onPressed, isNotNull);
     });
 
     testWidgets('a refused Disconnect says to set a password, whatever the '

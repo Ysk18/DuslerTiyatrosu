@@ -2,19 +2,20 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../api/generated/auth/models/google_link_request.dart';
 import '../../api/generated/auth/models/me.dart';
 import '../../api/generated/auth/models/user_role.dart';
 import '../../app/app_scope.dart';
 import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
+import '../../core/session/google_auth.dart';
 import '../../core/session/session_controller.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
 import '../catalog/parts.dart' show LoadFailed;
 import 'account_parts.dart';
-import 'connect_google_sheet.dart';
 import 'delete_account_sheet.dart';
 
 const _id = ScreenIds.account;
@@ -61,20 +62,39 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
-  /// Connects Google through [ConnectGoogleSheet] (password, then the picker), then reads the
-  /// account again.
+  /// Connects Google in one step: Google's picker, then the link. No password (ADR 0027): the
+  /// API e-mails the account a notice (E-05) instead. Then reads the account again.
   Future<void> _connectGoogle() async {
     if (_googleBusy) return;
     final scope = AppScope.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final connected = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => const ConnectGoogleSheet(),
-    );
-    if (connected != true) return;
-    await _reloadMe(scope);
-    messenger.showSnackBar(const SnackBar(content: Text('Google connected.')));
+    setState(() => _googleBusy = true);
+    String message;
+    try {
+      final token = await scope.google.idToken();
+      await scope.api.auth.linkGoogle(body: GoogleLinkRequest(idToken: token));
+      await _reloadMe(scope);
+      message = 'Google connected.';
+    } on GoogleSignInFailed catch (failure) {
+      message = failure.reason == GoogleFailure.cancelled
+          ? 'Google sign-in was cancelled.'
+          : "Couldn't connect Google. Try again.";
+    } on DioException catch (error) {
+      message = switch (ApiError.from(error)) {
+        ApiError(status: 409) =>
+          'That Google account is connected to another Solaris account.',
+        ApiError(code: 'validation') => "Couldn't connect Google. Try again.",
+        ApiError(status: 404) => "Google sign-in isn't available right now.",
+        ApiError(code: 'rate_limited') => 'Too many attempts. Try again later.',
+        final failure => failure.message,
+      };
+    } on Object {
+      // Any other failure of the Google plugin: the button must work again.
+      message = "Couldn't connect Google. Try again.";
+    }
+    if (!mounted) return;
+    setState(() => _googleBusy = false);
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// Disconnects Google (`409` means the account has no password), then reads the account again.

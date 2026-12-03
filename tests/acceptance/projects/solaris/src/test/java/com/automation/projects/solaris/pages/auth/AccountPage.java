@@ -19,6 +19,6 @@ public class AccountPage {
     /** CONNECTED ACCOUNTS: the Google row ("Connected · address" or "Not connected"). */
     public static final Locator GOOGLE = Locator.testId("W-ACCOUNT-01.google");
 
-    /** "Connect" in the row of an account without Google: opens Connect Google (password, then Google). */
+    /** Google's "Continue with Google" button in the row of an account without Google: connects in one step, no password (ADR 0027). */
     public static final Locator CONNECT_GOOGLE = Locator.testId("W-ACCOUNT-01.connect-google");
 }
