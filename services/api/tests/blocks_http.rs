@@ -147,3 +147,25 @@ async fn blocking_the_blocker_looks_like_blocking_anyone(db: PgPool) {
     .unwrap();
     assert_eq!(rows, 2);
 }
+
+/// A user id that is not a UUID names no user: both routes answer `404`, and the contract lists
+/// that answer for both, so the generated clients know it.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_user_id_that_is_not_a_uuid_is_404_and_documented(db: PgPool) {
+    let (app, token, _) = app_with_ada(db).await;
+
+    for method in ["PUT", "DELETE"] {
+        let (status, body) = send(&app, method, "/api/users/me/blocks/not-a-uuid", &token).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method}");
+        assert_eq!(body["error"]["code"], "not_found", "{method}");
+    }
+
+    let doc = serde_json::to_value(api::openapi::document()).unwrap();
+    let route = &doc["paths"]["/api/users/me/blocks/{user_id}"];
+    for method in ["put", "delete"] {
+        assert!(
+            route[method]["responses"]["404"].is_object(),
+            "{method} lists no 404"
+        );
+    }
+}

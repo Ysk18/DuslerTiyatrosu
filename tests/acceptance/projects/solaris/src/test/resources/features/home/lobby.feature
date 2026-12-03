@@ -6,7 +6,7 @@ Feature: The lobby
 
   Scenario: After logging in, the lobby shows that the API is up
     Given I open "/login"
-    Then I should be on "LoginPage" page
+    Then I should be on "LogInPage" page
     When I send "${login.email}" to "EMAIL"
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"

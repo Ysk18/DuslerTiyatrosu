@@ -15,7 +15,9 @@
 - **Two stacks, one spec section number.** auth-web (#143) and authz-policy (#145) both added
   "section 24" to the identity spec. Merging both into one branch kept authz-policy's 24 and
   admin-api's 25 and renumbered auth-web's notes to 26; whoever merges #143 and #145 into
-  `develop` meets the same conflict.
+  `develop` meets the same conflict. Resolved on 2026-12-03 when they landed: `develop` has §24
+  auth-web and §25 authz-policy; the open PRs take §26 authz-web, §27 auth-google, §28
+  authz-hardening, §29 admin-api and §30 this one.
 - **Parallel register ids.** #146 (authz-web) already uses `SEC-WEB-05`/`06`, not on this stack;
   the admin rows took `07`/`08` so the PRs do not collide.
 - **Time zones in unit tests.** This laptop runs in UTC+3: a fixture at `21:17Z` shows the next

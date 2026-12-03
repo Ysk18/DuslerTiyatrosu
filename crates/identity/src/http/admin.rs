@@ -1,4 +1,4 @@
-//! `/api/admin/*`: the admin panel's routes (T-04; identity auth spec §25). Verified accounts'
+//! `/api/admin/*`: the admin panel's routes (T-04; identity auth spec §29). Verified accounts'
 //! admin routes (`/api/admin/verification/*`, `/api/admin/users/{id}/revoke-verification`) are
 //! `VerificationService`'s, in their own router.
 //!

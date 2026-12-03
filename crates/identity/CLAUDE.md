@@ -78,7 +78,7 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - Blocks and privacy (authz-policy): `block(actor, user)`, `unblock`,
   `blocked_users(actor, page)`; `privacy(actor)`, `change_privacy(actor, PrivacyChange)`.
   Routes `GET /api/users/me/blocks`, `PUT`/`DELETE /api/users/me/blocks/{user_id}`,
-  `GET`/`PATCH /api/users/me/privacy` (spec §24). Blocking never reveals a block: `204` for any
+  `GET`/`PATCH /api/users/me/privacy` (spec §25). Blocking never reveals a block: `204` for any
   verified account but oneself (also one that blocked the caller), `404` only for an unknown
   or unverified one; the two directions are independent rows.
 - `IdentityService::suspend(by, user, reason, ends_at)` (FR-02.10, FR-04.4, FR-15.7):
@@ -124,7 +124,7 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   which runs only after the commit. An error rolls the whole deletion back (`500`; only the
   step's name is logged). A step must not hold `IdentityService` (reference cycle). Test it
   with `test_service(db).0.with_deletion_step(...)`.
-- `AdminService` (admin-api, T-04; spec §25): `new(identity, verification)`, built in
+- `AdminService` (admin-api, T-04; spec §29): `new(identity, verification)`, built in
   `state.rs` as `AppState::admin` and served by `admin_router` (`/api/admin/users`, `…/{id}`,
   `…/{id}/role`, `…/{id}/suspension`, `…/{id}/history`, `/api/admin/statistics`). Use cases:
   `users(actor, UserQuery)`, `user`, `change_role` (→ `RoleChange`), `suspend`,

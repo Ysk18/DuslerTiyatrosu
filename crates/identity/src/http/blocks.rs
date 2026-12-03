@@ -94,6 +94,7 @@ pub(crate) async fn block(
     responses(
         (status = 204, description = "Not blocked by the caller any more"),
         (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: the id is not a UUID"),
     )
 )]
 pub(crate) async fn unblock(

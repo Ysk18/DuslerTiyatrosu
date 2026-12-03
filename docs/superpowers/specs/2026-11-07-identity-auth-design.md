@@ -254,7 +254,7 @@ username?: string }` → `204`, and the refresh cookie is cleared.
        keeps `401` for a wrong current password, as designed; `api()` never refreshes or
        retries `/api/auth/*`, so neither answer logs the user out. The web's Bearer auth calls
        refresh a token that expires within a minute first; only logout-all and deletion also
-       refresh once on `401`, never password change: section 26.)
+       refresh once on `401`, never password change: section 24.)
 - **Transaction:**
   - Lock the user row (`FOR UPDATE`) and read the user's live session ids.
   - Run every registered **deletion step** of another area (ADR 0023) on the same connection,
@@ -667,7 +667,7 @@ Confirmed with the web shell (#46, Q4/Q5):
 | `GET /admin/statistics`                            | Bearer, Admin               | —                                            | `200 PlatformStatistics`       | `401`, `403`, `500` a count failed                                           | admin-api         |
 
 Every `/admin/*` route checks the Admin role before it reads the path, the query or the body,
-so a guest gets `401` and anyone else `403` whatever they send (section 25). The verification
+so a guest gets `401` and anyone else `403` whatever they send (section 29). The verification
 admin routes (`/admin/verification/*`, `/admin/users/{id}/revoke-verification`) are T-03's.
 
 Malformed e-mails get `422` even on the "always 202" routes: that reveals nothing about
@@ -845,7 +845,7 @@ no lookup, a `matches_only` owner one; the timing difference is not practical to
 
 **Blocking never reveals a block:** `PUT /api/users/me/blocks/{user_id}` answers `204` for any
 verified account other than the caller, whatever it is to them, and stores the caller's own
-direction; only an unknown or unverified account is `404` (section 24).
+direction; only an unknown or unverified account is `404` (section 25).
 
 **Wiring `RelationshipLookup`** (authz-policy): `recommender` is built after `identity` in
 `state.rs`, so identity holds the lookup in a late-bound slot (`OnceLock`, shared by every clone
@@ -1245,7 +1245,7 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
     `revoked_by_name` snapshots, and indexes.
   - Rate limit `apply` with `identity::KeyedLimit`.
 - Film twins (FR-02.12): build `skip` from `policy.blocked_with(me)` and
-  `policy.twin_opt_outs()`. Both are real since authz-policy (section 24).
+  `policy.twin_opt_outs()`. Both are real since authz-policy (section 25).
 
 **@akifdundar (db, CI, deployment):**
 
@@ -1316,7 +1316,21 @@ Choices made from #75, the review of #78 and ADR 0020 (ADR 0023 records the seco
 | A step's error is logged with the step's name only, and answers `500`                                                                  | The error may carry personal data; the user can try again                                                  |
 | Steps run after the row lock, the Admin check and the confirmation; the clean-up job of unverified accounts runs none                  | A refused deletion must not touch other areas; unverified accounts never logged in                         |
 
-## 24. Blocks, privacy levels and suspensions (2026-12-03, authz-policy)
+## 24. Web client notes (2026-12-03, auth-web)
+
+Choices made in the web login and account screens (`apps/web/src/features/identity/`, task
+branch `feat/identity-auth-web`):
+
+| Choice                                                                                                                                                                                              | Why                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| The session (`src/api/session.ts`) keeps `Me` from the `TokenResponse`; `unknown` until the startup refresh answers, `anonymous` with `ended: other-tab \| elsewhere`, `authenticated`, `suspended` | Header, settings and Log in banners read one source; protected pages wait instead of sending to Log in                              |
+| Bearer calls under `/api/auth/` go through `callWithFreshToken`: refresh first when the token expires within a minute; on `401`, refresh once and send again, except password change                | `api()` skips refresh there (a wrong password is a `401`); a retried password change would use two of its five attempts             |
+| A refresh answer that arrives after a login or logout is dropped; Log in and the hand-off redeem wait for the startup refresh                                                                       | Otherwise a late `401` logs the new session out, or a late success signs a logged-out user back in (and may replace the new cookie) |
+| Logout, logout-all and deletion go to `/` (with `flushSync`) before the session ends, and tell other tabs over `BroadcastChannel('solaris-session')`                                                | A protected page still on screen would redirect to Log in; the channel carries no token                                             |
+| `/stats#code=` redeems the hand-off code and opens `/u/{username}?tab=stats`; a used or expired code goes to `/login?next=/stats`                                                                   | The statistics live on the profile page (`?tab=stats`); there is no `/stats` page of its own                                        |
+| `next` passes `safeNext()` (same-site paths only, entry pages go home)                                                                                                                              | Open redirect (SEC-WEB-01)                                                                                                          |
+
+## 25. Blocks, privacy levels and suspensions (2026-12-03, authz-policy)
 
 Choices made in authz-policy from the requirements, section 11.2 and Emre's decisions of
 2026-12-03. Routes: `GET /api/users/me/blocks?page=`, `PUT` / `DELETE
@@ -1339,7 +1353,7 @@ Choices made in authz-policy from the requirements, section 11.2 and Emre's deci
 | The target's `users` row is locked first (`users::lock_for_update`, shared with account deletion)                                                                                                                                                                              | A promotion racing a suspension cannot end with a suspended Moderator; one lock order (user → sessions → tokens)                                                                                                          |
 | No session is deleted on suspension                                                                                                                                                                                                                                            | The resolver and refresh already answer `account_suspended`; realtime closes sockets on `UserSuspended`; lifting needs no new login                                                                                       |
 
-## 25. Admin API (2026-12-03, admin-api)
+## 29. Admin API (2026-12-03, admin-api)
 
 T-04, WBS-4.1; FR-04.1–FR-04.5, FR-04.7, FR-04.9; UC-04.1, UC-04.2, UC-04.4. Routes in section
 9.2. The use cases are `identity::AdminService` (holds `IdentityService` and
@@ -1353,7 +1367,7 @@ as `AppState::admin`. FR-04.6 (verification decisions) stays with T-03's routes 
 | Own role: `403` (not `422`)                                                                                                                                                                                                           | Same answer as suspending oneself and approving one's own application; it is a permission, not a malformed request                                                                                          |
 | The same role again: `204` and no `role_changes` row                                                                                                                                                                                  | Idempotent like the block routes; the history shows only real changes (`CHECK (old_role <> new_role)`)                                                                                                      |
 | A role change, a suspension and a lift lock the decider's and the target's rows in id order and read the decider's role again under the lock                                                                                          | Two Admins demoting each other at once would otherwise leave none; id order avoids a deadlock between the two transactions                                                                                  |
-| A staff role for a user with an active suspension is `409`; the operator's `grant_admin` refuses a suspended account too                                                                                                              | `suspend` never makes a suspended Moderator (§24); promotion must not either. Lift first                                                                                                                    |
+| A staff role for a user with an active suspension is `409`; the operator's `grant_admin` refuses a suspended account too                                                                                                              | `suspend` never makes a suspended Moderator (§25); promotion must not either. Lift first                                                                                                                    |
 | 30 role changes and 60 suspensions or lifts per hour per Admin, refused ones included                                                                                                                                                 | FR-02.9 asks every write to be limited; an Admin changes a few roles a day                                                                                                                                  |
 | `IdentityService::suspend` stays the moderation queue's door; `AdminService::suspend` shares its rules. Each suspension records `origin` and the decider's role                                                                       | The history shows "by Deniz · Moderator · from the moderation queue" (W-ADMIN-03); no change to #124's call                                                                                                 |
 | The admin panel has no Moderator powers: suspend and lift are Admin-only; Moderators suspend from the queue (≤ 30 days)                                                                                                               | FR-04.4 gives Moderators only FR-15.7's suspension                                                                                                                                                          |
@@ -1361,31 +1375,17 @@ as `AppState::admin`. FR-04.6 (verification decisions) stays with T-03's routes 
 | Lifting needs a reason (`{reason}`, the suspend reason's rule: 1–1000 characters after surrounding spaces, `422`, checked before `409`); stored as `suspensions.lift_reason` and returned as the lift entry's `reason` in the history | Emre's decision (2026-12-03, admin-web): W-ADMIN-03 shows "Reason: Appeal accepted" under a lift. Required, like the suspend reason, so every lift is explained. `DELETE` keeps the route; the body is JSON |
 | No route changes a suspension's end or reason                                                                                                                                                                                         | FR-04.4 and UC-04.2 ask only for suspend and lift; lift and suspend again covers a change and keeps both in the history                                                                                     |
 | `ends_at` is required in the suspend body; `null` means until lifted                                                                                                                                                                  | Leaving the field out by mistake cannot suspend someone forever                                                                                                                                             |
-| Unverified accounts are `404` for every admin route (also suspend, now for moderation too) and are not listed or counted                                                                                                              | One answer to "does this user exist" with the policy (§24)                                                                                                                                                  |
+| Unverified accounts are `404` for every admin route (also suspend, now for moderation too) and are not listed or counted                                                                                                              | One answer to "does this user exist" with the policy (§25)                                                                                                                                                  |
 | Search: trimmed, 1–254 characters, case-insensitive **contains** on username or e-mail, `\`, `%`, `_` escaped; blank = no search. Filters `role`, `verified`, `status` (`active`/`suspended`), sort by registration date              | FR-04.2 acceptance ("part of a username"); W-ADMIN-02's filters and sort. No trigram index yet: the list is admin-only and small; add one if it grows                                                       |
 | Pages 1–10 000 of 1–100 users (25 by default) with a `total`; history 50 a page, pages 1–1000                                                                                                                                         | W-ADMIN-02 offers 25/50/100 and "1–25 of 12,486"; the caps bound `OFFSET`                                                                                                                                   |
 | The blue tick of a listed user comes from `VerificationService::is_verified`; the `verified` filter uses the same V1 rule in SQL                                                                                                      | One page, one call; `the_verified_filter_agrees_with_verification` pins the two together                                                                                                                    |
 | History: role changes, suspensions and lifts in one list, newest first; a decider reads "<name> (deleted)" once gone; a role change without a decider is the operator. Account creation is `registered_at`, not an entry              | FR-04.5, ADR 0020. Verification decisions are T-03's data (left for #114's follow-up)                                                                                                                       |
 | Statistics: `identity::StatsSource`, implemented by each owning crate with a pool-only struct (ADR 0026). Missing, doubled or failing counts are `500`, never partial numbers                                                         | §16 question 2; UC-04.4 E1                                                                                                                                                                                  |
 
-## 26. Web client notes (2026-12-03, auth-web)
-
-Choices made in the web login and account screens (`apps/web/src/features/identity/`, task
-branch `feat/identity-auth-web`):
-
-| Choice                                                                                                                                                                                              | Why                                                                                                                                 |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| The session (`src/api/session.ts`) keeps `Me` from the `TokenResponse`; `unknown` until the startup refresh answers, `anonymous` with `ended: other-tab \| elsewhere`, `authenticated`, `suspended` | Header, settings and Log in banners read one source; protected pages wait instead of sending to Log in                              |
-| Bearer calls under `/api/auth/` go through `callWithFreshToken`: refresh first when the token expires within a minute; on `401`, refresh once and send again, except password change                | `api()` skips refresh there (a wrong password is a `401`); a retried password change would use two of its five attempts             |
-| A refresh answer that arrives after a login or logout is dropped; Log in and the hand-off redeem wait for the startup refresh                                                                       | Otherwise a late `401` logs the new session out, or a late success signs a logged-out user back in (and may replace the new cookie) |
-| Logout, logout-all and deletion go to `/` (with `flushSync`) before the session ends, and tell other tabs over `BroadcastChannel('solaris-session')`                                                | A protected page still on screen would redirect to Log in; the channel carries no token                                             |
-| `/stats#code=` redeems the hand-off code and opens `/u/{username}?tab=stats`; a used or expired code goes to `/login?next=/stats`                                                                   | The statistics live on the profile page (`?tab=stats`); there is no `/stats` page of its own                                        |
-| `next` passes `safeNext()` (same-site paths only, entry pages go home)                                                                                                                              | Open redirect (SEC-WEB-01)                                                                                                          |
-
-## 27. Admin web notes (2026-12-03, admin-web)
+## 30. Admin web notes (2026-12-03, admin-web)
 
 Choices made in the admin screens on the web (`apps/web/src/features/admin/`, task branch
-`feat/identity-admin-web`, T-04, WBS-4.2), on top of section 25's routes:
+`feat/identity-admin-web`, T-04, WBS-4.2), on top of section 29's routes:
 
 | Choice                                                                                                                                                                                                                                                                                 | Why                                                                                                                                                                                        |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
