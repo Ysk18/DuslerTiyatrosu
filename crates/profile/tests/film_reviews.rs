@@ -5,7 +5,10 @@
 mod common;
 
 use common::new_user;
-use identity::testing::suspend;
+use identity::{
+    PrivacyLevel, Scope,
+    testing::{Matches, block, set_privacy, suspend},
+};
 use kernel::{Actor, AppError, EventBus, FilmId, Role, SessionId, UserId};
 use profile::{FilmReview, LogFilm, ProfileService};
 use sqlx::PgPool;
@@ -14,7 +17,7 @@ use uuid::Uuid;
 const DUNE: FilmId = FilmId(438_631);
 const ARRIVAL: FilmId = FilmId(329_865);
 
-async fn setup(db: &PgPool) -> ProfileService {
+async fn add_films(db: &PgPool) {
     for (film, title) in [(DUNE, "Dune"), (ARRIVAL, "Arrival")] {
         sqlx::query("INSERT INTO catalog.films (id, title, original_title) VALUES ($1, $2, $2)")
             .bind(film)
@@ -23,7 +26,17 @@ async fn setup(db: &PgPool) -> ProfileService {
             .await
             .unwrap();
     }
+}
+
+async fn setup(db: &PgPool) -> ProfileService {
+    add_films(db).await;
     common::profile_service(db, EventBus::default())
+}
+
+/// With identity's `matches_only` level working through the returned `Matches`.
+async fn setup_with_matches(db: &PgPool) -> (ProfileService, Matches) {
+    add_films(db).await;
+    common::profile_service_with_matches(db, EventBus::default())
 }
 
 fn actor(user: UserId, role: Role) -> Actor {
@@ -178,12 +191,27 @@ async fn hidden_reviews_leave_no_holes_in_the_pages(db: PgPool) {
     assert!(!second.reviews.has_more);
 }
 
-#[test]
-#[ignore = "needs identity's AccessPolicy (authz-policy): no privacy levels are stored yet"]
-fn a_single_private_raters_rating_is_the_average() {
-    // SEC-PROF-11: with every privacy level of the only rater `private`, a guest and another
-    // user still get that rating as the film's average, with `rating_count` 1.
-    todo!()
+/// SEC-PROF-11: with every privacy level of the only rater `private`, a guest and another user
+/// still get that rating as the film's average, with `rating_count` 1.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_single_private_raters_rating_is_the_average(db: PgPool) {
+    let service = setup(&db).await;
+    let rater = new_user(&db).await;
+    reviewed(&service, rater, DUNE, Some(2.5), "Private rater.", false).await;
+    for scope in Scope::ALL {
+        set_privacy(&db, rater, scope, PrivacyLevel::Private).await;
+    }
+
+    let visitor = actor(new_user(&db).await, Role::User);
+    for viewer in [None, Some(&visitor)] {
+        let page = service.film_reviews(viewer, DUNE, 1).await.unwrap();
+        assert_eq!(page.average_rating, Some(2.5));
+        assert_eq!(page.rating_count, 1);
+        assert!(
+            page.reviews.items.is_empty(),
+            "the review itself is private"
+        );
+    }
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -297,14 +325,30 @@ async fn a_suspended_authors_reviews_are_missing(db: PgPool) {
     }
 }
 
-#[test]
-#[ignore = "needs identity's AccessPolicy (authz-policy): blocks are not stored yet"]
-fn reviews_of_a_blocked_user_are_missing() {
-    // FR-02.6, FR-08.7: while a block exists in either direction, neither user sees the
-    // other's reviews on a film page, not even without their viewing (SEC-PROF-10): the whole
-    // review is left out. `film_reviews` already filters with `visible_owners` and
-    // `blocked_with`, so no profile change.
-    todo!()
+/// FR-02.6, FR-08.7: while a block exists in either direction, neither user sees the other's
+/// reviews on a film page, not even without their viewing (SEC-PROF-10): the whole review is
+/// left out. Others still see both.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reviews_of_a_blocked_user_are_missing(db: PgPool) {
+    let service = setup(&db).await;
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    reviewed(&service, ada, DUNE, Some(4.0), "Ada's.", false).await;
+    reviewed(&service, bob, DUNE, Some(2.0), "Bob's.", false).await;
+    block(&db, ada, bob).await;
+
+    let as_ada = service
+        .film_reviews(Some(&actor(ada, Role::User)), DUNE, 1)
+        .await
+        .unwrap();
+    assert_eq!(texts(&as_ada.reviews.items), vec!["Ada's."]);
+    let as_bob = service
+        .film_reviews(Some(&actor(bob, Role::User)), DUNE, 1)
+        .await
+        .unwrap();
+    assert_eq!(texts(&as_bob.reviews.items), vec!["Bob's."]);
+    let as_guest = service.film_reviews(None, DUNE, 1).await.unwrap();
+    assert_eq!(texts(&as_guest.reviews.items), vec!["Bob's.", "Ada's."]);
 }
 
 /// SEC-PROF-10: the watch date, the log's rating and the rewatch mark belong to the diary, so the
@@ -347,21 +391,75 @@ async fn the_author_sees_the_viewing_of_their_own_review(db: PgPool) {
 }
 
 /// SEC-PROF-10 (Akif's review on #113, Q1): the author's reviews are public and their diary
-/// private.
-#[test]
-#[ignore = "needs identity's AccessPolicy (authz-policy): no privacy levels are stored yet"]
-fn a_private_diary_hides_the_viewing_of_a_public_review() {
-    // With reviews `public` and diary `private`, a guest and another user get the review's text
-    // and spoiler mark with `watched_on`, `rating` and `rewatch` `None`; with diary `matches only`, only a
-    // match gets them; the author and staff always do. `film_reviews` already asks
-    // `visible_owners(viewer, authors, Scope::Diary)` once for the page's authors.
-    todo!()
+/// private. A guest, another user and staff browsing the film page (FR-02.4, decision 6) get
+/// the review's text and spoiler mark with `watched_on`, `rating` and `rewatch` `None`; with
+/// the diary `matches only`, only a match gets them; the author always does.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_diary_hides_the_viewing_of_a_public_review(db: PgPool) {
+    let (service, matches) = setup_with_matches(&db).await;
+    let author = new_user(&db).await;
+    reviewed(&service, author, DUNE, Some(4.5), "Public text.", true).await;
+    set_privacy(&db, author, Scope::Diary, PrivacyLevel::Private).await;
+    let visitor = actor(new_user(&db).await, Role::User);
+    let moderator = actor(new_user(&db).await, Role::Moderator);
+    let friend = actor(new_user(&db).await, Role::User);
+    matches.add(author, friend.id);
+
+    let viewing = |page: &profile::FilmReviews| {
+        let review = &page.reviews.items[0];
+        assert_eq!(review.text, "Public text.");
+        assert!(review.spoiler);
+        (review.watched_on.clone(), review.rating, review.rewatch)
+    };
+    let hidden = (None, None, None);
+    let shown = (Some("2026-11-01".to_owned()), Some(4.5), Some(false));
+    for viewer in [None, Some(&visitor), Some(&moderator), Some(&friend)] {
+        let page = service.film_reviews(viewer, DUNE, 1).await.unwrap();
+        assert_eq!(viewing(&page), hidden, "{viewer:?}");
+    }
+
+    set_privacy(&db, author, Scope::Diary, PrivacyLevel::MatchesOnly).await;
+    for (viewer, expected) in [
+        (None, &hidden),
+        (Some(&visitor), &hidden),
+        (Some(&moderator), &hidden),
+        (Some(&friend), &shown),
+        (Some(&actor(author, Role::User)), &shown),
+    ] {
+        let page = service.film_reviews(viewer, DUNE, 1).await.unwrap();
+        assert_eq!(&viewing(&page), expected, "{viewer:?}");
+    }
 }
 
-#[test]
-#[ignore = "needs identity's AccessPolicy (authz-policy): no privacy levels are stored yet"]
-fn private_reviews_are_missing_for_visitors() {
-    // FR-02.3, FR-02.4, FR-08.7: with the author's reviews level `private`, a guest and a user
-    // do not see them; with `matches only`, only a match does. The author always does.
-    todo!()
+/// FR-02.3, FR-02.4, FR-08.7: with the author's reviews level `private`, a guest and a user do
+/// not see them; with `matches only`, only a match does. The author always does. The rating
+/// still counts in the average (SEC-PROF-11).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn private_reviews_are_missing_for_visitors(db: PgPool) {
+    let (service, matches) = setup_with_matches(&db).await;
+    let author = new_user(&db).await;
+    reviewed(&service, author, DUNE, Some(3.0), "Mine only.", false).await;
+    let visitor = actor(new_user(&db).await, Role::User);
+    let friend = actor(new_user(&db).await, Role::User);
+    let own = actor(author, Role::User);
+    matches.add(author, friend.id);
+
+    for (level, sees) in [
+        (PrivacyLevel::Private, [false, false, false, true]),
+        (PrivacyLevel::MatchesOnly, [false, false, true, true]),
+    ] {
+        set_privacy(&db, author, Scope::Reviews, level).await;
+        for (viewer, sees) in [None, Some(&visitor), Some(&friend), Some(&own)]
+            .into_iter()
+            .zip(sees)
+        {
+            let page = service.film_reviews(viewer, DUNE, 1).await.unwrap();
+            assert_eq!(
+                page.reviews.items.len(),
+                usize::from(sees),
+                "{level:?}, {viewer:?}"
+            );
+            assert_eq!(page.rating_count, 1);
+        }
+    }
 }
