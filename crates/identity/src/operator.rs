@@ -43,7 +43,7 @@ impl Operator {
             return Ok(GrantAdmin::AlreadyAdmin);
         }
         let now = time::OffsetDateTime::now_utc();
-        // Spec section 25: no staff role for a suspended account, from the operator neither.
+        // Spec section 29: no staff role for a suspended account, from the operator neither.
         if suspensions::is_active(&mut tx, user.id, now).await? {
             return Err(AppError::Conflict(
                 "the account is suspended: an Admin lifts the suspension first".to_owned(),

@@ -1,4 +1,4 @@
-//! The admin panel's use cases (T-04, WBS-4.1; identity auth spec §25): role changes, direct
+//! The admin panel's use cases (T-04, WBS-4.1; identity auth spec §29): role changes, direct
 //! suspensions, the user list, a user's history and the platform statistics. Every use case
 //! requires the Admin role first (FR-04.1). Verified accounts' own admin routes (FR-04.6) are
 //! `VerificationService`'s.

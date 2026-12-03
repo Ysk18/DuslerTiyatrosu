@@ -275,7 +275,7 @@ async fn suspend_and_lift_over_http(db: PgPool) {
         json!({ "reason": "Spam.", "ends_at": "2020-01-01T00:00:00Z" }),
         json!({ "reason": "  ", "ends_at": null }),
         json!({ "ends_at": null }),
-        // Leaving `ends_at` out must not suspend until lifted (spec section 25).
+        // Leaving `ends_at` out must not suspend until lifted (spec section 29).
         json!({ "reason": "Spam." }),
     ] {
         let (status, body) = fx.send(suspend(bad)).await;

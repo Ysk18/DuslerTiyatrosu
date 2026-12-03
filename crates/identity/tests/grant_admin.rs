@@ -86,7 +86,7 @@ async fn unknown_or_unverified_email_is_refused(db: PgPool) {
     ));
 }
 
-/// Spec section 25: nobody makes a suspended user staff, the operator neither (a suspended
+/// Spec section 29: nobody makes a suspended user staff, the operator neither (a suspended
 /// Admin would be refused everywhere, yet could not be suspended or demoted by the rules).
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_suspended_account_is_not_made_admin(db: PgPool) {
