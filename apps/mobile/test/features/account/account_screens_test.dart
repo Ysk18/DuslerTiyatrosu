@@ -712,7 +712,7 @@ void main() {
       expect(find.text('CONNECTED ACCOUNTS'), findsOneWidget);
       expect(find.text('Connected · ece.films@gmail.test'), findsOneWidget);
 
-      await _tap(tester, '$_account.google-disconnect');
+      await _tap(tester, '$_account.disconnect-google');
 
       expect(app.to('/api/auth/google/link').single.method, 'DELETE');
       expect(find.text('Google disconnected.'), findsOneWidget);
@@ -733,7 +733,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      await _tap(tester, '$_account.google-disconnect');
+      await _tap(tester, '$_account.disconnect-google');
       expect(app.to('/api/auth/google/link'), isEmpty);
     });
 
@@ -755,7 +755,7 @@ void main() {
       }, google: FakeGoogle(['link-1']));
       expect(find.text('Not connected'), findsOneWidget);
 
-      await _tap(tester, '$_account.google-connect');
+      await _tap(tester, '$_account.connect-google');
 
       expect(TestApp.body(app.to('/api/auth/google/link').single), {
         'id_token': 'link-1',
@@ -774,7 +774,7 @@ void main() {
         ),
         google: FakeGoogle(),
       );
-      await _tap(tester, '$_account.google-connect');
+      await _tap(tester, '$_account.connect-google');
       expect(
         find.text(
           'That Google account is connected to another Solaris account.',
@@ -789,7 +789,7 @@ void main() {
         api(),
         google: FakeGoogle([GoogleFailure.cancelled]),
       );
-      await _tap(tester, '$_account.google-connect');
+      await _tap(tester, '$_account.connect-google');
       expect(find.text('Google sign-in was cancelled.'), findsOneWidget);
       expect(app.to('/api/auth/google/link'), isEmpty);
     });
