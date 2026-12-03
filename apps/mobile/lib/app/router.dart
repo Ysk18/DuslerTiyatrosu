@@ -11,7 +11,10 @@ import '../features/catalog/person_screen.dart';
 import '../features/catalog/search_screen.dart';
 import '../features/chat/create_room_screen.dart';
 import '../features/chat/discover_screen.dart';
+import '../features/chat/invites_screen.dart';
 import '../features/chat/join_with_code_screen.dart';
+import '../features/chat/members_screen.dart';
+import '../features/chat/room_info_screen.dart';
 import '../features/chat/room_screen.dart';
 import '../features/chat/rooms_screen.dart';
 import '../features/diary/diary_screen.dart';
@@ -153,6 +156,30 @@ GoRouter buildRouter(SessionController session) {
         parentNavigatorKey: root,
         builder: (context, state) =>
             RoomScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.roomInfo,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            RoomInfoScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.roomMembers,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            MembersScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.removedUsers,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            RemovedUsersScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.roomInvites,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            InvitesScreen(id: state.pathParameters['id'] ?? ''),
       ),
       ...profileRoutes(root: root),
       StatefulShellRoute.indexedStack(
