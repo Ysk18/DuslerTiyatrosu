@@ -37,9 +37,13 @@ Future<void> openStatsOnWeb(
       );
     }
   } on DioException catch (error) {
-    messenger.showSnackBar(
-      SnackBar(content: Text(ApiError.from(error).message)),
-    );
+    final apiError = ApiError.from(error);
+    // Only app sessions issue codes (SEC-ID-05); an app session from before that rule counts as
+    // a web one and gets `404`, which a new login fixes.
+    final message = apiError.status == 404
+        ? 'Log in again to open statistics on the web.'
+        : apiError.message;
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 }
 
