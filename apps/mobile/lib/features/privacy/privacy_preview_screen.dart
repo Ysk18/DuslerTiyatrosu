@@ -7,6 +7,7 @@ import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../safety/safety_parts.dart' show initialsOf;
 import 'privacy_rules.dart';
 
 const _id = ScreenIds.privacyPreview;
@@ -143,12 +144,7 @@ class _Cinema extends StatelessWidget {
               CircleAvatar(
                 radius: SolarisSize.avatarL / 2,
                 backgroundColor: palette.surface3,
-                child: Text(
-                  username
-                      .substring(0, username.length < 2 ? 1 : 2)
-                      .toUpperCase(),
-                  style: text.titleLarge,
-                ),
+                child: Text(initialsOf(username), style: text.titleLarge),
               ),
               const SizedBox(width: SolarisSpacing.s4),
               Expanded(child: Text('@$username', style: text.titleMedium)),

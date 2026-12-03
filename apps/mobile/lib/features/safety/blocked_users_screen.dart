@@ -14,8 +14,8 @@ import 'safety_parts.dart';
 
 const _id = ScreenIds.blockedUsers;
 
-/// The test id element of a user's row: usernames are `[a-z0-9_]`, ids are kebab case.
-String rowKey(String username) => username.replaceAll('_', '-');
+/// Users per page of `GET /api/users/me/blocks` (identity spec §24).
+const _pageSize = 50;
 
 /// M-SAFETY-03 Blocked users (FR-02.7), from the settings hub: who I blocked, newest first, 50 a
 /// page (`GET /api/users/me/blocks?page=`), and Unblock with a confirmation
@@ -29,7 +29,13 @@ class BlockedUsersScreen extends StatefulWidget {
 
 class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
   final _users = <BlockedUser>[];
-  int _page = 0;
+
+  /// Users whose unblock is on its way: their button is off.
+  final _unblocking = <String>{};
+
+  /// The last page asked for, and whether it added anyone.
+  int _lastPage = 0;
+  bool _lastAdded = true;
   bool _more = true;
   bool _loading = false;
   bool _failed = false;
@@ -52,14 +58,16 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
     });
     try {
       final page = await AppScope.of(context).api.users
-          .blockedUsers(page: _page + 1);
+          .blockedUsers(page: _nextPage());
       if (!mounted) return;
       setState(() {
-        _page = page.page;
+        _lastPage = page.page;
         _more = page.hasMore;
-        // A user unblocked meanwhile may shift a row onto the next page: never show one twice.
+        // Pages overlap after an unblock (asked again) or a new block elsewhere: once each.
         final known = {for (final user in _users) user.id};
-        _users.addAll(page.items.where((user) => !known.contains(user.id)));
+        final added = page.items.where((user) => !known.contains(user.id));
+        _lastAdded = added.isNotEmpty;
+        _users.addAll(added);
         _loading = false;
       });
     } on DioException {
@@ -72,6 +80,14 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
     }
   }
 
+  /// The page that holds the first user not loaded yet. Pages are offsets into what is still
+  /// blocked, so after an unblock the next user has moved one place up: count the rows held, not
+  /// the pages read. A page that added no one moves on, so the list cannot ask for it forever.
+  int _nextPage() {
+    final next = _users.length ~/ _pageSize + 1;
+    return next <= _lastPage && !_lastAdded ? _lastPage + 1 : next;
+  }
+
   Future<void> _unblock(BlockedUser user) async {
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
@@ -79,6 +95,7 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
       builder: (context) => _UnblockSheet(username: user.username),
     );
     if (confirmed != true || !mounted) return;
+    setState(() => _unblocking.add(user.id));
     try {
       await AppScope.of(context).api.users.unblock(userId: user.id);
       if (!mounted) return;
@@ -86,6 +103,8 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
       showToast(context, '@${user.username} is unblocked');
     } on DioException catch (error) {
       if (mounted) showToast(context, ApiError.from(error).message);
+    } finally {
+      if (mounted) setState(() => _unblocking.remove(user.id));
     }
   }
 
@@ -149,7 +168,8 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
   }
 
   Widget _row(BlockedUser user) {
-    final key = '$_id.row.${rowKey(user.username)}';
+    // Keyed by user id: usernames such as `_abc` or `a__b` make no valid test id.
+    final key = '$_id.row.${user.id}';
     final text = Theme.of(context).textTheme;
     return TestId(
       key,
@@ -163,7 +183,9 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
         trailing: TestId(
           '$key.unblock',
           child: OutlinedButton(
-            onPressed: () => _unblock(user),
+            onPressed: _unblocking.contains(user.id)
+                ? null
+                : () => _unblock(user),
             child: const Text('Unblock'),
           ),
         ),

@@ -38,6 +38,8 @@ Future<BlockResult> showBlockSheet(
   final result = await showModalBottomSheet<BlockResult>(
     context: context,
     isScrollControlled: true,
+    // A swipe would close it past PopScope while the request runs; Cancel and back still work.
+    enableDrag: false,
     builder: (context) => _BlockSheet(userId: userId, username: username),
   );
   if (!context.mounted) return result ?? BlockResult.cancelled;

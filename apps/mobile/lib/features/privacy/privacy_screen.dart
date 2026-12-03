@@ -92,29 +92,35 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     _send();
   }
 
+  /// Sends the queued changes one after another. It keeps going after the user leaves the
+  /// screen, so every change made here is saved (SEC-MOB-07); a failure then shows as a toast.
   Future<void> _send() async {
     if (_sending) return;
     _sending = true;
     final users = AppScope.of(context).api.users;
-    while (_pending.isNotEmpty && mounted) {
+    final messenger = ScaffoldMessenger.of(context);
+    void toast(String text) => messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+    while (_pending.isNotEmpty) {
       final change = _pending.first;
       try {
         final settings = await users.changePrivacy(body: change);
-        if (!mounted) return;
-        setState(() {
+        _update(() {
           _saved = settings;
           _pending.removeAt(0);
         });
-        if (_pending.isEmpty) _toast('Privacy settings saved');
+        if (_pending.isEmpty) toast('Privacy settings saved');
       } on DioException catch (error) {
-        if (!mounted) return;
         final failure = ApiError.from(error);
         // Every change not saved goes back; "Try again" sends them together.
-        setState(() {
+        _update(() {
           _failed = _pending.reduce(mergeChanges);
           _pending.clear();
         });
-        if (failure.code == 'rate_limited') {
+        if (!mounted) {
+          toast("Couldn't save. Your previous levels are kept.");
+        } else if (failure.code == 'rate_limited') {
           _wait.start(failure.retryAfter ?? const Duration(seconds: 60));
         }
       }
@@ -122,11 +128,8 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     _sending = false;
   }
 
-  void _toast(String text) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
-  }
+  /// `setState` while the screen is shown; after it closed, only the state changes.
+  void _update(VoidCallback change) => mounted ? setState(change) : change();
 
   void _retry() {
     final failed = _failed;
@@ -161,6 +164,8 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
     final secondary = text.bodyMedium?.copyWith(color: palette.textSecondary);
+    // While a 429 counts down nothing can be changed; the banner says until when.
+    final locked = _wait.running;
     // Not lazy: the whole form is short, and every row stays reachable for tests and screen
     // readers.
     return SingleChildScrollView(
@@ -186,7 +191,9 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
             id: '$_id.profile',
             label: 'Who can see my cinema',
             value: settings.profile,
-            onChanged: (level) => _change(PrivacyChange(profile: level)),
+            onChanged: locked
+                ? null
+                : (level) => _change(PrivacyChange(profile: level)),
           ),
           _Explain(
             icon: Icons.info_outline,
@@ -214,11 +221,11 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
               id: '$_id.${section.key}',
               label: section.label,
               value: section.levelOf(settings),
-              // Options as open as the profile, or more open, do nothing while it limits them.
-              minimum: isLimited(settings.profile, section.levelOf(settings))
-                  ? settings.profile
-                  : null,
-              onChanged: (level) => _change(section.change(level)),
+              // Options more open than the profile would change nothing: greyed.
+              floor: settings.profile,
+              onChanged: locked
+                  ? null
+                  : (level) => _change(section.change(level)),
             ),
             _Explain(
               id: '$_id.${section.key}.explain',
@@ -234,7 +241,9 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
             '$_id.use-ratings-for-twins',
             child: SwitchListTile(
               value: settings.useRatingsForTwins,
-              onChanged: (on) => _change(PrivacyChange(useRatingsForTwins: on)),
+              onChanged: locked
+                  ? null
+                  : (on) => _change(PrivacyChange(useRatingsForTwins: on)),
               title: const Text('Use my ratings for film twins'),
               subtitle: Text(
                 settings.useRatingsForTwins
@@ -339,22 +348,22 @@ class _Saving extends StatelessWidget {
   );
 }
 
-/// A three-way level choice ("Diary visibility, Public, 1 of 3, selected"). Options as open as
-/// [minimum] or more open are disabled.
+/// A three-way level choice ("Diary visibility, Public, 1 of 3, selected"). Options more open
+/// than [floor] are disabled; without [onChanged] the whole control is.
 class _LevelControl extends StatelessWidget {
   const _LevelControl({
     required this.id,
     required this.label,
     required this.value,
     required this.onChanged,
-    this.minimum,
+    this.floor,
   });
 
   final String id;
   final String label;
   final PrivacyLevel value;
-  final PrivacyLevel? minimum;
-  final ValueChanged<PrivacyLevel> onChanged;
+  final PrivacyLevel? floor;
+  final ValueChanged<PrivacyLevel>? onChanged;
 
   static String _key(PrivacyLevel level) => switch (level) {
     PrivacyLevel.public => 'public',
@@ -370,7 +379,8 @@ class _LevelControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final limit = minimum;
+    final floor = this.floor;
+    final onChanged = this.onChanged;
     return TestId(
       id,
       child: Padding(
@@ -393,7 +403,7 @@ class _LevelControl extends StatelessWidget {
                     ButtonSegment(
                       value: level,
                       icon: Icon(_icon(level)),
-                      enabled: limit == null || level.index > limit.index,
+                      enabled: floor == null || level.index >= floor.index,
                       label: TestId(
                         '$id.${_key(level)}',
                         child: Text(
@@ -406,9 +416,13 @@ class _LevelControl extends StatelessWidget {
                 ],
                 selected: {value},
                 showSelectedIcon: true,
-                onSelectionChanged: (selection) {
-                  if (selection.single != value) onChanged(selection.single);
-                },
+                onSelectionChanged: onChanged == null
+                    ? null
+                    : (selection) {
+                        if (selection.single != value) {
+                          onChanged(selection.single);
+                        }
+                      },
               ),
             ),
           ],

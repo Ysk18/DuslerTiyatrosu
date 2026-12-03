@@ -137,6 +137,8 @@ Future<ReportResult> showReportSheet(
   final outcome = await showModalBottomSheet<_Outcome>(
     context: context,
     isScrollControlled: true,
+    // A swipe would close it past PopScope while the request runs; Cancel and back still work.
+    enableDrag: false,
     builder: (context) => _ReportSheet(target: target),
   );
   switch (outcome) {
