@@ -4,6 +4,9 @@ import { useParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { useCurrentUser } from '../../api/session.ts';
 import NotFoundPage from '../../app/NotFoundPage.tsx';
+import Toast from '../identity/Toast.tsx';
+import ActionButton from './ActionButton.tsx';
+import ChangeRoleDialog from './ChangeRoleDialog.tsx';
 import { useCrumbs } from './crumbs.ts';
 import {
   failedLoad,
@@ -12,14 +15,20 @@ import {
   initials,
   paths,
   statusLabel,
+  ROLE_LABELS,
   type HistoryEntry,
   type Load,
+  type UserRole,
 } from './data.ts';
 import History from './History.tsx';
-import { Badge, LoadError, RoleBadge, Tick } from './parts.tsx';
+import LiftDialog from './LiftDialog.tsx';
+import { Badge, LoadError, RoleBadge, smallButton, Tick } from './parts.tsx';
+import SuspendDialog from './SuspendDialog.tsx';
 
 const id = 'W-ADMIN-03';
 const PAGE_SIZE = 50;
+
+type Open = null | { kind: 'role'; preselect?: UserRole } | { kind: 'suspend' } | { kind: 'lift' };
 
 interface UserData {
   detail: Schemas['AdminUserDetail'];
@@ -46,6 +55,11 @@ export default function UserPage() {
     loading: false,
     failed: false,
   });
+  const [open, setOpen] = useState<Open>(null);
+  const [toast, setToast] = useState<{ testId: string; message: string } | null>(null);
+  const [roleChanged, setRoleChanged] = useState<{ role: UserRole; previous: UserRole } | null>(
+    null,
+  );
   const load = state.userId === userId ? state.load : { kind: 'loading' as const };
   const username = load.kind === 'ready' ? load.data.detail.user.username : null;
   const mine = load.kind === 'ready' && load.data.detail.user.id === me?.id;
@@ -80,6 +94,7 @@ export default function UserPage() {
 
   /** Reads the user and the first history page again (after an action). */
   const reload = useCallback(() => setVersion((v) => v + 1), []);
+  const closeToast = useCallback(() => setToast(null), []);
 
   async function showOlder(data: UserData) {
     setMore({ loading: true, failed: false });
@@ -124,9 +139,64 @@ export default function UserPage() {
     );
   }
   const { detail } = load.data;
+  const { user } = detail;
+  const staff = user.role !== 'user';
+  const actions = (
+    <>
+      <ActionButton
+        testId={`${id}.change-role`}
+        label="Change role"
+        variant="secondary"
+        why={mine ? "You can't change your own role." : undefined}
+        onClick={() => setOpen({ kind: 'role' })}
+      />
+      {detail.suspension ? (
+        <ActionButton
+          testId={`${id}.lift-suspension`}
+          label="Lift suspension"
+          variant="secondary"
+          onClick={() => setOpen({ kind: 'lift' })}
+        />
+      ) : (
+        <ActionButton
+          testId={`${id}.suspend`}
+          label="Suspend"
+          variant="danger"
+          why={
+            mine
+              ? "You can't suspend yourself."
+              : staff
+                ? 'Change their role to User before suspending them.'
+                : undefined
+          }
+          onClick={() => setOpen({ kind: 'suspend' })}
+        />
+      )}
+    </>
+  );
   return (
     <div className="flex flex-col gap-6">
-      <UserHead detail={detail} actions={null} />
+      {roleChanged && (
+        <div
+          role="status"
+          data-testid="W-ADMIN-04.role-changed"
+          className="flex items-center gap-3 rounded-lg border border-emerald-900 bg-emerald-950 px-4 py-2.5 text-sm"
+        >
+          <span className="flex-1">
+            @{user.username} is now a {ROLE_LABELS[roleChanged.role]}. It applies from their next
+            request.
+          </span>
+          <button
+            type="button"
+            data-testid="W-ADMIN-04.undo"
+            onClick={() => setOpen({ kind: 'role', preselect: roleChanged.previous })}
+            className={smallButton}
+          >
+            Undo
+          </button>
+        </div>
+      )}
+      <UserHead detail={detail} actions={actions} />
       <History
         entries={load.data.entries}
         registeredAt={detail.user.registered_at}
@@ -135,6 +205,51 @@ export default function UserPage() {
         moreFailed={more.failed}
         onMore={() => void showOlder(load.data)}
       />
+      {open?.kind === 'role' && (
+        <ChangeRoleDialog
+          user={user}
+          preselect={open.preselect}
+          onClose={() => setOpen(null)}
+          onChanged={(role) => {
+            setOpen(null);
+            setRoleChanged({ role, previous: user.role });
+            reload();
+          }}
+        />
+      )}
+      {open?.kind === 'suspend' && (
+        <SuspendDialog
+          user={user}
+          onClose={() => setOpen(null)}
+          onSuspended={(endsAt) => {
+            setOpen(null);
+            setRoleChanged(null);
+            setToast({
+              testId: 'W-ADMIN-05.toast',
+              message: endsAt
+                ? `@${user.username} is suspended until ${formatLongDay(endsAt)}.`
+                : `@${user.username} is suspended until an admin lifts it.`,
+            });
+            reload();
+          }}
+        />
+      )}
+      {open?.kind === 'lift' && detail.suspension && (
+        <LiftDialog
+          user={user}
+          suspension={detail.suspension}
+          onClose={() => setOpen(null)}
+          onLifted={() => {
+            setOpen(null);
+            setToast({
+              testId: 'W-ADMIN-06.toast',
+              message: `The suspension for @${user.username} is lifted.`,
+            });
+            reload();
+          }}
+        />
+      )}
+      {toast && <Toast testId={toast.testId} message={toast.message} onDone={closeToast} />}
     </div>
   );
 }
