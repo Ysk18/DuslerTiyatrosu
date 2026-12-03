@@ -17,11 +17,7 @@ use uuid::Uuid;
 const DUNE: FilmId = FilmId(438_631);
 const ARRIVAL: FilmId = FilmId(329_865);
 
-async fn setup(db: &PgPool) -> ProfileService {
-    setup_with_matches(db).await.0
-}
-
-async fn setup_with_matches(db: &PgPool) -> (ProfileService, Matches) {
+async fn add_films(db: &PgPool) {
     for (film, title) in [(DUNE, "Dune"), (ARRIVAL, "Arrival")] {
         sqlx::query("INSERT INTO catalog.films (id, title, original_title) VALUES ($1, $2, $2)")
             .bind(film)
@@ -30,6 +26,16 @@ async fn setup_with_matches(db: &PgPool) -> (ProfileService, Matches) {
             .await
             .unwrap();
     }
+}
+
+async fn setup(db: &PgPool) -> ProfileService {
+    add_films(db).await;
+    common::profile_service(db, EventBus::default())
+}
+
+/// With identity's `matches_only` level working through the returned `Matches`.
+async fn setup_with_matches(db: &PgPool) -> (ProfileService, Matches) {
+    add_films(db).await;
     common::profile_service_with_matches(db, EventBus::default())
 }
 
