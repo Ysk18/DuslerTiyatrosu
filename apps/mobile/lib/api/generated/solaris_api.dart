@@ -7,6 +7,7 @@ import 'exports.dart'
     show
         AuthClient,
         CatalogClient,
+        ChatClient,
         ModerationClient,
         ProfileClient,
         RecommendationsClient,
@@ -30,6 +31,7 @@ final class SolarisApi {
 
   late final clients.AuthClient auth = clients.AuthClient(_client);
   late final clients.CatalogClient catalog = clients.CatalogClient(_client);
+  late final clients.ChatClient chat = clients.ChatClient(_client);
   late final clients.ModerationClient moderation = clients.ModerationClient(_client);
   late final clients.ProfileClient profile = clients.ProfileClient(_client);
   late final clients.RecommendationsClient recommendations = clients.RecommendationsClient(_client);

@@ -13,13 +13,15 @@ impl ChatService {
     /// A member sends a text message to `room` (FR-11.8), optionally tagged as a spoiler with
     /// the film it is about (FR-11.11). The text passes the content filter first (FR-15.1,
     /// FR-15.3); a blocked text is refused and nothing is stored. The message is stored, then
-    /// `MessageSent` is published and the frame goes to the room (design D6).
+    /// `MessageSent` is published and the frame goes to the room (design D6). At most 30
+    /// messages a minute per user (design D12).
     pub async fn send(
         &self,
         actor: &Actor,
         room: RoomId,
         message: NewMessage,
     ) -> Result<TimelineItem, AppError> {
+        self.limits.send.check(&actor.id.to_string())?;
         self.ensure_member(actor.id, room).await?;
         let text = domain::message_text(&message.text)?;
         let id = Uuid::now_v7();

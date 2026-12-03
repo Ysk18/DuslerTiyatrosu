@@ -49,11 +49,14 @@ impl AppState {
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
         let moderation = ModerationService::new(db.clone(), identity.clone());
+        let verification = VerificationService::new(db.clone());
         let chat = ChatService::new(
             db.clone(),
             events.clone(),
             moderation.clone(),
             realtime.clone(),
+            identity.clone(),
+            verification.clone(),
         );
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
@@ -103,7 +106,7 @@ impl AppState {
                 Arc::new(screenings::PopularFilms::new(catalog.clone())),
             ),
             identity,
-            verification: VerificationService::new(db.clone()),
+            verification,
             moderation,
             recommender,
             profile,
