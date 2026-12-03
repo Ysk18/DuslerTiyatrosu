@@ -5,6 +5,7 @@
 pub mod config;
 mod deletion_steps;
 mod domain;
+mod google;
 mod http;
 pub mod jobs;
 pub mod mail;
@@ -21,6 +22,10 @@ mod tokens;
 mod verification;
 
 pub use deletion_steps::{AccountDeletionStep, AfterCommit};
+pub use google::{
+    GOOGLE_JWKS_URL, GoogleIdentity, GoogleKey, GoogleKeySet, GoogleKeys, GoogleVerifier,
+    HttpGoogleKeys,
+};
 pub use http::{ApiDoc, router};
 pub use operator::{GrantAdmin, Operator};
 pub use policy::{AccessPolicy, PrivacyLevel, Scope};

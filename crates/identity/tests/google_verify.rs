@@ -89,7 +89,12 @@ async fn expired_token_is_refused() {
         .verify(&token, now() + time::Duration::seconds(3600 + 59))
         .await
         .unwrap();
-    refused(&verifier, &token, now() + time::Duration::seconds(3600 + 61)).await;
+    refused(
+        &verifier,
+        &token,
+        now() + time::Duration::seconds(3600 + 61),
+    )
+    .await;
 }
 
 #[tokio::test]
