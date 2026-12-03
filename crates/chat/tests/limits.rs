@@ -77,6 +77,26 @@ async fn a_user_creates_at_most_20_invite_codes_a_day(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_user_joins_public_rooms_at_most_30_times_an_hour(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bora, cem) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = public_room(&h.chat, &ada, &[]).await;
+    // A loop of join and leave: every leave would announce the change to the room.
+    for _ in 0..30 {
+        h.chat.join_public_room(&bora, room).await.unwrap();
+        h.chat.leave_room(&bora, room).await.unwrap();
+    }
+
+    assert_limited(h.chat.join_public_room(&bora, room).await);
+    h.chat.join_public_room(&cem, room).await.unwrap();
+    assert_eq!(
+        count(&db, "SELECT count(*) FROM chat.members").await,
+        2,
+        "the refused join adds no member"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn ten_wrong_invite_codes_an_hour_stop_a_user_from_trying_more(db: PgPool) {
     let h = harness(&db);
     let (owner, ada, bora) = (user(&db).await, user(&db).await, user(&db).await);

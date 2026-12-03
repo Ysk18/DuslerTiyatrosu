@@ -117,12 +117,13 @@ The routes part (`feat/chat-routes`) adds the HTTP routes and the rules they nee
 by user id and checked before any other work. A refusal is `429` with `Retry-After` and is not
 counted. The hourly job forgets idle keys (`ChatService::retain_recent_limits`).
 
-| Use case         | Limit                                               | Why                                                           |
-| ---------------- | --------------------------------------------------- | ------------------------------------------------------------- |
-| `send`           | 30 messages a minute per user                       | enough for a fast Movie Night chat, stops a flood             |
-| `create_room`    | 10 rooms a day per user                             | nobody needs more                                             |
-| `create_invite`  | 20 codes a day per user                             | codes are valid for 7 days                                    |
-| `join_with_code` | 10 wrong codes an hour per user; 30 attempts per IP | guessing a 40-bit code is hopeless, a typo never stops a user |
+| Use case           | Limit                                               | Why                                                           |
+| ------------------ | --------------------------------------------------- | ------------------------------------------------------------- |
+| `send`             | 30 messages a minute per user                       | enough for a fast Movie Night chat, stops a flood             |
+| `create_room`      | 10 rooms a day per user                             | nobody needs more                                             |
+| `create_invite`    | 20 codes a day per user                             | codes are valid for 7 days                                    |
+| `join_public_room` | 30 joins an hour per user                           | a join and leave loop would flood every member with frames    |
+| `join_with_code`   | 10 wrong codes an hour per user; 30 attempts per IP | guessing a 40-bit code is hopeless, a typo never stops a user |
 
 Only wrong codes count per user (`peek` first, `check` after a miss), so a user who mistypes
 or joins several rooms is never stopped by it; the per-IP rule counts every attempt, against

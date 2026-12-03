@@ -13,6 +13,9 @@ pub(crate) struct Limits {
     pub(crate) create_room: KeyedLimit,
     /// Codes are valid for 7 days, so 20 a day is more than any room needs.
     pub(crate) create_invite: KeyedLimit,
+    /// Every join of a public room counts: a loop of join and leave would otherwise announce
+    /// `RoomMemberLeft` and send frames to every member each time.
+    pub(crate) join_public: KeyedLimit,
     /// Only wrong codes count (`peek` first, `check` after a miss): 10 an hour makes guessing an
     /// 8-character code hopeless and never stops someone who mistypes.
     pub(crate) code_failures: KeyedLimit,
@@ -26,6 +29,7 @@ impl Limits {
             send: KeyedLimit::new("chat_send_per_user", Quota::per_minute(30)),
             create_room: KeyedLimit::new("chat_create_room_per_user", Quota::per_day(10)),
             create_invite: KeyedLimit::new("chat_create_invite_per_user", Quota::per_day(20)),
+            join_public: KeyedLimit::new("chat_join_public_room_per_user", Quota::per_hour(30)),
             code_failures: KeyedLimit::new(
                 "chat_invite_code_failures_per_user",
                 Quota::per_hour(10),
@@ -39,6 +43,7 @@ impl Limits {
             &self.send,
             &self.create_room,
             &self.create_invite,
+            &self.join_public,
             &self.code_failures,
             &self.code_per_ip,
         ] {
