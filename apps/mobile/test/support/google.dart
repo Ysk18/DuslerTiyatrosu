@@ -4,8 +4,8 @@ import 'dart:collection';
 import 'package:solaris/core/session/google_auth.dart';
 
 /// A fake Google sign-in: each [idToken] call takes the next answer, an ID token (`String`), a
-/// [GoogleFailure] or a [Completer] the test completes later (the loading state). The last answer
-/// repeats.
+/// [GoogleFailure], a [Completer] the test completes later (the loading state) or any other
+/// [Exception], thrown as the plugin would (an unexpected failure). The last answer repeats.
 class FakeGoogle implements GoogleAuth {
   FakeGoogle([List<Object> answers = const ['google-id-token']])
     : _answers = Queue.of(answers);
@@ -26,6 +26,7 @@ class FakeGoogle implements GoogleAuth {
       final String token => token,
       final GoogleFailure failure => throw GoogleSignInFailed(failure),
       final Completer<String> pending => pending.future,
+      final Exception unexpected => throw unexpected,
       _ => throw ArgumentError('unknown answer $answer'),
     };
   }

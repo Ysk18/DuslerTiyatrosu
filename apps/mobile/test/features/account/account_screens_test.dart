@@ -7,6 +7,7 @@ import 'package:solaris/app/routes.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/session/google_auth.dart';
 import 'package:solaris/core/session/session_controller.dart';
+import 'package:solaris/features/auth/google_parts.dart';
 
 import '../../support/accounts.dart';
 import '../../support/app.dart';
@@ -737,31 +738,81 @@ void main() {
       expect(app.to('/api/auth/google/link'), isEmpty);
     });
 
-    testWidgets('Connect links the Google account', (tester) async {
-      var linked = false;
-      final app = await _signedIn(tester, (request) {
-        final key = '${request.method} ${request.path}';
-        if (key == 'POST /api/auth/google/link') {
-          linked = true;
-          return noContent();
-        }
-        if (key == 'GET /api/auth/me') {
-          return json(
-            200,
-            meJson(googleEmail: linked ? 'ece@gmail.test' : null),
-          );
-        }
-        return apiError(404, 'not_found');
-      }, google: FakeGoogle(['link-1']));
-      expect(find.text('Not connected'), findsOneWidget);
-
+    /// Opens Connect: the sheet that asks for the password before Google.
+    Future<void> openConnect(WidgetTester tester, {String? password}) async {
       await _tap(tester, '$_account.connect-google');
+      expect(
+        find.text(
+          'Enter your password, then choose the Google account to connect.',
+        ),
+        findsOneWidget,
+      );
+      if (password != null) {
+        await tester.enterText(
+          byId('$_account.connect-google-password'),
+          password,
+        );
+      }
+      await _tap(tester, '$_account.connect-google-confirm');
+    }
 
-      expect(TestApp.body(app.to('/api/auth/google/link').single), {
-        'id_token': 'link-1',
-      });
-      expect(find.text('Google connected.'), findsOneWidget);
-      expect(find.text('Connected · ece@gmail.test'), findsOneWidget);
+    testWidgets(
+      'Connect asks for the password, then links the Google account',
+      (tester) async {
+        var linked = false;
+        final app = await _signedIn(tester, (request) {
+          final key = '${request.method} ${request.path}';
+          if (key == 'POST /api/auth/google/link') {
+            linked = true;
+            return noContent();
+          }
+          if (key == 'GET /api/auth/me') {
+            return json(
+              200,
+              meJson(googleEmail: linked ? 'ece@gmail.test' : null),
+            );
+          }
+          return apiError(404, 'not_found');
+        }, google: FakeGoogle(['link-1']));
+        expect(find.text('Not connected'), findsOneWidget);
+
+        await openConnect(tester, password: 'my password 123');
+
+        expect(TestApp.body(app.to('/api/auth/google/link').single), {
+          'id_token': 'link-1',
+          'password': 'my password 123',
+        });
+        expect(find.text('Google connected.'), findsOneWidget);
+        expect(find.text('Connected · ece@gmail.test'), findsOneWidget);
+      },
+    );
+
+    testWidgets('Google without a password typed asks for it first', (
+      tester,
+    ) async {
+      final google = FakeGoogle();
+      final app = await _signedIn(tester, api(), google: google);
+      await openConnect(tester);
+      expect(find.text('Enter your password first.'), findsOneWidget);
+      expect(google.calls, 0);
+      expect(app.to('/api/auth/google/link'), isEmpty);
+    });
+
+    testWidgets('a wrong password is refused and the session stays', (
+      tester,
+    ) async {
+      final app = await _signedIn(
+        tester,
+        api(
+          routes: {
+            'POST /api/auth/google/link': (_) => apiError(403, 'forbidden'),
+          },
+        ),
+        google: FakeGoogle(),
+      );
+      await openConnect(tester, password: 'not it at all');
+      expect(find.text('Your password is incorrect.'), findsOneWidget);
+      expect(app.session.status, SessionStatus.signedIn);
     });
 
     testWidgets("someone else's Google account is refused", (tester) async {
@@ -774,7 +825,7 @@ void main() {
         ),
         google: FakeGoogle(),
       );
-      await _tap(tester, '$_account.connect-google');
+      await openConnect(tester, password: 'my password 123');
       expect(
         find.text(
           'That Google account is connected to another Solaris account.',
@@ -789,9 +840,51 @@ void main() {
         api(),
         google: FakeGoogle([GoogleFailure.cancelled]),
       );
-      await _tap(tester, '$_account.connect-google');
+      await openConnect(tester, password: 'my password 123');
       expect(find.text('Google sign-in was cancelled.'), findsOneWidget);
       expect(app.to('/api/auth/google/link'), isEmpty);
+    });
+
+    testWidgets('an unexpected Google error says so and Connect works again', (
+      tester,
+    ) async {
+      await _signedIn(
+        tester,
+        api(),
+        google: FakeGoogle([Exception('PlatformException')]),
+      );
+      await openConnect(tester, password: 'my password 123');
+      expect(find.text("Couldn't connect Google. Try again."), findsOneWidget);
+      final confirm = tester.widget<GoogleButton>(
+        find.ancestor(
+          of: byId('$_account.connect-google-confirm'),
+          matching: find.byType(GoogleButton),
+        ),
+      );
+      expect(confirm.busy, isFalse);
+    });
+
+    testWidgets('a refused Disconnect says to set a password, whatever the '
+        'server wording', (tester) async {
+      await _signedIn(
+        tester,
+        api(
+          me: meJson(googleEmail: 'ece@gmail.test'),
+          routes: {
+            'DELETE /api/auth/google/link': (_) =>
+                apiError(409, 'conflict', 'no'),
+          },
+        ),
+        google: FakeGoogle(),
+      );
+      await _tap(tester, '$_account.disconnect-google');
+      expect(
+        find.text(
+          'Set a password first, so you can still log in after disconnecting '
+          'Google.',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('without Google and nothing linked there is no section', (
