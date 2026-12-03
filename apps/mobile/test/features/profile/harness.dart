@@ -130,6 +130,7 @@ Map<String, Object?> lobby({
 };
 
 Map<String, Object?> me(String username) => {
+  'country': 'TR',
   'id': 'u-$username',
   'username': username,
   'email': '$username@example.com',

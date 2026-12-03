@@ -21,6 +21,15 @@ abstract final class ScreenIds {
   static const searchFilters = 'M-SEARCH-01';
   static const person = 'M-PERSON-01';
 
+  // Diary (WBS-8.3).
+  static const logFilm = 'M-DIARY-01';
+  static const reviewEditor = 'M-DIARY-02';
+  static const diaryEntry = 'M-DIARY-03';
+  static const diary = 'M-DIARY-04';
+
+  /// Yearly statistics: the design has no app frame for it (only W-STATS-01), so the id is ours.
+  static const stats = 'M-STATS-01';
+
   static const all = [
     launch,
     notFound,
@@ -41,5 +50,10 @@ abstract final class ScreenIds {
     film,
     searchFilters,
     person,
+    logFilm,
+    reviewEditor,
+    diaryEntry,
+    diary,
+    stats,
   ];
 }
