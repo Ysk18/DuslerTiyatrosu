@@ -1,6 +1,6 @@
 # 0028. Limits for every request, and a browser security policy
 
-- **Status:** Proposed (authz-hardening; needs Emre's confirmation)
+- **Status:** Accepted (Emre agreed, 2026-12-03)
 - **Date:** 2026-12-03
 - **Deciders:** @eemreyazc (identity owner, security review)
 - **Amends:** [0015](0015-rate-limiting-and-client-ip.md) (limits also outside the use cases)
