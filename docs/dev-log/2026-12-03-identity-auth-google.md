@@ -45,6 +45,24 @@ identity auth spec §8.3 and §27).
 
 At `http://localhost:8080` with `yarn dev`: Log in shows "Sign in with Google" above "or with
 e-mail"; a new Google account lands on "Pick your username", then Home; Account shows "Connected
-· your Gmail" with Disconnect (disabled without a password); Disconnect, then Connect asks for
-the password and Google links it again; a non-Gmail address without Workspace does not open an
+· your Gmail" with Disconnect (disabled without a password); Disconnect, then Connect (no
+password, ADR 0027) links Google again and Mailpit (`http://localhost:8025`) shows E-05 "Google
+was connected to your Solaris account"; a non-Gmail address without Workspace does not open an
 existing account; deleting a Google-only account asks for Google again.
+
+## Link notice (2026-12-03, ADR 0027)
+
+Emre decided that Connect Google asks for no password; every new link (manual or auto-link)
+sends E-05 instead. Pitfalls of that session:
+
+- **`yarn api:generate` skips the Dart client when Flutter is not on `PATH`** (it only prints a
+  note). Run `scripts/api-generate-dart.sh` with `~/flutter/bin` on `PATH`, or the committed
+  `GoogleLinkRequest` in `apps/mobile/lib/api/generated` stays stale until CI's Mobile job fails.
+- **A removed request field is still accepted** unless the DTO refuses it: serde ignores
+  unknown fields by default, so a client that still sent `password` got `204`.
+  `GoogleLinkRequest` has `#[serde(deny_unknown_fields)]`; `JsonBody` turns that into `422`.
+- **Do not edit a crate while its red test run is still compiling:** cargo may pick up the new
+  source and the red evidence is lost. Draft the change outside the crate (or wait).
+- **E-mail templates are not formatted:** `.prettierignore` covers
+  `crates/identity/src/mail/templates/*.html` and `design/email/`, so the lint-staged hook leaves
+  them byte-for-byte.

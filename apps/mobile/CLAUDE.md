@@ -119,7 +119,7 @@ assets/fonts/          bundled fonts with their OFL licenses
   `SessionController.signInWithGoogle` stores the tokens; after a first sign-in
   (`choosingUsername`, dropped by every other session change) the router holds M-AUTH-06
   (`Routes.chooseUsername`). M-ACCOUNT-01 has CONNECTED ACCOUNTS (Connect opens
-  `ConnectGoogleSheet`: the password, then Google); a Google-only account confirms deletion with Google. The ID token is never
+  Google's picker at once, no password: ADR 0027); a Google-only account confirms deletion with Google. The ID token is never
   logged or stored. Passkeys and deep links wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
   see Welcome, log in, create account and recovery only.
 

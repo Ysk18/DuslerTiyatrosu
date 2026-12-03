@@ -19,7 +19,8 @@ race tests park requests on a held row lock and poll `pg_stat_activity` (`tests/
 - **Design:** `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (read it before changing auth);
   ADRs 0013 (auth and sessions), 0014 (e-mail), 0015 (rate limiting), 0016 (closed kernel),
   0020 (account deletion), 0021 (first Admin, web hand-off code, privacy additions, shared limiter),
-  0022 (`JsonBody`), 0023 (account deletion steps of other areas)
+  0022 (`JsonBody`), 0023 (account deletion steps of other areas), 0027 (link Google without a
+  password, notice e-mail)
 - **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google, auth-passkey);
   auth-recovery: `docs/superpowers/plans/2026-11-19-identity-auth-recovery.md`
 
@@ -191,7 +192,9 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
   production; tests sign their own tokens with `testing::GoogleTestKeys` and build the service
   with `testing::google_test_service`). Auto-link only to a **verified** account, and only when
   Google is authoritative for the address (`GoogleIdentity::email_authoritative`: gmail.com or a
-  matching `hd`). Link needs the account's password (`403` when wrong). A bad Google
+  matching `hd`). Link asks for no password (ADR 0027); every new link and every auto-link
+  sends the notice mail E-05 (`mail::google_linked_mail`, "Google was connected to your Solaris
+  account") after commit, never for a new Google account, a repeated or a refused link. A bad Google
   token is `401` on `POST /auth/google` but `422` on the Bearer routes (link, deletion
   confirmation), so clients never end the session over it. Unlink needs a password. A
   Google-only account confirms deletion with a fresh (≤ 10 min) ID token of its own Google
