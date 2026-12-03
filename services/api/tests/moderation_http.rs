@@ -306,6 +306,34 @@ async fn a_decision_closes_the_item_once_and_only_staff_decide(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn suspending_from_the_queue_stops_the_authors_next_request(db: PgPool) {
+    // FR-15.7, design section 4: identity holds the suspension (SEC-MOD-03).
+    let app = TestApp::new(db);
+    let (ada, ada_token) = app.user("ada", Role::User).await;
+    let (_, bob) = app.user("bob", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+    let message = app.message_by(ada);
+    app.report(&bob, spam(message)).await;
+    let (_, page) = app.get("/api/moderation/queue", Some(&moderator)).await;
+    let uri = format!(
+        "/api/moderation/queue/{}/decision",
+        page["items"][0]["id"].as_str().unwrap()
+    );
+
+    let too_long = r#"{"action": "remove", "reason": "spam", "suspend_days": 31}"#;
+    let (status, body) = post_raw(&app, &uri, Some(&moderator), too_long).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let week = r#"{"action": "remove", "reason": "spam", "suspend_days": 7}"#;
+    let (status, decision) = post_raw(&app, &uri, Some(&moderator), week).await;
+    assert_eq!(status, StatusCode::OK, "{decision}");
+    assert!(decision["suspended_until"].is_string(), "{decision}");
+
+    let (status, body) = app.get("/api/reports/mine", Some(&ada_token)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "account_suspended");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_history_routes_follow_the_role_matrix(db: PgPool) {
     // FR-15.8, FR-15.10; design section 6.
     let app = TestApp::new(db);
