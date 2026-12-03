@@ -207,6 +207,14 @@ mod tests {
     }
 
     #[test]
+    fn the_size_in_the_413_message_is_exact() {
+        assert_eq!(size_text(64 * 1024), "64 KiB");
+        assert_eq!(size_text(1024), "1 KiB");
+        assert_eq!(size_text(1000), "1000 bytes");
+        assert_eq!(size_text(1536), "1536 bytes");
+    }
+
+    #[test]
     fn json_content_types_are_recognised() {
         let json = |value: &str| {
             let mut headers = HeaderMap::new();

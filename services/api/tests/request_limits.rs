@@ -205,6 +205,41 @@ async fn an_oversized_streamed_json_body_answers_413(db: PgPool) {
     assert_too_large(status, &body);
 }
 
+/// Refresh and logout read their body as bytes of any type: the same cap applies to them, in the
+/// error contract (review of authz-hardening).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_large_body_of_another_type_answers_413(db: PgPool) {
+    let limit = RequestLimitSettings::default().max_json_body_bytes;
+    let app = api::app(state(db, None, RequestLimitSettings::default()));
+    let request = Request::post("/api/auth/refresh").header(header::CONTENT_TYPE, "text/plain");
+    let (status, _, body) = send(
+        &app,
+        request,
+        "198.51.100.7:4000",
+        Body::from(vec![b'a'; limit + 1]),
+    )
+    .await;
+    assert_too_large(status, &body);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_large_streamed_body_without_a_type_answers_413(db: PgPool) {
+    let limit = RequestLimitSettings::default().max_json_body_bytes;
+    let app = api::app(state(db, None, RequestLimitSettings::default()));
+    let chunks: Vec<Result<Bytes, std::io::Error>> = vec![b'a'; limit + 1]
+        .chunks(1024)
+        .map(|chunk| Ok(Bytes::copy_from_slice(chunk)))
+        .collect();
+    let (status, _, body) = send(
+        &app,
+        Request::post("/api/auth/logout"),
+        "198.51.100.7:4000",
+        Body::from_stream(futures::stream::iter(chunks)),
+    )
+    .await;
+    assert_too_large(status, &body);
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_json_body_under_the_limit_reaches_the_route(db: PgPool) {
     let limit = RequestLimitSettings::default().max_json_body_bytes;
