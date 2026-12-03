@@ -11,7 +11,7 @@ import 'token_refresher.dart';
 ///   refresh.
 /// - A 401 for a token that is no longer the stored one (another request refreshed meanwhile)
 ///   is retried with the stored token, without a refresh.
-/// - A rejected refresh ends the session; `403 account_suspended` shows the suspended screen.
+/// - A rejected refresh ends the session (Log in then says so, M-AUTH-04.session-expired); `403 account_suspended` shows the suspended screen.
 ///   A network error keeps the session, so the user is not logged out offline.
 /// - Each request is retried at most once.
 class AuthInterceptor extends Interceptor {
@@ -64,7 +64,7 @@ class AuthInterceptor extends Interceptor {
       try {
         tokens = await _refreshOnce(tokens.refreshToken);
       } on RefreshRejected {
-        await session.signOut();
+        await session.expire();
         return handler.next(err);
       } on AccountSuspended {
         await session.markSuspended();
