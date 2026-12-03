@@ -203,7 +203,7 @@ fn too_large(max: usize) -> Response {
 
 /// `64 KiB` when the size is whole KiB, else the bytes, so the message never rounds.
 fn size_text(bytes: usize) -> String {
-    if bytes >= 1024 && bytes % 1024 == 0 {
+    if bytes >= 1024 && bytes.is_multiple_of(1024) {
         format!("{} KiB", bytes / 1024)
     } else {
         format!("{bytes} bytes")
