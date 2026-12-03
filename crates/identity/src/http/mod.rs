@@ -57,6 +57,7 @@ pub(crate) mod users;
         transport::TokenResponse,
         transport::GoogleTokenResponse,
         google::GoogleSignInRequest,
+        google::GoogleLinkRequest,
         users::ChangePasswordRequest,
         users::ChangeUsernameRequest,
         users::ChangeCountryRequest,

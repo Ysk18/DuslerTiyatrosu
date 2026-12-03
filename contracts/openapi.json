@@ -95,7 +95,7 @@
             "description": "`not_found`: Google sign-in is not configured"
           },
           "409": {
-            "description": "`conflict`: the account with this e-mail is linked to another Google account"
+            "description": "`conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail"
           },
           "422": {
             "description": "`validation`: no ID token"
@@ -109,13 +109,13 @@
     "/api/auth/google/link": {
       "post": {
         "tags": ["auth"],
-        "summary": "Links a Google account to the caller's account, so it can sign in with Google too. Any Google\naccount may be linked; linking the same one again changes nothing.",
+        "summary": "Links a Google account to the caller's account, so it can sign in with Google too. Needs the\naccount's password. Any Google account may be linked; linking the same one again changes\nnothing.",
         "operationId": "link_google",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GoogleSignInRequest"
+                "$ref": "#/components/schemas/GoogleLinkRequest"
               }
             }
           },
@@ -129,16 +129,16 @@
             "description": "`unauthorized`"
           },
           "403": {
-            "description": "`account_suspended`"
+            "description": "`forbidden`: the password is wrong; `account_suspended`"
           },
           "404": {
             "description": "`not_found`: Google sign-in is not configured"
           },
           "409": {
-            "description": "`conflict`: the Google account is linked to another account, or this account has another Google account"
+            "description": "`conflict`: the Google account is linked to another account, or this account has a Google account already (always so without a password)"
           },
           "422": {
-            "description": "`validation`: the ID token is missing, invalid or expired"
+            "description": "`validation`: the ID token or the password is missing, or the ID token is invalid or expired"
           },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
@@ -3336,6 +3336,20 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "GoogleLinkRequest": {
+        "type": "object",
+        "required": ["id_token", "password"],
+        "properties": {
+          "id_token": {
+            "type": "string",
+            "description": "The ID token of the Google account to connect."
+          },
+          "password": {
+            "type": "string",
+            "description": "The account's current password: a session alone cannot add a way to sign in."
           }
         }
       },

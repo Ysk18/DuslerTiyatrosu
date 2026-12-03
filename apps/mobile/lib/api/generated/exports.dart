@@ -4,6 +4,7 @@ export 'auth/auth_client.dart';
 export 'auth/models/change_password_request.dart';
 export 'auth/models/delete_account_request.dart';
 export 'auth/models/forgot_password_request.dart';
+export 'auth/models/google_link_request.dart';
 export 'auth/models/google_sign_in_request.dart';
 export 'auth/models/google_token_response.dart';
 export 'auth/models/login_request.dart';

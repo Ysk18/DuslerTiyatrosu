@@ -23,6 +23,9 @@ const DEFAULT_MAX_AGE: Duration = Duration::minutes(5);
 /// An unknown `kid` refetches the keys at most this often, so made-up kids cannot make the API
 /// flood Google.
 const MIN_REFETCH: Duration = Duration::seconds(60);
+/// While Google's key server cannot be reached, keys fetched at most this long ago still check
+/// tokens (Google publishes a key well before it signs with it and keeps it for days after).
+const STALE_KEYS: Duration = Duration::hours(24);
 /// Longest wait for Google's key server.
 const FETCH_TIMEOUT: StdDuration = StdDuration::from_secs(5);
 
@@ -33,6 +36,10 @@ pub struct GoogleIdentity {
     pub email: String,
     /// `iat`: when Google issued the token (fresh re-authentication, spec §6.1).
     pub issued_at: OffsetDateTime,
+    /// Google vouches that this account owns the address now: a gmail.com address, or a
+    /// Workspace account (`hd`) of the address's domain. Otherwise `email_verified` only says the
+    /// address was checked once, when the Google account was made (auto-link needs this, §27).
+    pub email_authoritative: bool,
 }
 
 /// One RSA public key of Google's JWKS (`n` and `e` base64url, as published).
@@ -142,7 +149,10 @@ fn max_age(cache_control: &str) -> Option<StdDuration> {
 
 struct CachedKeys {
     keys: HashMap<String, DecodingKey>,
+    /// The last fetch that worked.
     fetched_at: OffsetDateTime,
+    /// The last fetch, failed or not: Google is asked at most every [`MIN_REFETCH`].
+    attempted_at: OffsetDateTime,
     expires_at: OffsetDateTime,
 }
 
@@ -160,6 +170,8 @@ struct Claims {
     sub: String,
     email: Option<String>,
     email_verified: Option<Value>,
+    /// The Workspace domain of the account, if it is one.
+    hd: Option<String>,
     iat: i64,
     exp: i64,
 }
@@ -197,7 +209,8 @@ impl GoogleVerifier {
             .map_err(|_| AppError::Unauthorized)?
             .claims;
 
-        if claims.exp + LEEWAY.whole_seconds() <= now.unix_timestamp() {
+        let skew = LEEWAY.whole_seconds();
+        if claims.exp + skew <= now.unix_timestamp() || claims.iat > now.unix_timestamp() + skew {
             return Err(AppError::Unauthorized);
         }
         let verified = match claims.email_verified {
@@ -216,6 +229,7 @@ impl GoogleVerifier {
             OffsetDateTime::from_unix_timestamp(claims.iat).map_err(|_| AppError::Unauthorized)?;
         Ok(GoogleIdentity {
             subject: claims.sub,
+            email_authoritative: email_authoritative(&email, claims.hd.as_deref()),
             email,
             issued_at,
         })
@@ -225,15 +239,33 @@ impl GoogleVerifier {
     /// [`MIN_REFETCH`]) when the kid is unknown.
     async fn key(&self, kid: &str, now: OffsetDateTime) -> Result<Option<DecodingKey>, AppError> {
         let mut cache = self.cache.lock().await;
-        if let Some(cached) = cache.as_ref().filter(|cached| cached.expires_at > now) {
-            if let Some(key) = cached.keys.get(kid) {
-                return Ok(Some(key.clone()));
-            }
-            if now - cached.fetched_at < MIN_REFETCH {
-                return Ok(None);
+        if let Some(cached) = cache.as_ref() {
+            let fresh = cached.expires_at > now;
+            let usable = fresh || now - cached.fetched_at < STALE_KEYS;
+            let may_fetch = now - cached.attempted_at >= MIN_REFETCH;
+            match (usable, cached.keys.get(kid)) {
+                (true, Some(key)) if fresh || !may_fetch => return Ok(Some(key.clone())),
+                (true, None) if !may_fetch => return Ok(None),
+                (false, _) if !may_fetch => {
+                    return Err(AppError::internal("Google's keys are out of date"));
+                }
+                _ => {}
             }
         }
-        let set = self.keys.fetch().await?;
+        let set = match self.keys.fetch().await {
+            Ok(set) => set,
+            Err(error) => {
+                let Some(cached) = cache.as_mut() else {
+                    return Err(error);
+                };
+                cached.attempted_at = now;
+                if cached.expires_at > now || now - cached.fetched_at < STALE_KEYS {
+                    tracing::warn!("Google's keys could not be fetched; using the cached ones");
+                    return Ok(cached.keys.get(kid).cloned());
+                }
+                return Err(error);
+            }
+        };
         let keys = set
             .keys
             .iter()
@@ -251,10 +283,21 @@ impl GoogleVerifier {
         *cache = Some(CachedKeys {
             keys,
             fetched_at: now,
+            attempted_at: now,
             expires_at: now + max_age,
         });
         Ok(found)
     }
+}
+
+/// Whether Google is authoritative for `email` (its documented rule): gmail.com, or the
+/// account's Workspace domain `hd`.
+fn email_authoritative(email: &str, hd: Option<&str>) -> bool {
+    let Some((_, domain)) = email.rsplit_once('@') else {
+        return false;
+    };
+    domain.eq_ignore_ascii_case("gmail.com")
+        || hd.is_some_and(|hd| !hd.is_empty() && domain.eq_ignore_ascii_case(hd))
 }
 
 #[cfg(test)]

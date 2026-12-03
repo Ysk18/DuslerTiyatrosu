@@ -7,6 +7,7 @@ import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 import 'models/change_password_request.dart' as models show ChangePasswordRequest;
 import 'models/delete_account_request.dart' as models show DeleteAccountRequest;
 import 'models/forgot_password_request.dart' as models show ForgotPasswordRequest;
+import 'models/google_link_request.dart' as models show GoogleLinkRequest;
 import 'models/google_sign_in_request.dart' as models show GoogleSignInRequest;
 import 'models/google_token_response.dart' as models show GoogleTokenResponse;
 import 'models/login_request.dart' as models show LoginRequest;
@@ -100,8 +101,9 @@ class AuthClient {
     return models.GoogleTokenResponse.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// Links a Google account to the caller's account, so it can sign in with Google too. Any Google
-  /// account may be linked; linking the same one again changes nothing.
+  /// Links a Google account to the caller's account, so it can sign in with Google too. Needs the
+  /// account's password. Any Google account may be linked; linking the same one again changes
+  /// nothing.
   Future<void> linkGoogle({
     Map<String, Object?> extra = const {
       "openapi.security": [
@@ -118,7 +120,7 @@ class AuthClient {
     },
     CancelToken? cancelToken,
     Options? options,
-    required models.GoogleSignInRequest body,
+    required models.GoogleLinkRequest body,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "POST",

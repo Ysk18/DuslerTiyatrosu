@@ -53,8 +53,9 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Links a Google account to the caller's account, so it can sign in with Google too. Any Google
-     *     account may be linked; linking the same one again changes nothing.
+     * Links a Google account to the caller's account, so it can sign in with Google too. Needs the
+     *     account's password. Any Google account may be linked; linking the same one again changes
+     *     nothing.
      */
     post: operations['link_google'];
     /** Removes the caller's Google account. Needs a password, so the user can still log in. */
@@ -1308,6 +1309,12 @@ export interface components {
       id: number;
       name: string;
     };
+    GoogleLinkRequest: {
+      /** @description The ID token of the Google account to connect. */
+      id_token: string;
+      /** @description The account's current password: a session alone cannot add a way to sign in. */
+      password: string;
+    };
     GoogleSignInRequest: {
       /** @description The ID token from Google Identity Services (web) or `google_sign_in` (app). */
       id_token: string;
@@ -1925,7 +1932,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `conflict`: the account with this e-mail is linked to another Google account */
+      /** @description `conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail */
       409: {
         headers: {
           [name: string]: unknown;
@@ -1957,7 +1964,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': components['schemas']['GoogleSignInRequest'];
+        'application/json': components['schemas']['GoogleLinkRequest'];
       };
     };
     responses: {
@@ -1975,7 +1982,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `account_suspended` */
+      /** @description `forbidden`: the password is wrong; `account_suspended` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1989,14 +1996,14 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `conflict`: the Google account is linked to another account, or this account has another Google account */
+      /** @description `conflict`: the Google account is linked to another account, or this account has a Google account already (always so without a password) */
       409: {
         headers: {
           [name: string]: unknown;
         };
         content?: never;
       };
-      /** @description `validation`: the ID token is missing, invalid or expired */
+      /** @description `validation`: the ID token or the password is missing, or the ID token is invalid or expired */
       422: {
         headers: {
           [name: string]: unknown;
