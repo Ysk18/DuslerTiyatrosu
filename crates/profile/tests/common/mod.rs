@@ -46,6 +46,7 @@ pub fn profile_service(db: &PgPool, events: EventBus) -> ProfileService {
 /// Like [`profile_service`], with a match lookup bound into identity, so the `matches_only`
 /// privacy level works: add mutual matches to the returned `Matches` (recommender's job in the
 /// app).
+#[allow(dead_code, reason = "only the privacy tests use it")]
 pub fn profile_service_with_matches(
     db: &PgPool,
     events: EventBus,
