@@ -136,6 +136,32 @@ async fn blocking_twice_keeps_one_block_and_one_event(db: PgPool) {
     );
 }
 
+/// Spec §24: `PUT` is idempotent. Blocking again a user I already blocked answers `204`, also
+/// once they are suspended or have blocked me back (the block is my own data); no second event.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn blocking_again_is_ok_after_the_target_was_suspended_or_blocked_back(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    let baran = testing::user(&db).await;
+    let cem = testing::user(&db).await;
+    svc.block(&actor(ada), baran).await.unwrap();
+    svc.block(&actor(ada), cem).await.unwrap();
+    let mut events = subscribe(&svc);
+    testing::suspend(&db, baran).await;
+    testing::block(&db, cem, ada).await;
+
+    svc.block(&actor(ada), baran).await.unwrap();
+    svc.block(&actor(ada), cem).await.unwrap();
+
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.blocks WHERE blocker = $1")
+        .bind(ada.0)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(rows, 2);
+    assert_eq!(drain(&mut events), vec![]);
+}
+
 /// Both blocked each other: one unblock leaves the other direction, so they stay hidden.
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn unblocking_removes_only_my_direction(db: PgPool) {
