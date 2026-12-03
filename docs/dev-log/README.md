@@ -8,6 +8,7 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 
 | Date       | Entry                                                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-03 | [Identity web: privacy, blocking and reporting](2026-12-03-identity-authz-web.md)                                       |
 | 2026-12-03 | [Parallel sessions on one Windows laptop: reserved ports, Docker, a full disk](2026-12-03-windows-ports-docker-disk.md) |
 | 2026-12-03 | [Identity web: log in, sign up, recovery and account settings](2026-12-03-identity-auth-web.md)                         |
 | 2026-11-28 | [Parallel `#[sqlx::test]` tests waited 30 s for a connection](2026-11-28-sqlx-test-pool-starvation.md)                  |
