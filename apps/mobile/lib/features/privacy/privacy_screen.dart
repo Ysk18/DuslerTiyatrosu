@@ -221,8 +221,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
               id: '$_id.${section.key}',
               label: section.label,
               value: section.levelOf(settings),
-              // Options more open than the profile would change nothing: greyed.
-              floor: settings.profile,
+              // Every level stays open: a section can be set before the profile opens up.
               onChanged: locked
                   ? null
                   : (level) => _change(section.change(level)),
@@ -348,21 +347,19 @@ class _Saving extends StatelessWidget {
   );
 }
 
-/// A three-way level choice ("Diary visibility, Public, 1 of 3, selected"). Options more open
-/// than [floor] are disabled; without [onChanged] the whole control is.
+/// A three-way level choice ("Diary visibility, Public, 1 of 3, selected"). Every option is
+/// open; without [onChanged] the whole control is disabled.
 class _LevelControl extends StatelessWidget {
   const _LevelControl({
     required this.id,
     required this.label,
     required this.value,
     required this.onChanged,
-    this.floor,
   });
 
   final String id;
   final String label;
   final PrivacyLevel value;
-  final PrivacyLevel? floor;
   final ValueChanged<PrivacyLevel>? onChanged;
 
   static String _key(PrivacyLevel level) => switch (level) {
@@ -379,7 +376,6 @@ class _LevelControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final floor = this.floor;
     final onChanged = this.onChanged;
     return TestId(
       id,
@@ -403,7 +399,6 @@ class _LevelControl extends StatelessWidget {
                     ButtonSegment(
                       value: level,
                       icon: Icon(_icon(level)),
-                      enabled: floor == null || level.index >= floor.index,
                       label: TestId(
                         '$id.${_key(level)}',
                         child: Text(
