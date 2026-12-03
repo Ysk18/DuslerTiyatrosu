@@ -1,0 +1,20 @@
+import type { RouteObject } from 'react-router';
+import NotFoundPage from '../../app/NotFoundPage.tsx';
+import AdminLayout from './AdminLayout.tsx';
+import RequireAdmin from './RequireAdmin.tsx';
+
+/**
+ * The admin panel (T-04, WBS-4.2): web only, desktop only, for Admins (FR-04.1). Every page is
+ * a child of the staff area's layout; anything else under `/admin` is not found.
+ */
+export const adminRoutes: RouteObject[] = [
+  {
+    path: 'admin',
+    element: (
+      <RequireAdmin>
+        <AdminLayout />
+      </RequireAdmin>
+    ),
+    children: [{ path: '*', element: <NotFoundPage /> }],
+  },
+];
