@@ -23,7 +23,7 @@ mod ws;
 
 pub use accounts::RegisterInput;
 pub use delete::DeleteAccountInput;
-pub use sessions::{IssuedTokens, LoginInput, Me, UserRole};
+pub use sessions::{IssuedTokens, LoginInput, Me, SessionClient, UserRole};
 pub use ws::{WebHandoff, WsTicket};
 
 /// Use cases of the identity area. Other crates reach identity data only through this type.
