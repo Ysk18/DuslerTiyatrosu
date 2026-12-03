@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/screen_ids.dart';
@@ -56,6 +58,33 @@ void main() {
       expect(await result(), BlockResult.blocked);
     });
 
+    testWidgets('a swipe cannot close the sheet while it blocks (review #2)', (
+      tester,
+    ) async {
+      final answer = Completer<void>();
+      await signedIn(
+        tester,
+        safetyApi({
+          'PUT $_path': (_) async {
+            await answer.future;
+            return noContent();
+          },
+        }),
+      );
+      final result = _open(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(byId('$_id.block'));
+      await tester.pump();
+      await tester.drag(byId(_id), const Offset(0, 600));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(byId(_id), findsOneWidget);
+
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(await result(), BlockResult.blocked);
+      expect(find.text('@denizfilm is blocked'), findsOneWidget);
+    });
+
     testWidgets('Cancel sends nothing', (tester) async {
       final app = await signedIn(tester, safetyApi());
       final result = _open(tester);
@@ -106,7 +135,7 @@ void main() {
       expect(find.text('Block'), findsOneWidget);
     });
 
-    testWidgets('another failure keeps the sheet open with the message', (
+    testWidgets('another failure keeps the sheet open, worded as on the web', (
       tester,
     ) async {
       await signedIn(tester, safetyApi({'PUT $_path': offline}));
@@ -115,12 +144,7 @@ void main() {
       await tapId(tester, '$_id.block');
 
       expect(byId(_id), findsOneWidget);
-      expect(
-        find.text(
-          "Couldn't reach Solaris. Check your connection and try again.",
-        ),
-        findsOneWidget,
-      );
+      expect(find.text("Couldn't send. Try again."), findsOneWidget);
     });
   });
 

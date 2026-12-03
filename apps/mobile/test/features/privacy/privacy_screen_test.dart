@@ -242,6 +242,16 @@ void main() {
         ),
       );
       expect(button.onPressed, isNull);
+
+      // While it counts down, nothing else can be changed (review #6).
+      expect(_control(tester, '$_id.reviews').onSelectionChanged, isNull);
+      final twins = tester.widget<SwitchListTile>(
+        find.descendant(
+          of: byId('$_id.use-ratings-for-twins'),
+          matching: find.byType(SwitchListTile),
+        ),
+      );
+      expect(twins.onChanged, isNull);
     });
 
     testWidgets(
@@ -254,16 +264,136 @@ void main() {
           ),
           findsNWidgets(5),
         );
-        // The section keeps its own choice and can still be made private.
+        // The section keeps its own choice; options more open than the profile are greyed, the
+        // profile's own level and stricter ones stay open.
         expect(_selected(tester, '$_id.diary'), PrivacyLevel.public);
         expect(_enabled(tester, '$_id.diary', PrivacyLevel.public), isFalse);
         expect(
           _enabled(tester, '$_id.diary', PrivacyLevel.matchesOnly),
-          isFalse,
+          isTrue,
         );
         expect(_enabled(tester, '$_id.diary', PrivacyLevel.private), isTrue);
       },
     );
+
+    testWidgets(
+      'the greyed options follow the profile, not the section (review #5)',
+      (tester) async {
+        await _open(
+          tester,
+          _PrivacyApi(
+            privacyJson(profile: 'matches_only', diary: 'matches_only'),
+          ),
+        );
+        // Not limited, yet Public would do nothing: it is greyed all the same.
+        expect(_enabled(tester, '$_id.diary', PrivacyLevel.public), isFalse);
+        expect(
+          _enabled(tester, '$_id.diary', PrivacyLevel.matchesOnly),
+          isTrue,
+        );
+        await _tap(tester, '$_id.diary.private');
+        // One tap undoes it.
+        expect(
+          _enabled(tester, '$_id.diary', PrivacyLevel.matchesOnly),
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      'a failure with a second change queued: both go back, one retry',
+      (tester) async {
+        final api = _PrivacyApi();
+        final first = Completer<void>();
+        var fail = true;
+        api.patch = (request) async {
+          if (!fail) return null;
+          await first.future;
+          return apiError(500, 'internal');
+        };
+        final app = await _open(tester, api);
+
+        await tester.ensureVisible(byId('$_id.diary.private'));
+        await tester.tap(byId('$_id.diary.private'));
+        await tester.pump();
+        await tester.ensureVisible(byId('$_id.statistics.matches-only'));
+        await tester.tap(byId('$_id.statistics.matches-only'));
+        await tester.pump();
+        first.complete();
+        await tester.pumpAndSettle();
+
+        expect(_selected(tester, '$_id.diary'), PrivacyLevel.public);
+        expect(_selected(tester, '$_id.statistics'), PrivacyLevel.public);
+        fail = false;
+        await _tap(tester, '$_id.save-failed.try-again');
+        expect(_patches(app).last, {
+          'diary': 'private',
+          'stats': 'matches_only',
+        });
+        expect(_selected(tester, '$_id.diary'), PrivacyLevel.private);
+        expect(_selected(tester, '$_id.statistics'), PrivacyLevel.matchesOnly);
+      },
+    );
+
+    testWidgets('changes still save after leaving the screen (review #1)', (
+      tester,
+    ) async {
+      final api = _PrivacyApi();
+      final first = Completer<void>();
+      var calls = 0;
+      api.patch = (request) async {
+        calls++;
+        if (calls == 1) await first.future;
+        return null;
+      };
+      final app = await _open(tester, api, at: Routes.settings);
+      await _tap(tester, '${ScreenIds.settings}.privacy');
+
+      await tester.ensureVisible(byId('$_id.profile.private'));
+      await tester.tap(byId('$_id.profile.private'));
+      await tester.pump();
+      await tester.ensureVisible(byId('$_id.diary.private'));
+      await tester.tap(byId('$_id.diary.private'));
+      await tester.pump();
+      await tester.pageBack();
+      await tester.pump();
+      first.complete();
+      await tester.pumpAndSettle();
+
+      expect(byId(_id), findsNothing);
+      expect(_patches(app), [
+        {'profile': 'private'},
+        {'diary': 'private'},
+      ]);
+      expect(api.settings['diary'], 'private');
+    });
+
+    testWidgets('a change that fails after leaving still says so', (
+      tester,
+    ) async {
+      final api = _PrivacyApi();
+      final first = Completer<void>();
+      api.patch = (request) async {
+        await first.future;
+        return apiError(500, 'internal');
+      };
+      await _open(tester, api, at: Routes.settings);
+      await _tap(tester, '${ScreenIds.settings}.privacy');
+
+      await tester.ensureVisible(byId('$_id.diary.private'));
+      await tester.tap(byId('$_id.diary.private'));
+      await tester.pump();
+      await tester.pageBack();
+      await tester.pump();
+      first.complete();
+      await tester.pumpAndSettle();
+
+      expect(byId(ScreenIds.settings), findsOneWidget);
+      expect(
+        find.text("Couldn't save. Your previous levels are kept."),
+        findsOneWidget,
+      );
+    });
 
     testWidgets('the profile set to Private limits every section', (
       tester,

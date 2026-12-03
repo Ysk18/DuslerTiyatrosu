@@ -41,7 +41,7 @@ review").
    (changes are sent one after another; the screen shows saved + pending).
 2. A failed change returns only that control to its previous value; "Try again" resends it.
 3. A section stricter than the profile stays selectable when the profile limits the others
-   (only options as open as or more open than the profile are greyed).
+   (only options more open than the profile are greyed; changed in `--review-fixes`).
 4. Report with only spaces as a comment sends no comment; 500 characters is the limit.
 5. A report or block on a target that vanished (`404`) never says "blocked".
 
