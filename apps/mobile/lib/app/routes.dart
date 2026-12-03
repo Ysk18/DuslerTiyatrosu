@@ -11,6 +11,13 @@ abstract final class Routes {
   static const profile = '/profile';
   static const notifications = '/notifications';
 
+  /// Anyone's cinema (T-07); the signed-in user's own is also [profile].
+  static String cinema(String username) =>
+      '/u/${Uri.encodeComponent(username)}';
+
+  /// A custom list (FR-07.7).
+  static String list(String id) => '/lists/${Uri.encodeComponent(id)}';
+
   /// The film page of a TMDB film id (M-FILM-01).
   static const film = '/film/:id';
   static String filmOf(int id) => '/film/$id';
