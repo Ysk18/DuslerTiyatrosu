@@ -147,3 +147,49 @@ export function deciderLine(
 
 /** Two letters for an avatar from a username. */
 export const initials = (username: string) => username.slice(0, 2).toUpperCase();
+
+export type Action = 'role' | 'suspend' | 'lift';
+
+const FAILED: Record<Action, string> = {
+  role: "The role wasn't changed. Nothing has changed. Try again.",
+  suspend: "The suspension wasn't saved. Nothing has changed. Try again.",
+  lift: "The suspension wasn't lifted. Nothing has changed. Try again.",
+};
+
+/**
+ * What a failed staff action says (W-ADMIN-04…06): `409` and `429` in words, a gone account or
+ * a lost role plainly, anything else the design's "Nothing has changed. Try again.".
+ */
+export function actionError(error: unknown, action: Action, username: string): string {
+  if (!(error instanceof ApiError)) return FAILED[action];
+  switch (error.status) {
+    case 409:
+      return {
+        role: `@${username} is suspended. Lift the suspension before making them staff.`,
+        suspend: `@${username} is already suspended. Nothing has changed.`,
+        lift: `@${username} is no longer suspended. Nothing has changed.`,
+      }[action];
+    case 429:
+      return error.retryAfterSeconds === undefined
+        ? 'Too many changes in the last hour. Try again later.'
+        : `Too many changes in the last hour. Try again in ${Math.max(
+            1,
+            Math.ceil(error.retryAfterSeconds / 60),
+          )} min.`;
+    case 403:
+      return "You can't do this. Reload the page to see what changed.";
+    case 404:
+      return 'This account no longer exists.';
+    case 422:
+      return action === 'suspend'
+        ? 'Check the reason and the end date, then try again.'
+        : action === 'lift'
+          ? 'Check the reason, then try again.'
+          : FAILED.role;
+    default:
+      return FAILED[action];
+  }
+}
+
+/** The longest reason the API takes (the suspend and the lift reason alike). */
+export const REASON_MAX = 1000;
