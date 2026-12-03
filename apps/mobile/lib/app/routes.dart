@@ -25,6 +25,11 @@ abstract final class Routes {
   static const setPassword = '/settings/account/set-password';
   static const region = '/settings/region';
 
+  /// M-PRIVACY-01 and its preview M-PRIVACY-02 (the settings and viewer come as `extra`, a
+  /// `PrivacyPreview`).
+  static const privacy = '/settings/privacy';
+  static const privacyPreview = '/settings/privacy/preview';
+
   /// The film page of a TMDB film id (M-FILM-01).
   static const film = '/film/:id';
   static String filmOf(int id) => '/film/$id';
