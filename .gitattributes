@@ -13,3 +13,9 @@
 
 /.yarn/releases/** binary
 yarn.lock linguist-generated
+
+# Claude Design export: collapsed in pull request diffs (see design/CLAUDE.md)
+/design/mobile/** linguist-generated
+/design/web/** linguist-generated
+/design/email/** linguist-generated
+/design/id-map.json linguist-generated

@@ -23,6 +23,7 @@ contracts/           openapi.json: the API contract, generated from Rust
 packages/api-types/  TypeScript types generated from the contract
 db/migrations/       sqlx migrations, the only place the schema changes
 db/seed/             sample data loaded by `yarn db:reset`
+design/              the UI design: screens, e-mails, tokens, screen IDs (ADR 0019)
 infra/caddy/         reverse proxy (single entry point http://localhost:8080)
 infra/docker/        images for staging/production (api, web); infra/deploy/: the server stack
 tests/acceptance/    acceptance tests: Cucumber + Selenium + Appium, run on the host (ADR 0024)
@@ -138,6 +139,10 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 - Keep changes inside the area you were asked to work on. A change to `kernel`, the layer
   graph, another area's public service, or the API contract needs the owner's review: say so in
   the PR.
+- **UI work starts from `design/`** (ADR 0019, rules in `design/CLAUDE.md`): find the screen in
+  `design/screen-map.md`, build it from the tokens and components, use the texts in
+  `design/copy.md`, and cite its frozen ID (`W-CHAT-03`) in the PR. Do not edit the exported
+  folders by hand.
 - The kernel is closed (ADR 0016): apart from a new `DomainEvent` variant or id type, a kernel
   change needs an ADR first.
 

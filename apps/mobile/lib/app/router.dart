@@ -12,6 +12,8 @@ import '../features/catalog/search_screen.dart';
 import '../features/diary/diary_screen.dart';
 import '../features/diary/log_film_screen.dart';
 import '../features/diary/stats_screen.dart';
+import '../features/profile/my_cinema_screen.dart';
+import '../features/profile/profile_routes.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
 import 'app_shell.dart';
@@ -124,6 +126,7 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state) =>
             PersonScreen(id: state.pathParameters['id'] ?? ''),
       ),
+      ...profileRoutes(root: root),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [
@@ -143,7 +146,10 @@ GoRouter buildRouter(SessionController session) {
           ),
           StatefulShellBranch(
             routes: [
-              tab(Routes.profile, ScreenIds.myCinema, 'My cinema', 'WBS-7.3'),
+              GoRoute(
+                path: Routes.profile,
+                builder: (context, state) => const MyCinemaScreen(),
+              ),
             ],
           ),
         ],

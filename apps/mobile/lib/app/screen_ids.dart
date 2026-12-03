@@ -10,7 +10,12 @@ abstract final class ScreenIds {
   static const home = 'M-HOME-01';
   static const search = 'M-SEARCH-02';
   static const rooms = 'M-CHAT-01';
+  static const visitedCinema = 'M-PROFILE-01';
   static const myCinema = 'M-PROFILE-02';
+  static const profilePhoto = 'M-PROFILE-03';
+  static const favoritesPicker = 'M-PROFILE-05';
+  static const listEditor = 'M-LISTS-03';
+  static const listDetail = 'M-LISTS-04';
   static const notifications = 'M-NOTIF-01';
   static const film = 'M-FILM-01';
   static const searchFilters = 'M-SEARCH-01';
@@ -35,7 +40,12 @@ abstract final class ScreenIds {
     home,
     search,
     rooms,
+    visitedCinema,
     myCinema,
+    profilePhoto,
+    favoritesPicker,
+    listEditor,
+    listDetail,
     notifications,
     film,
     searchFilters,
