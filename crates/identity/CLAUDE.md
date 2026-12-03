@@ -9,7 +9,10 @@ need `tracing-test`'s `no-env-filter` feature; `FixedClock` does not follow the 
 `now()`, so advance it past SQL fixtures. Found in auth-recovery: take the `users` row lock first
 in any transaction that also touches the user's sessions or tokens (`users::lock`,
 `lock_against_delete`, `lock_for_delete`), or it can deadlock with account deletion's cascade;
-race tests park requests on a held row lock and poll `pg_stat_activity` (`tests/common`).
+race tests park requests on a held row lock and poll `pg_stat_activity` (`tests/common`). Found in admin-api: a
+role change locks the acting Admin's row with the target's (`users::lock_many_for_update`, id order,
+no deadlock) and reads the Admin's role again under the lock; the admin path parameter of a user
+is `{id}`, the name #114's verification routes use at the same position (axum refuses two names).
 
 - **Plan:** T-01 Authentication, T-02 Authorization & Security, T-03 Verified Accounts, T-04 Admin Panel (API)
 - **Owner:** @eemreyazc; `src/verification/` (T-03) is owned by @Ysk18
@@ -62,9 +65,27 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `IdentityService::policy() -> AccessPolicy`: `ensure_can_view(viewer, owner, Scope)`,
   `visible_owners(viewer, owners, Scope)`, `is_blocked(a, b)`, `ensure_not_blocked(a, b)`,
   `blocked_with(user)`, `is_suspended(user)`, `suspended_now()` (every suspended user, for
-  aggregates such as a film's average, FR-08.7), `twin_opt_outs()` (FR-02.12). `Scope` has six
-  sections (`Watchlist` included). Suspension is real; blocks, privacy levels and the opt-out
-  are permissive until authz-policy makes them real.
+  aggregates such as a film's average, FR-08.7), `twin_opt_outs()` (FR-02.12), and
+  `ensure_can_view_in_tools(viewer, owner, Scope)` for the moderation and admin tools only.
+  `Scope` has six sections (`Watchlist` included). All rules are real since authz-policy
+  (spec §11.2, checked by `tests/policy_table.rs`): the owner sees their own; a suspended
+  owner, a block either way and the stricter of section and profile level hide (`NotFound`);
+  **staff follow the same rules when browsing** and see everything only through
+  `ensure_can_view_in_tools` (FR-02.4). Never call `ensure_can_view_in_tools` on a browsing
+  route. One deliberate exception: moderation's sources take their snapshot when a report is
+  filed, so staff may report content hidden from them while browsing (decision 6 counts these
+  snapshots as a tool). Unverified accounts are `NotFound` for the policy, as for blocking.
+- Blocks and privacy (authz-policy): `block(actor, user)`, `unblock`,
+  `blocked_users(actor, page)`; `privacy(actor)`, `change_privacy(actor, PrivacyChange)`.
+  Routes `GET /api/users/me/blocks`, `PUT`/`DELETE /api/users/me/blocks/{user_id}`,
+  `GET`/`PATCH /api/users/me/privacy` (spec §24). Blocking never reveals a block: `204` for any
+  verified account but oneself (also one that blocked the caller), `404` only for an unknown
+  or unverified one; the two directions are independent rows.
+- `IdentityService::suspend(by, user, reason, ends_at)` (FR-02.10, FR-04.4, FR-15.7):
+  service only; moderation (#124) and admin-api add the routes. Moderator: an end at most 30
+  days ahead; Admin: any end or none; staff targets and oneself `Forbidden`; already
+  suspended `Conflict`. Locks the user row first; publishes `UserSuspended`; deletes no
+  session (the next request answers `account_suspended`).
 - `IdentityService::redeem_ws_ticket(&str) -> Result<Actor, AppError>` for the `/ws` handshake
   and `ensure_session_active(&Actor)`, which `/ws` calls right after `Hub::connect` (spec §8.4).
   `sweep_ws_tickets()` is called by the hourly job.
@@ -80,10 +101,15 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `identity::testing` (feature `test-util`): `test_service`, `service_with_mailer`,
   `test_config`, `register_and_verify`, `log_in` (an `Actor` with a real session), `link_token`,
   `subscribe` (domain events), `FixedClock`, `suspend(db, user)`, `set_role(db, user, role)`,
+  `block(db, blocker, blocked)`, `set_privacy(db, user, Scope, PrivacyLevel)`,
+  `opt_out_of_twins(db, user)`, `Matches` (a `RelationshipLookup`: bind it with
+  `svc.bind_relationships(Arc::new(matches.clone()))`, then `matches.add(a, b)`),
   `user(db)` (a verified account without a password, for other areas' foreign keys; no tokens). Add
   `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
-- `RelationshipLookup` trait (already defined): implemented by `recommender`, late-bound into
-  identity in `services/api/src/state.rs` (authz-policy).
+- `RelationshipLookup` trait (`are_matched`, `matched_among`): `recommender::MatchLookup`
+  (pool only, no cycle) is bound in `services/api/src/state.rs` with
+  `IdentityService::bind_relationships` (once; every clone sees it). Unbound, `matches_only`
+  behaves like `private` (fails closed).
 - `Me.country` (FR-05.10, #75): ISO 3166-1 alpha-2, `TR` for every new account, also in
   `TokenResponse.user`. Changed only with `PATCH /api/users/me/country` (`{ "country": "DE" }`
   → `200 Me`; `422` for anything but `SUPPORTED_COUNTRIES` in `domain.rs`: DE, ES, FR, GB, IT, NL, TR, US; no rate limit). Register and Google
@@ -98,6 +124,17 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   which runs only after the commit. An error rolls the whole deletion back (`500`; only the
   step's name is logged). A step must not hold `IdentityService` (reference cycle). Test it
   with `test_service(db).0.with_deletion_step(...)`.
+- `AdminService` (admin-api, T-04; spec §25): `new(identity, verification)`, built in
+  `state.rs` as `AppState::admin` and served by `admin_router` (`/api/admin/users`, `…/{id}`,
+  `…/{id}/role`, `…/{id}/suspension`, `…/{id}/history`, `/api/admin/statistics`). Use cases:
+  `users(actor, UserQuery)`, `user`, `change_role` (→ `RoleChange`), `suspend`,
+  `lift_suspension(actor, user, reason)` (reason required, stored as `lift_reason`), `history(actor, user, page)`, `statistics`; Admin only, `retain_recent`
+  from the hourly job. `IdentityService::suspend` stays the moderation queue's door
+  (`origin = moderation_queue`); the panel records `admin_panel`.
+- `StatsSource` + `PlatformCount` (ADR 0026): each area that owns a count of the admin
+  statistics implements it with a pool-only struct (`profile::ProfileCounts`,
+  `chat::ChatCounts`, `screenings::ScreeningsCounts`, `moderation::ModerationCounts`), registered
+  with `AdminService::with_stats_source`. A count with no source or two sources is a `500`.
 - `VerificationService` (T-03, `src/verification/`, design
   `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`): `apply`, `my_status`,
   and for admins `pending`, `application`, `approve`, `reject`, `revoke`; `is_verified(&[UserId])`

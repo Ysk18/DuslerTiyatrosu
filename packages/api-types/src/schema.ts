@@ -4,6 +4,131 @@
  */
 
 export interface paths {
+  '/api/admin/statistics': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The platform's counts (FR-04.7, W-ADMIN-01): users, logged films, reviews, rooms, Movie
+     *     Nights, Film Events and reports, each from the area that owns the records.
+     */
+    get: operations['statistics'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Verified accounts page by page, with role, blue tick, suspension and registration date
+     *     (FR-04.2). Search and filters combine.
+     */
+    get: operations['users'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One user's page: the account and the active suspension with who gave it (W-ADMIN-03). The
+     *     history is `GET /api/admin/users/{id}/history`.
+     */
+    get: operations['user'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The user's role changes, suspensions and lifts with who decided and when, newest first, 50 a
+     *     page (FR-04.5).
+     */
+    get: operations['history'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/role': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Gives another user a role (FR-04.3). It applies from their next request. Giving the role they
+     *     already have changes nothing and is also `204`.
+     */
+    put: operations['change_role'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/suspension': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Suspends another user directly (FR-04.4): from their next request they are refused with
+     *     `account_suspended`, their live connections close, and their profile and content are hidden
+     *     from everyone but staff (FR-02.10). Moderators suspend from the moderation queue instead.
+     */
+    post: operations['suspend'];
+    /**
+     * Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next
+     *     request. The body carries the reason, which the user's history shows.
+     */
+    delete: operations['lift_suspension'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/account': {
     parameters: {
       query?: never;
@@ -884,6 +1009,49 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/users/me/blocks': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The users the caller blocked, newest first, 50 a page. */
+    get: operations['blocked_users'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/users/me/blocks/{user_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send
+     *     each other messages or match requests. The blocked user is not told. Blocking twice is fine.
+     *     Any existing account can be blocked, also one that blocked the caller, so the answer never
+     *     reveals a block; the two directions are independent.
+     */
+    put: operations['block'];
+    post?: never;
+    /**
+     * Removes the caller's block of a user; the normal privacy rules apply again. Unblocking a user
+     *     who is not blocked is fine.
+     */
+    delete: operations['unblock'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/users/me/country': {
     parameters: {
       query?: never;
@@ -899,6 +1067,30 @@ export interface paths {
     head?: never;
     /** Changes the country of "Where to watch" (FR-05.10). Every account starts with `TR`. */
     patch: operations['change_country'];
+    trace?: never;
+  };
+  '/api/users/me/privacy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The caller's privacy levels and "Use my ratings for film twins"; a new account has every
+     *     level `public` and the switch on.
+     */
+    get: operations['privacy'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Changes the fields given and answers all settings. The stricter of a section's level and the
+     *     profile's level applies everywhere from the next request.
+     */
+    patch: operations['change_privacy'];
     trace?: never;
   };
   '/api/users/me/username': {
@@ -956,13 +1148,59 @@ export interface components {
       character?: string | null;
       film: components['schemas']['FilmCardDto'];
     };
+    /** @description The active suspension on the user page. */
+    ActiveSuspension: {
+      by?: components['schemas']['Decider'] | null;
+      /**
+       * Format: date-time
+       * @description `null`: until an Admin lifts it.
+       */
+      ends_at?: string | null;
+      origin?: components['schemas']['SuspensionOrigin'] | null;
+      reason: string;
+      /** Format: date-time */
+      starts_at: string;
+    };
     AddFilmRequest: {
       /** Format: int64 */
       film_id: number;
     };
+    /** @description One user in the admin panel. */
+    AdminUser: {
+      email: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      registered_at: string;
+      role: components['schemas']['UserRole'];
+      suspension?: components['schemas']['SuspensionSummary'] | null;
+      username: string;
+      /** @description The blue tick (T-03). */
+      verified: boolean;
+    };
+    /** @description The user page's header (W-ADMIN-03); the history is a separate route. */
+    AdminUserDetail: {
+      suspension?: components['schemas']['ActiveSuspension'] | null;
+      user: components['schemas']['AdminUser'];
+    };
     /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
     AlsoLikedFilms: {
       films: number[];
+    };
+    /** @description One page of the caller's blocked users, newest block first. */
+    BlockedPage: {
+      has_more: boolean;
+      items: components['schemas']['BlockedUser'][];
+      /** Format: int32 */
+      page: number;
+    };
+    /** @description A user the caller blocked. */
+    BlockedUser: {
+      /** Format: date-time */
+      blocked_at: string;
+      /** Format: uuid */
+      id: string;
+      username: string;
     };
     CastMemberDto: {
       character?: string | null;
@@ -982,6 +1220,10 @@ export interface components {
       current_password: string;
       new_password: string;
     };
+    /** @description The role to give. */
+    ChangeRoleRequest: {
+      role: components['schemas']['UserRole'];
+    };
     ChangeUsernameRequest: {
       username: string;
     };
@@ -999,6 +1241,22 @@ export interface components {
     CreatedList: {
       /** Format: uuid */
       id: string;
+    };
+    /** @description The Admin or Moderator who made a decision, as the admin panel shows them (FR-04.5). */
+    Decider: {
+      /** @description Their account is deleted. */
+      deleted: boolean;
+      /**
+       * Format: uuid
+       * @description `null` once their account is deleted.
+       */
+      id?: string | null;
+      /**
+       * @description The username they had at that moment, ready to show: "<name> (deleted)" once their
+       *     account is gone (ADR 0020).
+       */
+      name: string;
+      role?: components['schemas']['UserRole'] | null;
     };
     DeleteAccountRequest: {
       /** @description The current password (accounts with a password). */
@@ -1180,6 +1438,44 @@ export interface components {
     };
     /** @enum {string} */
     HealthStatus: 'ok' | 'unavailable';
+    /** @description One entry of a user's history. The fields a kind does not have are `null`. */
+    HistoryEntry: {
+      /** Format: date-time */
+      at: string;
+      by?: components['schemas']['Decider'] | null;
+      /**
+       * Format: date-time
+       * @description When the suspension ends by itself; `null` on a suspension: until lifted.
+       */
+      ends_at?: string | null;
+      kind: components['schemas']['HistoryKind'];
+      new_role?: components['schemas']['UserRole'] | null;
+      old_role?: components['schemas']['UserRole'] | null;
+      origin?: components['schemas']['SuspensionOrigin'] | null;
+      /**
+       * @description On a suspension, its reason as the user saw it; on a lift, the Admin's reason for
+       *     lifting (`null` for lifts before the reason was asked).
+       */
+      reason?: string | null;
+    };
+    /**
+     * @description What happened.
+     * @enum {string}
+     */
+    HistoryKind: 'role_changed' | 'suspended' | 'suspension_lifted';
+    /** @description One page of a user's history, newest first. */
+    HistoryPage: {
+      entries: components['schemas']['HistoryEntry'][];
+      /** Format: int32 */
+      page: number;
+      /** Format: int32 */
+      page_size: number;
+    };
+    /** @description Why an Admin lifts a suspension (W-ADMIN-06). */
+    LiftSuspensionRequest: {
+      /** @description 1–1000 characters after surrounding spaces; shown in the user's history to staff only. */
+      reason: string;
+    };
     ListDto: {
       description?: string | null;
       /** @description One page of the films, in the owner's order. */
@@ -1341,6 +1637,79 @@ export interface components {
        */
       search_url: string;
     };
+    /** @description The admin home's counts (W-ADMIN-01). Every count is of records that exist now. */
+    PlatformStatistics: {
+      /**
+       * Format: int64
+       * @description Film Events moderation has not removed, cancelled and past ones included.
+       */
+      film_events: number;
+      /**
+       * Format: int64
+       * @description Diary entries (every log of a film, rewatches included).
+       */
+      logged_films: number;
+      /**
+       * Format: int64
+       * @description Movie Nights moderation has not removed, cancelled and ended ones included.
+       */
+      movie_nights: number;
+      /**
+       * Format: int64
+       * @description Users' reports, open and reviewed.
+       */
+      reports: number;
+      /**
+       * Format: int64
+       * @description Reviews moderation has not removed.
+       */
+      reviews: number;
+      /**
+       * Format: int64
+       * @description Public and private rooms moderation has not removed (not private conversations).
+       */
+      rooms: number;
+      /**
+       * Format: int64
+       * @description Verified accounts, any role, suspended ones included.
+       */
+      users: number;
+    };
+    /** @description A change of privacy settings: only the fields given change. */
+    PrivacyChange: {
+      diary?: components['schemas']['PrivacyLevel'] | null;
+      lists?: components['schemas']['PrivacyLevel'] | null;
+      profile?: components['schemas']['PrivacyLevel'] | null;
+      reviews?: components['schemas']['PrivacyLevel'] | null;
+      stats?: components['schemas']['PrivacyLevel'] | null;
+      use_ratings_for_twins?: boolean | null;
+      watchlist?: components['schemas']['PrivacyLevel'] | null;
+    };
+    /**
+     * @description Who may see a section: everyone (guests included), the owner and their mutual matches, or
+     *     the owner only. Ordered from the most open to the strictest, so `max` is the stricter.
+     * @enum {string}
+     */
+    PrivacyLevel: 'public' | 'matches_only' | 'private';
+    /**
+     * @description Who may see the profile and each of its sections, and whether the user's ratings make them
+     *     visible to others as a film twin. The stricter of a section's level and `profile` applies.
+     */
+    PrivacySettings: {
+      diary: components['schemas']['PrivacyLevel'];
+      lists: components['schemas']['PrivacyLevel'];
+      /** @description The whole profile (the lobby). */
+      profile: components['schemas']['PrivacyLevel'];
+      reviews: components['schemas']['PrivacyLevel'];
+      /** @description The yearly statistics. */
+      stats: components['schemas']['PrivacyLevel'];
+      /**
+       * @description "Use my ratings for film twins" (FR-02.12). Off: the user is missing from other users'
+       *     twin lists, match suggestions and shared favorites, and still gets their own.
+       */
+      use_ratings_for_twins: boolean;
+      watchlist: components['schemas']['PrivacyLevel'];
+    };
     /** @description A film in a profile list: enough for a poster card. */
     ProfileFilmCard: {
       /** Format: int64 */
@@ -1469,6 +1838,11 @@ export interface components {
       username: string;
     };
     /**
+     * @description Order by registration date.
+     * @enum {string}
+     */
+    RegisteredSort: 'newest' | 'oldest';
+    /**
      * @description Why a user reports something.
      * @enum {string}
      */
@@ -1514,6 +1888,30 @@ export interface components {
       /** Format: int32 */
       page: number;
     };
+    /** @description A suspension given from the admin panel. */
+    SuspendRequest: {
+      /**
+       * Format: date-time
+       * @description When it ends by itself, in the future (RFC 3339). Required: `null` means until an Admin
+       *     lifts it, so leaving the field out cannot suspend someone forever by mistake.
+       */
+      ends_at: string | null;
+      /** @description 1–1000 characters after surrounding spaces; the user sees it on the suspended screen. */
+      reason: string;
+    };
+    /**
+     * @description Where a suspension was given (W-ADMIN-03: "from the moderation queue").
+     * @enum {string}
+     */
+    SuspensionOrigin: 'moderation_queue' | 'admin_panel';
+    /** @description A suspension as the list shows it. */
+    SuspensionSummary: {
+      /**
+       * Format: date-time
+       * @description When it ends by itself; `null`: until an Admin lifts it.
+       */
+      ends_at?: string | null;
+    };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
       access_token: string;
@@ -1554,11 +1952,30 @@ export interface components {
       /** Format: int32 */
       page: number;
     };
+    /** @description One page of users. */
+    UserPage: {
+      /** Format: int32 */
+      page: number;
+      /** Format: int32 */
+      per_page: number;
+      /**
+       * Format: int64
+       * @description Users matching the query on every page.
+       */
+      total: number;
+      users: components['schemas']['AdminUser'][];
+    };
     /**
-     * @description The role as clients see it (`Me.role`).
+     * @description The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
+     *     /api/admin/users/{id}/role`).
      * @enum {string}
      */
     UserRole: 'user' | 'moderator' | 'admin';
+    /**
+     * @description Account status filter.
+     * @enum {string}
+     */
+    UserStatus: 'active' | 'suspended';
     VerifyEmailRequest: {
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
@@ -1632,6 +2049,400 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  statistics: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The counts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlatformStatistics'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `internal`: a count could not be read; no partial numbers */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  users: {
+    parameters: {
+      query?: {
+        /** @description Part of a username or an e-mail address, any case; at most 254 characters. */
+        q?: string;
+        role?: components['schemas']['UserRole'];
+        /** @description The blue tick. */
+        verified?: boolean;
+        status?: components['schemas']['UserStatus'];
+        /** @description By registration date; `newest` when left out. */
+        sort?: components['schemas']['RegisteredSort'];
+        /** @description 1 to 10 000; 1 when left out. */
+        page?: number;
+        /** @description 1 to 100; 25 when left out. */
+        per_page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of users */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UserPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: an unknown filter value, a page or page size out of range, or a search over 254 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The user */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdminUserDetail'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  history: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000; 1 when left out. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the history */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HistoryPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: page out of range */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_role: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangeRoleRequest'];
+      };
+    };
+    responses: {
+      /** @description The user has the role */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, or the Admin's own role */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: a staff role for a suspended user */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: unknown role or malformed body */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  suspend: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SuspendRequest'];
+      };
+    };
+    responses: {
+      /** @description Suspended */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, oneself, or a Moderator or Admin (demote them first) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already suspended */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: empty or too long reason, an end in the past, or a malformed body */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  lift_suspension: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LiftSuspensionRequest'];
+      };
+    };
+    responses: {
+      /** @description Lifted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: not suspended (never, lifted, or ended by itself) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no body, or an empty or too long reason */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   delete_account: {
     parameters: {
       query?: never;
@@ -3939,6 +4750,120 @@ export interface operations {
       };
     };
   };
+  blocked_users: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000; 1 when left out. */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of blocked users */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BlockedPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: page out of range */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  block: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user to block */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Blocked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the caller's own id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unblock: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user to unblock */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Not blocked by the caller any more */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   change_country: {
     parameters: {
       query?: never;
@@ -3970,6 +4895,78 @@ export interface operations {
       };
       /** @description `validation`: not a supported country */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  privacy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The current settings */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PrivacySettings'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_privacy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PrivacyChange'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PrivacySettings'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: an unknown level or field */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
         headers: {
           [name: string]: unknown;
         };

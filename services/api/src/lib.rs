@@ -32,6 +32,7 @@ pub fn app(state: AppState) -> Router {
         .merge(routes::router().with_state(state.clone()))
         .merge(openapi::router())
         .merge(identity::router(state.identity))
+        .merge(identity::admin_router(state.admin))
         .merge(catalog::router(state.catalog))
         .merge(profile::router(state.profile))
         .merge(moderation::router(state.moderation))
