@@ -257,7 +257,8 @@ async fn role_changes_over_http(db: PgPool) {
 }
 
 /// FR-04.4 acceptance: a suspended user is refused from the next request; lifting restores
-/// access; a past end, an empty reason and a second suspension are refused.
+/// access; a past end, an empty reason, a missing `ends_at` and a second suspension are
+/// refused, and a refused request suspends nobody.
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn suspend_and_lift_over_http(db: PgPool) {
     let fx = Fixture::new(db);
@@ -270,8 +271,10 @@ async fn suspend_and_lift_over_http(db: PgPool) {
 
     for bad in [
         json!({ "reason": "Spam.", "ends_at": "2020-01-01T00:00:00Z" }),
-        json!({ "reason": "  " }),
+        json!({ "reason": "  ", "ends_at": null }),
         json!({ "ends_at": null }),
+        // Leaving `ends_at` out must not suspend until lifted (spec section 25).
+        json!({ "reason": "Spam." }),
     ] {
         let (status, body) = fx.send(suspend(bad)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
