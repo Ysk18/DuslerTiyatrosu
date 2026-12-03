@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+  '/api/admin/users': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Verified accounts page by page, with role, blue tick, suspension and registration date
+     *     (FR-04.2). Search and filters combine.
+     */
+    get: operations['users'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One user's page: the account and the active suspension with who gave it (W-ADMIN-03). The
+     *     history is `GET /api/admin/users/{id}/history`.
+     */
+    get: operations['user'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/users/{id}/role': {
     parameters: {
       query?: never;
@@ -1068,9 +1108,40 @@ export interface components {
       character?: string | null;
       film: components['schemas']['FilmCardDto'];
     };
+    /** @description The active suspension on the user page. */
+    ActiveSuspension: {
+      by?: components['schemas']['Decider'] | null;
+      /**
+       * Format: date-time
+       * @description `null`: until an Admin lifts it.
+       */
+      ends_at?: string | null;
+      origin?: components['schemas']['SuspensionOrigin'] | null;
+      reason: string;
+      /** Format: date-time */
+      starts_at: string;
+    };
     AddFilmRequest: {
       /** Format: int64 */
       film_id: number;
+    };
+    /** @description One user in the admin panel. */
+    AdminUser: {
+      email: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      registered_at: string;
+      role: components['schemas']['UserRole'];
+      suspension?: components['schemas']['SuspensionSummary'] | null;
+      username: string;
+      /** @description The blue tick (T-03). */
+      verified: boolean;
+    };
+    /** @description The user page's header (W-ADMIN-03); the history is a separate route. */
+    AdminUserDetail: {
+      suspension?: components['schemas']['ActiveSuspension'] | null;
+      user: components['schemas']['AdminUser'];
     };
     /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
     AlsoLikedFilms: {
@@ -1130,6 +1201,22 @@ export interface components {
     CreatedList: {
       /** Format: uuid */
       id: string;
+    };
+    /** @description The Admin or Moderator who made a decision, as the admin panel shows them (FR-04.5). */
+    Decider: {
+      /** @description Their account is deleted. */
+      deleted: boolean;
+      /**
+       * Format: uuid
+       * @description `null` once their account is deleted.
+       */
+      id?: string | null;
+      /**
+       * @description The username they had at that moment, ready to show: "<name> (deleted)" once their
+       *     account is gone (ADR 0020).
+       */
+      name: string;
+      role?: components['schemas']['UserRole'] | null;
     };
     DeleteAccountRequest: {
       /** @description The current password (accounts with a password). */
@@ -1635,6 +1722,11 @@ export interface components {
       username: string;
     };
     /**
+     * @description Order by registration date.
+     * @enum {string}
+     */
+    RegisteredSort: 'newest' | 'oldest';
+    /**
      * @description Why a user reports something.
      * @enum {string}
      */
@@ -1691,6 +1783,19 @@ export interface components {
       /** @description 1–1000 characters after surrounding spaces; the user sees it on the suspended screen. */
       reason: string;
     };
+    /**
+     * @description Where a suspension was given (W-ADMIN-03: "from the moderation queue").
+     * @enum {string}
+     */
+    SuspensionOrigin: 'moderation_queue' | 'admin_panel';
+    /** @description A suspension as the list shows it. */
+    SuspensionSummary: {
+      /**
+       * Format: date-time
+       * @description When it ends by itself; `null`: until an Admin lifts it.
+       */
+      ends_at?: string | null;
+    };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
       access_token: string;
@@ -1731,12 +1836,30 @@ export interface components {
       /** Format: int32 */
       page: number;
     };
+    /** @description One page of users. */
+    UserPage: {
+      /** Format: int32 */
+      page: number;
+      /** Format: int32 */
+      per_page: number;
+      /**
+       * Format: int64
+       * @description Users matching the query on every page.
+       */
+      total: number;
+      users: components['schemas']['AdminUser'][];
+    };
     /**
      * @description The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
      *     /api/admin/users/{id}/role`).
      * @enum {string}
      */
     UserRole: 'user' | 'moderator' | 'admin';
+    /**
+     * @description Account status filter.
+     * @enum {string}
+     */
+    UserStatus: 'active' | 'suspended';
     VerifyEmailRequest: {
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
@@ -1810,6 +1933,104 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  users: {
+    parameters: {
+      query?: {
+        /** @description Part of a username or an e-mail address, any case; at most 254 characters. */
+        q?: string;
+        role?: components['schemas']['UserRole'];
+        /** @description The blue tick. */
+        verified?: boolean;
+        status?: components['schemas']['UserStatus'];
+        /** @description By registration date; `newest` when left out. */
+        sort?: components['schemas']['RegisteredSort'];
+        /** @description 1 to 10 000; 1 when left out. */
+        page?: number;
+        /** @description 1 to 100; 25 when left out. */
+        per_page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of users */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UserPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: an unknown filter value, a page or page size out of range, or a search over 254 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The user */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdminUserDetail'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   change_role: {
     parameters: {
       query?: never;

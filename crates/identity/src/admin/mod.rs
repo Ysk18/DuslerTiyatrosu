@@ -5,6 +5,8 @@
 
 mod roles;
 mod suspensions;
+mod users;
+mod views;
 
 use kernel::{Actor, AppError, Role};
 use sqlx::PgPool;
@@ -16,6 +18,11 @@ use crate::{
 };
 
 pub use roles::RoleChange;
+pub use users::{
+    ActiveSuspension, AdminUser, AdminUserDetail, RegisteredSort, SuspensionSummary,
+    USERS_PER_PAGE, UserPage, UserQuery, UserStatus,
+};
+pub use views::{Decider, SuspensionOrigin};
 
 /// Role changes per hour per Admin (SEC-ID-18), unchanged ones included.
 const ROLE_CHANGES_PER_HOUR: u32 = 30;

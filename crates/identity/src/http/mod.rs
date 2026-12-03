@@ -41,6 +41,8 @@ pub(crate) mod users;
         blocks::unblock,
         privacy::privacy,
         privacy::change_privacy,
+        admin::users,
+        admin::user,
         admin::change_role,
         admin::suspend,
         admin::lift_suspension,
@@ -70,6 +72,15 @@ pub(crate) mod users;
         crate::PrivacyLevel,
         admin::ChangeRoleRequest,
         admin::SuspendRequest,
+        crate::UserPage,
+        crate::AdminUser,
+        crate::AdminUserDetail,
+        crate::ActiveSuspension,
+        crate::SuspensionSummary,
+        crate::SuspensionOrigin,
+        crate::Decider,
+        crate::UserStatus,
+        crate::RegisteredSort,
     ))
 )]
 pub struct ApiDoc;
