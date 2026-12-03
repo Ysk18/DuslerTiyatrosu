@@ -45,6 +45,11 @@ impl IdentityService {
             return Err(AppError::Validation("you cannot block yourself".to_owned()));
         }
         let mut tx = self.inner.db.begin().await?;
+        // Idempotent (spec §24): my own block stays mine, also once the target is suspended or
+        // blocked me back; answering it reveals nothing I did not know.
+        if blocks::exists(&mut tx, actor.id.0, target.0).await? {
+            return Ok(());
+        }
         if !blocks::is_blockable(&mut tx, actor.id.0, target.0, self.now()).await? {
             return Err(AppError::NotFound);
         }
