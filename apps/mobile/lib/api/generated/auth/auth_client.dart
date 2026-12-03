@@ -101,9 +101,10 @@ class AuthClient {
     return models.GoogleTokenResponse.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// Links a Google account to the caller's account, so it can sign in with Google too. Needs the
-  /// account's password. Any Google account may be linked; linking the same one again changes
-  /// nothing.
+  /// Links a Google account to the caller's account, so it can sign in with Google too. Asks for
+  /// no password; a new link sends the notice e-mail "Google was connected to your Solaris
+  /// account" (E-05) to the account's address. Any Google account may be linked; linking the same
+  /// one again changes nothing and sends nothing.
   Future<void> linkGoogle({
     Map<String, Object?> extra = const {
       "openapi.security": [

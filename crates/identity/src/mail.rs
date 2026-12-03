@@ -1,5 +1,5 @@
 //! E-mail: the `Mailer` port, its SMTP and in-memory implementations, and the account mails
-//! (identity auth spec §11.4 and §13; templates E-01 to E-04 of `design/email/`).
+//! (identity auth spec §11.4 and §13; templates E-01 to E-05 of `design/email/`).
 
 use std::sync::{
     Arc, Mutex,
@@ -190,6 +190,12 @@ const CHANGED: Template = Template {
     text: include_str!("mail/templates/changed.txt"),
     html: include_str!("mail/templates/changed.html"),
 };
+const GOOGLE_LINKED: Template = Template {
+    id: "google-linked",
+    subject: "Google was connected to your Solaris account",
+    text: include_str!("mail/templates/google-linked.txt"),
+    html: include_str!("mail/templates/google-linked.html"),
+};
 
 fn render(template: &Template, to: &str, values: &[(&str, &str)]) -> Mail {
     let fill = |body: &str, escape: bool| {
@@ -279,6 +285,31 @@ pub fn password_changed_mail(
         &[
             ("username", username),
             ("changed_at", &changed_at),
+            ("reset_url", reset_url),
+        ],
+    )
+}
+
+/// E-05: a Google account was connected to the account, by hand or by an auto-link at Google
+/// sign-in (ADR 0027). It names the Google address and the way back: disconnect Google in
+/// `account_url`, then change the password (or reset it through `reset_url`).
+pub fn google_linked_mail(
+    to: &str,
+    username: &str,
+    google_email: &str,
+    linked_at: OffsetDateTime,
+    account_url: &str,
+    reset_url: &str,
+) -> Mail {
+    let linked_at = istanbul_time(linked_at);
+    render(
+        &GOOGLE_LINKED,
+        to,
+        &[
+            ("username", username),
+            ("google_email", google_email),
+            ("linked_at", &linked_at),
+            ("account_url", account_url),
             ("reset_url", reset_url),
         ],
     )

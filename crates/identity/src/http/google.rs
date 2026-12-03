@@ -26,12 +26,13 @@ pub(crate) struct GoogleSignInRequest {
     id_token: String,
 }
 
+/// No password (ADR 0027): a body with any other field, such as `password`, is `422`, so no
+/// client sends a password where nothing checks it.
 #[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct GoogleLinkRequest {
     /// The ID token of the Google account to connect.
     id_token: String,
-    /// The account's current password: a session alone cannot add a way to sign in.
-    password: String,
 }
 
 /// Signs in or signs up with Google. A known Google account logs into its account; the e-mail
@@ -77,9 +78,10 @@ pub(crate) async fn google_sign_in(
     ))
 }
 
-/// Links a Google account to the caller's account, so it can sign in with Google too. Needs the
-/// account's password. Any Google account may be linked; linking the same one again changes
-/// nothing.
+/// Links a Google account to the caller's account, so it can sign in with Google too. Asks for
+/// no password; a new link sends the notice e-mail "Google was connected to your Solaris
+/// account" (E-05) to the account's address. Any Google account may be linked; linking the same
+/// one again changes nothing and sends nothing.
 #[utoipa::path(
     post,
     path = "/api/auth/google/link",
@@ -89,10 +91,10 @@ pub(crate) async fn google_sign_in(
     responses(
         (status = 204, description = "Linked"),
         (status = 401, description = "`unauthorized`"),
-        (status = 403, description = "`forbidden`: the password is wrong; `account_suspended`"),
+        (status = 403, description = "`account_suspended`"),
         (status = 404, description = "`not_found`: Google sign-in is not configured"),
         (status = 409, description = "`conflict`: the Google account is linked to another account, or this account has a Google account already (always so without a password)"),
-        (status = 422, description = "`validation`: the ID token or the password is missing, or the ID token is invalid or expired"),
+        (status = 422, description = "`validation`: the ID token is missing, invalid or expired, or the body has another field (such as `password`)"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
 )]
@@ -101,9 +103,7 @@ pub(crate) async fn link_google(
     actor: Actor,
     JsonBody(body): JsonBody<GoogleLinkRequest>,
 ) -> Result<StatusCode, AppError> {
-    service
-        .link_google(&actor, &body.id_token, &body.password)
-        .await?;
+    service.link_google(&actor, &body.id_token).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -1,17 +1,18 @@
-//! Google sign-in, link and unlink (identity auth spec D8, §8.3; auth-google).
+//! Google sign-in, link and unlink (identity auth spec D8, §8.3, §27; auth-google). Every new
+//! link, by hand or by an auto-link, sends the notice mail E-05 after commit (ADR 0027).
 
 use std::net::IpAddr;
 
 use kernel::{Actor, AppError};
 use sqlx::PgConnection;
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{IdentityService, IssuedTokens, sessions::SessionProof};
 use crate::{
     GoogleIdentity,
     domain::{google_username_base, parse_email, parse_username, username_candidate},
-    password::verify_password,
+    mail::google_linked_mail,
     rate_limit::Rule,
     store::{oauth, suspensions, unique_violation, users},
 };
@@ -32,6 +33,17 @@ pub struct GoogleSignInInput {
 pub struct GoogleSignIn {
     pub tokens: IssuedTokens,
     pub created: bool,
+}
+
+/// How a Google sign-in found its account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Found {
+    /// Already linked to this Google account.
+    Linked,
+    /// Linked now: the verified account with the Google e-mail (auto-link, D8).
+    AutoLinked,
+    /// A new account made with Google: not a link to an existing account.
+    Created,
 }
 
 const LINKED_TO_ANOTHER: &str = "this account is linked to another Google account";
@@ -58,6 +70,7 @@ impl IdentityService {
     /// Google e-mail, which gets linked; else a new verified account without a password (a
     /// pending account with that e-mail is deleted first) → suspended (`AccountSuspended`,
     /// nothing written) → a session. An account linked to another Google account is `Conflict`.
+    /// An auto-link sends the notice E-05 once it is committed (ADR 0027); a new account does not.
     pub async fn google_sign_in(&self, input: GoogleSignInInput) -> Result<GoogleSignIn, AppError> {
         self.inner
             .limits
@@ -65,13 +78,17 @@ impl IdentityService {
         let google = self.verify_google(&input.id_token).await?;
         // A concurrent first sign-in of the same Google account can win an insert; the second
         // try then finds its link.
-        let (user, created) = match self.google_account(&google).await? {
+        let (user, found) = match self.google_account(&google).await? {
             Some(found) => found,
             None => self
                 .google_account(&google)
                 .await?
                 .ok_or_else(|| AppError::internal("Google sign-in lost a race twice"))?,
         };
+        if found == Found::AutoLinked {
+            self.send_google_linked(&user.email, &user.username, &google.email, self.now())
+                .await;
+        }
         let tokens = self
             .start_session(
                 &user,
@@ -79,7 +96,10 @@ impl IdentityService {
                 SessionProof::GoogleLink(google.subject),
             )
             .await?;
-        Ok(GoogleSignIn { tokens, created })
+        Ok(GoogleSignIn {
+            tokens,
+            created: found == Found::Created,
+        })
     }
 
     /// The account `google` signs in as, linking or creating it. `None`: a concurrent request
@@ -87,7 +107,7 @@ impl IdentityService {
     async fn google_account(
         &self,
         google: &GoogleIdentity,
-    ) -> Result<Option<(users::UserRow, bool)>, AppError> {
+    ) -> Result<Option<(users::UserRow, Found)>, AppError> {
         let now = self.now();
         let mut tx = self.inner.db.begin().await?;
 
@@ -100,7 +120,7 @@ impl IdentityService {
                 .await?
                 .ok_or(AppError::Unauthorized)?;
             tx.commit().await?;
-            return Ok(Some((user, false)));
+            return Ok(Some((user, Found::Linked)));
         }
 
         let email = parse_email(&google.email).map_err(|_| {
@@ -136,7 +156,8 @@ impl IdentityService {
                 .await?
                 .ok_or(AppError::Unauthorized)?;
             tx.commit().await?;
-            return Ok(Some((user, false)));
+            tracing::info!(user = %user.id, "Google account linked at sign-in");
+            return Ok(Some((user, Found::AutoLinked)));
         }
 
         // A new account. An unverified one with this e-mail holds no data: it is replaced, and
@@ -166,40 +187,31 @@ impl IdentityService {
             .ok_or(AppError::Unauthorized)?;
         tx.commit().await?;
         tracing::info!(user = %id, "account created with Google");
-        Ok(Some((user, true)))
+        Ok(Some((user, Found::Created)))
     }
 }
 
 impl IdentityService {
-    /// Links the Google account of `id_token` to the caller (`POST /api/auth/google/link`),
-    /// confirmed with the account's `password`: an access token alone must not add a way in
-    /// (SEC-ID-21). A wrong password is `Forbidden` (on a Bearer route `Unauthorized` would tell
-    /// the client that its session ended); an account without one is `Conflict` (it was made
-    /// with Google and has its Google account). The same Google account again is `Ok`; one
-    /// linked to someone else, or a second Google account, is `Conflict`. A bad token is
+    /// Links the Google account of `id_token` to the caller (`POST /api/auth/google/link`). No
+    /// password: the session is enough, and a new link sends the notice E-05 to the account's
+    /// address after commit, so an owner who did not do it can disconnect Google and change the
+    /// password (ADR 0027, SEC-ID-21). The same Google account again is `Ok` and sends nothing;
+    /// one linked to someone else, or a second Google account, is `Conflict` (an account
+    /// without a password was made with Google and has its Google account). A bad token is
     /// `Validation`. `NotFound` when Google sign-in is not configured.
-    pub async fn link_google(
-        &self,
-        actor: &Actor,
-        id_token: &str,
-        password: &str,
-    ) -> Result<(), AppError> {
+    pub async fn link_google(&self, actor: &Actor, id_token: &str) -> Result<(), AppError> {
         self.inner
             .limits
             .check(Rule::GoogleLinkPerUser, &actor.id.to_string())?;
-        let user = self.current_user(actor).await?;
-        if user.password_hash.is_none() {
-            return Err(AppError::Conflict(ALREADY_LINKED.to_owned()));
-        }
-        if !verify_password(password.to_owned(), user.password_hash).await? {
-            return Err(AppError::Forbidden);
-        }
         let google = self.google_confirmation(id_token).await?;
         let mut tx = self.inner.db.begin().await?;
         // User row first, the order of every writer.
         if !users::lock(&mut tx, actor.id.0).await? {
             return Err(AppError::Unauthorized);
         }
+        let user = users::find_by_id(&mut tx, actor.id.0)
+            .await?
+            .ok_or(AppError::Unauthorized)?;
         match oauth::user_of(&mut tx, &google.subject).await? {
             Some(owner) if owner == actor.id.0 => {
                 oauth::update_email(&mut tx, &google.subject, &google.email).await?;
@@ -212,14 +224,9 @@ impl IdentityService {
         if oauth::subject_of(&mut tx, actor.id.0).await?.is_some() {
             return Err(AppError::Conflict(ALREADY_LINKED.to_owned()));
         }
-        if let Err(error) = oauth::insert(
-            &mut tx,
-            &google.subject,
-            actor.id.0,
-            &google.email,
-            self.now(),
-        )
-        .await
+        let now = self.now();
+        if let Err(error) =
+            oauth::insert(&mut tx, &google.subject, actor.id.0, &google.email, now).await
         {
             // A concurrent link or first sign-in of this Google account won.
             return Err(match unique_violation(&error) {
@@ -229,7 +236,30 @@ impl IdentityService {
         }
         tx.commit().await?;
         tracing::info!(user = %actor.id, "Google account linked");
+        self.send_google_linked(&user.email, &user.username, &google.email, now)
+            .await;
         Ok(())
+    }
+
+    /// E-05 after a committed link (ADR 0027). A failure is logged by `send_mail` with the
+    /// template and the recipient's domain only, and never undoes the link.
+    async fn send_google_linked(
+        &self,
+        to: &str,
+        username: &str,
+        google_email: &str,
+        linked_at: OffsetDateTime,
+    ) {
+        let base = &self.inner.config.public_base_url;
+        self.send_mail(google_linked_mail(
+            to,
+            username,
+            google_email,
+            linked_at,
+            &base.link("/settings/account"),
+            &base.link("/forgot-password"),
+        ))
+        .await;
     }
 
     /// Removes the caller's Google link (`DELETE /api/auth/google/link`); `Ok` when none is

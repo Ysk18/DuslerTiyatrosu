@@ -53,9 +53,10 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Links a Google account to the caller's account, so it can sign in with Google too. Needs the
-     *     account's password. Any Google account may be linked; linking the same one again changes
-     *     nothing.
+     * Links a Google account to the caller's account, so it can sign in with Google too. Asks for
+     *     no password; a new link sends the notice e-mail "Google was connected to your Solaris
+     *     account" (E-05) to the account's address. Any Google account may be linked; linking the same
+     *     one again changes nothing and sends nothing.
      */
     post: operations['link_google'];
     /** Removes the caller's Google account. Needs a password, so the user can still log in. */
@@ -1309,11 +1310,13 @@ export interface components {
       id: number;
       name: string;
     };
+    /**
+     * @description No password (ADR 0027): a body with any other field, such as `password`, is `422`, so no
+     *     client sends a password where nothing checks it.
+     */
     GoogleLinkRequest: {
       /** @description The ID token of the Google account to connect. */
       id_token: string;
-      /** @description The account's current password: a session alone cannot add a way to sign in. */
-      password: string;
     };
     GoogleSignInRequest: {
       /** @description The ID token from Google Identity Services (web) or `google_sign_in` (app). */
@@ -1982,7 +1985,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `forbidden`: the password is wrong; `account_suspended` */
+      /** @description `account_suspended` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2003,7 +2006,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: the ID token or the password is missing, or the ID token is invalid or expired */
+      /** @description `validation`: the ID token is missing, invalid or expired, or the body has another field (such as `password`) */
       422: {
         headers: {
           [name: string]: unknown;
