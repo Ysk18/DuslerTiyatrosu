@@ -20,6 +20,7 @@ import {
 } from './data.ts';
 import { LoadProblem, Veil } from './parts.tsx';
 import RemoveDialog from './RemoveDialog.tsx';
+import SuspendDialog from './SuspendDialog.tsx';
 
 const id = 'W-MOD-01';
 
@@ -42,6 +43,7 @@ export default function ItemPanel({
 }) {
   const [state, reload] = useLoad<Schemas['QueueItemDetail']>(paths.item(item.id));
   const [removing, setRemoving] = useState(false);
+  const [suspending, setSuspending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [closedBy, setClosedBy] = useState<string | null>(null);
@@ -157,6 +159,21 @@ export default function ItemPanel({
           >
             Remove…
           </button>
+          <button
+            type="button"
+            data-testid={`${id}.suspend-author`}
+            className={buttonStyles.danger}
+            disabled={busy || item.author_id === null}
+            aria-describedby={item.author_id === null ? `${id}-no-author` : undefined}
+            onClick={() => setSuspending(true)}
+          >
+            Suspend author…
+          </button>
+          {item.author_id === null && (
+            <p id={`${id}-no-author`} className="w-full text-sm text-neutral-400">
+              The author deleted their account.
+            </p>
+          )}
         </div>
       )}
       {error && (
@@ -174,6 +191,23 @@ export default function ItemPanel({
             setClosedBy(message);
           }}
           onCancel={() => setRemoving(false)}
+        />
+      )}
+      {suspending && (
+        <SuspendDialog
+          item={item}
+          onSuspended={(decision) =>
+            onClosed(
+              `${capitalised(noun)} removed and @${item.author_name} suspended until ${
+                decision.suspended_until ? when(decision.suspended_until) : 'the end date'
+              }.`,
+            )
+          }
+          onConflict={(message) => {
+            setSuspending(false);
+            setClosedBy(message);
+          }}
+          onCancel={() => setSuspending(false)}
         />
       )}
     </section>
