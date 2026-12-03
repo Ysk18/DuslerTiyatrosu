@@ -1027,7 +1027,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Joins a public room (FR-11.2). Joining again answers the membership. */
+    /**
+     * Joins a public room (FR-11.2). Joining again answers the membership. At most 30 joins an
+     *     hour per user, `429`.
+     */
     post: operations['join_public_room'];
     delete?: never;
     options?: never;
@@ -1204,6 +1207,49 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/users/me/blocks': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The users the caller blocked, newest first, 50 a page. */
+    get: operations['blocked_users'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/users/me/blocks/{user_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send
+     *     each other messages or match requests. The blocked user is not told. Blocking twice is fine.
+     *     Any existing account can be blocked, also one that blocked the caller, so the answer never
+     *     reveals a block; the two directions are independent.
+     */
+    put: operations['block'];
+    post?: never;
+    /**
+     * Removes the caller's block of a user; the normal privacy rules apply again. Unblocking a user
+     *     who is not blocked is fine.
+     */
+    delete: operations['unblock'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/users/me/country': {
     parameters: {
       query?: never;
@@ -1219,6 +1265,30 @@ export interface paths {
     head?: never;
     /** Changes the country of "Where to watch" (FR-05.10). Every account starts with `TR`. */
     patch: operations['change_country'];
+    trace?: never;
+  };
+  '/api/users/me/privacy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The caller's privacy levels and "Use my ratings for film twins"; a new account has every
+     *     level `public` and the switch on.
+     */
+    get: operations['privacy'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Changes the fields given and answers all settings. The stricter of a section's level and the
+     *     profile's level applies everywhere from the next request.
+     */
+    patch: operations['change_privacy'];
     trace?: never;
   };
   '/api/users/me/username': {
@@ -1283,6 +1353,21 @@ export interface components {
     /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
     AlsoLikedFilms: {
       films: number[];
+    };
+    /** @description One page of the caller's blocked users, newest block first. */
+    BlockedPage: {
+      has_more: boolean;
+      items: components['schemas']['BlockedUser'][];
+      /** Format: int32 */
+      page: number;
+    };
+    /** @description A user the caller blocked. */
+    BlockedUser: {
+      /** Format: date-time */
+      blocked_at: string;
+      /** Format: uuid */
+      id: string;
+      username: string;
     };
     CastMemberDto: {
       character?: string | null;
@@ -1748,6 +1833,41 @@ export interface components {
        *     platform's app on it where it can (FR-05.9).
        */
       search_url: string;
+    };
+    /** @description A change of privacy settings: only the fields given change. */
+    PrivacyChange: {
+      diary?: components['schemas']['PrivacyLevel'] | null;
+      lists?: components['schemas']['PrivacyLevel'] | null;
+      profile?: components['schemas']['PrivacyLevel'] | null;
+      reviews?: components['schemas']['PrivacyLevel'] | null;
+      stats?: components['schemas']['PrivacyLevel'] | null;
+      use_ratings_for_twins?: boolean | null;
+      watchlist?: components['schemas']['PrivacyLevel'] | null;
+    };
+    /**
+     * @description Who may see a section: everyone (guests included), the owner and their mutual matches, or
+     *     the owner only. Ordered from the most open to the strictest, so `max` is the stricter.
+     * @enum {string}
+     */
+    PrivacyLevel: 'public' | 'matches_only' | 'private';
+    /**
+     * @description Who may see the profile and each of its sections, and whether the user's ratings make them
+     *     visible to others as a film twin. The stricter of a section's level and `profile` applies.
+     */
+    PrivacySettings: {
+      diary: components['schemas']['PrivacyLevel'];
+      lists: components['schemas']['PrivacyLevel'];
+      /** @description The whole profile (the lobby). */
+      profile: components['schemas']['PrivacyLevel'];
+      reviews: components['schemas']['PrivacyLevel'];
+      /** @description The yearly statistics. */
+      stats: components['schemas']['PrivacyLevel'];
+      /**
+       * @description "Use my ratings for film twins" (FR-02.12). Off: the user is missing from other users'
+       *     twin lists, match suggestions and shared favorites, and still gets their own.
+       */
+      use_ratings_for_twins: boolean;
+      watchlist: components['schemas']['PrivacyLevel'];
     };
     /** @description A film in a profile list: enough for a poster card. */
     ProfileFilmCard: {
@@ -4876,6 +4996,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   leave_room: {
@@ -5349,6 +5476,127 @@ export interface operations {
       };
     };
   };
+  blocked_users: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000; 1 when left out. */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of blocked users */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BlockedPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: page out of range */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  block: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user to block */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Blocked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the caller's own id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unblock: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user to unblock */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Not blocked by the caller any more */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: the id is not a UUID */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   change_country: {
     parameters: {
       query?: never;
@@ -5380,6 +5628,78 @@ export interface operations {
       };
       /** @description `validation`: not a supported country */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  privacy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The current settings */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PrivacySettings'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_privacy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PrivacyChange'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PrivacySettings'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: an unknown level or field */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
         headers: {
           [name: string]: unknown;
         };

@@ -14,7 +14,7 @@ pub use domain::relation::Relation;
 pub use http::{AlsoLikedFilms, ApiDoc, router};
 pub use jobs::RECOMPUTE_EVERY;
 pub use service::{
-    FallbackReason, GroupScore, MatchRequestOutcome, PopularFilms, RatingsSource,
+    FallbackReason, GroupScore, MatchLookup, MatchRequestOutcome, PopularFilms, RatingsSource,
     RecommendationSource, Recommendations, RecommenderService,
 };
 
