@@ -29,7 +29,7 @@ prompt (`overnight-prompts/authz-hardening.full.md`).
   `--review-fixes`; each merged `--no-ff` into the task branch, then pushed.
 - Test-first: `test(<scope>)` commit alone, red result noted, then `feat`/`fix`.
 - Cargo env: `CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=4 CARGO_INCREMENTAL=0
-  CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`; `free -m` ≥ 2000 MB available before a
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`; `free -m` ≥ 2000 MB available before a
   heavy step; Postgres 17 on `127.0.0.1:56548`.
 - Errors keep the contract `{"error": {"code", "message"}}`. `kernel` is closed (ADR 0016): no new
   `AppError` variant.
@@ -55,6 +55,7 @@ prompt (`overnight-prompts/authz-hardening.full.md`).
 ### Task 1: `--global-limits` (services/api)
 
 **Files:**
+
 - Create: `services/api/src/limits.rs`, `services/api/tests/request_limits.rs`
 - Modify: `services/api/src/lib.rs` (`app()`), `services/api/src/state.rs` (field),
   `services/api/src/config.rs` (env), `services/api/src/main.rs` (sweep every minute),
@@ -62,6 +63,7 @@ prompt (`overnight-prompts/authz-hardening.full.md`).
   `infra/deploy/.env.example`, `.devcontainer/compose.yaml` (only if a dev value is needed: no)
 
 **Interfaces (produces):**
+
 - `pub struct RequestLimitSettings { pub per_ip_per_minute: u32, pub max_json_body_bytes: usize, pub timeout: Duration }`
   with `Default` = 1200 / 64 KiB / 30 s.
 - `#[derive(Clone)] pub struct RequestLimits` with `new(RequestLimitSettings)`, `Default`,
@@ -75,6 +77,7 @@ prompt (`overnight-prompts/authz-hardening.full.md`).
   integer → refuse to start).
 
 **Behaviour:**
+
 1. Per-IP budget: `KeyedLimit::new("api_per_ip", Quota::per_minute(n))`, key from `ClientIp`
    (masked as in Review Focus 2). Refusal: `AppError::RateLimited` → `429` + `Retry-After`.
 2. Body: for a request whose `Content-Type` is JSON (`application/json` or `+json`), a
@@ -89,8 +92,8 @@ prompt (`overnight-prompts/authz-hardening.full.md`).
    a client disconnects, so no new failure mode.
 
 - [ ] **Step 1: failing tests** in `services/api/tests/request_limits.rs` (test state with
-  `state.request_limits = RequestLimits::new(settings with per_ip_per_minute: 3)`, requests with
-  `ConnectInfo` set by hand):
+      `state.request_limits = RequestLimits::new(settings with per_ip_per_minute: 3)`, requests with
+      `ConnectInfo` set by hand):
   - `the_per_ip_limit_answers_429_with_retry_after` (4th `GET /api/health` → 429, code
     `rate_limited`, `Retry-After` in 1..=60)
   - `a_spoofed_x_real_ip_from_an_untrusted_peer_gets_no_fresh_budget` (peer 198.51.100.7, a new
@@ -110,14 +113,15 @@ prompt (`overnight-prompts/authz-hardening.full.md`).
   - `config.rs`: `request_limits_default_and_read_from_the_environment`,
     `invalid_request_limits_refuse_to_start`
 - [ ] **Step 2:** run them; expected red: does not compile (no `api::limits`,
-  `AppState.request_limits`, `Config.request_limits`). Commit `test(api): …`.
+      `AppState.request_limits`, `Config.request_limits`). Commit `test(api): …`.
 - [ ] **Step 3:** implement; run `cargo test -p api` green. Commit `feat(api): …`.
 - [ ] **Step 4:** checks (fmt, clippy, workspace tests, schema boundaries); docs rows for the env
-  example; merge `--no-ff`, push.
+      example; merge `--no-ff`, push.
 
 ### Task 2: `--csp` (infra/caddy, CI)
 
 **Files:**
+
 - Modify: `infra/caddy/Caddyfile`; `.github/workflows/ci.yml` (new job `caddy`, or a step in
   `js` after the build)
 - Create: `scripts/check-caddy-headers.sh` (+ its fixture in a temp dir)
@@ -134,22 +138,23 @@ TMDB images (`image.tmdb.org`, posters and provider logos); profile photos are s
 left alone (Vite's hot reload injects inline scripts).
 
 - [ ] **Step 1: failing check**: the script starts `caddy:2-alpine` with the Caddyfile,
-  `SITE_ADDRESS=:80` and a fixture `/srv` (or the built `apps/web/dist`), then asserts each
-  directive above, COOP, the existing headers, and that the `/api/docs` hash matches the inline
-  script in `services/api/src/openapi.rs`; with a dist folder, it also fails on inline `<script>`
-  or `style=` in `index.html`. Commit `test(infra): …`; run it → red (no CSP header).
+      `SITE_ADDRESS=:80` and a fixture `/srv` (or the built `apps/web/dist`), then asserts each
+      directive above, COOP, the existing headers, and that the `/api/docs` hash matches the inline
+      script in `services/api/src/openapi.rs`; with a dist folder, it also fails on inline `<script>`
+      or `style=` in `index.html`. Commit `test(infra): …`; run it → red (no CSP header).
 - [ ] **Step 2:** add the headers; run the script with the built app → green. Commit
-  `feat(infra): …`. CI job; merge, push.
+      `feat(infra): …`. CI job; merge, push.
 
 ### Task 3: `--handoff-fix` (identity, SEC-ID-05)
 
 **Files:**
+
 - Create: `db/migrations/<ts>_identity_add_session_client.sql`
   (`client text NOT NULL DEFAULT 'web' CHECK (client IN ('web', 'mobile'))`; old sessions count
   as web: fails closed, nothing is in production)
 - Modify: `crates/identity/src/service/sessions.rs` (`pub enum SessionClient { Web, Mobile }`,
   `start_session(.., client: SessionClient, proof)`, `pub async fn login_from(&self, client:
-  SessionClient, input: LoginInput)`; `login(input)` = web), `store/sessions.rs`
+SessionClient, input: LoginInput)`; `login(input)` = web), `store/sessions.rs`
   (`insert_session` takes the client; `client_of(conn, session) -> Option<SessionClient>`),
   `service/ws.rs` (`issue_web_handoff` becomes `async`; a non-mobile session → `NotFound`
   before the limit is counted; redeem starts a `Web` session), `http/auth.rs` (login passes
@@ -161,19 +166,19 @@ left alone (Vite's hot reload injects inline scripts).
 capped session would still turn a stolen token into a fresh refresh family.
 
 - [ ] **Step 1: failing tests**: identity `a_web_session_cannot_issue_a_code` (`NotFound`, and no
-  limit counted: 11 tries then a mobile session of the same user still issues),
-  `a_mobile_session_issues_a_code_that_redeems_once`, `a_session_of_before_the_migration_counts_as_web`
-  (row inserted without `client`); existing hand-off tests switch to `log_in_mobile`. HTTP:
-  `a_web_session_gets_the_answer_of_a_missing_route` (status and body equal to `POST
-  /api/auth/no-such-route`), `a_mobile_login_issues_a_code` (`X-Client: mobile`). Red: compile
-  error (`log_in_mobile`) and/or the web session got `200`.
+      limit counted: 11 tries then a mobile session of the same user still issues),
+      `a_mobile_session_issues_a_code_that_redeems_once`, `a_session_of_before_the_migration_counts_as_web`
+      (row inserted without `client`); existing hand-off tests switch to `log_in_mobile`. HTTP:
+      `a_web_session_gets_the_answer_of_a_missing_route` (status and body equal to `POST
+/api/auth/no-such-route`), `a_mobile_login_issues_a_code` (`X-Client: mobile`). Red: compile
+      error (`log_in_mobile`) and/or the web session got `200`.
 - [ ] **Step 2:** implement; green; `yarn api:generate` (no route/DTO change expected: check no
-  diff). Merge, push.
+      diff). Merge, push.
 
 ### Task 4: `--audit` (CI)
 
 - `audit.yml` already runs `cargo audit` (whole `Cargo.lock`) and `yarn npm audit --environment
-  production` (shipped JS). Add job `dart`: OSV-Scanner (Google's action, no account or key) on
+production` (shipped JS). Add job `dart`: OSV-Scanner (Google's action, no account or key) on
   `apps/mobile/pubspec.lock`. Run it locally once. Register: SEC-50 updated.
 
 ### Task 5: `--register` (docs)
