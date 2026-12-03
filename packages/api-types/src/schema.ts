@@ -4168,6 +4168,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `not_found`: the id is not a UUID */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   change_country: {
