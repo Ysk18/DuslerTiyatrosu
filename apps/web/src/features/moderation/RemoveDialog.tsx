@@ -88,8 +88,9 @@ export default function RemoveDialog({
           Remove this {noun}?
         </h2>
         <p className="text-sm text-neutral-300">
-          It is hidden from everyone except staff. The author is told it broke the community rules,
-          with your reason.
+          {item.target.kind === 'user'
+            ? 'Their display name, bio and photo are cleared. The account stays. They are told it broke the community rules, with your reason.'
+            : 'It is hidden from everyone except staff. The author is told it broke the community rules, with your reason.'}
         </p>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-semibold">Reason · required</legend>
