@@ -113,7 +113,10 @@ fn invalid_request_limits_refuse_to_start() {
         "API_REQUEST_TIMEOUT_SECS",
     ] {
         for value in ["0", "-1", "many", "1.5"] {
-            assert!(error(&[(key, Some(value))]).contains(key), "{key}={value:?}");
+            assert!(
+                error(&[(key, Some(value))]).contains(key),
+                "{key}={value:?}"
+            );
         }
     }
 }

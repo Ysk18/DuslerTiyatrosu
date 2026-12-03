@@ -68,7 +68,11 @@ async fn health(app: &Router, peer: &str, real_ip: Option<&str>) -> (StatusCode,
 fn assert_rate_limited(status: StatusCode, headers: &HeaderMap, body: &Value) {
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
     assert_eq!(body["error"]["code"], "rate_limited");
-    let retry: u64 = headers[header::RETRY_AFTER].to_str().unwrap().parse().unwrap();
+    let retry: u64 = headers[header::RETRY_AFTER]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     assert!((1..=60).contains(&retry), "Retry-After {retry}");
 }
 
@@ -206,8 +210,13 @@ async fn a_json_body_under_the_limit_reaches_the_route(db: PgPool) {
     let limit = RequestLimitSettings::default().max_json_body_bytes;
     let app = api::app(state(db, None, RequestLimitSettings::default()));
     let request = Request::post("/api/auth/login").header(header::CONTENT_TYPE, "application/json");
-    let (status, _, body) =
-        send(&app, request, "198.51.100.7:4000", Body::from(json_of_size(limit))).await;
+    let (status, _, body) = send(
+        &app,
+        request,
+        "198.51.100.7:4000",
+        Body::from(json_of_size(limit)),
+    )
+    .await;
     // The login route itself answers: an unknown e-mail (the password is too long to matter).
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 }
@@ -216,8 +225,14 @@ async fn a_json_body_under_the_limit_reaches_the_route(db: PgPool) {
 async fn the_photo_upload_keeps_its_own_limit(db: PgPool) {
     let mailer = Arc::new(MemoryMailer::default());
     let state = AppState::new(db, testing::test_config(), mailer.clone());
-    testing::register_and_verify(&state.identity, &mailer, "ada@solaris.test", "ada", PASSWORD)
-        .await;
+    testing::register_and_verify(
+        &state.identity,
+        &mailer,
+        "ada@solaris.test",
+        "ada",
+        PASSWORD,
+    )
+    .await;
     let app = api::app(state);
     let login = Request::post("/api/auth/login")
         .header(header::CONTENT_TYPE, "application/json")
