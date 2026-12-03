@@ -73,5 +73,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- Profile photo (FR-07.4, image_picker): asked only when the owner picks or takes one. -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Solaris uses a photo you choose as your profile photo.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Solaris uses the photo you take as your profile photo.</string>
 </dict>
 </plist>
