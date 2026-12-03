@@ -255,7 +255,7 @@ void main() {
     });
 
     testWidgets(
-      'a stricter profile limits the sections; stricter options stay open',
+      'a stricter profile limits the sections; every option stays open',
       (tester) async {
         await _open(tester, _PrivacyApi(privacyJson(profile: 'matches_only')));
         expect(
@@ -264,38 +264,36 @@ void main() {
           ),
           findsNWidgets(5),
         );
-        // The section keeps its own choice; options more open than the profile are greyed, the
-        // profile's own level and stricter ones stay open.
+        // The section keeps its own choice, and every level can still be chosen, so a section
+        // can be set before the profile opens up.
         expect(_selected(tester, '$_id.diary'), PrivacyLevel.public);
-        expect(_enabled(tester, '$_id.diary', PrivacyLevel.public), isFalse);
-        expect(
-          _enabled(tester, '$_id.diary', PrivacyLevel.matchesOnly),
-          isTrue,
-        );
-        expect(_enabled(tester, '$_id.diary', PrivacyLevel.private), isTrue);
+        for (final level in PrivacyLevel.values) {
+          expect(
+            _enabled(tester, '$_id.diary', level),
+            isTrue,
+            reason: '$level',
+          );
+        }
       },
     );
 
     testWidgets(
-      'the greyed options follow the profile, not the section (review #5)',
+      'under a private profile a section can be set to matches only in advance',
       (tester) async {
-        await _open(
+        final app = await _open(
           tester,
-          _PrivacyApi(
-            privacyJson(profile: 'matches_only', diary: 'matches_only'),
-          ),
+          _PrivacyApi(privacyJson(profile: 'private')),
         );
-        // Not limited, yet Public would do nothing: it is greyed all the same.
-        expect(_enabled(tester, '$_id.diary', PrivacyLevel.public), isFalse);
+        await _tap(tester, '$_id.diary.matches-only');
+
+        expect(_patches(app), [
+          {'diary': 'matches_only'},
+        ]);
+        expect(_selected(tester, '$_id.diary'), PrivacyLevel.matchesOnly);
+        // Still limited: the profile's level applies until it opens up.
         expect(
-          _enabled(tester, '$_id.diary', PrivacyLevel.matchesOnly),
-          isTrue,
-        );
-        await _tap(tester, '$_id.diary.private');
-        // One tap undoes it.
-        expect(
-          _enabled(tester, '$_id.diary', PrivacyLevel.matchesOnly),
-          isTrue,
+          find.text('Limited by profile: Private. Only you can see it.'),
+          findsNWidgets(5),
         );
       },
     );
