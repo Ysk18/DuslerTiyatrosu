@@ -11,7 +11,7 @@
 ///
 /// Protects: FR-09.6, FR-02.6, FR-02.5 (hidden = not found), NFR-03, R-03.
 #[test]
-#[ignore = "identity gelince: needs identity's AccessPolicy (blocking)"]
+#[ignore = "needs identity in RecommenderService (#94): AccessPolicy blocks exist since authz-policy"]
 fn a_block_hides_a_pending_request_from_both_sides() {
     unimplemented!("identity gelince");
 }
@@ -22,7 +22,7 @@ fn a_block_hides_a_pending_request_from_both_sides() {
 ///
 /// Protects: FR-02.6, FR-09.5, NFR-03, R-03.
 #[test]
-#[ignore = "identity gelince: needs identity's AccessPolicy (blocking)"]
+#[ignore = "needs identity in RecommenderService (#94): AccessPolicy blocks exist since authz-policy"]
 fn a_block_ends_an_existing_match() {
     unimplemented!("identity gelince");
 }
@@ -32,7 +32,7 @@ fn a_block_ends_an_existing_match() {
 ///
 /// Protects: FR-09.6 ("neither user appears in the other's list"), NFR-03, R-03.
 #[test]
-#[ignore = "identity gelince: needs identity's AccessPolicy (blocking)"]
+#[ignore = "needs identity in RecommenderService (#94): AccessPolicy blocks exist since authz-policy"]
 fn a_blocked_user_disappears_from_the_twin_list_before_the_next_run() {
     unimplemented!("identity gelince");
 }
@@ -42,7 +42,7 @@ fn a_blocked_user_disappears_from_the_twin_list_before_the_next_run() {
 ///
 /// Protects: FR-09.6, FR-02.6, NFR-03, R-03.
 #[test]
-#[ignore = "identity gelince: needs identity's AccessPolicy (blocking)"]
+#[ignore = "needs identity in RecommenderService (#94): AccessPolicy blocks exist since authz-policy"]
 fn approving_at_the_moment_of_a_block_shows_no_match() {
     unimplemented!("identity gelince");
 }
@@ -52,7 +52,7 @@ fn approving_at_the_moment_of_a_block_shows_no_match() {
 ///
 /// Protects: FR-02.10, FR-02.5, NFR-03.
 #[test]
-#[ignore = "identity gelince: needs identity's suspension check"]
+#[ignore = "needs identity in RecommenderService (#94): suspensions exist since authz-policy"]
 fn a_suspended_user_is_hidden_from_matching() {
     unimplemented!("identity gelince");
 }
@@ -62,7 +62,7 @@ fn a_suspended_user_is_hidden_from_matching() {
 ///
 /// Protects: FR-02.6, the kernel event rule.
 #[test]
-#[ignore = "identity gelince: needs identity to publish UserBlocked"]
+#[ignore = "needs identity in RecommenderService (#94): identity publishes UserBlocked since authz-policy; recommender has no handler yet"]
 fn a_repeated_user_blocked_event_is_harmless() {
     unimplemented!("identity gelince");
 }
@@ -96,7 +96,7 @@ fn a_request_to_an_unknown_user_is_not_found() {
 ///
 /// Protects: FR-09.6, FR-02.6, FR-02.5, NFR-03, R-03.
 #[test]
-#[ignore = "identity gelince: needs identity's AccessPolicy (blocking)"]
+#[ignore = "needs identity in RecommenderService (#94): AccessPolicy blocks exist since authz-policy"]
 fn a_request_to_a_user_who_blocked_you_is_not_found() {
     unimplemented!("identity gelince");
 }
