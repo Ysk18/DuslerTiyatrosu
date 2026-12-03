@@ -15,6 +15,21 @@ pub async fn lock_room(
         .await
 }
 
+/// The open rooms `user` is a member of, in id order: the order account deletion locks them
+/// in, so two transactions that lock several rooms cannot deadlock on them.
+pub async fn open_rooms_of(db: impl PgExecutor<'_>, user: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT r.id
+           FROM chat.members m
+           JOIN chat.rooms r ON r.id = m.room_id
+          WHERE m.user_id = $1 AND r.closed_at IS NULL
+          ORDER BY r.id",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await
+}
+
 pub async fn insert_room(
     db: impl PgExecutor<'_>,
     room: Uuid,
@@ -133,7 +148,8 @@ pub async fn my_rooms(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<MyRoomRow>> {
         "SELECT r.id, r.kind, r.name, other.user_id AS other, m.role,
                 (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id) AS members,
                 (SELECT count(*) FROM chat.messages g
-                  WHERE g.room_id = r.id AND g.author_id <> m.user_id
+                  WHERE g.room_id = r.id
+                    AND COALESCE(g.author_id, g.card_author_id) IS DISTINCT FROM m.user_id
                     AND g.deleted_at IS NULL AND g.removed_at IS NULL
                     AND g.created_at > COALESCE(rm.last_read_at, m.joined_at)) AS unread
            FROM chat.members m

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use async_trait::async_trait;
 use kernel::{Actor, AppError, FilmId, UserId};
 use moderation::{ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService};
-use profile::{ListSource, ProfileService, ProfileText, ReviewSource, TextScreen};
+use profile::{AboutSource, ListSource, ProfileService, ProfileText, ReviewSource, TextScreen};
 use recommender::{Ratings, RatingsSource};
 use uuid::Uuid;
 
@@ -128,5 +128,30 @@ impl ContentSource for ProfileListSource {
 
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         self.lists.remove(id).await
+    }
+}
+
+/// Moderation's `ContentSource` for a user's profile (`ContentKind::User`, K5): display name,
+/// bio and photo, over profile's [`AboutSource`]. The content id is the `UserId`.
+#[derive(Clone)]
+pub struct ProfileAboutSource {
+    profiles: AboutSource,
+}
+
+impl ProfileAboutSource {
+    pub fn new(profiles: AboutSource) -> Self {
+        Self { profiles }
+    }
+}
+
+#[async_trait]
+impl ContentSource for ProfileAboutSource {
+    async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
+        let (author, text) = self.profiles.snapshot(viewer, id).await?;
+        Ok(ContentSnapshot { author, text })
+    }
+
+    async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        self.profiles.remove(id).await
     }
 }

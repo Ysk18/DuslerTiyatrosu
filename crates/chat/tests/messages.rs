@@ -14,7 +14,7 @@ use uuid::Uuid;
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_message_is_stored_then_announced_and_delivered(db: PgPool) {
     let mut h = harness(&db);
-    let (ada, deniz) = (user(), user());
+    let (ada, deniz) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &ada, &[&deniz]).await;
     let mut phone = h.connect(&deniz);
     h.hub.join_room(deniz.id, room);
@@ -25,7 +25,7 @@ async fn a_message_is_stored_then_announced_and_delivered(db: PgPool) {
         .await
         .unwrap();
 
-    assert_eq!(sent.author, ada.id);
+    assert_eq!(sent.author, Some(ada.id));
     assert_eq!(sent.room, room);
     assert_eq!(
         sent.content,
@@ -54,7 +54,7 @@ async fn a_message_is_stored_then_announced_and_delivered(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_private_message_also_names_its_recipient_for_the_notification(db: PgPool) {
     let mut h = harness(&db);
-    let (ada, deniz) = (user(), user());
+    let (ada, deniz) = (user(&db).await, user(&db).await);
     let conversation = testing::conversation(&h.chat, ada.id, deniz.id).await;
 
     let sent = h
@@ -84,7 +84,7 @@ async fn a_private_message_also_names_its_recipient_for_the_notification(db: PgP
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn empty_and_too_long_messages_are_refused(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
     let room = private_room(&h.chat, &ada, &[]).await;
 
     assert_invalid(h.chat.send(&ada, room, text("  \n ")).await, "empty");
@@ -101,7 +101,7 @@ async fn empty_and_too_long_messages_are_refused(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_blocked_text_is_refused_and_nothing_is_stored_or_announced(db: PgPool) {
     let mut h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
     let room = private_room(&h.chat, &ada, &[]).await;
 
     let result = h
@@ -117,9 +117,9 @@ async fn a_blocked_text_is_refused_and_nothing_is_stored_or_announced(db: PgPool
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_non_member_cannot_send(db: PgPool) {
     let h = harness(&db);
-    let room = private_room(&h.chat, &user(), &[]).await;
+    let room = private_room(&h.chat, &user(&db).await, &[]).await;
 
-    assert_not_found(h.chat.send(&user(), room, text("hello?")).await);
+    assert_not_found(h.chat.send(&user(&db).await, room, text("hello?")).await);
 }
 
 // Spoilers (FR-11.11)
@@ -127,7 +127,7 @@ async fn a_non_member_cannot_send(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_spoiler_keeps_its_tag_and_film(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
     let room = private_room(&h.chat, &ada, &[]).await;
     let arrival = film(&db, 329_865, "Arrival").await;
 
@@ -174,7 +174,7 @@ async fn a_spoiler_keeps_its_tag_and_film(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_spoiler_about_an_unknown_film_is_refused(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
     let room = private_room(&h.chat, &ada, &[]).await;
 
     let result = h
@@ -200,7 +200,7 @@ async fn a_spoiler_about_an_unknown_film_is_refused(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_history_comes_in_pages_of_50_newest_first(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
     let room = private_room(&h.chat, &ada, &[]).await;
     let mut sent = Vec::new();
     for n in 0..55 {
@@ -229,7 +229,7 @@ async fn the_history_comes_in_pages_of_50_newest_first(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn cards_and_messages_share_one_timeline(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
     let room = private_room(&h.chat, &ada, &[]).await;
     let before = h.chat.send(&ada, room, text("who is in?")).await.unwrap();
     let night = RoomCard::MovieNight(MovieNightId(Uuid::now_v7()));
@@ -248,7 +248,7 @@ async fn cards_and_messages_share_one_timeline(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_new_card_is_delivered_once(db: PgPool) {
     let h = harness(&db);
-    let (ada, deniz) = (user(), user());
+    let (ada, deniz) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &ada, &[&deniz]).await;
     let mut phone = h.connect(&deniz);
     h.hub.join_room(deniz.id, room);
@@ -263,9 +263,9 @@ async fn a_new_card_is_delivered_once(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_history_is_only_for_members(db: PgPool) {
     let h = harness(&db);
-    let room = private_room(&h.chat, &user(), &[]).await;
+    let room = private_room(&h.chat, &user(&db).await, &[]).await;
 
-    assert_not_found(h.chat.history(&user(), room, None).await);
+    assert_not_found(h.chat.history(&user(&db).await, room, None).await);
 }
 
 // Deleting (FR-11.10)
@@ -273,7 +273,7 @@ async fn the_history_is_only_for_members(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_author_deletes_a_message_and_the_others_see_message_deleted(db: PgPool) {
     let h = harness(&db);
-    let (ada, deniz) = (user(), user());
+    let (ada, deniz) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &ada, &[&deniz]).await;
     let sent = h.chat.send(&deniz, room, text("oops")).await.unwrap();
     let mut laptop = h.connect(&ada);
@@ -291,7 +291,12 @@ async fn the_author_deletes_a_message_and_the_others_see_message_deleted(db: PgP
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn room_moderators_delete_any_message_and_members_only_their_own(db: PgPool) {
     let h = harness(&db);
-    let (owner, moderator, member, author) = (user(), user(), user(), user());
+    let (owner, moderator, member, author) = (
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+    );
     let room = private_room(&h.chat, &owner, &[&moderator, &member, &author]).await;
     testing::set_role(&h.chat, room, moderator.id, RoomRole::Moderator).await;
     let first = h.chat.send(&author, room, text("one")).await.unwrap();
@@ -311,7 +316,7 @@ async fn room_moderators_delete_any_message_and_members_only_their_own(db: PgPoo
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_message_of_another_room_or_a_card_cannot_be_deleted_here(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
     let here = private_room(&h.chat, &ada, &[]).await;
     let elsewhere = private_room(&h.chat, &ada, &[]).await;
     let other = h
@@ -343,7 +348,7 @@ async fn a_message_of_another_room_or_a_card_cannot_be_deleted_here(db: PgPool) 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_broadcast_reaches_the_members_of_the_room(db: PgPool) {
     let h = harness(&db);
-    let (ada, deniz) = (user(), user());
+    let (ada, deniz) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &ada, &[&deniz]).await;
     let mut phone = h.connect(&deniz);
     h.hub.join_room(deniz.id, room);
@@ -363,7 +368,7 @@ async fn a_broadcast_reaches_the_members_of_the_room(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_broadcast_cannot_pretend_to_be_a_chat_frame(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
     let room = private_room(&h.chat, &ada, &[]).await;
     let mut laptop = h.connect(&ada);
     h.hub.join_room(ada.id, room);

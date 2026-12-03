@@ -365,6 +365,7 @@ async fn a_hidden_cinema_is_not_found_for_visitors(db: PgPool) {
         "/api/profiles/ada",
         "/api/profiles/ada/diary",
         "/api/profiles/ada/watchlist",
+        "/api/profiles/ada/stats?year=2026",
     ] {
         assert_error(
             &app.get(uri, None).await,
@@ -525,6 +526,197 @@ async fn the_shelves_list_each_watched_film_once(db: PgPool) {
     );
 }
 
+/// FR-08.8 over HTTP: the yearly statistics of a cinema, with twelve months and ten rating
+/// steps; a missing or impossible year is `422`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_yearly_statistics_are_shown_over_http(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    for (film, day, rating, rewatch) in [
+        (ARRIVAL, "2026-01-01", json!(5), false),
+        (DUNE, "2026-02-01", json!(3), false),
+        (ARRIVAL, "2026-03-01", Value::Null, true),
+        (DUNE, "2025-05-01", Value::Null, false),
+    ] {
+        let (status, body) = app
+            .call(
+                Method::POST,
+                "/api/diary",
+                Some(&ada),
+                Some(json!({"film_id": film, "watched_on": day, "rating": rating, "rewatch": rewatch})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    let (status, stats) = app.get("/api/profiles/ada/stats?year=2026", None).await;
+    assert_eq!(status, StatusCode::OK, "{stats}");
+    assert_eq!(stats["year"], 2026);
+    assert_eq!(stats["films"], 2);
+    assert_eq!(stats["viewings"], 3);
+    // No film details are stored in this test, so no runtime is known.
+    assert_eq!(stats["minutes_watched"], 0);
+    assert_eq!(stats["viewings_without_runtime"], 3);
+    let months: Vec<i64> = stats["per_month"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|month| month["viewings"].as_i64().unwrap())
+        .collect();
+    assert_eq!(months, vec![1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(stats["per_month"][0]["month"], 1);
+    let ratings = stats["ratings"].as_array().unwrap();
+    assert_eq!(ratings.len(), 10);
+    assert_eq!(ratings[0], json!({"stars": 0.5, "films": 0}));
+    assert_eq!(ratings[5], json!({"stars": 3.0, "films": 1}));
+    assert_eq!(ratings[9], json!({"stars": 5.0, "films": 1}));
+    assert_eq!(stats["unrated_films"], 0);
+    assert_eq!(stats["genres"], json!([]));
+    assert_eq!(stats["directors"], json!([]));
+
+    // The owner sees the same with a token.
+    let (status, own) = app
+        .get("/api/profiles/ada/stats?year=2026", Some(&ada))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(own, stats);
+
+    for uri in [
+        "/api/profiles/ada/stats",
+        "/api/profiles/ada/stats?year=0",
+        "/api/profiles/ada/stats?year=10000",
+        "/api/profiles/ada/stats?year=last",
+    ] {
+        assert_error(
+            &app.get(uri, None).await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation",
+        );
+    }
+    assert_error(
+        &app.get("/api/profiles/nobody_here/stats?year=2026", None)
+            .await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+}
+
+/// FR-08.7 over HTTP: the film page's average and reviews without a login, with the spoiler
+/// mark; an unknown film or a bad id is `404`, a bad page `422`. The route sits next to
+/// catalog's `GET /api/films/{id}`, which still answers.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_film_page_shows_the_average_and_the_reviews(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    for (token, rating, text, spoiler) in [
+        (&ada, json!(4.5), "Loved it.", false),
+        (&bob, json!(2), "The ending!", true),
+    ] {
+        let (status, entry) = app
+            .call(
+                Method::POST,
+                "/api/diary",
+                Some(token),
+                Some(json!({"film_id": DUNE, "watched_on": "2026-11-01", "rating": rating})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{entry}");
+        let uri = format!("/api/diary/{}/review", entry["id"].as_str().unwrap());
+        let (status, body) = app
+            .call(
+                Method::PUT,
+                &uri,
+                Some(token),
+                Some(json!({"text": text, "spoiler": spoiler})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    }
+
+    let uri = format!("/api/films/{DUNE}/reviews");
+    let (status, page) = app.get(&uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["average_rating"], 3.25);
+    assert_eq!(page["rating_count"], 2);
+    assert_eq!(page["has_more"], false);
+    let reviews = page["reviews"].as_array().unwrap();
+    assert_eq!(reviews.len(), 2);
+    assert_eq!(reviews[0]["username"], "bob");
+    assert_eq!(reviews[0]["text"], "The ending!");
+    assert_eq!(reviews[0]["spoiler"], true);
+    assert_eq!(reviews[0]["rating"], 2.0);
+    assert_eq!(reviews[1]["username"], "ada");
+    assert_eq!(reviews[1]["watched_on"], "2026-11-01");
+    assert_eq!(reviews[1]["rewatch"], false);
+    // SEC-PROF-10: the author always gets the viewing of their own review.
+    let (status, own) = app.get(&uri, Some(ada.as_str())).await;
+    assert_eq!(status, StatusCode::OK, "{own}");
+    assert_eq!(own["reviews"][1]["watched_on"], "2026-11-01");
+    assert_eq!(own["reviews"][1]["rating"], 4.5);
+    assert_eq!(own["reviews"][1]["rewatch"], false);
+
+    let (status, _) = app.get(&format!("/api/films/{DUNE}"), None).await;
+    assert_ne!(status, StatusCode::NOT_FOUND);
+    for uri in ["/api/films/1/reviews", "/api/films/dune/reviews"] {
+        assert_error(
+            &app.get(uri, None).await,
+            StatusCode::NOT_FOUND,
+            "not_found",
+        );
+    }
+    assert_error(
+        &app.get(&format!("/api/films/{DUNE}/reviews?page=0"), None)
+            .await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation",
+    );
+    assert_error(
+        &app.get(&uri, Some("not-a-token")).await,
+        StatusCode::UNAUTHORIZED,
+        "unauthorized",
+    );
+}
+
+/// FR-08.7: a suspended author's review is missing from the film page, and their rating from
+/// the average.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_suspended_authors_review_is_missing_from_the_film_page(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada_id, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    let (status, entry) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&ada),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01", "rating": 4})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    let uri = format!("/api/diary/{}/review", entry["id"].as_str().unwrap());
+    let (status, _) = app
+        .call(
+            Method::PUT,
+            &uri,
+            Some(&ada),
+            Some(json!({"text": "Hidden soon.", "spoiler": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    testing::suspend(&app.db, ada_id).await;
+
+    let uri = format!("/api/films/{DUNE}/reviews");
+    for token in [None, Some(bob.as_str())] {
+        let (status, page) = app.get(&uri, token).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["reviews"], json!([]));
+        // Their rating leaves the average too.
+        assert_eq!(page["average_rating"], Value::Null);
+        assert_eq!(page["rating_count"], 0);
+    }
+}
+
 /// FR-07.7 over HTTP: create, add, refuse a second add, reorder, show and delete a list; only
 /// the owner changes it.
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -643,4 +835,319 @@ async fn a_list_is_built_and_shown_over_http(db: PgPool) {
         )
         .await;
     assert_error(&blocked, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+}
+
+/// Sends `body` as raw bytes; returns the status, the headers and the body bytes.
+async fn raw(
+    app: &TestApp,
+    method: Method,
+    uri: &str,
+    bearer: Option<&str>,
+    body: Vec<u8>,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let mut request = Request::builder().method(method).uri(uri);
+    if let Some(token) = bearer {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let request = request
+        // The server judges the type by the bytes, so a wrong `Content-Type` changes nothing.
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(Body::from(body))
+        .unwrap();
+    let response = app.app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, bytes.to_vec())
+}
+
+fn json_error(answer: &(StatusCode, axum::http::HeaderMap, Vec<u8>)) -> (StatusCode, Value) {
+    (answer.0, serde_json::from_slice(&answer.2).unwrap())
+}
+
+/// FR-07.4 over HTTP: upload, the lobby's version, the served image with its safety headers,
+/// refusals with the design's texts, removal.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_profile_photo_is_uploaded_served_and_removed(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let token = Some(token.as_str());
+
+    let upload = profile::photo_samples::png(300, 300, "home address");
+    let saved = raw(&app, Method::PUT, "/api/profiles/me/photo", token, upload).await;
+    assert_eq!(saved.0, StatusCode::OK);
+    let saved: Value = serde_json::from_slice(&saved.2).unwrap();
+    let version = saved["photo_version"].as_str().unwrap().to_owned();
+
+    let (status, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(lobby["photo_version"], version.as_str());
+
+    // A guest gets it too (public profile), with headers that keep it an image.
+    let (status, headers, image) = raw(
+        &app,
+        Method::GET,
+        &format!("/api/profiles/ada/photo?v={version}"),
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+    assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    // Checked again on every view (block, privacy, suspension); the version is in the URL.
+    assert_eq!(headers[header::CACHE_CONTROL], "private, no-cache");
+    assert_eq!(headers[header::ETAG], format!("\"{version}\"").as_str());
+    assert!(
+        headers[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("sandbox")
+    );
+    assert!(image.starts_with(b"\x89PNG"));
+    assert!(!image.windows(12).any(|w| w == b"home address"));
+
+    let removed = app
+        .call(Method::DELETE, "/api/profiles/me/photo", token, None)
+        .await;
+    assert_eq!(removed.0, StatusCode::NO_CONTENT);
+    let (_, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(lobby["photo_version"], Value::Null);
+    assert_error(
+        &app.get("/api/profiles/ada/photo", None).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+}
+
+/// `GET /photo` with an `If-None-Match` header.
+async fn photo_if_none_match(
+    app: &TestApp,
+    uri: &str,
+    etag: &str,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let request = Request::builder()
+        .uri(uri)
+        .header(header::IF_NONE_MATCH, etag)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, bytes.to_vec())
+}
+
+/// SEC-PROF-06: a browser keeps the photo but asks again on every view. An unchanged photo
+/// answers `304` only after the privacy check, so a viewer whose access ended gets `404`, not
+/// the cached image. The `v` query only changes the URL: a wrong one serves the current photo.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_cached_photo_is_checked_again_on_every_view(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, token) = app.user("ada").await;
+    let upload = profile::photo_samples::png(50, 50, "x");
+    let saved = raw(
+        &app,
+        Method::PUT,
+        "/api/profiles/me/photo",
+        Some(&token),
+        upload,
+    )
+    .await;
+    let saved: Value = serde_json::from_slice(&saved.2).unwrap();
+    let version = saved["photo_version"].as_str().unwrap().to_owned();
+    let uri = format!("/api/profiles/ada/photo?v={version}");
+    let etag = format!("\"{version}\"");
+
+    let (status, headers, body) = photo_if_none_match(&app, &uri, &etag).await;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+    assert_eq!(headers[header::ETAG], etag.as_str());
+    assert_eq!(headers[header::CACHE_CONTROL], "private, no-cache");
+    assert!(body.is_empty());
+
+    // Another version's tag (the photo was replaced) gets the image again.
+    let (status, _, body) = photo_if_none_match(&app, &uri, "\"old\"").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.starts_with(b"\x89PNG"));
+
+    // The query parameter is only a cache key: a made-up one still serves the current photo.
+    let (status, headers, _) = raw(
+        &app,
+        Method::GET,
+        "/api/profiles/ada/photo?v=%3Cscript%3E",
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::ETAG], etag.as_str());
+
+    identity::testing::suspend(&app.db, ada).await;
+    let hidden = photo_if_none_match(&app, &uri, &etag).await;
+    assert_error(&json_error(&hidden), StatusCode::NOT_FOUND, "not_found");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_wrong_or_too_large_photo_is_refused_with_the_reason(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let token = Some(token.as_str());
+
+    let gif = raw(
+        &app,
+        Method::PUT,
+        "/api/profiles/me/photo",
+        token,
+        b"GIF89a\x01\x00\x01\x00".to_vec(),
+    )
+    .await;
+    let gif = json_error(&gif);
+    assert_error(&gif, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    assert_eq!(gif.1["error"]["message"], "Use a JPEG, PNG or WebP image.");
+
+    // Over the body limit: the usual error body, not the framework's plain text.
+    let mut huge = profile::photo_samples::png(10, 10, "x");
+    huge.resize(profile::PHOTO_MAX_BYTES + 1, 0);
+    let huge = json_error(&raw(&app, Method::PUT, "/api/profiles/me/photo", token, huge).await);
+    assert_error(&huge, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    assert_eq!(
+        huge.1["error"]["message"],
+        "This photo is over 5 MB. Choose a smaller one."
+    );
+
+    let (_, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(lobby["photo_version"], Value::Null);
+}
+
+/// FR-07.3 over HTTP: the display name and bio are saved trimmed and shown in the lobby to any
+/// visitor; the limits of 50 and 300 characters and moderation's filter refuse a change with
+/// the reason and keep the previous texts; a hidden profile hides them (FR-07.8).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_display_name_and_bio_are_set_checked_and_shown_in_the_lobby(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada_id, ada) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    let uri = "/api/profiles/me/about";
+
+    let (_, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(lobby["display_name"], Value::Null);
+    assert_eq!(lobby["bio"], Value::Null);
+
+    let name_50 = "ğ".repeat(50);
+    let bio_300 = "ş".repeat(300);
+    let saved = app
+        .call(
+            Method::PUT,
+            uri,
+            Some(&ada),
+            Some(json!({"display_name": format!("  {name_50} "), "bio": bio_300})),
+        )
+        .await;
+    assert_eq!(saved.0, StatusCode::OK, "{}", saved.1);
+    assert_eq!(saved.1, json!({"display_name": name_50, "bio": bio_300}));
+
+    for body in [
+        json!({"display_name": "ğ".repeat(51), "bio": "Fine."}),
+        json!({"display_name": "Ada", "bio": "ş".repeat(301)}),
+        json!({"display_name": "   "}),
+        json!({"display_name": "Ada", "bio": "watch it free at http://site.example"}),
+        json!({"display_name": "Ada http://site.example"}),
+    ] {
+        let refused = app.call(Method::PUT, uri, Some(&ada), Some(body)).await;
+        assert_error(&refused, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+        assert!(
+            refused.1["error"]["message"]
+                .as_str()
+                .is_some_and(|m| !m.is_empty())
+        );
+    }
+    let missing_name = app
+        .call(
+            Method::PUT,
+            uri,
+            Some(&ada),
+            Some(json!({"bio": "No name."})),
+        )
+        .await;
+    assert_error(
+        &missing_name,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation",
+    );
+
+    for viewer in [None, Some(bob.as_str())] {
+        let (status, lobby) = app.get("/api/profiles/ada", viewer).await;
+        assert_eq!(status, StatusCode::OK, "{lobby}");
+        assert_eq!(
+            lobby["display_name"],
+            name_50.as_str(),
+            "the old texts stay"
+        );
+        assert_eq!(lobby["bio"], bio_300.as_str());
+    }
+
+    // A blank or missing bio removes it.
+    let cleared = app
+        .call(
+            Method::PUT,
+            uri,
+            Some(&ada),
+            Some(json!({"display_name": "Ada", "bio": " "})),
+        )
+        .await;
+    assert_eq!(cleared.1, json!({"display_name": "Ada", "bio": null}));
+    let (_, lobby) = app.get("/api/profiles/ada", Some(&bob)).await;
+    assert_eq!(lobby["display_name"], "Ada");
+    assert_eq!(lobby["bio"], Value::Null);
+
+    testing::suspend(&app.db, ada_id).await;
+    for viewer in [None, Some(bob.as_str())] {
+        assert_error(
+            &app.get("/api/profiles/ada", viewer).await,
+            StatusCode::NOT_FOUND,
+            "not_found",
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn setting_the_display_name_needs_a_login(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let answer = app
+        .call(
+            Method::PUT,
+            "/api/profiles/me/about",
+            None,
+            Some(json!({"display_name": "Ada"})),
+        )
+        .await;
+    assert_error(&answer, StatusCode::UNAUTHORIZED, "unauthorized");
+}
+
+/// SEC-PROF-01 also counts name and bio changes.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn display_name_changes_count_against_the_write_limit(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let body = json!({"display_name": "Ada"});
+    for _ in 0..60 {
+        let answer = app
+            .call(
+                Method::PUT,
+                "/api/profiles/me/about",
+                Some(&ada),
+                Some(body.clone()),
+            )
+            .await;
+        assert_eq!(answer.0, StatusCode::OK, "{}", answer.1);
+    }
+    let limited = app
+        .call(
+            Method::PUT,
+            "/api/profiles/me/about",
+            Some(&ada),
+            Some(body),
+        )
+        .await;
+    assert_error(&limited, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
 }

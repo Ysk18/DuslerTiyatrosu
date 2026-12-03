@@ -12,7 +12,7 @@ use sqlx::PgPool;
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_creator_of_a_private_room_is_its_owner_and_first_member(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
 
     let room = h
         .chat
@@ -38,7 +38,7 @@ async fn the_creator_of_a_private_room_is_its_owner_and_first_member(db: PgPool)
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn room_names_and_descriptions_are_checked(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
 
     assert_invalid(
         h.chat.create_room(&ada, new_private_room("ab")).await,
@@ -58,7 +58,7 @@ async fn room_names_and_descriptions_are_checked(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_room_name_with_an_insecure_link_is_refused_and_nothing_is_stored(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
 
     let result = h
         .chat
@@ -77,7 +77,7 @@ async fn public_rooms_are_refused_until_identity_can_tell_who_is_verified(db: Pg
         ..new_private_room("Kadraj Screenings")
     };
 
-    assert_forbidden(h.chat.create_room(&user(), public).await);
+    assert_forbidden(h.chat.create_room(&user(&db).await, public).await);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -88,17 +88,21 @@ async fn a_private_conversation_is_not_created_as_a_room(db: PgPool) {
         ..new_private_room("Ada and Deniz")
     };
 
-    assert_invalid(h.chat.create_room(&user(), direct).await, "match");
+    assert_invalid(h.chat.create_room(&user(&db).await, direct).await, "match");
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn only_the_owner_edits_the_room(db: PgPool) {
     let h = harness(&db);
-    let (owner, member) = (user(), user());
+    let (owner, member) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&member]).await;
 
     assert_forbidden(h.chat.edit_room(&member, room, "Renamed", None).await);
-    assert_not_found(h.chat.edit_room(&user(), room, "Renamed", None).await);
+    assert_not_found(
+        h.chat
+            .edit_room(&user(&db).await, room, "Renamed", None)
+            .await,
+    );
     assert_invalid(h.chat.edit_room(&owner, room, "x", None).await, "3 to 50");
 
     h.chat
@@ -113,9 +117,9 @@ async fn only_the_owner_edits_the_room(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_room_does_not_exist_for_a_non_member(db: PgPool) {
     let h = harness(&db);
-    let room = private_room(&h.chat, &user(), &[]).await;
+    let room = private_room(&h.chat, &user(&db).await, &[]).await;
 
-    assert_not_found(h.chat.room(&user(), room).await);
+    assert_not_found(h.chat.room(&user(&db).await, room).await);
 }
 
 // The public room list (FR-11.2)
@@ -123,7 +127,7 @@ async fn a_room_does_not_exist_for_a_non_member(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn public_rooms_are_listed_most_members_first_and_private_rooms_never(db: PgPool) {
     let h = harness(&db);
-    let (owner, a, b) = (user(), user(), user());
+    let (owner, a, b) = (user(&db).await, user(&db).await, user(&db).await);
     let small = public_room(&h.chat, &owner, &[]).await;
     let big = public_room(&h.chat, &owner, &[&a, &b]).await;
     let _private = private_room(&h.chat, &owner, &[&a, &b]).await;
@@ -139,7 +143,7 @@ async fn public_rooms_are_listed_most_members_first_and_private_rooms_never(db: 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn public_rooms_are_searched_by_name_ignoring_case_and_wildcards(db: PgPool) {
     let h = harness(&db);
-    let owner = user();
+    let owner = user(&db).await;
     let club = public_room(&h.chat, &owner, &[]).await;
     let sale = public_room(&h.chat, &owner, &[]).await;
     h.chat
@@ -175,7 +179,7 @@ async fn public_rooms_are_searched_by_name_ignoring_case_and_wildcards(db: PgPoo
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_public_room_list_has_pages_of_20(db: PgPool) {
     let h = harness(&db);
-    let owner = user();
+    let owner = user(&db).await;
     for _ in 0..21 {
         public_room(&h.chat, &owner, &[]).await;
     }
@@ -189,7 +193,7 @@ async fn the_public_room_list_has_pages_of_20(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn anyone_joins_a_public_room_and_joining_again_changes_nothing(db: PgPool) {
     let h = harness(&db);
-    let (owner, deniz) = (user(), user());
+    let (owner, deniz) = (user(&db).await, user(&db).await);
     let room = public_room(&h.chat, &owner, &[]).await;
 
     let joined = h.chat.join_public_room(&deniz, room).await.unwrap();
@@ -206,19 +210,19 @@ async fn anyone_joins_a_public_room_and_joining_again_changes_nothing(db: PgPool
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_private_room_cannot_be_joined_from_outside(db: PgPool) {
     let h = harness(&db);
-    let room = private_room(&h.chat, &user(), &[]).await;
+    let room = private_room(&h.chat, &user(&db).await, &[]).await;
 
-    assert_not_found(h.chat.join_public_room(&user(), room).await);
+    assert_not_found(h.chat.join_public_room(&user(&db).await, room).await);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_101st_member_is_refused_until_someone_leaves(db: PgPool) {
     let h = harness(&db);
-    let owner = user();
-    let members: Vec<_> = (0..99).map(|_| user()).collect();
+    let owner = user(&db).await;
+    let members = users(&db, 99).await;
     let refs: Vec<_> = members.iter().collect();
     let room = public_room(&h.chat, &owner, &refs).await;
-    let late = user();
+    let late = user(&db).await;
 
     assert_conflict(h.chat.join_public_room(&late, room).await, "room is full");
 
@@ -230,14 +234,15 @@ async fn the_101st_member_is_refused_until_someone_leaves(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn joins_at_the_same_time_never_pass_the_limit(db: PgPool) {
     let h = harness(&db);
-    let owner = user();
-    let members: Vec<_> = (0..97).map(|_| user()).collect();
+    let owner = user(&db).await;
+    let members = users(&db, 97).await;
     let refs: Vec<_> = members.iter().collect();
     let room = public_room(&h.chat, &owner, &refs).await;
 
-    let joins = (0..6).map(|_| {
+    // The users exist before the joins start, so the six joins really race.
+    let joins = users(&db, 6).await.into_iter().map(|joiner| {
         let chat = h.chat.clone();
-        tokio::spawn(async move { chat.join_public_room(&user(), room).await })
+        tokio::spawn(async move { chat.join_public_room(&joiner, room).await })
     });
     let results = futures_join(joins).await;
 
@@ -259,7 +264,7 @@ async fn futures_join<T>(handles: impl Iterator<Item = tokio::task::JoinHandle<T
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_member_who_leaves_loses_the_room(db: PgPool) {
     let h = harness(&db);
-    let (owner, member) = (user(), user());
+    let (owner, member) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&member]).await;
 
     h.chat.leave_room(&member, room).await.unwrap();
@@ -272,7 +277,12 @@ async fn a_member_who_leaves_loses_the_room(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_longest_standing_room_moderator_takes_over_from_a_leaving_owner(db: PgPool) {
     let h = harness(&db);
-    let (owner, first, moderator, later_moderator) = (user(), user(), user(), user());
+    let (owner, first, moderator, later_moderator) = (
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+    );
     let room = private_room(&h.chat, &owner, &[&first, &moderator, &later_moderator]).await;
     testing::set_role(&h.chat, room, moderator.id, RoomRole::Moderator).await;
     testing::set_role(&h.chat, room, later_moderator.id, RoomRole::Moderator).await;
@@ -292,7 +302,7 @@ async fn the_longest_standing_room_moderator_takes_over_from_a_leaving_owner(db:
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn without_room_moderators_the_longest_standing_member_takes_over(db: PgPool) {
     let h = harness(&db);
-    let (owner, first, second) = (user(), user(), user());
+    let (owner, first, second) = (user(&db).await, user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&first, &second]).await;
 
     h.chat.leave_room(&owner, room).await.unwrap();
@@ -306,20 +316,20 @@ async fn without_room_moderators_the_longest_standing_member_takes_over(db: PgPo
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_room_closes_when_its_last_member_leaves(db: PgPool) {
     let h = harness(&db);
-    let owner = user();
+    let owner = user(&db).await;
     let room = public_room(&h.chat, &owner, &[]).await;
 
     h.chat.leave_room(&owner, room).await.unwrap();
 
     assert_not_found(h.chat.members(room).await);
-    assert_not_found(h.chat.join_public_room(&user(), room).await);
+    assert_not_found(h.chat.join_public_room(&user(&db).await, room).await);
     assert_eq!(h.chat.public_rooms(None, 0).await.unwrap(), vec![]);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_private_conversation_cannot_be_left(db: PgPool) {
     let h = harness(&db);
-    let (ada, deniz) = (user(), user());
+    let (ada, deniz) = (user(&db).await, user(&db).await);
     let room = testing::conversation(&h.chat, ada.id, deniz.id).await;
 
     assert_invalid(h.chat.leave_room(&ada, room).await, "cannot be left");
@@ -330,7 +340,7 @@ async fn a_private_conversation_cannot_be_left(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn joining_starts_and_leaving_stops_the_room_frames(db: PgPool) {
     let h = harness(&db);
-    let (owner, deniz) = (user(), user());
+    let (owner, deniz) = (user(&db).await, user(&db).await);
     let room = public_room(&h.chat, &owner, &[]).await;
     let mut phone = h.connect(&deniz);
 
@@ -349,7 +359,7 @@ async fn joining_starts_and_leaving_stops_the_room_frames(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_others_are_told_who_left(db: PgPool) {
     let h = harness(&db);
-    let (owner, member) = (user(), user());
+    let (owner, member) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&member]).await;
     let mut laptop = h.connect(&owner);
     h.hub.join_room(owner.id, room);
@@ -370,7 +380,7 @@ async fn the_others_are_told_who_left(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn my_rooms_count_the_other_members_unread_messages_until_opened(db: PgPool) {
     let h = harness(&db);
-    let (ada, deniz) = (user(), user());
+    let (ada, deniz) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &ada, &[&deniz]).await;
     h.chat.send(&deniz, room, text("one")).await.unwrap();
     h.chat.send(&deniz, room, text("two")).await.unwrap();
@@ -391,7 +401,7 @@ async fn my_rooms_count_the_other_members_unread_messages_until_opened(db: PgPoo
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_new_member_does_not_count_older_messages_as_unread(db: PgPool) {
     let h = harness(&db);
-    let (owner, late) = (user(), user());
+    let (owner, late) = (user(&db).await, user(&db).await);
     let room = public_room(&h.chat, &owner, &[]).await;
     h.chat
         .send(&owner, room, text("before you came"))
@@ -406,7 +416,7 @@ async fn a_new_member_does_not_count_older_messages_as_unread(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn my_rooms_show_the_other_user_of_a_conversation_and_hide_closed_rooms(db: PgPool) {
     let h = harness(&db);
-    let (ada, deniz) = (user(), user());
+    let (ada, deniz) = (user(&db).await, user(&db).await);
     let conversation = testing::conversation(&h.chat, ada.id, deniz.id).await;
     let closed = private_room(&h.chat, &ada, &[]).await;
     testing::close(&h.chat, closed).await;
@@ -423,7 +433,7 @@ async fn my_rooms_show_the_other_user_of_a_conversation_and_hide_closed_rooms(db
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_most_recently_active_room_comes_first(db: PgPool) {
     let h = harness(&db);
-    let ada = user();
+    let ada = user(&db).await;
     let quiet = private_room(&h.chat, &ada, &[]).await;
     let busy = private_room(&h.chat, &ada, &[]).await;
     h.chat.send(&ada, quiet, text("old news")).await.unwrap();
@@ -444,9 +454,9 @@ async fn the_most_recently_active_room_comes_first(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn marking_read_needs_membership(db: PgPool) {
     let h = harness(&db);
-    let room = private_room(&h.chat, &user(), &[]).await;
+    let room = private_room(&h.chat, &user(&db).await, &[]).await;
 
-    assert_not_found(h.chat.mark_read(&user(), room).await);
+    assert_not_found(h.chat.mark_read(&user(&db).await, room).await);
 }
 
 // Events for screenings (screenings design A3)
@@ -454,7 +464,7 @@ async fn marking_read_needs_membership(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn leaving_is_announced_and_the_last_leave_closes_the_room(db: PgPool) {
     let mut h = harness(&db);
-    let (owner, member) = (user(), user());
+    let (owner, member) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&member]).await;
 
     h.chat.leave_room(&member, room).await.unwrap();
@@ -484,7 +494,7 @@ async fn leaving_is_announced_and_the_last_leave_closes_the_room(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_database_refuses_names_and_messages_of_the_wrong_length(db: PgPool) {
     let h = harness(&db);
-    let owner = user();
+    let owner = user(&db).await;
     let room = private_room(&h.chat, &owner, &[]).await;
 
     let name = sqlx::query("UPDATE chat.rooms SET name = $2 WHERE id = $1")
