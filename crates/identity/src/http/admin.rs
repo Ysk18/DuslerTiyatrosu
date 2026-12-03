@@ -23,8 +23,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    AdminService, AdminUserDetail, RegisteredSort, USERS_PER_PAGE, UserPage, UserQuery, UserRole,
-    UserStatus,
+    AdminService, AdminUserDetail, HistoryPage, RegisteredSort, USERS_PER_PAGE, UserPage,
+    UserQuery, UserRole, UserStatus,
 };
 
 /// Routes of the admin panel. `services/api` mounts them under `/api`.
@@ -32,6 +32,7 @@ pub fn admin_router(service: AdminService) -> Router {
     Router::new()
         .route("/admin/users", get(users))
         .route("/admin/users/{id}", get(user))
+        .route("/admin/users/{id}/history", get(history))
         .route("/admin/users/{id}/role", put(change_role))
         .route(
             "/admin/users/{id}/suspension",
@@ -117,6 +118,47 @@ pub(crate) async fn user(
     actor.require(Role::Admin)?;
     let user = user_id(id)?;
     Ok(Json(service.user(&actor, user).await?))
+}
+
+/// A page of a user's history.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct HistoryQuery {
+    /// 1 to 1000; 1 when left out.
+    page: Option<u32>,
+}
+
+/// The user's role changes, suspensions and lifts with who decided and when, newest first, 50 a
+/// page (FR-04.5).
+#[utoipa::path(
+    get,
+    path = "/api/admin/users/{id}/history",
+    tag = "admin",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "User id"), HistoryQuery),
+    responses(
+        (status = 200, description = "One page of the history", body = HistoryPage),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: not an Admin"),
+        (status = 404, description = "`not_found`: no such (verified) account"),
+        (status = 422, description = "`validation`: page out of range"),
+    )
+)]
+pub(crate) async fn history(
+    State(service): State<AdminService>,
+    actor: Actor,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<HistoryQuery>, QueryRejection>,
+) -> Result<Json<HistoryPage>, AppError> {
+    actor.require(Role::Admin)?;
+    let user = user_id(id)?;
+    let Query(query) =
+        query.map_err(|_| AppError::Validation("page must be a whole number".into()))?;
+    Ok(Json(
+        service
+            .history(&actor, user, query.page.unwrap_or(1))
+            .await?,
+    ))
 }
 
 /// The role to give.

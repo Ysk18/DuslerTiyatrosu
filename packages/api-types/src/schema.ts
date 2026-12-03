@@ -44,6 +44,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/users/{id}/history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The user's role changes, suspensions and lifts with who decided and when, newest first, 50 a
+     *     page (FR-04.5).
+     */
+    get: operations['history'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/users/{id}/role': {
     parameters: {
       query?: never;
@@ -1398,6 +1418,36 @@ export interface components {
     };
     /** @enum {string} */
     HealthStatus: 'ok' | 'unavailable';
+    /** @description One entry of a user's history. The fields a kind does not have are `null`. */
+    HistoryEntry: {
+      /** Format: date-time */
+      at: string;
+      by?: components['schemas']['Decider'] | null;
+      /**
+       * Format: date-time
+       * @description When the suspension ends by itself; `null` on a suspension: until lifted.
+       */
+      ends_at?: string | null;
+      kind: components['schemas']['HistoryKind'];
+      new_role?: components['schemas']['UserRole'] | null;
+      old_role?: components['schemas']['UserRole'] | null;
+      origin?: components['schemas']['SuspensionOrigin'] | null;
+      /** @description The suspension's reason, as the user saw it. */
+      reason?: string | null;
+    };
+    /**
+     * @description What happened.
+     * @enum {string}
+     */
+    HistoryKind: 'role_changed' | 'suspended' | 'suspension_lifted';
+    /** @description One page of a user's history, newest first. */
+    HistoryPage: {
+      entries: components['schemas']['HistoryEntry'][];
+      /** Format: int32 */
+      page: number;
+      /** Format: int32 */
+      page_size: number;
+    };
     ListDto: {
       description?: string | null;
       /** @description One page of the films, in the owner's order. */
@@ -2024,6 +2074,60 @@ export interface operations {
       };
       /** @description `not_found`: no such (verified) account */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  history: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000; 1 when left out. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the history */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HistoryPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: page out of range */
+      422: {
         headers: {
           [name: string]: unknown;
         };

@@ -6,6 +6,7 @@ import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 
 import 'models/admin_user_detail.dart' as models show AdminUserDetail;
 import 'models/change_role_request.dart' as models show ChangeRoleRequest;
+import 'models/history_page.dart' as models show HistoryPage;
 import 'models/registered_sort.dart' as models show RegisteredSort;
 import 'models/suspend_request.dart' as models show SuspendRequest;
 import 'models/user_page.dart' as models show UserPage;
@@ -115,6 +116,50 @@ class AdminClient {
       cancelToken: cancelToken,
     );
     return models.AdminUserDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// The user's role changes, suspensions and lifts with who decided and when, newest first, 50 a
+  /// page (FR-04.5).
+  Future<models.HistoryPage> history({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// User id
+    required String id,
+
+    /// 1 to 1000; 1 when left out.
+    int? page,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/admin/users/" + Uri.encodeComponent(id) + "/history",
+      options: _options,
+      queryParameters: <String, Object?>{if (page != null) "page": page},
+      cancelToken: cancelToken,
+    );
+    return models.HistoryPage.fromJson(response.data as Map<String, Object?>);
   }
 
   /// Gives another user a role (FR-04.3). It applies from their next request. Giving the role they

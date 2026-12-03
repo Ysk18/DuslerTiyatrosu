@@ -154,6 +154,65 @@
         ]
       }
     },
+    "/api/admin/users/{id}/history": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "The user's role changes, suspensions and lifts with who decided and when, newest first, 50 a\npage (FR-04.5).",
+        "operationId": "history",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "422": {
+            "description": "`validation`: page out of range"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/users/{id}/role": {
       "put": {
         "tags": ["admin"],
@@ -3662,6 +3721,99 @@
       "HealthStatus": {
         "type": "string",
         "enum": ["ok", "unavailable"]
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "description": "One entry of a user's history. The fields a kind does not have are `null`.",
+        "required": ["kind", "at"],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Decider",
+                "description": "Who decided; `null` on a role change is the operator's `grant_admin` on the server\n(FR-04.9), and on a suspension one written without a decider."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the suspension ends by itself; `null` on a suspension: until lifted."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/HistoryKind"
+          },
+          "new_role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "old_role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuspensionOrigin",
+                "description": "Where the suspension was given; `null` for suspensions before admin-api."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": ["string", "null"],
+            "description": "The suspension's reason, as the user saw it."
+          }
+        }
+      },
+      "HistoryKind": {
+        "type": "string",
+        "description": "What happened.",
+        "enum": ["role_changed", "suspended", "suspension_lifted"]
+      },
+      "HistoryPage": {
+        "type": "object",
+        "description": "One page of a user's history, newest first.",
+        "required": ["entries", "page", "page_size"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
       },
       "ListDto": {
         "type": "object",

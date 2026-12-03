@@ -22,9 +22,9 @@ mod tokens;
 mod verification;
 
 pub use admin::{
-    ActiveSuspension, AdminService, AdminUser, AdminUserDetail, Decider, RegisteredSort,
-    RoleChange, SuspensionOrigin, SuspensionSummary, USERS_PER_PAGE, UserPage, UserQuery,
-    UserStatus,
+    ActiveSuspension, AdminService, AdminUser, AdminUserDetail, Decider, HISTORY_PAGE_SIZE,
+    HistoryEntry, HistoryKind, HistoryPage, RegisteredSort, RoleChange, SuspensionOrigin,
+    SuspensionSummary, USERS_PER_PAGE, UserPage, UserQuery, UserStatus,
 };
 pub use deletion_steps::{AccountDeletionStep, AfterCommit};
 pub use http::{ApiDoc, admin_router, router};

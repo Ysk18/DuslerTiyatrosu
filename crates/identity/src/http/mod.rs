@@ -43,6 +43,7 @@ pub(crate) mod users;
         privacy::change_privacy,
         admin::users,
         admin::user,
+        admin::history,
         admin::change_role,
         admin::suspend,
         admin::lift_suspension,
@@ -81,6 +82,9 @@ pub(crate) mod users;
         crate::Decider,
         crate::UserStatus,
         crate::RegisteredSort,
+        crate::HistoryPage,
+        crate::HistoryEntry,
+        crate::HistoryKind,
     ))
 )]
 pub struct ApiDoc;
