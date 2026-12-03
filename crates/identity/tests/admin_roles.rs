@@ -1,6 +1,9 @@
 //! An Admin changes another user's role (FR-04.3, UC-04.1), with the audit row of FR-04.5;
 //! the operator's `grant_admin` writes its row with no decider (identity auth spec §6.2).
 
+mod common;
+
+use common::wait_for_lock_waiters;
 use identity::{AdminService, RoleChange, VerificationService, testing};
 use kernel::{Actor, AppError, Role, SessionId, UserId};
 use sqlx::PgPool;
@@ -129,6 +132,52 @@ async fn a_demoted_admin_cannot_change_roles_with_an_old_actor(db: PgPool) {
     assert_eq!(role_of(&db, ada.id).await, "admin");
 }
 
+/// The same at the same moment: both requests wait on a held lock of the two rows and then run
+/// together. Exactly one demotion wins; the other Admin is refused under the lock, so one Admin
+/// remains.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn two_admins_demoting_each_other_at_once_leave_one(db: PgPool) {
+    let ada = staff(&db, Role::Admin).await;
+    let bob = staff(&db, Role::Admin).await;
+    let svc = admin_service(&db);
+
+    let mut gate = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM identity.users WHERE id = ANY($1) FOR UPDATE")
+        .bind(vec![ada.id.0, bob.id.0])
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let demote = |by: Actor, user: UserId| {
+        let svc = svc.clone();
+        tokio::spawn(async move { svc.change_role(&by, user, Role::User).await })
+    };
+    let first = demote(ada, bob.id);
+    let second = demote(bob, ada.id);
+    wait_for_lock_waiters(&db, 2).await;
+    gate.commit().await.unwrap();
+
+    let results = [first.await.unwrap(), second.await.unwrap()];
+    assert_eq!(
+        results.iter().filter(|r| r.is_ok()).count(),
+        1,
+        "{results:?}"
+    );
+    assert!(
+        results
+            .iter()
+            .any(|r| matches!(r, Err(AppError::Forbidden))),
+        "{results:?}"
+    );
+    let admins: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identity.users WHERE id = ANY($1) AND role = 'admin'",
+    )
+    .bind(vec![ada.id.0, bob.id.0])
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(admins, 1);
+}
+
 /// Promoting a suspended user would make a suspended Moderator, which `suspend` refuses to
 /// create: lift the suspension first.
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -205,6 +254,24 @@ async fn role_changes_are_rate_limited(db: PgPool) {
     svc.change_role(&other, user, Role::Moderator)
         .await
         .unwrap();
+}
+
+/// Refused requests count too (SEC-ID-18): trying one's own role 30 times uses the hour.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn own_role_refusals_count_towards_the_limit(db: PgPool) {
+    let admin = staff(&db, Role::Admin).await;
+    let svc = admin_service(&db);
+    let user = testing::user(&db).await;
+    for _ in 0..30 {
+        assert!(matches!(
+            svc.change_role(&admin, admin.id, Role::User).await,
+            Err(AppError::Forbidden)
+        ));
+    }
+    assert!(matches!(
+        svc.change_role(&admin, user, Role::Moderator).await,
+        Err(AppError::RateLimited { .. })
+    ));
 }
 
 /// Deleting the deciding Admin keeps the row and the name (ADR 0020).

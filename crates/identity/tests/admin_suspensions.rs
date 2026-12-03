@@ -283,6 +283,46 @@ async fn moderators_and_users_neither_suspend_nor_lift_here(db: PgPool) {
     assert!(identity.policy().is_suspended(user).await.unwrap());
 }
 
+/// Like role changes, suspend and lift read the Admin's role again under the lock: an Admin
+/// demoted a moment ago cannot suspend (indefinitely) or lift with the `Actor` of a request
+/// resolved before, and the record names the role the decider has now.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_demoted_admin_cannot_suspend_or_lift_with_an_old_actor(db: PgPool) {
+    let (identity, svc, clock) = services(&db);
+    let admin = staff(&db, Role::Admin).await;
+    let user = testing::user(&db).await;
+    let suspended = testing::user(&db).await;
+    testing::suspend(&db, suspended).await;
+    testing::set_role(&db, admin.id, Role::User).await;
+
+    assert!(matches!(
+        svc.suspend(&admin, user, REASON, None).await,
+        Err(AppError::Forbidden)
+    ));
+    assert!(matches!(
+        svc.lift_suspension(&admin, suspended).await,
+        Err(AppError::Forbidden)
+    ));
+    assert!(!identity.policy().is_suspended(user).await.unwrap());
+    assert!(identity.policy().is_suspended(suspended).await.unwrap());
+
+    // The moderation queue's door too: a Moderator demoted to User suspends nobody.
+    let moderator = staff(&db, Role::Moderator).await;
+    testing::set_role(&db, moderator.id, Role::User).await;
+    assert!(matches!(
+        identity
+            .suspend(
+                &moderator,
+                user,
+                REASON,
+                Some(now(&clock) + Duration::days(1))
+            )
+            .await,
+        Err(AppError::Forbidden)
+    ));
+    assert!(!identity.policy().is_suspended(user).await.unwrap());
+}
+
 /// 60 suspensions and lifts per hour per Admin, refused ones included.
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn suspensions_and_lifts_are_rate_limited(db: PgPool) {
