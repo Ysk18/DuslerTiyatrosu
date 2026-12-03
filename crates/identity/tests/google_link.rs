@@ -35,6 +35,7 @@ async fn link_adds_google_to_my_account(db: PgPool) {
     svc.link_google(
         &actor,
         &google_token(&keys, "google-ada", "ada.films@gmail.test"),
+        PASSWORD,
     )
     .await
     .unwrap();
@@ -56,9 +57,13 @@ async fn link_adds_google_to_my_account(db: PgPool) {
 async fn linking_the_same_google_account_again_is_ok(db: PgPool) {
     let (svc, keys, actor) = ada(&db).await;
     for _ in 0..2 {
-        svc.link_google(&actor, &google_token(&keys, "google-ada", "ada@gmail.test"))
-            .await
-            .unwrap();
+        svc.link_google(
+            &actor,
+            &google_token(&keys, "google-ada", "ada@gmail.test"),
+            PASSWORD,
+        )
+        .await
+        .unwrap();
     }
     assert_eq!(links(&db).await, 1);
 }
@@ -70,7 +75,11 @@ async fn linking_a_google_account_of_someone_else_is_conflict(db: PgPool) {
         .await
         .unwrap();
     let result = svc
-        .link_google(&actor, &google_token(&keys, "google-ece", "ece@gmail.test"))
+        .link_google(
+            &actor,
+            &google_token(&keys, "google-ece", "ece@gmail.test"),
+            PASSWORD,
+        )
         .await;
     assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
     assert!(!svc.me(&actor).await.unwrap().google_linked);
@@ -80,11 +89,19 @@ async fn linking_a_google_account_of_someone_else_is_conflict(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn linking_a_second_google_account_is_conflict(db: PgPool) {
     let (svc, keys, actor) = ada(&db).await;
-    svc.link_google(&actor, &google_token(&keys, "first", "ada@gmail.test"))
-        .await
-        .unwrap();
+    svc.link_google(
+        &actor,
+        &google_token(&keys, "first", "ada@gmail.test"),
+        PASSWORD,
+    )
+    .await
+    .unwrap();
     let result = svc
-        .link_google(&actor, &google_token(&keys, "second", "ada2@gmail.test"))
+        .link_google(
+            &actor,
+            &google_token(&keys, "second", "ada2@gmail.test"),
+            PASSWORD,
+        )
         .await;
     assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
     assert_eq!(
@@ -105,7 +122,7 @@ async fn an_invalid_google_token_is_validation_not_unauthorized(db: PgPool) {
     );
     claims["aud"] = serde_json::json!("another-app.apps.googleusercontent.com");
     for token in [keys.sign(&claims), "not-a-token".to_owned()] {
-        let result = svc.link_google(&actor, &token).await;
+        let result = svc.link_google(&actor, &token, PASSWORD).await;
         assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
     }
     assert_eq!(links(&db).await, 0);
@@ -118,7 +135,11 @@ async fn linking_without_google_configured_is_not_found(db: PgPool) {
     let actor = log_in(&svc, "ada@solaris.test", PASSWORD).await;
     let keys = GoogleTestKeys::new();
     let result = svc
-        .link_google(&actor, &google_token(&keys, "google-ada", "ada@gmail.test"))
+        .link_google(
+            &actor,
+            &google_token(&keys, "google-ada", "ada@gmail.test"),
+            PASSWORD,
+        )
         .await;
     assert!(matches!(result, Err(AppError::NotFound)), "{result:?}");
 }
@@ -129,6 +150,7 @@ async fn unlink_removes_the_link(db: PgPool) {
     svc.link_google(
         &actor,
         &google_token(&keys, "google-ada", "ada.films@gmail.test"),
+        PASSWORD,
     )
     .await
     .unwrap();
@@ -160,7 +182,7 @@ async fn link_and_unlink_are_rate_limited_per_user(db: PgPool) {
     // 10 per hour per user, link and unlink together.
     for _ in 0..5 {
         assert!(matches!(
-            svc.link_google(&actor, "not-a-token").await,
+            svc.link_google(&actor, "not-a-token", PASSWORD).await,
             Err(AppError::Validation(_))
         ));
         svc.unlink_google(&actor).await.unwrap();
@@ -169,4 +191,38 @@ async fn link_and_unlink_are_rate_limited_per_user(db: PgPool) {
         svc.unlink_google(&actor).await,
         Err(AppError::RateLimited { .. })
     ));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn linking_needs_the_password(db: PgPool) {
+    // A stolen access token alone must not attach the thief's Google account, which would
+    // outlive "Log out of all devices" and a password change (SEC-ID-21).
+    let (svc, keys, actor) = ada(&db).await;
+    let token = google_token(&keys, "google-thief", "thief@gmail.test");
+    let result = svc
+        .link_google(&actor, &token, "wrong horse battery staple")
+        .await;
+    assert!(matches!(result, Err(AppError::Forbidden)), "{result:?}");
+    assert_eq!(links(&db).await, 0);
+    svc.link_google(&actor, &token, PASSWORD).await.unwrap();
+    assert_eq!(links(&db).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_account_without_a_password_cannot_link(db: PgPool) {
+    // Every such account already has its Google account (it was made with it).
+    let (svc, _, keys) = google_test_service(db.clone());
+    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.test")
+        .await
+        .unwrap();
+    let actor = svc.resolve(&signed_in.tokens.access_token).await.unwrap();
+    let result = svc
+        .link_google(
+            &actor,
+            &google_token(&keys, "google-other", "ece2@gmail.test"),
+            "",
+        )
+        .await;
+    assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
+    assert_eq!(links(&db).await, 1);
 }

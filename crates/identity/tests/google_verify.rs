@@ -285,3 +285,113 @@ fn base64_url(text: &str) -> String {
     use base64::Engine;
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(text)
 }
+
+#[tokio::test]
+async fn a_token_issued_in_the_future_is_refused() {
+    let keys = GoogleTestKeys::new();
+    let verifier = verifier(&keys);
+    // Within the minute of clock skew it passes; later it would stretch the deletion's
+    // "issued in the last 10 minutes" (spec §6.1, §8.3).
+    let skewed = keys.sign(&GoogleTestKeys::claims(
+        SUB,
+        EMAIL,
+        now() + time::Duration::seconds(30),
+    ));
+    verifier.verify(&skewed, now()).await.unwrap();
+    let future = keys.sign(&GoogleTestKeys::claims(
+        SUB,
+        EMAIL,
+        now() + time::Duration::seconds(120),
+    ));
+    refused(&verifier, &future, now()).await;
+}
+
+#[tokio::test]
+async fn google_vouches_for_gmail_and_workspace_addresses_only() {
+    // Google is authoritative for an address only on gmail.com or with `hd` (a Workspace
+    // domain); elsewhere `email_verified` was true once, when the account was made.
+    let keys = GoogleTestKeys::new();
+    let verifier = verifier(&keys);
+    let vouches = |email: &str, hd: Option<&str>| {
+        let mut claims = GoogleTestKeys::claims(SUB, email, now());
+        if let Some(hd) = hd {
+            claims["hd"] = json!(hd);
+        }
+        keys.sign(&claims)
+    };
+    for (email, hd, expected) in [
+        ("ece@gmail.com", None, true),
+        ("Ece@GMail.com", None, true),
+        ("ece@solaris.test", Some("solaris.test"), true),
+        ("ece@Solaris.Test", Some("solaris.test"), true),
+        ("ece@solaris.test", None, false),
+        ("ece@gmail.com.evil.test", None, false),
+        ("ece@solaris.test", Some("other.test"), false),
+        ("ece@outlook.com", None, false),
+    ] {
+        let identity = verifier.verify(&vouches(email, hd), now()).await.unwrap();
+        assert_eq!(identity.email_authoritative, expected, "{email} {hd:?}");
+    }
+}
+
+#[tokio::test]
+async fn cached_keys_still_work_while_google_is_unreachable() {
+    let keys = GoogleTestKeys::new();
+    keys.set_max_age(Some(Duration::from_secs(600)));
+    let verifier = verifier(&keys);
+    verifier
+        .verify(
+            &keys.sign(&GoogleTestKeys::claims(SUB, EMAIL, now())),
+            now(),
+        )
+        .await
+        .unwrap();
+    keys.set_failing(true);
+
+    // The cache expired and the refetch fails: the old keys still check tokens.
+    let later = now() + time::Duration::hours(2);
+    let token = keys.sign(&GoogleTestKeys::claims(SUB, EMAIL, later));
+    verifier.verify(&token, later).await.unwrap();
+    assert_eq!(keys.fetches(), 2);
+    // And Google is asked again at most once a minute meanwhile.
+    verifier
+        .verify(&token, later + time::Duration::seconds(30))
+        .await
+        .unwrap();
+    assert_eq!(keys.fetches(), 2);
+    verifier
+        .verify(&token, later + time::Duration::seconds(61))
+        .await
+        .unwrap();
+    assert_eq!(keys.fetches(), 3);
+
+    // A day after the last good fetch the old keys are no longer trusted.
+    let much_later = now() + time::Duration::hours(25);
+    let token = keys.sign(&GoogleTestKeys::claims(SUB, EMAIL, much_later));
+    let result = verifier.verify(&token, much_later).await;
+    assert!(matches!(result, Err(AppError::Internal(_))));
+}
+
+#[tokio::test]
+async fn a_failing_fetch_does_not_let_unknown_kids_hammer_google() {
+    let keys = GoogleTestKeys::new();
+    let verifier = verifier(&keys);
+    verifier
+        .verify(
+            &keys.sign(&GoogleTestKeys::claims(SUB, EMAIL, now())),
+            now(),
+        )
+        .await
+        .unwrap();
+    keys.rotate();
+    keys.set_failing(true);
+    let soon = now() + time::Duration::seconds(90);
+    let rotated = keys.sign(&GoogleTestKeys::claims(SUB, EMAIL, soon));
+    // The unknown kid asks Google once; the failure counts as an attempt.
+    assert!(verifier.verify(&rotated, soon).await.is_err());
+    for seconds in [1, 10, 30] {
+        let at = soon + time::Duration::seconds(seconds);
+        refused(&verifier, &rotated, at).await;
+    }
+    assert_eq!(keys.fetches(), 2);
+}
