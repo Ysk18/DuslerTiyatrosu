@@ -138,9 +138,10 @@ logged in only) and `ListPage.tsx` (Report on others' lists), with tests next to
 
 ### Task 5: `--docs`
 
-`apps/web/CLAUDE.md` (safety components), `src/features/README.md`, spec §25 web notes,
+`apps/web/CLAUDE.md` (safety components), `src/features/README.md`, spec §26 web notes,
 `docs/security.md` (web rows), `design/copy.md` (unblock text per decision 6), dev log, acceptance
-scenarios (`features/settings/privacy.feature`, `blocked-users.feature`, page classes).
+scenarios (`features/privacy/privacy-settings.feature`, `blocked-users.feature`, page classes; the
+same files as authz-mobile #147).
 
 ### Task 6: `--review-fixes`
 
