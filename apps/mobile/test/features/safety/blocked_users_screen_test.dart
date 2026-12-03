@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/routes.dart';
 import 'package:solaris/app/screen_ids.dart';
@@ -68,7 +72,8 @@ void main() {
       expect(find.text('@mertkareler'), findsOneWidget);
       expect(find.text('Blocked 3 Nov 2026'), findsOneWidget);
       expect(find.text('@reel_talk_99'), findsOneWidget);
-      expect(byId('$_id.row.reel-talk-99.unblock'), findsOneWidget);
+      // Rows are keyed by user id: usernames like `_abc` or `a__b` make no valid test id.
+      expect(byId('$_id.row.${_reel['id']}.unblock'), findsOneWidget);
       final mert = tester.getTopLeft(find.text('@mertkareler')).dy;
       final reel = tester.getTopLeft(find.text('@reel_talk_99')).dy;
       expect(mert, lessThan(reel));
@@ -87,6 +92,80 @@ void main() {
       expect(find.text('@mertkareler'), findsOneWidget);
       expect(find.text('@spoilerking'), findsOneWidget);
       expect(sent(app, 'GET', _list), hasLength(2));
+    });
+
+    testWidgets(
+      'after an unblock the next page does not skip anyone (review #3)',
+      (tester) async {
+        // 51 blocks, 50 a page: the server pages what is still blocked.
+        final all = [
+          for (var i = 0; i < 51; i++)
+            blocked(
+              'user$i',
+              '0193a5d2-0000-7000-8000-${i.toString().padLeft(12, '0')}',
+              '2026-11-03T10:00:00Z',
+            ),
+        ];
+        final removed = <String>{};
+        ResponseBody answer(RequestOptions request) {
+          final left = all.where((u) => !removed.contains(u['id'])).toList();
+          final number = request.queryParameters['page'] as int? ?? 1;
+          final start = (number - 1) * 50;
+          final items = left.skip(start).take(50).toList();
+          return json(
+            200,
+            page(items, number: number, more: left.length > start + 50),
+          );
+        }
+
+        final first = all.first['id']! as String;
+        await signedIn(
+          tester,
+          safetyApi({
+            'GET $_list': answer,
+            'DELETE $_list/$first': (_) {
+              removed.add(first);
+              return noContent();
+            },
+          }),
+          at: Routes.blockedUsers,
+        );
+        await tapId(tester, '$_id.row.$first.unblock');
+        await tapId(tester, '$_id.unblock-confirm');
+
+        await tester.scrollUntilVisible(
+          find.text('@user50'),
+          500,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.text('@user50'), findsOneWidget);
+      },
+    );
+
+    testWidgets('Unblock cannot be asked twice while it runs', (tester) async {
+      final answer = Completer<void>();
+      final mertId = _mert['id']! as String;
+      final app = await signedIn(
+        tester,
+        safetyApi({
+          'GET $_list': (_) => json(200, page([_mert])),
+          'DELETE $_list/$mertId': (_) async {
+            await answer.future;
+            return noContent();
+          },
+        }),
+        at: Routes.blockedUsers,
+      );
+      await tapId(tester, '$_id.row.$mertId.unblock');
+      await tester.tap(byId('$_id.unblock-confirm'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(byId('$_id.row.$mertId.unblock'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(byId('$_id.unblock-confirmation'), findsNothing);
+
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(sent(app, 'DELETE', '$_list/$mertId'), hasLength(1));
     });
 
     testWidgets('empty: a hint where blocking lives (.empty)', (tester) async {
@@ -117,7 +196,7 @@ void main() {
         }),
         at: Routes.blockedUsers,
       );
-      await tapId(tester, '$_id.row.mertkareler.unblock');
+      await tapId(tester, '$_id.row.${_mert['id']}.unblock');
       expect(byId('$_id.unblock-confirmation'), findsOneWidget);
       expect(find.text('Unblock @mertkareler?'), findsOneWidget);
       expect(
@@ -143,7 +222,7 @@ void main() {
         }),
         at: Routes.blockedUsers,
       );
-      await tapId(tester, '$_id.row.mertkareler.unblock');
+      await tapId(tester, '$_id.row.${_mert['id']}.unblock');
       await tapId(tester, '$_id.unblock-cancel');
       expect(sent(app, 'DELETE', '$_list/${_mert['id']}'), isEmpty);
       expect(find.text('@mertkareler'), findsOneWidget);
@@ -158,7 +237,7 @@ void main() {
         }),
         at: Routes.blockedUsers,
       );
-      await tapId(tester, '$_id.row.mertkareler.unblock');
+      await tapId(tester, '$_id.row.${_mert['id']}.unblock');
       await tapId(tester, '$_id.unblock-confirm');
       expect(find.text('@mertkareler'), findsOneWidget);
       expect(

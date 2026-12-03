@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/screen_ids.dart';
@@ -54,6 +56,33 @@ void main() {
       expect(byId(_id), findsNothing);
       expect(find.text('@denizfilm is blocked'), findsOneWidget);
       expect(await result(), BlockResult.blocked);
+    });
+
+    testWidgets('a swipe cannot close the sheet while it blocks (review #2)', (
+      tester,
+    ) async {
+      final answer = Completer<void>();
+      await signedIn(
+        tester,
+        safetyApi({
+          'PUT $_path': (_) async {
+            await answer.future;
+            return noContent();
+          },
+        }),
+      );
+      final result = _open(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(byId('$_id.block'));
+      await tester.pump();
+      await tester.drag(byId(_id), const Offset(0, 600));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(byId(_id), findsOneWidget);
+
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(await result(), BlockResult.blocked);
+      expect(find.text('@denizfilm is blocked'), findsOneWidget);
     });
 
     testWidgets('Cancel sends nothing', (tester) async {

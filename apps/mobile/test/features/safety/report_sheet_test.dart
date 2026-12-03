@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/api/generated/moderation/models/content_kind.dart';
@@ -195,6 +197,33 @@ void main() {
       expect(other.enabled, isFalse);
 
       await tester.pumpAndSettle(const Duration(seconds: 1));
+      expect(byId('$_id.thanks'), findsOneWidget);
+    });
+
+    testWidgets('a swipe cannot lose a report on its way (review #2)', (
+      tester,
+    ) async {
+      final answer = Completer<void>();
+      await signedIn(
+        tester,
+        safetyApi({
+          'POST $_reports': (_) async {
+            await answer.future;
+            return noContent();
+          },
+        }),
+      );
+      _open(tester);
+      await tester.pumpAndSettle();
+      await _chooseSpoiler(tester);
+      await tester.tap(byId('$_id.send'));
+      await tester.pump();
+      await tester.drag(byId(_id), const Offset(0, 600));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(byId(_id), findsOneWidget);
+
+      answer.complete();
+      await tester.pumpAndSettle();
       expect(byId('$_id.thanks'), findsOneWidget);
     });
 
