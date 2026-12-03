@@ -8,7 +8,7 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 
 | Date       | Entry                                                                                                     |
 | ---------- | --------------------------------------------------------------------------------------------------------- |
-| 2026-12-03 | [Request limits, the CSP and the hand-off fix: four pitfalls](2026-12-03-authz-hardening.md)              |
+| 2026-12-03 | [Request limits, the CSP and the hand-off fix: pitfalls](2026-12-03-authz-hardening.md)                   |
 | 2026-11-28 | [Parallel `#[sqlx::test]` tests waited 30 s for a connection](2026-11-28-sqlx-test-pool-starvation.md)    |
 | 2026-11-26 | [Acceptance tests: the UI automation framework in `tests/acceptance/`](2026-11-26-acceptance-tests.md)    |
 | 2026-11-25 | [Identity: country setting and account deletion steps](2026-11-25-identity-country-and-deletion-steps.md) |
