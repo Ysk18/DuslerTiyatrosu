@@ -9,6 +9,39 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/statistics": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "The platform's counts (FR-04.7, W-ADMIN-01): users, logged films, reviews, rooms, Movie\nNights, Film Events and reports, each from the area that owns the records.",
+        "operationId": "statistics",
+        "responses": {
+          "200": {
+            "description": "The counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformStatistics"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "500": {
+            "description": "`internal`: a count could not be read; no partial numbers"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": ["admin"],
@@ -4177,6 +4210,63 @@
           "search_url": {
             "type": "string",
             "description": "The platform's website on a search for the film (FR-05.8); the mobile app opens the\nplatform's app on it where it can (FR-05.9)."
+          }
+        }
+      },
+      "PlatformStatistics": {
+        "type": "object",
+        "description": "The admin home's counts (W-ADMIN-01). Every count is of records that exist now.",
+        "required": [
+          "users",
+          "logged_films",
+          "reviews",
+          "rooms",
+          "movie_nights",
+          "film_events",
+          "reports"
+        ],
+        "properties": {
+          "film_events": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Film Events moderation has not removed, cancelled and past ones included.",
+            "minimum": 0
+          },
+          "logged_films": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Diary entries (every log of a film, rewatches included).",
+            "minimum": 0
+          },
+          "movie_nights": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Movie Nights moderation has not removed, cancelled and ended ones included.",
+            "minimum": 0
+          },
+          "reports": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Users' reports, open and reviewed.",
+            "minimum": 0
+          },
+          "reviews": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reviews moderation has not removed.",
+            "minimum": 0
+          },
+          "rooms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Public and private rooms moderation has not removed (not private conversations).",
+            "minimum": 0
+          },
+          "users": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Verified accounts, any role, suspended ones included.",
+            "minimum": 0
           }
         }
       },

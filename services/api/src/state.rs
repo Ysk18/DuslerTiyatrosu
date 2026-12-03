@@ -98,7 +98,13 @@ impl AppState {
         // holds only the pool, so no reference cycle; every identity clone made above sees it.
         identity.bind_relationships(Arc::new(recommender.match_lookup()));
         let verification = VerificationService::new(db.clone());
-        let admin = AdminService::new(identity.clone(), verification.clone());
+        // The admin statistics: each area counts its own records (ADR 0026). The sources hold
+        // only the pool, so no reference cycle.
+        let admin = AdminService::new(identity.clone(), verification.clone())
+            .with_stats_source(Arc::new(profile::ProfileCounts::new(db.clone())))
+            .with_stats_source(Arc::new(chat::ChatCounts::new(db.clone())))
+            .with_stats_source(Arc::new(screenings::ScreeningsCounts::new(db.clone())))
+            .with_stats_source(Arc::new(moderation::ModerationCounts::new(db.clone())));
         Self {
             screenings: ScreeningsService::new(
                 db.clone(),

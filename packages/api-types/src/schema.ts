@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+  '/api/admin/statistics': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The platform's counts (FR-04.7, W-ADMIN-01): users, logged films, reviews, rooms, Movie
+     *     Nights, Film Events and reports, each from the area that owns the records.
+     */
+    get: operations['statistics'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/users': {
     parameters: {
       query?: never;
@@ -1609,6 +1629,44 @@ export interface components {
        */
       search_url: string;
     };
+    /** @description The admin home's counts (W-ADMIN-01). Every count is of records that exist now. */
+    PlatformStatistics: {
+      /**
+       * Format: int64
+       * @description Film Events moderation has not removed, cancelled and past ones included.
+       */
+      film_events: number;
+      /**
+       * Format: int64
+       * @description Diary entries (every log of a film, rewatches included).
+       */
+      logged_films: number;
+      /**
+       * Format: int64
+       * @description Movie Nights moderation has not removed, cancelled and ended ones included.
+       */
+      movie_nights: number;
+      /**
+       * Format: int64
+       * @description Users' reports, open and reviewed.
+       */
+      reports: number;
+      /**
+       * Format: int64
+       * @description Reviews moderation has not removed.
+       */
+      reviews: number;
+      /**
+       * Format: int64
+       * @description Public and private rooms moderation has not removed (not private conversations).
+       */
+      rooms: number;
+      /**
+       * Format: int64
+       * @description Verified accounts, any role, suspended ones included.
+       */
+      users: number;
+    };
     /** @description A change of privacy settings: only the fields given change. */
     PrivacyChange: {
       diary?: components['schemas']['PrivacyLevel'] | null;
@@ -1983,6 +2041,47 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  statistics: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The counts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlatformStatistics'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `internal`: a count could not be read; no partial numbers */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   users: {
     parameters: {
       query?: {

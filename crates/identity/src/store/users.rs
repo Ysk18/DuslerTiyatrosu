@@ -362,3 +362,10 @@ pub(crate) async fn set_role(
     .await?;
     Ok(())
 }
+
+/// Verified accounts (the admin statistics' users, FR-04.7).
+pub(crate) async fn count_verified(conn: &mut PgConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM identity.users WHERE email_verified_at IS NOT NULL")
+        .fetch_one(conn)
+        .await
+}

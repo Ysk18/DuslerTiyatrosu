@@ -23,13 +23,14 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    AdminService, AdminUserDetail, HistoryPage, RegisteredSort, USERS_PER_PAGE, UserPage,
-    UserQuery, UserRole, UserStatus,
+    AdminService, AdminUserDetail, HistoryPage, PlatformStatistics, RegisteredSort, USERS_PER_PAGE,
+    UserPage, UserQuery, UserRole, UserStatus,
 };
 
 /// Routes of the admin panel. `services/api` mounts them under `/api`.
 pub fn admin_router(service: AdminService) -> Router {
     Router::new()
+        .route("/admin/statistics", get(statistics))
         .route("/admin/users", get(users))
         .route("/admin/users/{id}", get(user))
         .route("/admin/users/{id}/history", get(history))
@@ -39,6 +40,28 @@ pub fn admin_router(service: AdminService) -> Router {
             post(suspend).delete(lift_suspension),
         )
         .with_state(service)
+}
+
+/// The platform's counts (FR-04.7, W-ADMIN-01): users, logged films, reviews, rooms, Movie
+/// Nights, Film Events and reports, each from the area that owns the records.
+#[utoipa::path(
+    get,
+    path = "/api/admin/statistics",
+    tag = "admin",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The counts", body = PlatformStatistics),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: not an Admin"),
+        (status = 500, description = "`internal`: a count could not be read; no partial numbers"),
+    )
+)]
+pub(crate) async fn statistics(
+    State(service): State<AdminService>,
+    actor: Actor,
+) -> Result<Json<PlatformStatistics>, AppError> {
+    actor.require(Role::Admin)?;
+    Ok(Json(service.statistics(&actor).await?))
 }
 
 /// The user list's query (W-ADMIN-02).

@@ -28,6 +28,7 @@ const ADMIN_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/admin/users"),
     ("GET", "/api/admin/users/{id}"),
     ("GET", "/api/admin/users/{id}/history"),
+    ("GET", "/api/admin/statistics"),
 ];
 
 /// The app and a way to make logged-in users.

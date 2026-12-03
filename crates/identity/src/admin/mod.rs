@@ -5,21 +5,25 @@
 
 mod history;
 mod roles;
+mod stats;
 mod suspensions;
 mod users;
 mod views;
+
+use std::sync::Arc;
 
 use kernel::{Actor, AppError, Role};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use crate::{
-    IdentityService, VerificationService,
+    IdentityService, StatsSource, VerificationService,
     rate_limit::{KeyedLimit, Quota},
 };
 
 pub use history::{HISTORY_PAGE_SIZE, HistoryEntry, HistoryKind, HistoryPage};
 pub use roles::RoleChange;
+pub use stats::PlatformStatistics;
 pub use users::{
     ActiveSuspension, AdminUser, AdminUserDetail, RegisteredSort, SuspensionSummary,
     USERS_PER_PAGE, UserPage, UserQuery, UserStatus,
@@ -43,6 +47,8 @@ pub struct AdminService {
     verification: VerificationService,
     role_limit: KeyedLimit,
     suspension_limit: KeyedLimit,
+    /// The other areas' counts (ADR 0026), registered at startup.
+    stats_sources: Vec<Arc<dyn StatsSource>>,
 }
 
 impl AdminService {
@@ -58,7 +64,15 @@ impl AdminService {
                 "admin_suspensions_per_admin",
                 Quota::per_hour(SUSPENSIONS_PER_HOUR),
             ),
+            stats_sources: Vec::new(),
         }
+    }
+
+    /// Adds an area's counts to the statistics (ADR 0026). `services/api/src/state.rs` adds
+    /// profile, chat, screenings and moderation; every count must come from exactly one source.
+    pub fn with_stats_source(mut self, source: Arc<dyn StatsSource>) -> Self {
+        self.stats_sources.push(source);
+        self
     }
 
     /// Forgets idle rate-limit keys; called by the hourly job.

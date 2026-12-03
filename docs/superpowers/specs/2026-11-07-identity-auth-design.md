@@ -1070,9 +1070,10 @@ through `yarn db:reset`; deployment never loads `db/seed`.
 1. _(Closed by #40: reports live in `moderation` (`moderation.reports`, `POST /api/reports`).
    identity offers only `AccessPolicy` and suspension; moderation's report snapshots keep the
    author's name with `SET NULL` (section 6.1).)_
-2. **Admin statistics.** identity (layer 1) cannot see messages, ratings or films. Options: (a)
-   the admin statistics route lives in `services/api` and calls each service; (b) each crate
-   implements an `identity::StatsSource` trait wired in `state.rs`. Decided in admin-api.
+2. _(Closed by admin-api, ADR 0026: option (b). Each owning crate implements
+   `identity::StatsSource` with a pool-only struct, registered in `state.rs` with
+   `AdminService::with_stats_source`; `GET /api/admin/statistics` stays in identity's admin
+   router. Section 25.)_
 3. _(Closed by #56 Q18/Q25 and FR-02.3: six sections, `Scope::Watchlist` added.)_
 
 ## 17. Security notes

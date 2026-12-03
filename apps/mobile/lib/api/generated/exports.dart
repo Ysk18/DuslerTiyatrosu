@@ -9,6 +9,7 @@ export 'admin/models/decider.dart';
 export 'admin/models/history_entry.dart';
 export 'admin/models/history_kind.dart';
 export 'admin/models/history_page.dart';
+export 'admin/models/platform_statistics.dart';
 export 'admin/models/registered_sort.dart';
 export 'admin/models/suspend_request.dart';
 export 'admin/models/suspension_origin.dart';
