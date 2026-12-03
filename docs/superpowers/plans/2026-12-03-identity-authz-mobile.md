@@ -71,7 +71,7 @@ review").
   `String sectionExplain(PrivacyLevel profile, PrivacyLevel section)`.
 - `PrivacyPreview(settings, viewer)` as the preview route's `extra`.
 
-- [ ] **Step 1: failing tests** — rules: stricter wins (all 9 pairs); visitor and logged-in see
+- [x] **Step 1: failing tests** — rules: stricter wins (all 9 pairs); visitor and logged-in see
       only public; match sees public + matches_only; private profile → no sections; sentences:
       `"Diary and Statistics are for matches and Watchlist is private, so visitors don't see them."`,
       `"Film twins see everything except your private Watchlist."`,
@@ -82,10 +82,10 @@ review").
       "Limited by profile: Private." and grey only the options as open as the profile; switch
       sends `use_ratings_for_twins`; preview rows open M-PRIVACY-02 with the viewer; the banner
       switches viewer; settings hub row opens Privacy.
-- [ ] **Step 2:** run, record red; commit `test(mobile): …`.
-- [ ] **Step 3:** implement; changes go through a queue sent one at a time; display = last
+- [x] **Step 2:** run, record red; commit `test(mobile): …`.
+- [x] **Step 3:** implement; changes go through a queue sent one at a time; display = last
       answer + queued changes.
-- [ ] **Step 4:** checks green; commit `feat(mobile): …`; merge `--no-ff` into the task branch.
+- [x] **Step 4:** checks green; commit `feat(mobile): …`; merge `--no-ff` into the task branch.
 
 ### Task 2: `--blocks` (M-SAFETY-03, M-SAFETY-01)
 
@@ -100,10 +100,10 @@ review").
 — shows "Block @x?", on `204` pops and shows the toast "@x is blocked"; on `404` opens
 M-SYSTEM-01; `429` counts down on the Block button.
 
-- [ ] Failing tests: list (handle, "Blocked 3 Nov 2026", newest first, next page when
+- [x] Failing tests: list (handle, "Blocked 3 Nov 2026", newest first, next page when
       `has_more`), empty state, unblock asks, `DELETE`, toast, row leaves; block sheet copy,
       `PUT`, toast, cancel sends nothing, `404` → M-SYSTEM-01, `429` countdown.
-- [ ] Red, commit test; implement; green; commit feat; merge.
+- [x] Red, commit test; implement; green; commit feat; merge.
 
 ### Task 3: `--report` (M-SAFETY-02)
 
@@ -115,12 +115,12 @@ with `ReportTarget.user(...)`, `.review(...)`, `.list(...)`, `.message(...)`, `.
 `.movieNight(...)`, `.filmEvent(...)`; `enum ReportResult { sent, sentAndBlocked, notFound, cancelled }`;
 `Future<ReportResult> showReportSheet(BuildContext context, ReportTarget target)`.
 
-- [ ] Failing tests: titles per kind; Send disabled + "Choose a reason to send." until a reason;
+- [x] Failing tests: titles per kind; Send disabled + "Choose a reason to send." until a reason;
       body `{target:{kind,id}, reason, comment?}` (blank comment left out); counter "n / 500",
       limit 500; sending locks; thanks frame; "Also block @x" only for user, review, list,
       message and opens the block sheet; `404` → "This content is no longer available"; `429`
       countdown; other failure "Couldn't send. Try again."
-- [ ] Red, commit test; implement; green; commit feat; merge.
+- [x] Red, commit test; implement; green; commit feat; merge.
 
 ### Task 4: `--entry-points` (FR-02.11)
 
@@ -135,7 +135,7 @@ user-written (user, review, list, message), "Block @x" in the danger color; ids 
 `<id>.report`, `<id>.block`. `Future<void> showMessageActions(...)` is not built (chat owns its
 long-press sheet; it calls the two functions).
 
-- [ ] Failing tests: items per kind, report opens M-SAFETY-02, block opens M-SAFETY-01, no
+- [x] Failing tests: items per kind, report opens M-SAFETY-02, block opens M-SAFETY-01, no
       Block for rooms/nights/events. Red, commit; implement; green; commit; merge.
 
 ### Task 5: `--docs`
