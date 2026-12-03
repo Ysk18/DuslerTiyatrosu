@@ -27,6 +27,7 @@ const ADMIN_ROUTES: &[(&str, &str)] = &[
     ("DELETE", "/api/admin/users/{id}/suspension"),
     ("GET", "/api/admin/users"),
     ("GET", "/api/admin/users/{id}"),
+    ("GET", "/api/admin/users/{id}/history"),
 ];
 
 /// The app and a way to make logged-in users.
@@ -357,4 +358,52 @@ async fn list_and_detail_over_http(db: PgPool) {
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(body["error"]["code"], "not_found");
     }
+}
+
+/// FR-04.5 over HTTP: the role change made through the API is in the user's history.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn history_over_http(db: PgPool) {
+    let fx = Fixture::new(db);
+    let (boss, admin) = fx.user("boss", Role::Admin).await;
+    let (ada, _) = fx.user("ada", Role::User).await;
+    let (status, _) = fx
+        .send(request(
+            Method::PUT,
+            &format!("/api/admin/users/{}/role", ada.0),
+            Some(&admin),
+            Some(json!({ "role": "moderator" })),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let history = |uri: String| request(Method::GET, &uri, Some(&admin), None);
+    let (status, body) = fx
+        .send(history(format!("/api/admin/users/{}/history", ada.0)))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["page"], 1);
+    assert_eq!(body["page_size"], 50);
+    let entry = &body["entries"][0];
+    assert_eq!(entry["kind"], "role_changed");
+    assert_eq!(entry["old_role"], "user");
+    assert_eq!(entry["new_role"], "moderator");
+    assert_eq!(entry["by"]["id"], boss.0.to_string());
+    assert_eq!(entry["by"]["name"], "boss");
+    assert_eq!(entry["by"]["role"], "admin");
+    assert!(entry["at"].is_string());
+
+    let (status, _) = fx
+        .send(history(format!(
+            "/api/admin/users/{}/history?page=0",
+            ada.0
+        )))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = fx
+        .send(history(format!(
+            "/api/admin/users/{}/history",
+            uuid::Uuid::now_v7()
+        )))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
