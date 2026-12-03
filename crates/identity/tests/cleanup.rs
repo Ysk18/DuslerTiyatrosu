@@ -7,7 +7,7 @@ use std::sync::Arc;
 use common::*;
 use identity::{
     jobs,
-    testing::{FixedClock, log_in, register_and_verify, test_service},
+    testing::{FixedClock, log_in_mobile, register_and_verify, test_service},
 };
 use sqlx::PgPool;
 
@@ -90,7 +90,7 @@ async fn cleanup_sweeps_expired_tickets(db: PgPool) {
     let clock = FixedClock::default();
     let svc = svc.with_clock(Arc::new(clock.clone()));
     register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
-    let actor = identity::testing::log_in_mobile(&svc, "ada@solaris.test", PASSWORD).await;
+    let actor = log_in_mobile(&svc, "ada@solaris.test", PASSWORD).await;
     svc.issue_ws_ticket(&actor).unwrap();
     svc.issue_web_handoff(&actor).await.unwrap();
     clock.advance(61);
