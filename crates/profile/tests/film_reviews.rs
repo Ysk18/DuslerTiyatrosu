@@ -352,9 +352,8 @@ async fn reviews_of_a_blocked_user_are_missing(db: PgPool) {
 }
 
 /// SEC-PROF-10: the watch date, the log's rating and the rewatch mark belong to the diary, so the
-/// film page shows
-/// them when the viewer may see the author's diary. Until authz-policy every diary is visible
-/// to guests and users, except a suspended author's, whose reviews are hidden anyway.
+/// film page shows them when the viewer may see the author's diary (every diary is public by
+/// default; `a_private_diary_hides_the_viewing_of_a_public_review` covers the other levels).
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_review_shows_its_viewing_when_the_diary_is_visible(db: PgPool) {
     let service = setup(&db).await;
