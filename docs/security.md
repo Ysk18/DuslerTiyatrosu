@@ -36,7 +36,7 @@ enforced and the test that proves it. This is the input for the plan's "OWASP ch
   | `services/api`, `infra/`, CI and deployment | `SEC-OPS-`   |
 
 Sources: identity auth design (`docs/superpowers/specs/2026-11-07-identity-auth-design.md`,
-"spec §n" below), ADRs 0013–0016, 0020, 0021.
+"spec §n" below), ADRs 0013–0016, 0020, 0021, 0028.
 
 ## A01 Broken access control
 
