@@ -230,6 +230,7 @@ pub(crate) struct NewDecision<'a> {
     pub(crate) action: &'a str,
     pub(crate) reason: Option<&'a str>,
     pub(crate) details: Option<&'a str>,
+    pub(crate) suspended_until: Option<OffsetDateTime>,
     pub(crate) decided_by: Uuid,
     pub(crate) decided_by_name: &'a str,
 }
@@ -256,8 +257,9 @@ pub(crate) async fn insert_decision(
 ) -> Result<DecisionRow, sqlx::Error> {
     let sql = format!(
         "INSERT INTO moderation.decisions
-                (id, item_id, action, reason, details, decided_by, decided_by_name)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+                (id, item_id, action, reason, details, suspended_until, decided_by,
+                 decided_by_name)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING {DECISION_COLUMNS}"
     );
     sqlx::query_as(sqlx::AssertSqlSafe(sql))
@@ -266,6 +268,7 @@ pub(crate) async fn insert_decision(
         .bind(new.action)
         .bind(new.reason)
         .bind(new.details)
+        .bind(new.suspended_until)
         .bind(new.decided_by)
         .bind(new.decided_by_name)
         .fetch_one(conn)

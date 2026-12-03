@@ -287,39 +287,177 @@ async fn a_deleted_moderators_decision_keeps_the_name(db: PgPool) {
     assert_eq!((by, name.as_str()), (None, "deniz"));
 }
 
+fn suspend(days: u16) -> DecisionInput {
+    DecisionInput {
+        suspend_days: Some(days),
+        ..remove(ReportReason::Harassment, Some("Repeated insults."))
+    }
+}
+
+/// The open queue item about `target`.
+async fn item_of(
+    world: &World,
+    staff: &kernel::Actor,
+    target: moderation::ContentRef,
+) -> uuid::Uuid {
+    world
+        .moderation
+        .queue(staff, Default::default())
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|item| item.target == target)
+        .expect("the item is in the queue")
+        .id
+}
+
+/// Whether the item `item` about `target` is still open: nothing was decided.
+async fn is_open(c: &Case, target: moderation::ContentRef, item: uuid::Uuid) -> bool {
+    let history = c
+        .world
+        .moderation
+        .content_history(&c.deniz, target)
+        .await
+        .unwrap();
+    let entry = history
+        .iter()
+        .find(|entry| entry.item.id == item)
+        .expect("the item is in the content's history");
+    entry.closed_at.is_none() && entry.decision.is_none()
+}
+
+// FR-15.7, design section 4: suspending the author from the queue, through identity.
+
 #[sqlx::test(migrations = "../../db/migrations")]
-#[ignore = "FR-15.7: suspending from the queue waits for identity's suspend use case (design section 4, #124)"]
 async fn a_moderator_suspends_the_author_for_at_most_30_days(db: PgPool) {
     let c = Case::new(db).await;
-    let input = DecisionInput {
-        suspend_days: Some(7),
-        ..remove(ReportReason::Spam, None)
-    };
+    let before = time::OffsetDateTime::now_utc();
 
     let decision = c
         .world
         .moderation
-        .decide(&c.deniz, c.item, input)
+        .decide(&c.deniz, c.item, suspend(7))
         .await
         .unwrap();
 
-    assert!(decision.suspended_until.is_some());
+    let until = decision
+        .suspended_until
+        .expect("the decision records the end");
+    let week = time::Duration::days(7);
+    assert!(until >= before + week && until <= time::OffsetDateTime::now_utc() + week);
+    assert!(
+        c.world
+            .identity
+            .policy()
+            .is_suspended(c.ada.id)
+            .await
+            .unwrap(),
+        "identity holds the suspension"
+    );
+    assert_eq!(c.world.source.removed(), vec![c.target.id]);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn suspending_is_refused_until_identity_can_do_it(db: PgPool) {
-    // Fail closed until the identity use case lands (section 4): nothing is stored or removed.
+async fn staff_and_oneself_are_not_suspended_and_nothing_is_decided(db: PgPool) {
     let c = Case::new(db).await;
-    let input = DecisionInput {
-        suspend_days: Some(7),
-        ..remove(ReportReason::Spam, None)
-    };
+    let mia = c.world.user("mia", Role::Moderator).await;
+    let by_staff = c.world.message(&mia, "rude words");
+    let by_deniz = c.world.message(&c.deniz, "more rude words");
+    for target in [by_staff, by_deniz] {
+        c.world
+            .moderation
+            .report(&c.bob, report(target, ReportReason::Harassment))
+            .await
+            .unwrap();
+        let item = item_of(&c.world, &c.deniz, target).await;
+
+        let refused = c.world.moderation.decide(&c.deniz, item, suspend(3)).await;
+
+        assert!(
+            matches!(&refused, Err(AppError::Validation(message)) if message.contains("Decide without a suspension")),
+            "{refused:?}"
+        );
+        assert!(is_open(&c, target, item).await, "the item stays open");
+    }
+    assert!(c.world.source.removed().is_empty(), "nothing was removed");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_author_already_suspended_is_a_conflict_and_the_item_stays_open(db: PgPool) {
+    let c = Case::new(db).await;
+    c.world
+        .identity
+        .suspend(
+            &c.deniz,
+            c.ada.id,
+            "Earlier spam.",
+            Some(time::OffsetDateTime::now_utc() + time::Duration::days(1)),
+        )
+        .await
+        .unwrap();
+
+    let refused = c
+        .world
+        .moderation
+        .decide(&c.deniz, c.item, suspend(7))
+        .await;
+
+    assert!(matches!(refused, Err(AppError::Conflict(_))), "{refused:?}");
+    assert!(is_open(&c, c.target, c.item).await);
+    assert!(c.world.source.removed().is_empty());
+    c.world
+        .moderation
+        .decide(&c.deniz, c.item, remove(ReportReason::Spam, None))
+        .await
+        .expect("deciding without a suspension still works");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_author_who_deleted_their_account_cannot_be_suspended(db: PgPool) {
+    let c = Case::new(db).await;
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(c.ada.id)
+        .execute(&c.world.db)
+        .await
+        .unwrap();
 
     assert!(matches!(
-        c.world.moderation.decide(&c.deniz, c.item, input).await,
+        c.world
+            .moderation
+            .decide(&c.deniz, c.item, suspend(7))
+            .await,
         Err(AppError::Validation(_))
     ));
-    assert!(c.world.source.removed().is_empty());
+    assert!(is_open(&c, c.target, c.item).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_second_decision_suspends_nobody_again(db: PgPool) {
+    // SEC-MOD-02: the item is locked and closed before identity is asked, so a decision that
+    // lost the race suspends nobody.
+    let c = Case::new(db).await;
+    c.world
+        .moderation
+        .decide(&c.deniz, c.item, dismiss())
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        c.world
+            .moderation
+            .decide(&c.deniz, c.item, suspend(7))
+            .await,
+        Err(AppError::Conflict(_))
+    ));
+    assert!(
+        !c.world
+            .identity
+            .policy()
+            .is_suspended(c.ada.id)
+            .await
+            .unwrap()
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
