@@ -1860,7 +1860,7 @@ The user is logged in and can see the other user (on a profile, in a room or in 
 
 - **A1 — Unblock (branches from step 1):**
   1. The user opens the blocked-users list in the settings and chooses "Unblock" for a user.
-  2. The system removes the block; the normal privacy levels apply again. Earlier matches, messages or match requests are not restored automatically.
+  2. The system removes the block; the normal privacy levels apply again. A block hides but deletes nothing, so earlier matches, match requests and messages between the two users are shown again as they were, unless the other user also blocks the actor (each direction is a separate block).
 - **A2 — Already blocked (branches from step 4):**
   1. The block already exists.
   2. The system keeps the existing block and confirms; nothing else changes.
@@ -2451,7 +2451,7 @@ The user is logged in, and the periodic job has computed similarity scores for t
 
 **Exception / error flows (if applicable):**
 
-- **E1 — The other user blocks the actor (occurs at step 7):** The system removes the pending request, and each user disappears from the other's list. No match is created.
+- **E1 — The other user blocks the actor (occurs at step 7):** The system hides the pending request from both users while the block exists, and each user disappears from the other's list. No match is created. If the block is removed and the actor has no block of their own, the request is shown again as it was (UC-02.3 A1).
 
 **Post-condition(s):**
 The two users are a match and can send private messages to each other.
