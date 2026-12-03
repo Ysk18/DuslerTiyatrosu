@@ -45,7 +45,7 @@ const kebab = (level: PrivacyLevel) => level.replace('_', '-');
  * is saved, or while a `429` asks to wait, is not sent (the controls stay enabled, so a keyboard
  * user keeps the focus), so answers cannot arrive out of order. A failed save shows the previous
  * level again (`.limited-by-profile`: a section stricter-limited by the profile keeps its own
- * choice, greyed).
+ * choice and stays open, so it can be set before the profile opens up).
  */
 export default function PrivacyPage() {
   const [loaded, setLoaded] = useState<'loading' | 'failed' | Settings>('loading');
@@ -262,7 +262,7 @@ function LevelRow({
         aria-labelledby={labelId}
         aria-describedby={note ? noteId : undefined}
         data-testid={`W-PRIVACY-01.${id}`}
-        className={`flex shrink-0 gap-1 ${limitedBy ? 'opacity-60' : ''}`}
+        className="flex shrink-0 gap-1"
       >
         {LEVELS.map((level) => (
           <label

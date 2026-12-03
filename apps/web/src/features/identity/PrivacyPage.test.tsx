@@ -234,6 +234,29 @@ describe('W-PRIVACY-01 · Privacy', () => {
     expect(screen.queryByTestId('W-PRIVACY-01.watchlist-limited')).not.toBeInTheDocument();
   });
 
+  test('limited by profile: every level stays open and looks it, so a section can be set in advance', async () => {
+    const server = fakeApi({
+      [PRIVACY]: json(settings({ profile: 'private', diary: 'public' })),
+      [CHANGE]: json(settings({ profile: 'private', diary: 'matches_only' })),
+    });
+    await renderPrivacy();
+    const diary = await screen.findByRole('radiogroup', { name: 'Diary' });
+
+    // Not dimmed: the control is as usable as an unlimited one.
+    expect(diary.className).not.toMatch(/opacity/);
+    for (const level of ['Public', 'Matches only', 'Private']) {
+      expect(choice('Diary', level)).toBeEnabled();
+    }
+
+    await userEvent.click(choice('Diary', 'Matches only'));
+
+    expect(server.bodies(CHANGE)).toEqual([{ diary: 'matches_only' }]);
+    expect(choice('Diary', 'Matches only')).toBeChecked();
+    expect(screen.getByTestId('W-PRIVACY-01.diary-limited')).toHaveTextContent(
+      'Limited by profile: Private',
+    );
+  });
+
   test('limited by profile also counts matches only', async () => {
     fakeApi({ [PRIVACY]: json(settings({ profile: 'matches_only', stats: 'private' })) });
     await renderPrivacy();
