@@ -40,8 +40,8 @@ pub struct GoogleSignIn {
 enum Found {
     /// Already linked to this Google account.
     Linked,
-    /// Linked now: the verified account with the Google e-mail (auto-link, D8).
-    AutoLinked,
+    /// Linked now, at this time: the verified account with the Google e-mail (auto-link, D8).
+    AutoLinked(OffsetDateTime),
     /// A new account made with Google: not a link to an existing account.
     Created,
 }
@@ -85,8 +85,8 @@ impl IdentityService {
                 .await?
                 .ok_or_else(|| AppError::internal("Google sign-in lost a race twice"))?,
         };
-        if found == Found::AutoLinked {
-            self.send_google_linked(&user.email, &user.username, &google.email, self.now())
+        if let Found::AutoLinked(linked_at) = found {
+            self.send_google_linked(&user.email, &user.username, &google.email, linked_at)
                 .await;
         }
         let tokens = self
@@ -157,7 +157,7 @@ impl IdentityService {
                 .ok_or(AppError::Unauthorized)?;
             tx.commit().await?;
             tracing::info!(user = %user.id, "Google account linked at sign-in");
-            return Ok(Some((user, Found::AutoLinked)));
+            return Ok(Some((user, Found::AutoLinked(now))));
         }
 
         // A new account. An unverified one with this e-mail holds no data: it is replaced, and
