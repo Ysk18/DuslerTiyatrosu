@@ -20,24 +20,31 @@ pub(crate) async fn is_active(
     .await
 }
 
-/// For each of `owners` that exists: whether they are suspended now. Missing users are left out.
-pub(crate) async fn owners_state(
+/// Records a suspension of `user` starting at `starts_at`; `ends_at` `None` is indefinite.
+pub(crate) async fn insert(
     conn: &mut PgConnection,
-    owners: &[Uuid],
-    now: OffsetDateTime,
-) -> Result<Vec<(Uuid, bool)>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT u.id,
-                EXISTS (SELECT 1 FROM identity.suspensions s
-                         WHERE s.user_id = u.id AND s.lifted_at IS NULL AND s.starts_at <= $2
-                           AND (s.ends_at IS NULL OR s.ends_at > $2)) AS suspended
-           FROM identity.users u
-          WHERE u.id = ANY($1)",
+    user: Uuid,
+    reason: &str,
+    by: Uuid,
+    by_name: Option<&str>,
+    starts_at: OffsetDateTime,
+    ends_at: Option<OffsetDateTime>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO identity.suspensions
+                (id, user_id, reason, suspended_by, suspended_by_name, starts_at, ends_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
-    .bind(owners)
-    .bind(now)
-    .fetch_all(conn)
-    .await
+    .bind(Uuid::now_v7())
+    .bind(user)
+    .bind(reason)
+    .bind(by)
+    .bind(by_name)
+    .bind(starts_at)
+    .bind(ends_at)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// Every user with an active suspension now, each once. The table holds one row per moderator
