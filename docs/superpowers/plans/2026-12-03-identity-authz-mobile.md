@@ -17,7 +17,7 @@ calls go through the generated client (`api.users.*`, `api.moderation.report`); 
 **Tech Stack:** Flutter, go_router, dio, the generated `SolarisApi`; widget tests with the
 `TestApp` fake network from #144.
 
-**Spec:** `docs/superpowers/specs/2026-11-07-identity-auth-design.md` §11.2 and §24; design
+**Spec:** `docs/superpowers/specs/2026-11-07-identity-auth-design.md` §11.2 and §25; design
 `design/mobile/privacy-safety.dc.html` (M-PRIVACY-01/02, M-SAFETY-01/02/03), `design/copy.md`
 (PRIVACY / SAFETY), `design/screen-map.md` (flows "Block from a cinema", "Unblock", "Report a
 review").
