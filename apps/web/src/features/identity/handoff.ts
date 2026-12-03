@@ -12,11 +12,23 @@ export type HandoffResult = 'signed-in' | 'expired' | 'suspended' | 'failed';
  *
  * Read the code with `useFragmentValue('code')`, which also removes it from the address. Results:
  * `expired` (unknown, used or expired: ask to log in), `suspended` (the suspended screen is
- * already showing), `failed` (no connection: the same code may be tried again).
+ * already showing), `failed` (no connection: the same code may be tried again). A browser that is
+ * already logged in ends that session on the server first (`POST /api/auth/logout`).
  */
 export async function redeemHandoffCode(code: string): Promise<HandoffResult> {
   // A startup refresh still in flight must not end after the redeem and replace its session.
   if (getSession().status === 'unknown') await refreshSession();
+  // The redeem replaces the refresh cookie, which would leave this browser's old session alive
+  // on the server until it expires: end it first. The other tabs are not told; they move to the
+  // new session at their next refresh. A code that turns out expired then asks to log in, as
+  // it already did.
+  if (getSession().status === 'authenticated') {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch {
+      // Offline: the redeem fails too and the same code may be tried again.
+    }
+  }
   try {
     const answer = await api<Schemas['TokenResponse']>('/api/auth/web-handoff/redeem', {
       method: 'POST',
