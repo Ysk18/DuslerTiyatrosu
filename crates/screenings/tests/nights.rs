@@ -8,7 +8,8 @@ use chat::{RoomRole, testing as rooms};
 use common::*;
 use kernel::{Actor, FilmId, MovieNightId, RoomId};
 use screenings::{
-    CandidateSource, MovieNight, NewMovieNight, NightCancelReason, NightState, NightTimeChange,
+    CandidateSource, MAX_PAGE, MovieNight, NewMovieNight, NightCancelReason, NightState,
+    NightTimeChange, ROOM_LIST_PAGE,
 };
 use sqlx::PgPool;
 use time::Duration;
@@ -297,7 +298,7 @@ async fn for_a_non_member_the_room_and_its_nights_do_not_exist(db: PgPool) {
 
     assert_not_found(screenings.create_night(&eve, new_night(r.room)).await);
     assert_not_found(screenings.movie_night(&eve, night.id).await);
-    assert_not_found(screenings.room_nights(&eve, r.room).await);
+    assert_not_found(screenings.room_nights(&eve, r.room, 1).await);
     assert_not_found(screenings.join_night(&eve, night.id).await);
     assert_not_found(screenings.vote(&eve, night.id, MATRIX, true).await);
     assert_not_found(screenings.cancel_night(&eve, night.id).await);
@@ -332,13 +333,44 @@ async fn the_room_lists_its_nights_newest_first(db: PgPool) {
         .unwrap();
 
     let ids: Vec<_> = screenings
-        .room_nights(&r.cem, r.room)
+        .room_nights(&r.cem, r.room, 1)
         .await
         .unwrap()
+        .items
         .into_iter()
         .map(|night| night.id)
         .collect();
     assert_eq!(ids, vec![second.id, first.id]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_room_lists_its_nights_twenty_a_page(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let mut newest_first = Vec::new();
+    for _ in 0..=ROOM_LIST_PAGE {
+        newest_first.insert(0, r.night().await.id);
+    }
+
+    let first = screenings.room_nights(&r.cem, r.room, 1).await.unwrap();
+    let second = screenings.room_nights(&r.cem, r.room, 2).await.unwrap();
+    let past_the_end = screenings.room_nights(&r.cem, r.room, 3).await.unwrap();
+
+    let ids = |nights: &[MovieNight]| nights.iter().map(|n| n.id).collect::<Vec<_>>();
+    assert_eq!((first.page, first.has_more), (1, true));
+    assert_eq!(ids(&first.items), newest_first[..ROOM_LIST_PAGE]);
+    assert_eq!((second.page, second.has_more), (2, false));
+    assert_eq!(ids(&second.items), newest_first[ROOM_LIST_PAGE..]);
+    assert!(past_the_end.items.is_empty() && !past_the_end.has_more);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_night_page_outside_one_to_a_thousand_is_refused(db: PgPool) {
+    let r = Room::new(db).await;
+
+    for page in [0, MAX_PAGE + 1] {
+        validation(r.world.screenings.room_nights(&r.cem, r.room, page).await);
+    }
 }
 
 // N3, N4: join and leave (FR-13.3)

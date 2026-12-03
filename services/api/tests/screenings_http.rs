@@ -199,7 +199,11 @@ async fn a_member_plans_a_night_adds_a_film_votes_and_reads_it(db: PgPool) {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&list["page"], &list["has_more"]),
+        (&json!(1), &json!(false))
+    );
 
     let (status, moved) = app
         .call(
@@ -322,7 +326,11 @@ async fn a_member_creates_an_event_marks_a_ticket_and_sees_the_ticket_card(db: P
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&list["page"], &list["has_more"]),
+        (&json!(1), &json!(false))
+    );
 
     let (status, cancelled) = app
         .call(
@@ -381,6 +389,16 @@ async fn errors_keep_the_error_contract(db: PgPool) {
         };
         let response = app.call(Method::GET, &uri, token, None).await;
         assert_error(&response, StatusCode::NOT_FOUND, "not_found");
+    }
+
+    // A room list page outside 1..=1000 is a validation error, not an empty list.
+    for uri in [
+        format!("/api/rooms/{room}/movie-nights?page=0"),
+        format!("/api/rooms/{room}/film-events?page=1001"),
+        format!("/api/rooms/{room}/movie-nights?page=first"),
+    ] {
+        let response = app.call(Method::GET, &uri, &ada_token, None).await;
+        assert_error(&response, StatusCode::UNPROCESSABLE_ENTITY, "validation");
     }
 
     // A member who is not a participant sees the night but cannot vote.

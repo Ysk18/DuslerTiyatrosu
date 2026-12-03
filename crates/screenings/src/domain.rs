@@ -1057,4 +1057,16 @@ mod tests {
         ));
         assert!(!ticket_card_visible(NOW, NOW + Duration::days(3), true));
     }
+
+    // SEC-SCR-05: a room's lists are paged.
+
+    #[test]
+    fn room_list_pages_run_from_one_to_a_thousand() {
+        assert_eq!(page_offset(1).unwrap(), 0);
+        assert_eq!(page_offset(2).unwrap(), 20);
+        assert_eq!(page_offset(MAX_PAGE).unwrap(), 19_980);
+        for page in [0, MAX_PAGE + 1] {
+            assert_eq!(validation(page_offset(page)), PAGE_HINT);
+        }
+    }
 }
