@@ -306,7 +306,7 @@ export function DeleteAccountDialog({
             </p>
             {!value && (
               <GoogleButton
-                testId="W-ACCOUNT-01.delete-confirmation"
+                testId="W-ACCOUNT-01.delete-google"
                 text="continue_with"
                 onCredential={(credential) => {
                   setError(null);

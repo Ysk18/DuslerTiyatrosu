@@ -15,4 +15,10 @@ public class AccountPage {
     public static final Locator LOG_OUT = Locator.testId("W-ACCOUNT-01.log-out");
     public static final Locator LOG_OUT_EVERYWHERE = Locator.testId("W-ACCOUNT-01.log-out-everywhere");
     public static final Locator DELETE_ACCOUNT = Locator.testId("W-ACCOUNT-01.delete-account");
+
+    /** CONNECTED ACCOUNTS: the Google row ("Connected · address" or "Not connected"). */
+    public static final Locator GOOGLE = Locator.testId("W-ACCOUNT-01.google");
+
+    /** Google's "Continue with Google" button in the row of an account without Google. */
+    public static final Locator CONNECT_GOOGLE = Locator.testId("W-ACCOUNT-01.connect-google");
 }

@@ -60,7 +60,19 @@ admin and moderation screens (web only).
   `useFragmentValue('code')`, which removes it from the address. `/stats` does this for the
   statistics.
 - Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR).
-- Everything in the bundle is public: `VITE_*` variables are not secrets.
+- Everything in the bundle is public: `VITE_*` variables are not secrets. Public build values are
+  committed in `apps/web/env.public.json` (`.env*` files are git-ignored and closed to AI tools);
+  `vite.config.ts` copies them into the environment unless the variable is already set. Unit
+  tests start with them empty (`test.env`), and turn one on with `vi.stubEnv`.
+- Google sign-in (auth-google, spec §27): `VITE_GOOGLE_CLIENT_ID` (the web client id, in
+  `env.public.json`). `GoogleButton` (C-GOOGLE-BUTTON) loads Google Identity Services on demand
+  and draws Google's own button; it shows nothing without a client id or when the script cannot
+  load. Its `onCredential` gets an ID token for `POST /api/auth/google` (`useGoogleSignIn`),
+  `/api/auth/google/link` or the deletion confirmation (`google_id_token`). There is no
+  "cancelled" state on the web: GIS does not report a closed window. A first Google sign-in
+  opens W-AUTH-06 (`/welcome/username`). Tests use `fakeGoogle()` from
+  `features/identity/testing.ts`. A Content-Security-Policy must allow `accounts.google.com/gsi/`
+  (docs/deployment.md).
 - Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
 - Unit tests (ADR 0018): Vitest + Testing Library, in `<name>.test.ts(x)` next to the code, written
   before the code. Never call a real server: stub `fetch` and browser APIs with `vi.stubGlobal`

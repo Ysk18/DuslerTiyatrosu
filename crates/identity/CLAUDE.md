@@ -40,7 +40,8 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
   `moderation.reports` (#40). Migrations: `db/migrations/*_identity_*.sql`. Seed:
   `db/seed/010_identity_users.sql` (fixed demo ids). `users.country` (ISO 3166-1 alpha-2,
   `TR` by default; #75).
-- Routes: `/api/auth/*` (incl. `DELETE /api/auth/account`, `/api/auth/web-handoff`),
+- Routes: `/api/auth/*` (incl. `DELETE /api/auth/account`, `/api/auth/web-handoff`,
+  `/api/auth/google`, `/api/auth/google/link`),
   `/api/users/*`, `/api/admin/*`, `/api/verification/*` (list in the spec, section 9)
 - Binary: `services/api` `grant_admin` (first Admin, FR-04.9) calls `identity::Operator`
 - Jobs (hourly): delete expired refresh/e-mail tokens and challenges, delete accounts unverified
@@ -185,6 +186,15 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 - Rate-limit every auth route through `RateLimiter` (limits in the spec, section 12); the client
   IP comes only from `ClientIp` (never read `X-Forwarded-For`).
 - Never log passwords, tokens, refresh cookies, reset/verification links or auth request bodies.
+- Google (auth-google, spec §8.3 and §27): ID tokens are checked by `GoogleVerifier`
+  (`src/google.rs`) against Google's JWKS behind the `GoogleKeys` trait (`HttpGoogleKeys` in
+  production; tests sign their own tokens with `testing::GoogleTestKeys` and build the service
+  with `testing::google_test_service`). Auto-link only to a **verified** account. A bad Google
+  token is `401` on `POST /auth/google` but `422` on the Bearer routes (link, deletion
+  confirmation), so clients never end the session over it. Unlink needs a password. A
+  Google-only account confirms deletion with a fresh (≤ 10 min) ID token of its own Google
+  account (`testing::google_only_confirmation` gives one in other crates' tests). The client
+  secret is never used. `GOOGLE_CLIENT_IDS` unset: Google routes `404`, startup warning.
 - Every security measure has a test and a row in `docs/security.md` (new rows: `SEC-ID-nn`);
   update it in the same PR.
 - Test the policy as a table: block × privacy level × match × role (risk R-03).

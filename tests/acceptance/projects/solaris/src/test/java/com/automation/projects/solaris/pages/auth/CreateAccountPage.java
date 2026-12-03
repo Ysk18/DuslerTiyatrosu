@@ -24,4 +24,7 @@ public class CreateAccountPage {
     public static final Locator EMAIL_ERROR = Locator.testId("W-AUTH-03.email-error");
     public static final Locator USERNAME_ERROR = Locator.testId("W-AUTH-03.username-error");
     public static final Locator PASSWORD_ERROR = Locator.testId("W-AUTH-03.password-error");
+
+    /** "Continue with Google" / Google's "Sign up with Google" button, above "or with e-mail". */
+    public static final Locator GOOGLE = Locator.testId("M-AUTH-02.google").web(Locator.testId("W-AUTH-03.google"));
 }

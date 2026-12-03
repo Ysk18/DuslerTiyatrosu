@@ -232,7 +232,9 @@ Decided on #57: deletion is **immediate and complete**. There is no grace period
 flag and no clean-up event.
 
 - **Route:** `DELETE /api/auth/account` (Bearer) with `DeleteAccountRequest { password?: string,
-username?: string }` → `204`, and the refresh cookie is cleared.
+google_id_token?: string }` → `204`, and the refresh cookie is cleared. (Until auth-google the
+  second field was `username`; it is still accepted and ignored, marked deprecated in the contract,
+  until every client is past this change.)
 - **Order of checks:**
   1. Rate limit `AccountDeletePerUser` (5 attempts per 15 minutes per user, #67). Every attempt
      counts, successful or not.
@@ -241,14 +243,17 @@ username?: string }` → `204`, and the refresh cookie is cleared.
      E2.
   3. Confirmation:
      - An account with a password needs `password`, verified with argon2id (`spawn_blocking`).
-     - An account without one (Google-only) needs `username`, equal to the current username
-       (case-insensitive).
-     - A missing or wrong value → `422 validation` ("wrong password" / "the username does not
-       match").
-     - **Residual risk (security pass, accepted for now):** the username is public, so a stolen
-       access token is enough to delete a Google-only account. auth-google replaces the username
-       with a fresh Google ID token for accounts without a password, and FR-01.19's wording is
-       adjusted then.
+     - An account without one (Google-only) needs `google_id_token`: a valid Google ID token
+       (section 8.3) whose `sub` is the Google account linked to this user, issued (`iat`) at most
+       10 minutes ago. The client gets it by signing in with Google again. Google not configured
+       → `422` ("Google is not available; set a password first").
+     - A missing or wrong value → `422 validation` ("wrong password" / "couldn't confirm with
+       Google").
+     - **Residual risk closed by auth-google (section 27):** the username used to confirm a
+       Google-only account, and it is public, so a stolen access token was enough. Now a stolen
+       access token alone deletes nothing. FR-01.19's wording ("confirms with the password, or
+       with Google for an account without one") needs the same change in the requirements:
+       _needs Emre's confirmation_.
      - Why not `401`: the request itself is authenticated (valid Bearer token); only the typed
        confirmation is wrong, which is a validation error _(designer's call)_. (Password change
        keeps `401` for a wrong current password, as designed; `api()` never refreshes or
@@ -483,6 +488,21 @@ sequenceDiagram
     A-->>C: 200 TokenResponse (+ created: bool)
 ```
 
+How the token is checked (`crates/identity/src/google.rs`, section 27 for the reasons):
+
+- RS256 only, with a key of Google's JWKS (`https://www.googleapis.com/oauth2/v3/certs`) chosen by
+  `kid`; the keys are cached for the response's `Cache-Control: max-age` (5 minutes without
+  one); an unknown `kid` refetches the keys, at most once a minute.
+- `iss` is `accounts.google.com` or `https://accounts.google.com`; `aud` is one of
+  `GOOGLE_CLIENT_IDS`; `exp` and `iat` are checked against the service clock with 60 seconds of
+  leeway; `email_verified` is `true` (a boolean or the string `"true"`); `email` is not empty.
+- Every invalid token is `401` on `POST /auth/google`; a failure to fetch the keys is `500`.
+- A known `sub` keeps its account; its stored Google address is updated, the account e-mail is
+  not. A new account gets a generated username (the e-mail's local part with other characters
+  as `_`, then `name2`, `name3`, …, then a random number; section 27) and no password.
+- Link (`POST /auth/google/link`) and the deletion confirmation use the same check, but a bad
+  token is `422`, never `401` (section 27).
+
 ### 8.4 WebSocket handshake (D14)
 
 ```mermaid
@@ -652,9 +672,9 @@ Confirmed with the web shell (#46, Q4/Q5):
 | `POST /auth/web-handoff/redeem`                    | — (Origin checked)          | `{code}`                           | `200 TokenResponse` + cookie   | `401` unknown/used/expired, `403 account_suspended`, `429`      | auth-core         |
 | `POST /auth/password/forgot`                       | —                           | `{email}`                          | `202` always                   | `422` malformed e-mail                                          | auth-recovery     |
 | `POST /auth/password/reset`                        | —                           | `{token, new_password}`            | `204`                          | `422`, `429`                                                    | auth-recovery     |
-| `POST /auth/google`                                | —                           | `{id_token}`                       | `200 TokenResponse + created`  | `401` invalid token, `403`, `404` when Google is not configured | auth-google       |
-| `POST /auth/google/link`                           | Bearer                      | `{id_token}`                       | `204`                          | `401`, `409` Google account linked elsewhere                    | auth-google       |
-| `DELETE /auth/google/link`                         | Bearer                      | —                                  | `204`                          | `409` no password set                                           | auth-google       |
+| `POST /auth/google`                                | —                           | `{id_token}`                       | `200 GoogleTokenResponse`      | `401` invalid token, `403`, `404` not configured, `409`, `429`  | auth-google       |
+| `POST /auth/google/link`                           | Bearer                      | `{id_token}`                       | `204`                          | `401`, `404`, `409` linked elsewhere, `422` bad token, `429`    | auth-google       |
+| `DELETE /auth/google/link`                         | Bearer                      | —                                  | `204`                          | `401`, `409` no password set, `429`                             | auth-google       |
 | `POST /auth/passkeys/register/start` / `…/finish`  | Bearer                      | — / credential                     | options / `201`                | `401`, `422`                                                    | auth-passkey      |
 | `POST /auth/passkeys/login/start` / `…/finish`     | —                           | — / assertion                      | options / `200 TokenResponse`  | `401`, `403`, `429`                                             | auth-passkey      |
 | `GET /auth/passkeys`, `DELETE /auth/passkeys/{id}` | Bearer                      | —                                  | list / `204`                   | `401`, `404`                                                    | auth-passkey      |
@@ -958,6 +978,7 @@ cannot grow memory. The hourly job calls `retain_recent()` to drop idle keys.
 | password change                | user          | 5 / 15 minutes                                                                                                                                            |
 | username change                | user          | 5 / day                                                                                                                                                   |
 | account deletion               | user          | 5 attempts / 15 minutes (#67)                                                                                                                             |
+| Google link and unlink         | user          | 10 / hour, both together (auth-google)                                                                                                                    |
 
 **Client IP:** Caddy sets `header_up X-Real-IP {remote_host}` on `/api/*` and `/ws`, which
 overwrites any value the client sent. The API reads `X-Real-IP` only when the TCP peer
@@ -1038,7 +1059,7 @@ live in GitHub Actions secrets and the server environment.
 | `PUBLIC_BASE_URL`   | yes      | `http://localhost:8080`                   | Links in mails, `Origin` check, WebAuthn RP ID and origin.                                                                  |
 | `SMTP_URL`          | yes      | `smtp://mailpit:1025`                     | **Secret** in production (contains the password).                                                                           |
 | `MAIL_FROM`         | yes      | `no-reply@solaris.test`                   | A bare address; the display name "Solaris Team" is added by the code (#56 Q16). The project Gmail address until the domain. |
-| `GOOGLE_CLIENT_IDS` | no       | added by auth-google                      | Comma-separated web/iOS/Android client ids (not secret). Unset → Google sign-in disabled (`404`) with a startup warning.    |
+| `GOOGLE_CLIENT_IDS` | no       | the web and iOS ids (compose)             | Comma-separated client ids (not secret): web and iOS. Android uses the web id. Unset → Google off (`404`), startup warning. |
 | `TRUSTED_PROXIES`   | no       | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | CIDRs whose `X-Real-IP` is trusted. Unset → trust none. Production: `127.0.0.1/32`.                                         |
 
 `AppState::new(db)` becomes `AppState::new(db, &config)` (services/api). Tests build the state
@@ -1340,3 +1361,37 @@ Choices made in authz-policy from the requirements, section 11.2 and Emre's deci
 | `suspend` is a service call only; Moderator: an end at most 30 days ahead is required; Admin: any end or none; the end lies in the future; staff targets and oneself `Forbidden`; an active suspension `Conflict`                                                              | FR-04.4, FR-15.7, Emre's review on #124; an Admin demotes a Moderator first; a second suspension would hide who decided the first                                                                                         |
 | The target's `users` row is locked first (`users::lock_for_update`, shared with account deletion)                                                                                                                                                                              | A promotion racing a suspension cannot end with a suspended Moderator; one lock order (user → sessions → tokens)                                                                                                          |
 | No session is deleted on suspension                                                                                                                                                                                                                                            | The resolver and refresh already answer `account_suspended`; realtime closes sockets on `UserSuspended`; lifting needs no new login                                                                                       |
+
+## 27. Google sign-in (2026-12-03, auth-google)
+
+Choices made in auth-google (task branch `feat/identity-auth-google`). Routes: `POST
+/api/auth/google`, `POST` / `DELETE /api/auth/google/link`; the Google confirmation of
+`DELETE /api/auth/account` (section 6.1). _Section number: §24 is auth-web, §25 authz-policy,
+§26 authz-web (#146); whichever of these PRs merges later renumbers._
+
+| Choice                                                                                                                                                                                                                                                               | Why                                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The token check is our own (`jsonwebtoken`, RS256 only, Google's JWKS cached per `Cache-Control`, an unknown `kid` refetches at most once a minute, 60 s leeway, `iat` required, `email_verified` as `true` or `"true"`)                                             | No Google SDK for Rust; the rules are the ones Google documents. The refetch limit keeps a stream of forged `kid`s from hammering Google; the leeway covers clock drift between phones and the server |
+| `azp` is not checked; `aud` must be one of `GOOGLE_CLIENT_IDS` (the web and iOS ids)                                                                                                                                                                                 | Google documents `aud` as the check; on Android the token's `aud` is the web id (`serverClientId`) while `azp` is the Android client, so an `azp` check would need the Android id after all           |
+| Every invalid token is `401` on sign-in; a failure to fetch Google's keys is `500`; tokens and bodies are never logged                                                                                                                                               | The client can only retry or use e-mail; a key outage is ours, not the user's (SEC-ID-15)                                                                                                             |
+| Auto-link only to a **verified** account with the Google e-mail. An unverified (pending) account with that e-mail is deleted and replaced by the Google account; its username counts as free                                                                         | D8. A pending account proves nothing about the address, Google does; the pending one holds no data (as a new registration, section 6)                                                                 |
+| A suspended account is refused before anything is written (no link, no Google address update)                                                                                                                                                                        | A refusal changes nothing                                                                                                                                                                             |
+| An account already linked to another Google account answers `409` on sign-in with this Google e-mail                                                                                                                                                                 | `UNIQUE (user_id, provider)`: one Google account per user; the user logs in with e-mail instead                                                                                                       |
+| A known Google account keeps its user; the stored Google address follows Google's, the account e-mail never does. `Me.google_email` shows it                                                                                                                         | The account e-mail can't be changed (FR-01); the settings show "Connected · address"                                                                                                                  |
+| The generated username: the e-mail's local part, lowercased, other characters as `_` (runs collapsed, trimmed), cut to 30, padded with `_` to 3, `user` when empty; then `name2` … `name100`, then a random number; two first sign-ins racing on one name retry once | Readable names that the user can keep (W-AUTH-06 / M-AUTH-06); `UNIQUE` decides races                                                                                                                 |
+| A Google sign-in's new session re-checks the link under the user row lock (`SessionProof::GoogleLink`), like a password change re-checks the password                                                                                                                | An unlink racing a sign-in cannot leave a session that came from a removed link; one lock order (user → sessions → tokens)                                                                            |
+| Rate limits: sign-in 30 / minute per IP (the shared "refresh, google, passkey login" rule); link and unlink together 10 / hour per user                                                                                                                              | Section 12; link and unlink write rows and need a Google round trip                                                                                                                                   |
+| Link takes any Google account (also one with another address); the same one again is `204`; one linked elsewhere, or a second one, is `409`                                                                                                                          | One Google account per user, one user per Google account; a retry is harmless                                                                                                                         |
+| A bad Google token on link and on the deletion confirmation is **`422`, not `401`** (deviation from the route table as first written)                                                                                                                                | These are Bearer routes: both clients treat `401` as "the session ended", refresh and may log the user out. The session is fine; the confirmation failed                                              |
+| Sign-in and link answer `404` when Google is not configured; unlink keeps working                                                                                                                                                                                    | A user can always leave Google, even after it was switched off                                                                                                                                        |
+| Unlink needs a password (`409` otherwise) and is `204` also when nothing is linked                                                                                                                                                                                   | Without a password the user could not log in any more (design: Disconnect disabled with the reason)                                                                                                   |
+| A Google-only account confirms deletion with a Google ID token of **its own** linked Google account issued within 10 minutes; the username no longer confirms (the field is ignored, deprecated)                                                                     | Closes the residual risk of section 6.1: the username is public                                                                                                                                       |
+| After an unlink, a Google sign-in with the account's verified e-mail links it again                                                                                                                                                                                  | D8 auto-link; unlink is "stop using this Google account", not a block. Noted, not changed                                                                                                             |
+| No e-mail is sent when Google is auto-linked to an existing account                                                                                                                                                                                                  | Leftover: a notice ("Google was connected to your account") would help a user who did not expect it. _Needs Emre's confirmation_                                                                      |
+| `GoogleTokenResponse` repeats the `TokenResponse` fields and adds `created`, instead of `#[serde(flatten)]`                                                                                                                                                          | utoipa renders a flattened struct poorly; generated TS and Dart types stay plain                                                                                                                      |
+| No `Origin` check on `POST /auth/google`                                                                                                                                                                                                                             | As login: the body carries the proof, and the token is bound to our client ids                                                                                                                        |
+| Web: Google's own button (Google Identity Services `renderButton`, `filled_black`, `pill`, popup mode), loaded only when `VITE_GOOGLE_CLIENT_ID` is set; nothing of Google shows without it or when the script cannot load                                           | Only GIS's button gives an ID token reliably (One Tap has cool-downs); it is the design's dark pill. The web id lives in the committed `apps/web/env.public.json` (`.env*` files are git-ignored)     |
+| Web: no "cancelled" toast                                                                                                                                                                                                                                            | GIS does not tell the page when the user closes its window                                                                                                                                            |
+| Web: W-AUTH-06 at `/welcome/username` after a first Google sign-in (from Log in or Create account), then `next`; Account shows "Not connected" with Google's button when nothing is linked, and Disconnect has no dialog                                             | The design shows only the connected row; linking is undone by linking again                                                                                                                           |
+| App: `google_sign_in` 7.2 with `serverClientId` = the web id; iOS reads `GIDClientID`, `GIDServerClientID` and the reversed-id URL scheme from `Info.plist`; Android needs only its OAuth client (package + SHA-1) in Google                                         | Checked in the plugin source: `google_sign_in_android` 7.2.20 builds Credential Manager's `GetSignInWithGoogleOption(serverClientId)` and refuses without it, so Android tokens carry the web id      |
+| App: the router holds M-AUTH-06 while `SessionController.choosingUsername` (in memory) is set; the Google button uses theme tokens and a "G" mark                                                                                                                    | The app has no screen state that survives a restart; the theme has no Google tokens yet (design follow-up: Google's official button)                                                                  |

@@ -210,7 +210,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 : null,
             trailing: me.googleLinked
                 ? TestId(
-                    '$_id.google-disconnect',
+                    '$_id.disconnect-google',
                     child: TextButton(
                       onPressed: me.hasPassword && !_googleBusy
                           ? () => _changeGoogle(link: false)
@@ -219,7 +219,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     ),
                   )
                 : TestId(
-                    '$_id.google-connect',
+                    '$_id.connect-google',
                     child: TextButton(
                       onPressed: _googleBusy
                           ? null

@@ -95,8 +95,8 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
    (SEC-PROF-06, #99). Do not open staging with the memory store.
 5. **Secrets** in GitHub Actions secrets and the server environment only, never in the
    repository: `DATABASE_URL`, `TMDB_ACCESS_TOKEN` (TMDB's API Read Access Token), the storage
-   keys, `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM`,
-   `GOOGLE_CLIENT_IDS` (identity auth spec, section 14).
+   keys, `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM` (identity auth spec, section 14).
+   `GOOGLE_CLIENT_IDS` is not a secret (see "Google sign-in" below); it sits in the same `.env`.
 6. **Backups:** a scheduled `pg_dump` of the Supabase database to storage outside Supabase
    (risk R-01, SEC-OPS-03). The free plan has no automatic backups.
 7. **Deploy pipeline:** done in the repository (`.github/workflows/deploy.yml`, "How it works"
@@ -109,6 +109,33 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
    first admin with `yarn admin:grant` instead.
 10. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
     the date they were checked.
+
+## Google sign-in
+
+Google sign-in needs no secret: the clients get an ID token from Google and the API checks it
+against Google's public keys (identity auth spec, sections 8.3 and 27). The OAuth **client
+secret is never used**: do not put it in a variable, a file or a prompt.
+
+- **API:** `GOOGLE_CLIENT_IDS` = the web id and the iOS id, comma-separated (the values are in
+  `infra/deploy/.env.example` and `.devcontainer/compose.yaml`). Unset or empty: the Google
+  routes answer `404` and the API logs a warning at startup.
+- **Web:** the web client id is built into the bundle from `apps/web/env.public.json`
+  (`VITE_GOOGLE_CLIENT_ID`). A `VITE_GOOGLE_CLIENT_ID` set in the build environment wins; an
+  empty one hides the Google buttons.
+- **Google Cloud console** (OAuth client "Web"): add the staging and production origins
+  (`https://<SITE_ADDRESS>`) to **Authorized JavaScript origins** before opening the site; today
+  only `http://localhost:8080` and `http://localhost` are there. The consent screen asks only for
+  `openid`, `email` and `profile`.
+- **Android:** the app sends the web id as `serverClientId` (Credential Manager), so tokens from
+  Android carry the web id. Google still needs an **Android OAuth client** with the package name
+  and the SHA-1 of the signing key in the same project, or the picker fails; it is not created
+  yet (PR of auth-google). Its id goes nowhere in the code.
+- **iOS:** the iOS id and its reversed URL scheme are in `apps/mobile/ios/Runner/Info.plist`.
+- **Content-Security-Policy:** when the web gets a CSP (authz-hardening), it must allow
+  `https://accounts.google.com/gsi/client` (script), `https://accounts.google.com/gsi/` (frame,
+  connect) and `https://accounts.google.com/gsi/style` (style), and the
+  `Cross-Origin-Opener-Policy` must be `same-origin-allow-popups` or absent, or the Google
+  button stops working.
 
 ## Image scan
 
