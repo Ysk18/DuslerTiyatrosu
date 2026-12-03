@@ -1,7 +1,7 @@
 @android @ios @FR-02.7
 Feature: Blocked users
   A user finds the people they blocked in Settings and can unblock them (FR-02.7, M-SAFETY-03).
-  The seeded demo account (yarn db:reset) blocked no one, so the list is empty. Needs a fresh app
+  The seeded demo account (yarn db:reset) blocked no one, so the list says "You haven't blocked anyone." Needs a fresh app
   (logged out).
 
   Scenario: Someone who blocked no one sees where blocking lives
