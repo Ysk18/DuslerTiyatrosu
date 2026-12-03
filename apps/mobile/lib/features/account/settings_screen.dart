@@ -1,18 +1,23 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../api/generated/users/models/privacy_level.dart';
 import '../../app/app_scope.dart';
 import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
+import '../privacy/privacy_rules.dart' show levelLabel;
 import 'account_parts.dart';
 
 const _id = ScreenIds.settings;
 
 /// M-SETTINGS-01 Settings hub (FR-01.11), opened from the Profile tab's settings icon. This first
-/// version has the rows identity owns: Account, Region and Log out (with "Log out?"). Verified
-/// account, Privacy, Blocked users and About are added by their owners.
+/// version has the rows identity owns: Account, Region, Privacy and Log out (with "Log out?").
+/// Verified account and About are added by their owners.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -23,6 +28,9 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _loaded = false;
 
+  /// The profile level for the Privacy row ("Profile: Public"); none until read.
+  PrivacyLevel? _profile;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -30,7 +38,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!_loaded) {
       _loaded = true;
       if (AppScope.of(context).session.me == null) loadMe(context);
+      unawaited(_loadPrivacy());
     }
+  }
+
+  /// Reads the profile level again, also after coming back from Privacy.
+  Future<void> _loadPrivacy() async {
+    try {
+      final settings = await AppScope.of(context).api.users.privacy();
+      if (mounted) setState(() => _profile = settings.profile);
+    } on DioException {
+      // The row works without its value.
+    }
+  }
+
+  Future<void> _open(String route) async {
+    await context.push(route);
+    if (mounted) unawaited(_loadPrivacy());
   }
 
   Future<void> _logOut() async {
@@ -93,6 +117,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: me == null ? null : countryName(me.country),
                   trailing: chevron,
                   onTap: () => context.push(Routes.region),
+                ),
+                const SettingsSection('PRIVACY AND SAFETY'),
+                SettingsRow(
+                  id: '$_id.privacy',
+                  icon: Icons.lock_outline,
+                  label: 'Privacy',
+                  value: switch (_profile) {
+                    final level? => 'Profile: ${levelLabel(level)}',
+                    null => null,
+                  },
+                  trailing: chevron,
+                  onTap: () => _open(Routes.privacy),
                 ),
                 const Divider(),
                 SettingsRow(
