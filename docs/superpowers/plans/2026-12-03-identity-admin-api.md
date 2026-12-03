@@ -35,7 +35,7 @@ FR-15.7. Design `design/web/admin.dc.html` W-ADMIN-01…07 (data needs only).
 - Migrations: new files only, `<UTC ts>_identity_<what>.sql`, user FKs indexed.
 - Test-first in history: `test(<crate>): …` alone with the red result noted, then `feat`/`fix`.
 - Cargo prefix: `CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=4 CARGO_INCREMENTAL=0
-  CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`; one heavy step at a time.
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`; one heavy step at a time.
 
 ## Review Focus
 
@@ -59,15 +59,16 @@ FR-15.7. Design `design/web/admin.dc.html` W-ADMIN-01…07 (data needs only).
 `services/api/src/{state.rs,lib.rs,main.rs}`.
 
 **Interfaces (produces):**
+
 - `pub struct AdminService` — `new(identity: IdentityService, verification: VerificationService)`,
   `retain_recent(&self)`, `change_role(&self, actor: &Actor, user: UserId, role: Role) ->
-  Result<RoleChange, AppError>` with `pub enum RoleChange { Changed, Unchanged }`.
+Result<RoleChange, AppError>` with `pub enum RoleChange { Changed, Unchanged }`.
 - `pub fn admin_router(service: AdminService) -> Router`, `pub struct AdminApiDoc`.
 - `AppState.admin: AdminService`.
 - Table `identity.role_changes (id, user_id CASCADE, old_role, new_role, changed_by SET NULL,
-  changed_by_name, changed_at)`, `CHECK (old_role <> new_role)`,
+changed_by_name, changed_at)`, `CHECK (old_role <> new_role)`,
   `CHECK (changed_by IS NULL OR changed_by_name IS NOT NULL)`, indexes `(user_id, changed_at
-  DESC)` and `(changed_by) WHERE NOT NULL`.
+DESC)` and `(changed_by) WHERE NOT NULL`.
 
 Route: `PUT /api/admin/users/{id}/role` body `{ "role": "user"|"moderator"|"admin" }` → `204`
 (changed or already that role; no row when unchanged). Own role `403`. Unknown/unverified
@@ -75,15 +76,15 @@ Route: `PUT /api/admin/users/{id}/role` body `{ "role": "user"|"moderator"|"admi
 `429` after 30 per hour per admin (`admin_role_changes_per_admin`).
 
 - [ ] Tests (red first): `an_admin_promotes_and_demotes_with_a_history_row`,
-  `the_same_role_changes_nothing_and_writes_no_row`, `own_role_is_forbidden`,
-  `a_demoted_admin_cannot_change_roles_with_an_old_actor`,
-  `a_suspended_user_cannot_be_made_staff`, `unknown_and_unverified_users_are_not_found`,
-  `users_and_moderators_cannot_change_roles`, `role_changes_are_rate_limited`;
-  `grant_admin` test `grants_admin_to_a_verified_account` asserts one row with null
-  `changed_by`, second run none. HTTP: `every_admin_route_refuses_guests_users_and_moderators`
-  (iterates the OpenAPI paths under `/api/admin`, garbage body and query → `403`, no token →
-  `401`), `a_new_role_applies_from_the_next_request` (moderation queue `403` → promote →
-  same token `200` → demote → `403`).
+      `the_same_role_changes_nothing_and_writes_no_row`, `own_role_is_forbidden`,
+      `a_demoted_admin_cannot_change_roles_with_an_old_actor`,
+      `a_suspended_user_cannot_be_made_staff`, `unknown_and_unverified_users_are_not_found`,
+      `users_and_moderators_cannot_change_roles`, `role_changes_are_rate_limited`;
+      `grant_admin` test `grants_admin_to_a_verified_account` asserts one row with null
+      `changed_by`, second run none. HTTP: `every_admin_route_refuses_guests_users_and_moderators`
+      (iterates the OpenAPI paths under `/api/admin`, garbage body and query → `403`, no token →
+      `401`), `a_new_role_applies_from_the_next_request` (moderation queue `403` → promote →
+      same token `200` → demote → `403`).
 - [ ] Implement, run the two test files, commit `feat(identity)`, merge `--no-ff`.
 
 ### Task 2 (`--suspensions`): suspend and lift from the admin panel
@@ -105,10 +106,10 @@ or past end; `403` oneself or staff; `409` already suspended. `DELETE …/suspen
 No route changes an end or reason (not asked by FR-04.4 / UC-04.2). 60 per hour per admin.
 
 - [ ] Tests (red first): `an_admin_suspends_without_an_end`, `the_admin_route_records_the_panel_and_the_role`,
-  `the_queue_records_the_queue`, `lifting_restores_access_and_names_the_admin`,
-  `lifting_without_an_active_suspension_conflicts`, `a_suspension_ends_by_itself`
-  (`FixedClock`: active before, resolver ok and lift `409` after), `admin_suspension_rules`
-  (self, staff, empty reason, past end); HTTP `suspend_and_lift_over_http`.
+      `the_queue_records_the_queue`, `lifting_restores_access_and_names_the_admin`,
+      `lifting_without_an_active_suspension_conflicts`, `a_suspension_ends_by_itself`
+      (`FixedClock`: active before, resolver ok and lift `409` after), `admin_suspension_rules`
+      (self, staff, empty reason, past end); HTTP `suspend_and_lift_over_http`.
 - [ ] Implement, run, commit, merge.
 
 ### Task 3 (`--users`): list, search and one user
@@ -124,8 +125,9 @@ page: u32 /* 1..=10000 */, per_page: u32 /* 1..=100, default 25 */ }`.
 `UserPage { users: Vec<AdminUser>, total: u64, page, per_page }`;
 `AdminUser { id, username, email, role, verified, suspension: Option<SuspensionSummary>,
 registered_at }`; `SuspensionSummary { ends_at: Option<…> }`; `AdminUserDetail` = `AdminUser`
-+ `suspension: Option<ActiveSuspension { reason, starts_at, ends_at, origin, by: Decider }>`.
-`Decider { id: Option<UserId>, name: String /* "<name> (deleted)" when gone */, role:
+
+- `suspension: Option<ActiveSuspension { reason, starts_at, ends_at, origin, by: Decider }>`.
+  `Decider { id: Option<UserId>, name: String /* "<name> (deleted)" when gone */, role:
 Option<UserRole>, deleted: bool }`.
 
 Search: trimmed, 1–254 chars (`422` otherwise), case-insensitive **contains** on username or
@@ -134,10 +136,10 @@ e-mail, `%`/`_`/`\` escaped. Verified accounts only. Verified shown through
 (approved, not revoked).
 
 - [ ] Tests (red first): `search_by_part_of_a_username_or_email` (FR-04.2 acceptance),
-  `wildcards_are_literal`, `filters_and_sort`, `pages_and_total`, `bounds_are_validation`,
-  `unverified_accounts_are_not_listed`, `the_verified_filter_agrees_with_verification`,
-  `detail_shows_the_active_suspension_and_who`, `a_deleted_decider_reads_deleted`;
-  HTTP `list_and_detail_over_http`.
+      `wildcards_are_literal`, `filters_and_sort`, `pages_and_total`, `bounds_are_validation`,
+      `unverified_accounts_are_not_listed`, `the_verified_filter_agrees_with_verification`,
+      `detail_shows_the_active_suspension_and_who`, `a_deleted_decider_reads_deleted`;
+      HTTP `list_and_detail_over_http`.
 - [ ] Implement, run, commit, merge.
 
 ### Task 4 (`--history`)
@@ -152,8 +154,8 @@ Option<Decider> /* None: the operator */, old_role, new_role, reason, ends_at, o
 (optional fields per kind). One `UNION ALL` query, newest first, `(at, id)` tiebreak.
 
 - [ ] Tests (red first): `history_lists_role_changes_and_suspensions_with_who_and_when`
-  (FR-04.5 acceptance), `the_operator_is_named_as_such`, `deleted_deciders_read_deleted`,
-  `history_pages`, `unknown_user_is_not_found`; HTTP check in `admin_http.rs`.
+      (FR-04.5 acceptance), `the_operator_is_named_as_such`, `deleted_deciders_read_deleted`,
+      `history_pages`, `unknown_user_is_not_found`; HTTP check in `admin_http.rs`.
 - [ ] Implement, run, commit, merge.
 
 ### Task 5 (`--stats`): the statistics port
@@ -178,9 +180,9 @@ rooms = `chat.rooms` public and private, not removed; Movie Nights / Film Events
 removed; reports = `moderation.reports`.
 
 - [ ] Tests (red first): identity `statistics_add_up_every_source`,
-  `a_missing_or_doubled_count_is_an_error`, `only_admins_see_statistics`; each crate
-  `counts_its_own_records`; HTTP `every_count_equals_the_seeded_records` (FR-04.7 acceptance)
-  through `AppState`.
+      `a_missing_or_doubled_count_is_an_error`, `only_admins_see_statistics`; each crate
+      `counts_its_own_records`; HTTP `every_count_equals_the_seeded_records` (FR-04.7 acceptance)
+      through `AppState`.
 - [ ] Implement, ADR 0026, spec §16 q2, run, commit, merge.
 
 ### Task 6 (`--docs`) and Task 7 (`--review-fixes`)
