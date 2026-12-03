@@ -3,6 +3,7 @@
 //! requires the Admin role first (FR-04.1). Verified accounts' own admin routes (FR-04.6) are
 //! `VerificationService`'s.
 
+mod history;
 mod roles;
 mod suspensions;
 mod users;
@@ -17,6 +18,7 @@ use crate::{
     rate_limit::{KeyedLimit, Quota},
 };
 
+pub use history::{HISTORY_PAGE_SIZE, HistoryEntry, HistoryKind, HistoryPage};
 pub use roles::RoleChange;
 pub use users::{
     ActiveSuspension, AdminUser, AdminUserDetail, RegisteredSort, SuspensionSummary,
