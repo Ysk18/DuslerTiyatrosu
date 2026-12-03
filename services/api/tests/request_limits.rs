@@ -171,7 +171,7 @@ fn json_of_size(size: usize) -> Vec<u8> {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_oversized_json_body_answers_413(db: PgPool) {
-    let limit = RequestLimitSettings::default().max_json_body_bytes;
+    let limit = RequestLimitSettings::default().max_body_bytes;
     let app = api::app(state(db, None, RequestLimitSettings::default()));
     let request = Request::post("/api/auth/login").header(header::CONTENT_TYPE, "application/json");
     let (status, _, body) = send(
@@ -187,7 +187,7 @@ async fn an_oversized_json_body_answers_413(db: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_oversized_streamed_json_body_answers_413(db: PgPool) {
     // No Content-Length: the body is cut off once it passes the limit.
-    let limit = RequestLimitSettings::default().max_json_body_bytes;
+    let limit = RequestLimitSettings::default().max_body_bytes;
     let app = api::app(state(db, None, RequestLimitSettings::default()));
     let chunks: Vec<Result<Bytes, std::io::Error>> = json_of_size(limit + 1)
         .chunks(1024)
@@ -209,7 +209,7 @@ async fn an_oversized_streamed_json_body_answers_413(db: PgPool) {
 /// error contract (review of authz-hardening).
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_large_body_of_another_type_answers_413(db: PgPool) {
-    let limit = RequestLimitSettings::default().max_json_body_bytes;
+    let limit = RequestLimitSettings::default().max_body_bytes;
     let app = api::app(state(db, None, RequestLimitSettings::default()));
     let request = Request::post("/api/auth/refresh").header(header::CONTENT_TYPE, "text/plain");
     let (status, _, body) = send(
@@ -224,7 +224,7 @@ async fn a_large_body_of_another_type_answers_413(db: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_large_streamed_body_without_a_type_answers_413(db: PgPool) {
-    let limit = RequestLimitSettings::default().max_json_body_bytes;
+    let limit = RequestLimitSettings::default().max_body_bytes;
     let app = api::app(state(db, None, RequestLimitSettings::default()));
     let chunks: Vec<Result<Bytes, std::io::Error>> = vec![b'a'; limit + 1]
         .chunks(1024)
@@ -242,7 +242,7 @@ async fn a_large_streamed_body_without_a_type_answers_413(db: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_json_body_under_the_limit_reaches_the_route(db: PgPool) {
-    let limit = RequestLimitSettings::default().max_json_body_bytes;
+    let limit = RequestLimitSettings::default().max_body_bytes;
     let app = api::app(state(db, None, RequestLimitSettings::default()));
     let request = Request::post("/api/auth/login").header(header::CONTENT_TYPE, "application/json");
     let (status, _, body) = send(
