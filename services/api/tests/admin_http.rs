@@ -258,7 +258,8 @@ async fn role_changes_over_http(db: PgPool) {
 
 /// FR-04.4 acceptance: a suspended user is refused from the next request; lifting restores
 /// access; a past end, an empty reason, a missing `ends_at` and a second suspension are
-/// refused, and a refused request suspends nobody.
+/// refused, and a refused request suspends nobody. A lift needs a reason (W-ADMIN-06), which
+/// the history returns.
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn suspend_and_lift_over_http(db: PgPool) {
     let fx = Fixture::new(db);
@@ -266,7 +267,8 @@ async fn suspend_and_lift_over_http(db: PgPool) {
     let (ada, token) = fx.user("ada", Role::User).await;
     let uri = format!("/api/admin/users/{}/suspension", ada.0);
     let suspend = |body: Value| request(Method::POST, &uri, Some(&admin), Some(body));
-    let lift = || request(Method::DELETE, &uri, Some(&admin), None);
+    let lift_with = |body: Option<Value>| request(Method::DELETE, &uri, Some(&admin), body);
+    let lift = || lift_with(Some(json!({ "reason": "Appeal accepted" })));
     let me = || request(Method::GET, "/api/auth/me", Some(&token), None);
 
     for bad in [
@@ -297,8 +299,32 @@ async fn suspend_and_lift_over_http(db: PgPool) {
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"]["code"], "conflict");
 
+    // W-ADMIN-06: the lift needs a reason, like the suspension; a refused lift lifts nothing.
+    for bad in [
+        None,
+        Some(json!({})),
+        Some(json!({ "reason": " " })),
+        Some(json!({ "reason": "a".repeat(1001) })),
+    ] {
+        let (status, body) = fx.send(lift_with(bad)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "validation");
+    }
+    assert_eq!(fx.send(me()).await.0, StatusCode::FORBIDDEN);
+
     assert_eq!(fx.send(lift()).await.0, StatusCode::NO_CONTENT);
     assert_eq!(fx.send(me()).await.0, StatusCode::OK);
+    let (status, body) = fx
+        .send(request(
+            Method::GET,
+            &format!("/api/admin/users/{}/history", ada.0),
+            Some(&admin),
+            None,
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["entries"][0]["kind"], "suspension_lifted");
+    assert_eq!(body["entries"][0]["reason"], "Appeal accepted");
     let (status, body) = fx.send(lift()).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"]["code"], "conflict");

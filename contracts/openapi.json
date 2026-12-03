@@ -361,7 +361,7 @@
       },
       "delete": {
         "tags": ["admin"],
-        "summary": "Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next\nrequest.",
+        "summary": "Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next\nrequest. The body carries the reason, which the user's history shows.",
         "operationId": "lift_suspension",
         "parameters": [
           {
@@ -375,6 +375,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftSuspensionRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Lifted"
@@ -390,6 +400,9 @@
           },
           "409": {
             "description": "`conflict`: not suspended (never, lifted, or ended by itself)"
+          },
+          "422": {
+            "description": "`validation`: no body, or an empty or too long reason"
           },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
@@ -3816,7 +3829,7 @@
           },
           "reason": {
             "type": ["string", "null"],
-            "description": "The suspension's reason, as the user saw it."
+            "description": "On a suspension, its reason as the user saw it; on a lift, the Admin's reason for\nlifting (`null` for lifts before the reason was asked)."
           }
         }
       },
@@ -3847,6 +3860,18 @@
             "minimum": 0
           }
         }
+      },
+      "LiftSuspensionRequest": {
+        "type": "object",
+        "description": "Why an Admin lifts a suspension (W-ADMIN-06).",
+        "required": ["reason"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "1–1000 characters after surrounding spaces; shown in the user's history to staff only."
+          }
+        },
+        "additionalProperties": false
       },
       "ListDto": {
         "type": "object",

@@ -7,6 +7,7 @@ import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 import 'models/admin_user_detail.dart' as models show AdminUserDetail;
 import 'models/change_role_request.dart' as models show ChangeRoleRequest;
 import 'models/history_page.dart' as models show HistoryPage;
+import 'models/lift_suspension_request.dart' as models show LiftSuspensionRequest;
 import 'models/platform_statistics.dart' as models show PlatformStatistics;
 import 'models/registered_sort.dart' as models show RegisteredSort;
 import 'models/suspend_request.dart' as models show SuspendRequest;
@@ -291,7 +292,7 @@ class AdminClient {
   }
 
   /// Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next
-  /// request.
+  /// request. The body carries the reason, which the user's history shows.
   Future<void> liftSuspension({
     Map<String, Object?> extra = const {
       "openapi.security": [
@@ -311,6 +312,7 @@ class AdminClient {
 
     /// User id
     required String id,
+    required models.LiftSuspensionRequest body,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
       throw ArgumentError('Invalid path segment.');
@@ -319,12 +321,18 @@ class AdminClient {
       method: "DELETE",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
       validateStatus: (status) => status != null && (status == 204),
     );
     await _transport.request<dynamic>(
       "/api/admin/users/" + Uri.encodeComponent(id) + "/suspension",
       options: _options,
+      data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
   }

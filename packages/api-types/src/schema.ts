@@ -121,7 +121,7 @@ export interface paths {
     post: operations['suspend'];
     /**
      * Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next
-     *     request.
+     *     request. The body carries the reason, which the user's history shows.
      */
     delete: operations['lift_suspension'];
     options?: never;
@@ -1452,7 +1452,10 @@ export interface components {
       new_role?: components['schemas']['UserRole'] | null;
       old_role?: components['schemas']['UserRole'] | null;
       origin?: components['schemas']['SuspensionOrigin'] | null;
-      /** @description The suspension's reason, as the user saw it. */
+      /**
+       * @description On a suspension, its reason as the user saw it; on a lift, the Admin's reason for
+       *     lifting (`null` for lifts before the reason was asked).
+       */
       reason?: string | null;
     };
     /**
@@ -1467,6 +1470,11 @@ export interface components {
       page: number;
       /** Format: int32 */
       page_size: number;
+    };
+    /** @description Why an Admin lifts a suspension (W-ADMIN-06). */
+    LiftSuspensionRequest: {
+      /** @description 1–1000 characters after surrounding spaces; shown in the user's history to staff only. */
+      reason: string;
     };
     ListDto: {
       description?: string | null;
@@ -2378,7 +2386,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LiftSuspensionRequest'];
+      };
+    };
     responses: {
       /** @description Lifted */
       204: {
@@ -2410,6 +2422,13 @@ export interface operations {
       };
       /** @description `conflict`: not suspended (never, lifted, or ended by itself) */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no body, or an empty or too long reason */
+      422: {
         headers: {
           [name: string]: unknown;
         };

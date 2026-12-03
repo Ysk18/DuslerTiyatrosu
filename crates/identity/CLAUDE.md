@@ -128,7 +128,7 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `state.rs` as `AppState::admin` and served by `admin_router` (`/api/admin/users`, `…/{id}`,
   `…/{id}/role`, `…/{id}/suspension`, `…/{id}/history`, `/api/admin/statistics`). Use cases:
   `users(actor, UserQuery)`, `user`, `change_role` (→ `RoleChange`), `suspend`,
-  `lift_suspension`, `history(actor, user, page)`, `statistics`; Admin only, `retain_recent`
+  `lift_suspension(actor, user, reason)` (reason required, stored as `lift_reason`), `history(actor, user, page)`, `statistics`; Admin only, `retain_recent`
   from the hourly job. `IdentityService::suspend` stays the moderation queue's door
   (`origin = moderation_queue`); the panel records `admin_panel`.
 - `StatsSource` + `PlatformCount` (ADR 0026): each area that owns a count of the admin

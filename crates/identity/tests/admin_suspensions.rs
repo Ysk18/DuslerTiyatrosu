@@ -17,6 +17,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 const REASON: &str = "Spam: repeated links to a betting site.";
+const LIFT_REASON: &str = "Appeal accepted";
 
 fn actor(id: UserId, role: Role) -> Actor {
     Actor {
@@ -132,7 +133,7 @@ async fn lifting_restores_access_and_names_the_admin(db: PgPool) {
         Err(AppError::AccountSuspended)
     ));
 
-    svc.lift_suspension(&admin, ada).await.unwrap();
+    svc.lift_suspension(&admin, ada, LIFT_REASON).await.unwrap();
     assert_eq!(identity.resolve(&token).await.unwrap().id, ada);
     assert!(!identity.policy().is_suspended(ada).await.unwrap());
     let (_, _, _, lifted_by, lifted_by_name) = row_of(&db, ada).await;
@@ -142,17 +143,69 @@ async fn lifting_restores_access_and_names_the_admin(db: PgPool) {
     svc.suspend(&admin, ada, REASON, None).await.unwrap();
 }
 
+/// W-ADMIN-06: the lift stores the Admin's reason, trimmed, for the user's history.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn lifting_stores_the_reason(db: PgPool) {
+    let (identity, svc, _) = services(&db);
+    let admin = staff(&db, Role::Admin).await;
+    let user = testing::user(&db).await;
+    svc.suspend(&admin, user, REASON, None).await.unwrap();
+
+    svc.lift_suspension(&admin, user, "  Appeal accepted \n")
+        .await
+        .unwrap();
+
+    assert!(!identity.policy().is_suspended(user).await.unwrap());
+    let reason: Option<String> =
+        sqlx::query_scalar("SELECT lift_reason FROM identity.suspensions WHERE user_id = $1")
+            .bind(user.0)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(reason.as_deref(), Some("Appeal accepted"));
+}
+
+/// W-ADMIN-06: the lift reason follows the suspend reason's rule (1–1000 characters after
+/// surrounding spaces); a refused lift changes nothing and is checked before the conflict.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_lift_needs_a_reason_of_one_to_a_thousand_characters(db: PgPool) {
+    let (identity, svc, _) = services(&db);
+    let admin = staff(&db, Role::Admin).await;
+    let user = testing::user(&db).await;
+    svc.suspend(&admin, user, REASON, None).await.unwrap();
+
+    for reason in ["", "   \n\t ", &"a".repeat(1001)] {
+        assert!(
+            matches!(
+                svc.lift_suspension(&admin, user, reason).await,
+                Err(AppError::Validation(_))
+            ),
+            "{} characters",
+            reason.len()
+        );
+    }
+    assert!(identity.policy().is_suspended(user).await.unwrap());
+    let (_, _, _, lifted_by, _) = row_of(&db, user).await;
+    assert_eq!(lifted_by, None);
+
+    svc.lift_suspension(&admin, user, &"ş".repeat(1000))
+        .await
+        .unwrap();
+    assert!(!identity.policy().is_suspended(user).await.unwrap());
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn lifting_without_an_active_suspension_conflicts(db: PgPool) {
     let (_, svc, _) = services(&db);
     let admin = staff(&db, Role::Admin).await;
     let user = testing::user(&db).await;
     assert!(matches!(
-        svc.lift_suspension(&admin, user).await,
+        svc.lift_suspension(&admin, user, LIFT_REASON).await,
         Err(AppError::Conflict(_))
     ));
     assert!(matches!(
-        svc.lift_suspension(&admin, UserId(Uuid::now_v7())).await,
+        svc.lift_suspension(&admin, UserId(Uuid::now_v7()), LIFT_REASON)
+            .await,
         Err(AppError::NotFound)
     ));
 }
@@ -190,7 +243,7 @@ async fn a_suspension_ends_by_itself(db: PgPool) {
         .access_token;
     assert_eq!(identity.resolve(&token).await.unwrap().id, ada);
     assert!(matches!(
-        svc.lift_suspension(&admin, ada).await,
+        svc.lift_suspension(&admin, ada, LIFT_REASON).await,
         Err(AppError::Conflict(_))
     ));
     svc.suspend(&admin, ada, REASON, None).await.unwrap();
@@ -276,7 +329,7 @@ async fn moderators_and_users_neither_suspend_nor_lift_here(db: PgPool) {
     for role in [Role::User, Role::Moderator] {
         let caller = staff(&db, role).await;
         assert!(matches!(
-            svc.lift_suspension(&caller, user).await,
+            svc.lift_suspension(&caller, user, LIFT_REASON).await,
             Err(AppError::Forbidden)
         ));
     }
@@ -300,7 +353,7 @@ async fn a_demoted_admin_cannot_suspend_or_lift_with_an_old_actor(db: PgPool) {
         Err(AppError::Forbidden)
     ));
     assert!(matches!(
-        svc.lift_suspension(&admin, suspended).await,
+        svc.lift_suspension(&admin, suspended, LIFT_REASON).await,
         Err(AppError::Forbidden)
     ));
     assert!(!identity.policy().is_suspended(user).await.unwrap());
@@ -331,7 +384,7 @@ async fn suspensions_and_lifts_are_rate_limited(db: PgPool) {
     let user = testing::user(&db).await;
     for _ in 0..60 {
         assert!(matches!(
-            svc.lift_suspension(&admin, user).await,
+            svc.lift_suspension(&admin, user, LIFT_REASON).await,
             Err(AppError::Conflict(_))
         ));
     }
