@@ -90,6 +90,9 @@ impl AppState {
         )
         // Popular films for the fallback of every recommendation list (FR-10.4).
         .with_popular(Arc::new(catalog.clone()));
+        // The `matches_only` privacy level asks recommender's matches (spec §11.2). The lookup
+        // holds only the pool, so no reference cycle; every identity clone made above sees it.
+        identity.bind_relationships(Arc::new(recommender.match_lookup()));
         let verification = VerificationService::new(db.clone());
         Self {
             screenings: ScreeningsService::new(
