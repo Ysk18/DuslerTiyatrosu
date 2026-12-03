@@ -121,7 +121,8 @@ describe('the user page (W-ADMIN-03)', () => {
 
     const head = await screen.findByTestId('W-ADMIN-03');
     expect(await within(head).findByRole('img', { name: 'Verified' })).toBeInTheDocument();
-    expect(within(head).getByText('Active')).toBeInTheDocument();
+    // The status badge and the Status fact.
+    expect(within(head).getAllByText('Active')).toHaveLength(2);
     expect(within(head).getByRole('definition', { name: 'Status' })).toHaveTextContent('Active');
   });
 

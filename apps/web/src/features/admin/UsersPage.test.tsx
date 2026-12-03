@@ -142,7 +142,7 @@ describe('the user list (W-ADMIN-02)', () => {
     expect(api.count(LIST)).toBe(2);
   });
 
-  test('sorts by registration date, oldest first on the second click', async () => {
+  test('sorts by registration date: newest first, oldest after a click', async () => {
     fakeApi({
       [LIST]: json(userPage([mert, ece])),
       'GET /api/admin/users?sort=oldest&page=1&per_page=25': json(userPage([ece, mert])),
