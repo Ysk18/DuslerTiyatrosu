@@ -3,11 +3,11 @@
 use axum::{
     Router,
     extract::State,
-    http::{HeaderMap, header},
+    http::{HeaderMap, StatusCode, header},
     response::Response,
     routing::post,
 };
-use kernel::{AppError, JsonBody};
+use kernel::{Actor, AppError, JsonBody};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
@@ -15,7 +15,9 @@ use super::transport::{GoogleTokenResponse, Transport, google_token_response};
 use crate::{ClientIp, GoogleSignInInput, IdentityService};
 
 pub(crate) fn router() -> Router<IdentityService> {
-    Router::new().route("/auth/google", post(google_sign_in))
+    Router::new()
+        .route("/auth/google", post(google_sign_in))
+        .route("/auth/google/link", post(link_google).delete(unlink_google))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -65,4 +67,53 @@ pub(crate) async fn google_sign_in(
         signed_in.created,
         Transport::of(&headers),
     ))
+}
+
+/// Links a Google account to the caller's account, so it can sign in with Google too. Any Google
+/// account may be linked; linking the same one again changes nothing.
+#[utoipa::path(
+    post,
+    path = "/api/auth/google/link",
+    tag = "auth",
+    security(("bearer" = [])),
+    request_body = GoogleSignInRequest,
+    responses(
+        (status = 204, description = "Linked"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`account_suspended`"),
+        (status = 404, description = "`not_found`: Google sign-in is not configured"),
+        (status = 409, description = "`conflict`: the Google account is linked to another account, or this account has another Google account"),
+        (status = 422, description = "`validation`: the ID token is missing, invalid or expired"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn link_google(
+    State(service): State<IdentityService>,
+    actor: Actor,
+    JsonBody(body): JsonBody<GoogleSignInRequest>,
+) -> Result<StatusCode, AppError> {
+    service.link_google(&actor, &body.id_token).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes the caller's Google account. Needs a password, so the user can still log in.
+#[utoipa::path(
+    delete,
+    path = "/api/auth/google/link",
+    tag = "auth",
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "Unlinked (also when nothing was linked)"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`account_suspended`"),
+        (status = 409, description = "`conflict`: no password set"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn unlink_google(
+    State(service): State<IdentityService>,
+    actor: Actor,
+) -> Result<StatusCode, AppError> {
+    service.unlink_google(&actor).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

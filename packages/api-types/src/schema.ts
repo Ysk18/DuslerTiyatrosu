@@ -43,6 +43,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/auth/google/link': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Links a Google account to the caller's account, so it can sign in with Google too. Any Google
+     *     account may be linked; linking the same one again changes nothing.
+     */
+    post: operations['link_google'];
+    /** Removes the caller's Google account. Needs a password, so the user can still log in. */
+    delete: operations['unlink_google'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/login': {
     parameters: {
       query?: never;
@@ -1105,9 +1126,18 @@ export interface components {
       id: string;
     };
     DeleteAccountRequest: {
+      /**
+       * @description A Google ID token issued within the last 10 minutes, for accounts without a password
+       *     (Google-only): sign in with Google again to confirm.
+       */
+      google_id_token?: string | null;
       /** @description The current password (accounts with a password). */
       password?: string | null;
-      /** @description The username, for accounts without a password (Google-only). */
+      /**
+       * @deprecated
+       * @description No longer accepted: a Google-only account confirms with `google_id_token`. Ignored; the
+       *     clients stop sending it in this PR, then it is removed.
+       */
       username?: string | null;
     };
     DiaryEntryDto: {
@@ -1833,7 +1863,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: wrong password or username */
+      /** @description `validation`: wrong password, or no valid and fresh Google confirmation */
       422: {
         headers: {
           [name: string]: unknown;
@@ -1904,6 +1934,116 @@ export interface operations {
       };
       /** @description `validation`: no ID token */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  link_google: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GoogleSignInRequest'];
+      };
+    };
+    responses: {
+      /** @description Linked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: Google sign-in is not configured */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the Google account is linked to another account, or this account has another Google account */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the ID token is missing, invalid or expired */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unlink_google: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unlinked (also when nothing was linked) */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: no password set */
+      409: {
         headers: {
           [name: string]: unknown;
         };

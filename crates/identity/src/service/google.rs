@@ -2,8 +2,9 @@
 
 use std::net::IpAddr;
 
-use kernel::AppError;
+use kernel::{Actor, AppError};
 use sqlx::PgConnection;
+use time::Duration;
 use uuid::Uuid;
 
 use super::{IdentityService, IssuedTokens, sessions::SessionProof};
@@ -33,6 +34,13 @@ pub struct GoogleSignIn {
 }
 
 const LINKED_TO_ANOTHER: &str = "this account is linked to another Google account";
+const LINKED_ELSEWHERE: &str = "this Google account is linked to another Solaris account";
+const ALREADY_LINKED: &str = "disconnect the linked Google account first";
+const NO_PASSWORD: &str = "set a password first, so you can still log in";
+const NOT_CONFIRMED: &str = "couldn't confirm with Google";
+
+/// A Google confirmation of a deletion must be this recent (spec §6.1, "a fresh ID token").
+pub(crate) const FRESH_CONFIRMATION: Duration = Duration::minutes(10);
 
 impl IdentityService {
     /// Checks a Google ID token with the service's clock. `NotFound` when Google sign-in is not
@@ -151,6 +159,120 @@ impl IdentityService {
         tx.commit().await?;
         tracing::info!(user = %id, "account created with Google");
         Ok(Some((user, true)))
+    }
+}
+
+impl IdentityService {
+    /// Links the Google account of `id_token` to the caller (`POST /api/auth/google/link`).
+    /// The same account again is `Ok`; one linked to someone else, or a second Google account,
+    /// is `Conflict`. A bad token is `Validation`: on a Bearer route `Unauthorized` would tell
+    /// the client that its session ended. `NotFound` when Google sign-in is not configured.
+    pub async fn link_google(&self, actor: &Actor, id_token: &str) -> Result<(), AppError> {
+        self.inner
+            .limits
+            .check(Rule::GoogleLinkPerUser, &actor.id.to_string())?;
+        let google = self.google_confirmation(id_token).await?;
+        let mut tx = self.inner.db.begin().await?;
+        // User row first, the order of every writer.
+        if !users::lock(&mut tx, actor.id.0).await? {
+            return Err(AppError::Unauthorized);
+        }
+        match oauth::user_of(&mut tx, &google.subject).await? {
+            Some(owner) if owner == actor.id.0 => {
+                oauth::update_email(&mut tx, &google.subject, &google.email).await?;
+                tx.commit().await?;
+                return Ok(());
+            }
+            Some(_) => return Err(AppError::Conflict(LINKED_ELSEWHERE.to_owned())),
+            None => {}
+        }
+        if oauth::subject_of(&mut tx, actor.id.0).await?.is_some() {
+            return Err(AppError::Conflict(ALREADY_LINKED.to_owned()));
+        }
+        if let Err(error) = oauth::insert(
+            &mut tx,
+            &google.subject,
+            actor.id.0,
+            &google.email,
+            self.now(),
+        )
+        .await
+        {
+            // A concurrent link or first sign-in of this Google account won.
+            return Err(match unique_violation(&error) {
+                Some(_) => AppError::Conflict(LINKED_ELSEWHERE.to_owned()),
+                None => error.into(),
+            });
+        }
+        tx.commit().await?;
+        tracing::info!(user = %actor.id, "Google account linked");
+        Ok(())
+    }
+
+    /// Removes the caller's Google link (`DELETE /api/auth/google/link`); `Ok` when none is
+    /// linked. An account without a password is `Conflict`: it could no longer log in.
+    pub async fn unlink_google(&self, actor: &Actor) -> Result<(), AppError> {
+        self.inner
+            .limits
+            .check(Rule::GoogleLinkPerUser, &actor.id.to_string())?;
+        let mut tx = self.inner.db.begin().await?;
+        // The row lock serialises this with a sign-in's new session (`SessionProof::GoogleLink`)
+        // and with a password reset or change.
+        if !users::lock(&mut tx, actor.id.0).await? {
+            return Err(AppError::Unauthorized);
+        }
+        let user = users::find_by_id(&mut tx, actor.id.0)
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+        if user.password_hash.is_none() {
+            return Err(AppError::Conflict(NO_PASSWORD.to_owned()));
+        }
+        if oauth::delete_for_user(&mut tx, actor.id.0).await? {
+            tx.commit().await?;
+            tracing::info!(user = %actor.id, "Google account unlinked");
+        }
+        Ok(())
+    }
+
+    /// A Google ID token given as a confirmation by a logged-in user (link, deletion): an
+    /// invalid one is `Validation`, Google not configured `NotFound`, keys unavailable `Internal`.
+    pub(crate) async fn google_confirmation(
+        &self,
+        id_token: &str,
+    ) -> Result<GoogleIdentity, AppError> {
+        match self.verify_google(id_token).await {
+            Err(AppError::Unauthorized) => Err(AppError::Validation(NOT_CONFIRMED.to_owned())),
+            other => other,
+        }
+    }
+
+    /// Confirms deleting `user`, an account without a password, with a Google ID token of its
+    /// own linked Google account issued at most [`FRESH_CONFIRMATION`] ago (spec §6.1).
+    pub(crate) async fn confirm_with_google(
+        &self,
+        user: Uuid,
+        id_token: Option<&str>,
+    ) -> Result<(), AppError> {
+        let refused = || AppError::Validation(NOT_CONFIRMED.to_owned());
+        let id_token = id_token.ok_or_else(refused)?;
+        let google = match self.google_confirmation(id_token).await {
+            Err(AppError::NotFound) => {
+                return Err(AppError::Validation(
+                    "Google is not available; set a password first".to_owned(),
+                ));
+            }
+            other => other?,
+        };
+        let linked = {
+            let mut conn = self.inner.db.acquire().await?;
+            oauth::subject_of(&mut conn, user).await?
+        };
+        if linked.as_deref() != Some(google.subject.as_str())
+            || self.now() - google.issued_at > FRESH_CONFIRMATION
+        {
+            return Err(refused());
+        }
+        Ok(())
     }
 }
 

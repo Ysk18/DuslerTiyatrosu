@@ -35,7 +35,7 @@
             "description": "`conflict`: an Admin must be demoted by another Admin first"
           },
           "422": {
-            "description": "`validation`: wrong password or username"
+            "description": "`validation`: wrong password, or no valid and fresh Google confirmation"
           },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
@@ -104,6 +104,78 @@
             "description": "`rate_limited`, with `Retry-After`"
           }
         }
+      }
+    },
+    "/api/auth/google/link": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Links a Google account to the caller's account, so it can sign in with Google too. Any Google\naccount may be linked; linking the same one again changes nothing.",
+        "operationId": "link_google",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleSignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Linked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "404": {
+            "description": "`not_found`: Google sign-in is not configured"
+          },
+          "409": {
+            "description": "`conflict`: the Google account is linked to another account, or this account has another Google account"
+          },
+          "422": {
+            "description": "`validation`: the ID token is missing, invalid or expired"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["auth"],
+        "summary": "Removes the caller's Google account. Needs a password, so the user can still log in.",
+        "operationId": "unlink_google",
+        "responses": {
+          "204": {
+            "description": "Unlinked (also when nothing was linked)"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "409": {
+            "description": "`conflict`: no password set"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/auth/login": {
@@ -2873,13 +2945,18 @@
       "DeleteAccountRequest": {
         "type": "object",
         "properties": {
+          "google_id_token": {
+            "type": ["string", "null"],
+            "description": "A Google ID token issued within the last 10 minutes, for accounts without a password\n(Google-only): sign in with Google again to confirm."
+          },
           "password": {
             "type": ["string", "null"],
             "description": "The current password (accounts with a password)."
           },
           "username": {
             "type": ["string", "null"],
-            "description": "The username, for accounts without a password (Google-only)."
+            "description": "No longer accepted: a Google-only account confirms with `google_id_token`. Ignored; the\nclients stop sending it in this PR, then it is removed.",
+            "deprecated": true
           }
         }
       },
