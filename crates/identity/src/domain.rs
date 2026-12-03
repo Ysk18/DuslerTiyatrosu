@@ -144,6 +144,89 @@ pub fn parse_country(raw: &str) -> Result<Country, AppError> {
     Ok(Country(code))
 }
 
+/// The level that applies to a section: the stricter of its own and the profile's (FR-02.4).
+pub fn effective_level(
+    section: crate::PrivacyLevel,
+    profile: crate::PrivacyLevel,
+) -> crate::PrivacyLevel {
+    section.max(profile)
+}
+
+/// The longest suspension a Moderator may give (FR-15.7); only an Admin goes further or leaves
+/// the end open (FR-04.4).
+pub const MODERATOR_MAX_SUSPENSION: time::Duration = time::Duration::days(30);
+/// A suspension reason: 1–1000 characters after surrounding spaces (the table's check).
+pub const SUSPENSION_REASON_MAX_CHARS: usize = 1000;
+
+/// The trimmed reason, or `Validation`.
+pub fn parse_suspension_reason(raw: &str) -> Result<&str, AppError> {
+    let reason = raw.trim();
+    let chars = reason.chars().count();
+    if chars == 0 || chars > SUSPENSION_REASON_MAX_CHARS {
+        return Err(invalid("the reason must be 1 to 1000 characters"));
+    }
+    Ok(reason)
+}
+
+/// Whether `by` may give a suspension ending at `ends_at` (`None`: indefinite) at `now`: the end
+/// must lie ahead (`Validation`); a Moderator must give one at most 30 days ahead, only an Admin
+/// may go further or leave it open (`Forbidden`); users never suspend (`Forbidden`).
+pub fn check_suspension_end(
+    by: kernel::Role,
+    now: time::OffsetDateTime,
+    ends_at: Option<time::OffsetDateTime>,
+) -> Result<(), AppError> {
+    use kernel::Role;
+    if by < Role::Moderator {
+        return Err(AppError::Forbidden);
+    }
+    if let Some(end) = ends_at
+        && end <= now
+    {
+        return Err(invalid("the suspension must end in the future"));
+    }
+    if by == Role::Admin {
+        return Ok(());
+    }
+    match ends_at {
+        Some(end) if end <= now + MODERATOR_MAX_SUSPENSION => Ok(()),
+        _ => Err(AppError::Forbidden),
+    }
+}
+
+/// What a viewer browsing the site may see of an owner's section (spec §11.2, rules 1 and 3–5;
+/// staff in the tools are handled before this).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Visible,
+    Hidden,
+    /// Visible only if the viewer and the owner are mutually matched (`matches_only`).
+    IfMatched,
+}
+
+/// The owner always sees their own; a suspended owner and a block in either direction hide;
+/// otherwise the effective level decides. A guest is never matched.
+pub fn access(
+    is_owner: bool,
+    owner_suspended: bool,
+    blocked: bool,
+    level: crate::PrivacyLevel,
+    is_guest: bool,
+) -> Access {
+    use crate::PrivacyLevel::{MatchesOnly, Private, Public};
+    if is_owner {
+        return Access::Visible;
+    }
+    if owner_suspended || blocked {
+        return Access::Hidden;
+    }
+    match level {
+        Public => Access::Visible,
+        MatchesOnly if !is_guest => Access::IfMatched,
+        MatchesOnly | Private => Access::Hidden,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +388,104 @@ mod tests {
                 "choose one of the supported countries",
                 "{raw:?}"
             );
+        }
+    }
+
+    /// FR-02.4: the stricter of the section's level and the profile's level applies.
+    #[test]
+    fn effective_level_is_the_stricter() {
+        use crate::PrivacyLevel::{MatchesOnly, Private, Public};
+        let cases = [
+            (Public, Public, Public),
+            (Public, MatchesOnly, MatchesOnly),
+            (Public, Private, Private),
+            (MatchesOnly, Public, MatchesOnly),
+            (MatchesOnly, MatchesOnly, MatchesOnly),
+            (MatchesOnly, Private, Private),
+            (Private, Public, Private),
+            (Private, MatchesOnly, Private),
+            (Private, Private, Private),
+        ];
+        for (section, profile, expected) in cases {
+            assert_eq!(
+                effective_level(section, profile),
+                expected,
+                "{section:?} under {profile:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn access_follows_the_rules_in_order() {
+        use crate::PrivacyLevel::{MatchesOnly, Private, Public};
+        // The owner sees everything, also suspended, blocked (impossible) or private.
+        assert_eq!(access(true, true, true, Private, false), Access::Visible);
+        // A suspension or a block hides whatever the level.
+        assert_eq!(access(false, true, false, Public, false), Access::Hidden);
+        assert_eq!(access(false, false, true, Public, false), Access::Hidden);
+        assert_eq!(
+            access(false, false, true, MatchesOnly, false),
+            Access::Hidden
+        );
+        // Levels.
+        assert_eq!(access(false, false, false, Public, true), Access::Visible);
+        assert_eq!(
+            access(false, false, false, MatchesOnly, false),
+            Access::IfMatched
+        );
+        assert_eq!(
+            access(false, false, false, MatchesOnly, true),
+            Access::Hidden
+        );
+        assert_eq!(access(false, false, false, Private, false), Access::Hidden);
+    }
+
+    #[test]
+    fn suspension_ends_by_role() {
+        use kernel::Role::{Admin, Moderator, User};
+        use time::{Duration, OffsetDateTime};
+        let now = OffsetDateTime::UNIX_EPOCH + Duration::days(20_000);
+        let cap = now + MODERATOR_MAX_SUSPENSION;
+        assert!(matches!(
+            check_suspension_end(User, now, Some(now + Duration::days(1))),
+            Err(AppError::Forbidden)
+        ));
+        assert!(matches!(
+            check_suspension_end(Moderator, now, Some(now)),
+            Err(AppError::Validation(_))
+        ));
+        assert!(matches!(
+            check_suspension_end(Admin, now, Some(now - Duration::seconds(1))),
+            Err(AppError::Validation(_))
+        ));
+        assert!(check_suspension_end(Moderator, now, Some(cap)).is_ok());
+        assert!(matches!(
+            check_suspension_end(Moderator, now, Some(cap + Duration::nanoseconds(1))),
+            Err(AppError::Forbidden)
+        ));
+        assert!(matches!(
+            check_suspension_end(Moderator, now, None),
+            Err(AppError::Forbidden)
+        ));
+        assert!(check_suspension_end(Admin, now, None).is_ok());
+        assert!(check_suspension_end(Admin, now, Some(cap + Duration::days(365))).is_ok());
+    }
+
+    #[test]
+    fn a_suspension_reason_is_one_to_a_thousand_characters() {
+        assert_eq!(parse_suspension_reason("  spam  ").unwrap(), "spam");
+        assert_eq!(
+            parse_suspension_reason(&"ş".repeat(1000))
+                .unwrap()
+                .chars()
+                .count(),
+            1000
+        );
+        for bad in [String::new(), " \n\t ".to_owned(), "ş".repeat(1001)] {
+            assert!(matches!(
+                parse_suspension_reason(&bad),
+                Err(AppError::Validation(_))
+            ));
         }
     }
 }

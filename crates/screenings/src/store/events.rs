@@ -92,14 +92,22 @@ pub async fn lock(conn: &mut PgConnection, id: Uuid) -> sqlx::Result<Option<Even
     .await
 }
 
-/// The room's events, latest date first.
-pub async fn of_room(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<EventRow>> {
+/// The room's events, latest date first: `limit` rows from `offset` on.
+pub async fn of_room(
+    db: &PgPool,
+    room: Uuid,
+    offset: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<EventRow>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM screenings.film_events e
           WHERE e.room_id = $1 AND e.removed_at IS NULL
-          ORDER BY e.starts_at DESC, e.id DESC"
+          ORDER BY e.starts_at DESC, e.id DESC
+          LIMIT $2 OFFSET $3"
     )))
     .bind(room)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(db)
     .await
 }

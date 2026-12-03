@@ -1,5 +1,8 @@
 import type { RouteObject } from 'react-router';
 import { catalogRoutes } from '../features/catalog/routes.tsx';
+import HomeOrLanding from '../features/identity/HomeOrLanding.tsx';
+import { identityRoutes } from '../features/identity/routes.tsx';
+import SuspendedGate from '../features/identity/SuspendedGate.tsx';
 import { profileRoutes } from '../features/profile/routes.tsx';
 import ErrorPage from './ErrorPage.tsx';
 import HomePage from './HomePage.tsx';
@@ -11,7 +14,12 @@ import { screeningsRoutes } from '../features/screenings/routes.tsx';
  * Pages of each feature, owned by that feature's owner (see `src/features/README.md`). Add an
  * area's routes here, e.g. `...profileRoutes` from `../features/profile/routes.tsx`.
  */
-const featureRoutes: RouteObject[] = [...catalogRoutes, ...profileRoutes, ...screeningsRoutes];
+const featureRoutes: RouteObject[] = [
+  ...catalogRoutes,
+  ...profileRoutes,
+  ...identityRoutes,
+  ...screeningsRoutes,
+];
 
 /**
  * Every page of the web app. `main.tsx` serves them with a browser router; tests use a memory
@@ -20,7 +28,12 @@ const featureRoutes: RouteObject[] = [...catalogRoutes, ...profileRoutes, ...scr
 export const appRoutes: RouteObject[] = [
   {
     path: '/',
-    element: <Layout />,
+    // A suspended account sees only the suspended screen (W-AUTH-09), without the layout.
+    element: (
+      <SuspendedGate>
+        <Layout />
+      </SuspendedGate>
+    ),
     // Last resort when even the layout fails.
     errorElement: <ErrorPage />,
     children: [
@@ -28,7 +41,8 @@ export const appRoutes: RouteObject[] = [
         // A page that fails shows the error page inside the layout, so navigation still works.
         errorElement: <ErrorPage />,
         children: [
-          { index: true, element: <HomePage /> },
+          // Home for a logged-in user, the landing page (W-AUTH-01) for guests.
+          { index: true, element: <HomeOrLanding home={<HomePage />} /> },
           ...featureRoutes,
           { path: '*', element: <NotFoundPage /> },
         ],
