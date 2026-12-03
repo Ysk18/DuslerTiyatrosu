@@ -12,7 +12,12 @@ abstract final class ScreenIds {
   static const home = 'M-HOME-01';
   static const search = 'M-SEARCH-02';
   static const rooms = 'M-CHAT-01';
+  static const visitedCinema = 'M-PROFILE-01';
   static const myCinema = 'M-PROFILE-02';
+  static const profilePhoto = 'M-PROFILE-03';
+  static const favoritesPicker = 'M-PROFILE-05';
+  static const listEditor = 'M-LISTS-03';
+  static const listDetail = 'M-LISTS-04';
   static const notifications = 'M-NOTIF-01';
   static const settings = 'M-SETTINGS-01';
   static const region = 'M-SETTINGS-02';
@@ -23,6 +28,15 @@ abstract final class ScreenIds {
   static const film = 'M-FILM-01';
   static const searchFilters = 'M-SEARCH-01';
   static const person = 'M-PERSON-01';
+
+  // Diary (WBS-8.3).
+  static const logFilm = 'M-DIARY-01';
+  static const reviewEditor = 'M-DIARY-02';
+  static const diaryEntry = 'M-DIARY-03';
+  static const diary = 'M-DIARY-04';
+
+  /// Yearly statistics: the design has no app frame for it (only W-STATS-01), so the id is ours.
+  static const stats = 'M-STATS-01';
 
   static const all = [
     launch,
@@ -36,7 +50,12 @@ abstract final class ScreenIds {
     home,
     search,
     rooms,
+    visitedCinema,
     myCinema,
+    profilePhoto,
+    favoritesPicker,
+    listEditor,
+    listDetail,
     notifications,
     settings,
     region,
@@ -47,5 +66,10 @@ abstract final class ScreenIds {
     film,
     searchFilters,
     person,
+    logFilm,
+    reviewEditor,
+    diaryEntry,
+    diary,
+    stats,
   ];
 }

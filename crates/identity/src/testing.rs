@@ -2,6 +2,7 @@
 //! Enabled with the `test-util` feature: add
 //! `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use kernel::EventBus;
@@ -13,7 +14,7 @@ use std::net::IpAddr;
 use kernel::{Actor, ActorResolver, Role, UserId};
 
 use crate::{
-    IdentityService, RegisterInput,
+    IdentityService, PrivacyLevel, RegisterInput, RelationshipLookup, Scope,
     config::{Clock, IdentityConfig, PublicBaseUrl, SecretBytes},
     mail::{Mail, MemoryMailer},
     store::users,
@@ -128,6 +129,82 @@ pub async fn user(db: &PgPool) -> UserId {
     .await
     .expect("insert a test user");
     UserId(id)
+}
+
+/// Stores a block of `blocked` by `blocker` directly (no rate limit, no event), as
+/// `IdentityService::block` would. Blocking twice is fine.
+pub async fn block(db: &PgPool, blocker: UserId, blocked: UserId) {
+    sqlx::query(
+        "INSERT INTO identity.blocks (blocker, blocked) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(blocker.0)
+    .bind(blocked.0)
+    .execute(db)
+    .await
+    .expect("insert a block");
+}
+
+/// Sets the level of one privacy section of `user` directly, as the privacy route would (no
+/// rate limit).
+pub async fn set_privacy(db: &PgPool, user: UserId, scope: Scope, level: PrivacyLevel) {
+    let column = match scope {
+        Scope::Profile => "profile",
+        Scope::Diary => "diary",
+        Scope::Reviews => "reviews",
+        Scope::Lists => "lists",
+        Scope::Watchlist => "watchlist",
+        Scope::Stats => "stats",
+    };
+    // Only the constant column name is formatted in; the values are bind parameters.
+    let sql = format!(
+        "INSERT INTO identity.privacy_settings (user_id, {column}) VALUES ($1, $2::identity.privacy_level)
+         ON CONFLICT (user_id) DO UPDATE SET {column} = $2::identity.privacy_level"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(user.0)
+        .bind(level.as_db())
+        .execute(db)
+        .await
+        .expect("set a privacy level");
+}
+
+/// Turns off "Use my ratings for film twins" for `user` directly (FR-02.12).
+pub async fn opt_out_of_twins(db: &PgPool, user: UserId) {
+    sqlx::query(
+        "INSERT INTO identity.privacy_settings (user_id, use_ratings_for_twins) VALUES ($1, false)
+         ON CONFLICT (user_id) DO UPDATE SET use_ratings_for_twins = false",
+    )
+    .bind(user.0)
+    .execute(db)
+    .await
+    .expect("opt out of film twins");
+}
+
+/// A match lookup for tests: the pairs added are matched, in either order. Bind it with
+/// `svc.bind_relationships(Arc::new(matches.clone()))`, then `add` pairs at any time (clones
+/// share them).
+#[derive(Clone, Default)]
+pub struct Matches(Arc<Mutex<HashSet<(UserId, UserId)>>>);
+
+impl Matches {
+    /// Matches `a` and `b` (a mutual, approved match).
+    pub fn add(&self, a: UserId, b: UserId) {
+        self.0
+            .lock()
+            .expect("matches lock")
+            .insert((a.min(b), a.max(b)));
+    }
+}
+
+#[async_trait::async_trait]
+impl RelationshipLookup for Matches {
+    async fn are_matched(&self, a: UserId, b: UserId) -> Result<bool, kernel::AppError> {
+        Ok(self
+            .0
+            .lock()
+            .expect("matches lock")
+            .contains(&(a.min(b), a.max(b))))
+    }
 }
 
 /// Gives `user` a role directly, until admin-api adds the route. Takes effect on the next request.

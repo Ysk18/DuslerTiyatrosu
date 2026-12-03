@@ -1,5 +1,5 @@
-//! `AccessPolicy`, first version (identity auth spec §11.2): every signature exists; suspension
-//! is real; blocks, privacy levels and the film-twins opt-out arrive with authz-policy.
+//! `AccessPolicy` (identity auth spec §11.2): suspension and the defaults. Blocks are in
+//! `blocks.rs`, privacy settings in `privacy.rs`, and every combination in `policy_table.rs`.
 
 mod common;
 
@@ -7,8 +7,8 @@ use std::collections::HashSet;
 
 use common::*;
 use identity::{
-    IdentityService, Scope,
-    testing::{log_in, register_and_verify, test_service},
+    IdentityService, PrivacyLevel, Scope,
+    testing::{self, log_in, register_and_verify, set_privacy, test_service},
 };
 use kernel::{Actor, AppError, Role, UserId};
 use sqlx::PgPool;
@@ -73,15 +73,23 @@ async fn suspended_owner_is_hidden_from_users_and_anonymous(db: PgPool) {
     }
 }
 
+/// FR-02.4, decision 6: staff see a suspended user's content in the moderation and admin tools
+/// only; browsing the site they are hidden from it like anyone.
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn suspended_owner_is_visible_to_moderators(db: PgPool) {
+async fn suspended_owner_is_visible_to_moderators_only_in_tools(db: PgPool) {
     let w = world(&db).await;
     suspend(&db, w.ada.id.0).await;
-    w.svc
-        .policy()
-        .ensure_can_view(Some(&w.moderator), w.ada.id, Scope::Reviews)
+    let policy = w.svc.policy();
+    policy
+        .ensure_can_view_in_tools(&w.moderator, w.ada.id, Scope::Reviews)
         .await
         .unwrap();
+    assert!(matches!(
+        policy
+            .ensure_can_view(Some(&w.moderator), w.ada.id, Scope::Reviews)
+            .await,
+        Err(AppError::NotFound)
+    ));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -134,8 +142,8 @@ async fn visible_owners_filters_suspended_owners(db: PgPool) {
         .unwrap();
     assert_eq!(
         seen,
-        HashSet::from([w.ada.id, w.baran.id]),
-        "staff see suspended users too"
+        HashSet::from([w.ada.id]),
+        "staff browsing are hidden from suspended users too"
     );
     assert!(
         policy
@@ -212,4 +220,72 @@ async fn nobody_is_blocked_or_opted_out_yet(db: PgPool) {
     assert!(policy.blocked_with(w.ada.id).await.unwrap().is_empty());
     assert!(policy.twin_opt_outs().await.unwrap().is_empty());
     assert_eq!(w.moderator.role, Role::Moderator);
+}
+
+/// Each section reads its own level: with only section S `private`, S is hidden and every other
+/// section stays visible (catches a wrong section-to-column mapping); a `private` profile hides
+/// every section.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn each_section_reads_its_own_level(db: PgPool) {
+    let w = world(&db).await;
+    let policy = w.svc.policy();
+    for hidden in Scope::ALL {
+        let owner = testing::user(&db).await;
+        set_privacy(&db, owner, hidden, PrivacyLevel::Private).await;
+        for scope in Scope::ALL {
+            let result = policy.ensure_can_view(Some(&w.baran), owner, scope).await;
+            let expect_hidden = scope == hidden || hidden == Scope::Profile;
+            assert_eq!(
+                matches!(result, Err(AppError::NotFound)),
+                expect_hidden,
+                "{hidden:?} private, asked {scope:?}: {result:?}"
+            );
+            if !expect_hidden {
+                result.unwrap();
+            }
+            assert_eq!(
+                policy
+                    .visible_owners(Some(&w.baran), &[owner], scope)
+                    .await
+                    .unwrap()
+                    .is_empty(),
+                expect_hidden
+            );
+        }
+    }
+}
+
+/// An account that never verified its e-mail does not exist for the policy, as for blocking:
+/// `NotFound` for everyone, staff in the tools included, and missing from lists.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_unverified_account_is_not_found(db: PgPool) {
+    let w = world(&db).await;
+    let ghost = UserId(uuid::Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO identity.users (id, email, username) VALUES ($1, 'ghost@solaris.test', 'ghost')",
+    )
+    .bind(ghost.0)
+    .execute(&db)
+    .await
+    .unwrap();
+    let policy = w.svc.policy();
+    for viewer in [Some(&w.baran), None, Some(&w.moderator)] {
+        assert!(matches!(
+            policy.ensure_can_view(viewer, ghost, Scope::Profile).await,
+            Err(AppError::NotFound)
+        ));
+    }
+    assert!(matches!(
+        policy
+            .ensure_can_view_in_tools(&w.moderator, ghost, Scope::Reviews)
+            .await,
+        Err(AppError::NotFound)
+    ));
+    assert!(
+        policy
+            .visible_owners(None, &[ghost, w.ada.id], Scope::Lists)
+            .await
+            .unwrap()
+            == HashSet::from([w.ada.id])
+    );
 }
