@@ -38,7 +38,8 @@ if [ -n "$dist" ]; then
   }
   while IFS= read -r page; do
     # A <script> tag without src= is an inline script.
-    if grep -oiE '<script[^>]*>' "$page" | grep -viqE '\ssrc='; then
+    tags="$(grep -oiE '<script[^>]*>' "$page" || true)"
+    if [ -n "$tags" ] && grep -viqE '\ssrc=' <<<"$tags"; then
       fail "inline <script> in ${page#"$dist"/}"
     fi
     if grep -qiE '<style[ >]|\sstyle=' "$page"; then
@@ -92,7 +93,7 @@ refuse_sources() { # policy, label, directive, sources...
   local policy="$1" label="$2" name="$3"
   shift 3
   for source in "$@"; do
-    directive "$policy" "$name" | grep -qxF -- "$source" && fail "$label: $name allows $source"
+    grep -qxF -- "$source" <<<"$(directive "$policy" "$name")" && fail "$label: $name allows $source"
   done
   return 0
 }
