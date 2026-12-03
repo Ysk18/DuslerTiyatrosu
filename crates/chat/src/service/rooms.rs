@@ -1,11 +1,15 @@
 //! Rooms: create, edit, list, join and leave (FR-11.1, FR-11.2, FR-11.6, FR-11.7, FR-11.14).
 
-use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
+use std::collections::HashSet;
+
+use kernel::{Actor, AppError, DomainEvent, EventBus, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
+use realtime::{ConnectionId, Hub};
 use serde_json::json;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{ChatService, parse_kind, parse_role};
+use super::{ChatService, parse_kind, parse_role, push};
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
     ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole, SEARCH_MAX,
@@ -186,39 +190,10 @@ impl ChatService {
                 "A private conversation cannot be left.".into(),
             ));
         }
-        store::delete_member(&mut *tx, room.0, actor.id.0).await?;
-        let mut closed = false;
-        if role == RoomRole::Owner {
-            let remaining = store::members_with_roles(&mut *tx, room.0)
-                .await?
-                .into_iter()
-                .map(|(user, role)| Ok((user, parse_role(&role)?)))
-                .collect::<Result<Vec<_>, AppError>>()?;
-            match domain::next_owner(&remaining) {
-                Some(next) => {
-                    store::set_role(&mut *tx, room.0, next, RoomRole::Owner.as_str()).await?;
-                }
-                None => {
-                    store::close_room(&mut *tx, room.0).await?;
-                    closed = true;
-                }
-            }
-        }
+        let closed = leave_locked(&mut tx, room, actor.id, role).await?;
         tx.commit().await?;
 
-        self.hub.leave_room(actor.id, room);
-        self.push(
-            room,
-            "chat.member_left",
-            &json!({ "room": room, "user": actor.id }),
-        );
-        self.events.publish(DomainEvent::RoomMemberLeft {
-            room,
-            user: actor.id,
-        });
-        if closed {
-            self.events.publish(DomainEvent::RoomClosed { room });
-        }
+        announce_left(&self.hub, &self.events, room, actor.id, closed);
         Ok(())
     }
 
@@ -240,6 +215,33 @@ impl ChatService {
                 })
             })
             .collect()
+    }
+
+    /// Subscribes a new `/ws` connection of `actor` to their open rooms and conversations, so
+    /// it receives their live frames (FR-11.5). `services/api` calls it right after
+    /// `Hub::connect`; rooms joined later reach the connection through `Hub::join_room`.
+    ///
+    /// The rooms are read twice. A leave that commits between the first read and the
+    /// subscription has already called `Hub::leave_room`, before this connection had the room;
+    /// the second read finds it gone and unsubscribes it, so a former member never keeps
+    /// receiving the room.
+    pub async fn subscribe_rooms(
+        &self,
+        actor: &Actor,
+        connection: ConnectionId,
+    ) -> Result<(), AppError> {
+        let rooms = store::open_room_ids(&self.db, actor.id.0).await?;
+        for room in &rooms {
+            self.hub.subscribe(connection, RoomId(*room));
+        }
+        let still: HashSet<Uuid> = store::open_room_ids(&self.db, actor.id.0)
+            .await?
+            .into_iter()
+            .collect();
+        for room in rooms.into_iter().filter(|room| !still.contains(room)) {
+            self.hub.leave_room(actor.id, RoomId(room));
+        }
+        Ok(())
     }
 
     /// `actor` opened `room`: its unread counter goes back to 0 (FR-11.14).
@@ -298,4 +300,60 @@ async fn ensure_room_slot(
         )));
     }
     Ok(())
+}
+
+/// `user` leaves the group room `room`, whose row the caller holds locked (`store::lock_room`)
+/// and in which `user` has `role`. When the owner leaves, the longest-standing room moderator,
+/// otherwise the longest-standing member, becomes the owner; when nobody is left, the room is
+/// closed (FR-11.7). Returns whether it closed the room. Shared by `leave_room` and account
+/// deletion (`AccountDeletion`), so the rule exists once. Publishes nothing: call
+/// [`announce_left`] after the commit.
+pub(super) async fn leave_locked(
+    conn: &mut PgConnection,
+    room: RoomId,
+    user: UserId,
+    role: RoomRole,
+) -> Result<bool, AppError> {
+    store::delete_member(&mut *conn, room.0, user.0).await?;
+    if role != RoomRole::Owner {
+        return Ok(false);
+    }
+    let remaining = store::members_with_roles(&mut *conn, room.0)
+        .await?
+        .into_iter()
+        .map(|(user, role)| Ok((user, parse_role(&role)?)))
+        .collect::<Result<Vec<_>, AppError>>()?;
+    match domain::next_owner(&remaining) {
+        Some(next) => {
+            store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?;
+            Ok(false)
+        }
+        None => {
+            store::close_room(&mut *conn, room.0).await?;
+            Ok(true)
+        }
+    }
+}
+
+/// What the room learns after [`leave_locked`] committed: the user's sockets leave the room,
+/// the members get `chat.member_left`, screenings gets `RoomMemberLeft` and, when the room
+/// closed, `RoomClosed`.
+pub(super) fn announce_left(
+    hub: &Hub,
+    events: &EventBus,
+    room: RoomId,
+    user: UserId,
+    closed: bool,
+) {
+    hub.leave_room(user, room);
+    push(
+        hub,
+        room,
+        "chat.member_left",
+        &json!({ "room": room, "user": user }),
+    );
+    events.publish(DomainEvent::RoomMemberLeft { room, user });
+    if closed {
+        events.publish(DomainEvent::RoomClosed { room });
+    }
 }

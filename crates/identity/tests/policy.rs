@@ -155,6 +155,51 @@ async fn is_suspended_is_real(db: PgPool) {
     assert!(policy.is_suspended(w.ada.id).await.unwrap());
 }
 
+/// `suspended_now` lists exactly the users with an active suspension, for aggregates that leave
+/// them out in one query (a film's average rating, FR-08.7): not lifted, already started and
+/// not ended.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn suspended_now_lists_only_active_suspensions(db: PgPool) {
+    let w = world(&db).await;
+    let policy = w.svc.policy();
+    assert!(policy.suspended_now().await.unwrap().is_empty());
+
+    suspend(&db, w.ada.id.0).await;
+    for (user, sql) in [
+        // Lifted, and another one that starts tomorrow.
+        (
+            w.baran.id,
+            "INSERT INTO identity.suspensions (id, user_id, reason, lifted_at)
+             VALUES ($1, $2, 'test', now())",
+        ),
+        (
+            w.baran.id,
+            "INSERT INTO identity.suspensions (id, user_id, reason, starts_at)
+             VALUES ($1, $2, 'test', now() + interval '1 day')",
+        ),
+        // Ended an hour ago.
+        (
+            w.moderator.id,
+            "INSERT INTO identity.suspensions (id, user_id, reason, starts_at, ends_at)
+             VALUES ($1, $2, 'test', now() - interval '2 hours', now() - interval '1 hour')",
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(uuid::Uuid::now_v7())
+            .bind(user.0)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    // A second active suspension of the same user still lists them once.
+    suspend(&db, w.ada.id.0).await;
+
+    assert_eq!(
+        policy.suspended_now().await.unwrap(),
+        HashSet::from([w.ada.id])
+    );
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn nobody_is_blocked_or_opted_out_yet(db: PgPool) {
     let w = world(&db).await;

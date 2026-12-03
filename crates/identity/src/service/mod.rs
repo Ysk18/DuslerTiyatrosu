@@ -1,10 +1,11 @@
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use kernel::EventBus;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use crate::{
+    AccountDeletionStep,
     config::{Clock, IdentityConfig, SystemClock},
     mail::{Mail, Mailer, recipient_domain},
     rate_limit::RateLimiter,
@@ -40,6 +41,9 @@ pub(crate) struct Inner {
     pub(crate) limits: RateLimiter,
     pub(crate) ws_tickets: codes::SingleUseCodes,
     pub(crate) handoff_codes: codes::SingleUseCodes,
+    /// Other areas' parts of account deletion, in registration order (ADR 0023). Shared by
+    /// every clone of the service, so a step registered later reaches them all.
+    pub(crate) deletion_steps: Arc<RwLock<Vec<Arc<dyn AccountDeletionStep>>>>,
 }
 
 impl IdentityService {
@@ -60,13 +64,43 @@ impl IdentityService {
                 limits: RateLimiter::new(),
                 ws_tickets: codes::SingleUseCodes::default(),
                 handoff_codes: codes::SingleUseCodes::default(),
+                deletion_steps: Arc::default(),
             }),
         }
     }
 
     /// Replaces the clock (tests: `testing::FixedClock`).
     pub fn with_clock(self, clock: Arc<dyn Clock>) -> Self {
-        let inner = Arc::try_unwrap(self.inner).unwrap_or_else(|shared| Inner {
+        self.map_inner(|inner| inner.clock = clock)
+    }
+
+    /// Registers another area's part of account deletion (ADR 0023). Steps run in the order
+    /// they are registered, inside the deletion's transaction. Called once at startup in
+    /// `services/api/src/state.rs`; every clone of the service, also one made earlier, runs
+    /// the step. A step must not hold this service (or a service holding it): the reference
+    /// cycle would keep the state alive (`services/api/tests/state_drop.rs`).
+    pub fn with_deletion_step(self, step: Arc<dyn AccountDeletionStep>) -> Self {
+        self.inner
+            .deletion_steps
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(step);
+        self
+    }
+
+    /// The registered deletion steps, copied so no lock is held across an `await`.
+    pub(crate) fn deletion_steps(&self) -> Vec<Arc<dyn AccountDeletionStep>> {
+        self.inner
+            .deletion_steps
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Changes the configuration of a service under construction. A service already cloned
+    /// gets a new `Inner` that shares the limiter, codes and deletion steps.
+    fn map_inner(self, change: impl FnOnce(&mut Inner)) -> Self {
+        let mut inner = Arc::try_unwrap(self.inner).unwrap_or_else(|shared| Inner {
             db: shared.db.clone(),
             config: shared.config.clone(),
             mailer: shared.mailer.clone(),
@@ -75,9 +109,11 @@ impl IdentityService {
             limits: shared.limits.clone(),
             ws_tickets: shared.ws_tickets.clone(),
             handoff_codes: shared.handoff_codes.clone(),
+            deletion_steps: shared.deletion_steps.clone(),
         });
+        change(&mut inner);
         Self {
-            inner: Arc::new(Inner { clock, ..inner }),
+            inner: Arc::new(inner),
         }
     }
 

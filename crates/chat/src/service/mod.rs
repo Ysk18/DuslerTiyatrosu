@@ -2,6 +2,7 @@
 //! (and the room contract design for `ensure_member`, `members` and `post_card`).
 
 mod conversations;
+mod deletion;
 mod limits;
 mod members;
 mod messages;
@@ -9,6 +10,7 @@ mod people;
 mod rooms;
 mod sources;
 
+pub use deletion::AccountDeletion;
 pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};
 
