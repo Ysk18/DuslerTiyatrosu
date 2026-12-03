@@ -1,0 +1,223 @@
+//! Limits for every request (authz-hardening; ADR 0015, 0021), on top of the per-route limits of
+//! the areas, which stay as they are:
+//!
+//! - a budget per client IP for all of `/api` and the `/ws` upgrade (`429` + `Retry-After`);
+//! - a size limit for JSON bodies (`413 payload_too_large`); other bodies (the profile photo)
+//!   keep their route's own limit;
+//! - a timeout for the whole request, body included (`503 timeout`).
+//!
+//! The budget uses identity's shared limiter and `ClientIp` (`X-Real-IP` only from
+//! `TRUSTED_PROXIES`), so the `TrustedProxies` extension must be added outside this layer.
+//! `AppError` has no `413` or timeout variant and the kernel is closed (ADR 0016), so those two
+//! answers are built here in the same `{"error": {"code", "message"}}` shape.
+
+use std::{net::IpAddr, time::Duration};
+
+use axum::{
+    Json, Router,
+    body::Body,
+    extract::{FromRequestParts, Request, State},
+    http::{HeaderMap, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+};
+use http_body_util::{BodyExt, LengthLimitError, Limited};
+use identity::{ClientIp, KeyedLimit, Quota};
+use kernel::AppError;
+use serde_json::json;
+
+/// The numbers of the limits; `config.rs` reads them from the environment (`docs/deployment.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RequestLimitSettings {
+    /// Requests per minute per client IP (an IPv6 client: per /64), `/api` and `/ws` together.
+    pub per_ip_per_minute: u32,
+    /// Largest JSON request body in bytes.
+    pub max_json_body_bytes: usize,
+    /// Longest time a request may take, reading its body included.
+    pub timeout: Duration,
+}
+
+impl Default for RequestLimitSettings {
+    /// High enough for a classroom behind one address (a page load fires several calls at
+    /// once, a page of reviews loads every author's photo); low enough that one script cannot
+    /// flood the server. JSON bodies: the longest text is a 5000-character review.
+    fn default() -> Self {
+        Self {
+            per_ip_per_minute: 1200,
+            max_json_body_bytes: 64 * 1024,
+            timeout: Duration::from_secs(30),
+        }
+    }
+}
+
+/// The limits with their counters. Cheap to clone; every clone shares the counters.
+#[derive(Clone)]
+pub struct RequestLimits {
+    settings: RequestLimitSettings,
+    per_ip: KeyedLimit,
+}
+
+impl RequestLimits {
+    pub fn new(settings: RequestLimitSettings) -> Self {
+        Self {
+            settings,
+            per_ip: KeyedLimit::new("api_per_ip", Quota::per_minute(settings.per_ip_per_minute)),
+        }
+    }
+
+    pub fn settings(&self) -> RequestLimitSettings {
+        self.settings
+    }
+
+    /// Forgets addresses idle for a minute; `main.rs` calls it every minute, so addresses that
+    /// came once do not pile up in memory.
+    pub fn retain_recent(&self) {
+        self.per_ip.retain_recent();
+    }
+}
+
+impl Default for RequestLimits {
+    fn default() -> Self {
+        Self::new(RequestLimitSettings::default())
+    }
+}
+
+/// Puts the limits around every route of `router`.
+pub fn apply(router: Router, limits: RequestLimits) -> Router {
+    router.layer(middleware::from_fn_with_state(limits, limit))
+}
+
+async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let ClientIp(ip) = match ClientIp::from_request_parts(&mut parts, &()).await {
+        Ok(ip) => ip,
+        Err(error) => return error.into_response(),
+    };
+    // A refusal is logged with the limit's name only, never the address.
+    if let Err(error) = limits.per_ip.check(&budget_key(ip)) {
+        return error.into_response();
+    }
+    let request = Request::from_parts(parts, body);
+    let settings = limits.settings;
+    let work = async move {
+        match limit_json_body(request, settings.max_json_body_bytes).await {
+            Ok(request) => next.run(request).await,
+            Err(response) => response,
+        }
+    };
+    // A handler stopped here is dropped at an `.await`, as when the client goes away; an open
+    // transaction rolls back. `/ws` answers its upgrade at once, so open sockets are not cut.
+    match tokio::time::timeout(settings.timeout, work).await {
+        Ok(response) => response,
+        Err(_) => {
+            tracing::warn!("request timed out");
+            error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "timeout",
+                "the request took too long",
+            )
+        }
+    }
+}
+
+/// The address a budget belongs to: an IPv4 address, or the /64 of an IPv6 address (one host
+/// usually owns a whole /64, so single addresses would give it endless budgets). An IPv4-mapped
+/// IPv6 address counts as the IPv4 address.
+fn budget_key(ip: IpAddr) -> String {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => {
+            let [a, b, c, d, ..] = ip.segments();
+            format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
+        }
+    }
+}
+
+/// Reads a JSON body up to `max` bytes, so no route reads more. Other content types pass as
+/// they are: `kernel::JsonBody` refuses them before it reads a byte, and routes that take other
+/// bodies (the profile photo) set their own limit.
+async fn limit_json_body(request: Request, max: usize) -> Result<Request, Response> {
+    if !is_json(request.headers()) {
+        return Ok(request);
+    }
+    let declared = request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > max as u64) {
+        return Err(too_large(max));
+    }
+    let (parts, body) = request.into_parts();
+    match Limited::new(body, max).collect().await {
+        Ok(collected) => Ok(Request::from_parts(parts, Body::from(collected.to_bytes()))),
+        Err(error) if error.is::<LengthLimitError>() => Err(too_large(max)),
+        Err(_) => {
+            Err(AppError::Validation("the body could not be read".to_owned()).into_response())
+        }
+    }
+}
+
+/// `application/json` or `application/<something>+json`, as `axum::Json` accepts them.
+fn is_json(headers: &HeaderMap) -> bool {
+    let Some(content_type) = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    let essence = content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    essence == "application/json"
+        || (essence.starts_with("application/") && essence.ends_with("+json"))
+}
+
+fn too_large(max: usize) -> Response {
+    error_response(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "payload_too_large",
+        &format!("the request body is larger than {} KiB", max / 1024),
+    )
+}
+
+/// The error contract of `kernel::AppError`, for the two answers it has no variant for.
+fn error_response(status: StatusCode, code: &str, message: &str) -> Response {
+    (
+        status,
+        Json(json!({ "error": { "code": code, "message": message } })),
+    )
+        .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn budget_keys_group_ipv6_by_64_and_unmap_ipv4() {
+        let key = |ip: &str| budget_key(ip.parse().unwrap());
+        assert_eq!(key("198.51.100.7"), "198.51.100.7");
+        assert_eq!(key("::ffff:198.51.100.7"), "198.51.100.7");
+        assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff::9"));
+        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+    }
+
+    #[test]
+    fn json_content_types_are_recognised() {
+        let json = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::CONTENT_TYPE, value.parse().unwrap());
+            is_json(&headers)
+        };
+        assert!(json("application/json"));
+        assert!(json("Application/JSON; charset=utf-8"));
+        assert!(json("application/merge-patch+json"));
+        assert!(!json("image/jpeg"));
+        assert!(!json("text/plain"));
+        assert!(!is_json(&HeaderMap::new()));
+    }
+}
