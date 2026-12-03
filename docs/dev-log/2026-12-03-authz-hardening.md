@@ -1,4 +1,4 @@
-# Request limits, the CSP and the hand-off fix: four pitfalls
+# Request limits, the CSP and the hand-off fix: pitfalls
 
 **Where:** `services/api/src/limits.rs`, `infra/caddy/Caddyfile`,
 `scripts/check-caddy-headers.sh`, `identity` (the authz-hardening PR; ADR 0028).
@@ -16,6 +16,19 @@ the limits now wrap `/api` and `/ws` together (`tests/request_limits.rs::the_ws_
 A `Content-Length` check alone lets a chunked body through. A body over the limit was also read
 by `JsonBody` and answered `422`, not `413`. `limits.rs` reads JSON bodies through
 `http_body_util::Limited` and answers `413` itself (`an_oversized_streamed_json_body_answers_413`).
+
+A JSON-only limit also misses routes that take `Bytes` of any type. Refresh and logout read up to
+axum's 2 MB default. `limits::apply` therefore also sets `DefaultBodyLimit` for every route (a
+route's own, closer to the handler, wins), and answers the extractor's plain-text `413` in the
+error contract (`a_large_body_of_another_type_answers_413`).
+
+## Docker in the dev container is the host's
+
+The dev container uses docker-outside-of-docker. `docker run -v <path>` names a path on the
+**host**, and `-p 127.0.0.1:port` publishes on the host's loopback, so neither works from inside
+it. The first header check did both. It now copies files in (`docker create` + `docker cp`)
+and runs `curl` inside the container (the Caddy image has it). **Rule:** a script that starts a
+container copies its inputs and asks from inside, never mounts or publishes.
 
 ## `grep -q` at the end of a pipe under `pipefail`
 

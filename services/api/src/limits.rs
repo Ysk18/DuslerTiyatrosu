@@ -34,7 +34,7 @@ pub struct RequestLimitSettings {
     /// Requests per minute per client IP (an IPv6 client: per /64), `/api` and `/ws` together.
     pub per_ip_per_minute: u32,
     /// Largest request body in bytes, unless a route sets its own (`DefaultBodyLimit`).
-    pub max_json_body_bytes: usize,
+    pub max_body_bytes: usize,
     /// Longest time a request may take, reading its body included.
     pub timeout: Duration,
 }
@@ -42,11 +42,11 @@ pub struct RequestLimitSettings {
 impl Default for RequestLimitSettings {
     /// High enough for a classroom behind one address (a page load fires several calls at
     /// once, a page of reviews loads every author's photo); low enough that one script cannot
-    /// flood the server. JSON bodies: the longest text is a 5000-character review.
+    /// flood the server. Bodies: the longest text is a 5000-character JSON review.
     fn default() -> Self {
         Self {
             per_ip_per_minute: 1200,
-            max_json_body_bytes: 64 * 1024,
+            max_body_bytes: 64 * 1024,
             timeout: Duration::from_secs(30),
         }
     }
@@ -88,7 +88,7 @@ impl Default for RequestLimits {
 /// extractor (`Bytes`, `String`, `JsonBody`); a route's own `DefaultBodyLimit` sits closer to
 /// its handler and wins.
 pub fn apply(router: Router, limits: RequestLimits) -> Router {
-    let max = limits.settings.max_json_body_bytes;
+    let max = limits.settings.max_body_bytes;
     router
         .layer(DefaultBodyLimit::max(max))
         .layer(middleware::from_fn_with_state(limits, limit))
@@ -107,8 +107,8 @@ async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next
     let request = Request::from_parts(parts, body);
     let settings = limits.settings;
     let work = async move {
-        match limit_json_body(request, settings.max_json_body_bytes).await {
-            Ok(request) => in_contract(next.run(request).await, settings.max_json_body_bytes),
+        match limit_json_body(request, settings.max_body_bytes).await {
+            Ok(request) => in_contract(next.run(request).await, settings.max_body_bytes),
             Err(response) => response,
         }
     };
@@ -141,8 +141,8 @@ fn budget_key(ip: IpAddr) -> String {
 }
 
 /// Reads a JSON body up to `max` bytes, so no route reads more. Other content types pass as
-/// they are: `kernel::JsonBody` refuses them before it reads a byte, and routes that take other
-/// bodies (the profile photo) set their own limit.
+/// they are: their extractor stops at the `DefaultBodyLimit` set by `apply` (or the route's
+/// own, the profile photo), and `in_contract` answers its `413`.
 async fn limit_json_body(request: Request, max: usize) -> Result<Request, Response> {
     if !is_json(request.headers()) {
         return Ok(request);

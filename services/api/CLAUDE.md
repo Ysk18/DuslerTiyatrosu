@@ -10,7 +10,7 @@ types and forward the call, with no rules of their own.
 - `src/config.rs`: environment variables, read with `Config::from_vars` (tests pass a map):
   `DATABASE_URL`, `API_PORT` (= 3000), `JWT_SECRET` (≥ 32 bytes), `PUBLIC_BASE_URL`, `SMTP_URL`,
   `MAIL_FROM` (bare address), `TRUSTED_PROXIES`, `GOOGLE_CLIENT_IDS` (auth-google);
-  `API_RATE_LIMIT_PER_MINUTE`, `API_MAX_JSON_BODY_BYTES`, `API_REQUEST_TIMEOUT_SECS` (optional,
+  `API_RATE_LIMIT_PER_MINUTE`, `API_MAX_BODY_BYTES`, `API_REQUEST_TIMEOUT_SECS` (optional,
   `limits.rs`; an empty value keeps the default);
   `TMDB_ACCESS_TOKEN`, secret, read by the catalog jobs and by `main.rs` for the film and
   person pages; optional for the server: without it those pages show only stored details. Dev values in
@@ -36,9 +36,9 @@ types and forward the call, with no rules of their own.
   `TrustedProxies` extension is added outside it, so both key by the visitor behind Caddy (a
   layer on the `/api` router alone never reaches `/ws`). `MIGRATOR` embeds `db/migrations`.
 - `src/limits.rs` (ADR 0028): limits for every request, on top of the areas' own. A budget per
-  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`), JSON
-  bodies up to 64 KiB (`413 payload_too_large`, also for bodies sent without
-  `Content-Length`), 30 s per request (`503 timeout`). `AppState.request_limits` holds the
+  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`),
+  request bodies up to 64 KiB (`413 payload_too_large`, also for bodies sent without
+  `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`503 timeout`). `AppState.request_limits` holds the
   counters; `main.rs` sets the configured ones and forgets idle addresses every minute. Tests:
   `tests/request_limits.rs` (set a tight budget with `state.request_limits =
 RequestLimits::new(..)`; `limits::apply` also wraps a test router).
@@ -91,5 +91,5 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
 - New environment variable: add it to `config.rs` with a clear error when missing, and to the
   README / ADR that explains it. Never give secrets a default value.
 - New route with a body that is not JSON (an upload): give it its own
-  `DefaultBodyLimit::max(..)`, like the profile photo; the 64 KiB cap of `limits.rs` applies
-  only to JSON bodies.
+  `DefaultBodyLimit::max(..)`, like the profile photo, or the 64 KiB cap of `limits.rs`
+  refuses it.

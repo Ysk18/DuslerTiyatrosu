@@ -22,9 +22,10 @@ The kernel is closed (ADR 0016), and `AppError` has no variant for `413` or for 
    - A budget per client IP, 1200 requests a minute by default, on top of the per-route limits.
      It uses identity's `KeyedLimit` and `ClientIp`, so `X-Real-IP` counts only from
      `TRUSTED_PROXIES`. An IPv6 client counts per /64.
-   - JSON bodies are limited to 64 KiB. Other bodies keep their route's own limit.
+   - Request bodies are limited to 64 KiB. A route that sets its own limit keeps it (the
+     profile photo: 5 MB).
    - Every request ends after 30 s.
-   - `API_RATE_LIMIT_PER_MINUTE`, `API_MAX_JSON_BODY_BYTES` and `API_REQUEST_TIMEOUT_SECS`
+   - `API_RATE_LIMIT_PER_MINUTE`, `API_MAX_BODY_BYTES` and `API_REQUEST_TIMEOUT_SECS`
      change the defaults.
    - Unknown `/api` paths answer `404 not_found` in the error contract.
 2. **Two error codes come from `services/api`, not from `AppError`:** `payload_too_large`

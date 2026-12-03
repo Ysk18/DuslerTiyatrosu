@@ -122,7 +122,7 @@ it to `/opt/solaris/.env`:
 | Variable                    | Default | What                                                                                                                    |
 | --------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `API_RATE_LIMIT_PER_MINUTE` | 1200    | Requests a minute per client IP (an IPv6 client: per /64), `/api` and `/ws` together. Over it: `429` with `Retry-After` |
-| `API_MAX_JSON_BODY_BYTES`   | 65536   | Largest JSON request body. Over it: `413 payload_too_large`. The photo upload keeps its own 5 MB                        |
+| `API_MAX_BODY_BYTES`        | 65536   | Largest request body. Over it: `413 payload_too_large`. The photo upload keeps its own 5 MB                             |
 | `API_REQUEST_TIMEOUT_SECS`  | 30      | Longest time one request may take, its body included. Over it: `503 timeout`                                            |
 
 An empty value keeps the default; anything but a whole number above 0 stops the API at start.

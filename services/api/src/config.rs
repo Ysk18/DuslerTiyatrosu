@@ -54,8 +54,8 @@ impl Config {
         let request_limits = RequestLimitSettings {
             per_ip_per_minute: positive(&get, "API_RATE_LIMIT_PER_MINUTE")?
                 .unwrap_or(defaults.per_ip_per_minute),
-            max_json_body_bytes: positive(&get, "API_MAX_JSON_BODY_BYTES")?
-                .unwrap_or(defaults.max_json_body_bytes),
+            max_body_bytes: positive(&get, "API_MAX_BODY_BYTES")?
+                .unwrap_or(defaults.max_body_bytes),
             timeout: positive(&get, "API_REQUEST_TIMEOUT_SECS")?
                 .map_or(defaults.timeout, Duration::from_secs),
         };
