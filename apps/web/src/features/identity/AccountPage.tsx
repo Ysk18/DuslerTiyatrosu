@@ -6,12 +6,12 @@ import { ApiError } from '../../api/errors.ts';
 import { endSession, logOut, setUser, useCurrentUser } from '../../api/session.ts';
 import { callWithFreshToken } from './bearer.ts';
 import {
-  ConnectGoogleDialog,
   DeleteAccountDialog,
   LogOutEverywhereDialog,
   PasswordDialog,
   UsernameDialog,
 } from './AccountDialogs.tsx';
+import GoogleButton from './GoogleButton.tsx';
 import { googleClientId } from './google.ts';
 import { leaveForHome } from './leave.ts';
 import { copy } from './rules.ts';
@@ -19,7 +19,7 @@ import { buttonStyles } from './styles.ts';
 import Toast from './Toast.tsx';
 
 type Me = Schemas['Me'];
-type Open = 'username' | 'password' | 'connect-google' | 'log-out-everywhere' | 'delete' | null;
+type Open = 'username' | 'password' | 'log-out-everywhere' | 'delete' | null;
 
 /**
  * W-ACCOUNT-01 · Account (Settings): e-mail (read-only), username, password, the connected Google
@@ -74,6 +74,27 @@ export default function AccountPage() {
       .catch(() => {
         // The change is made; the page shows it after the next reload.
       });
+  }
+
+  /**
+   * Connects the Google account Google's button returned: one step, no password (ADR 0027). The
+   * API e-mails the account a notice (E-05) instead.
+   */
+  async function connectGoogle(credential: string) {
+    if (googleBusy) return;
+    setGoogleBusy(true);
+    try {
+      await callWithFreshToken('/api/auth/google/link', {
+        method: 'POST',
+        body: { id_token: credential },
+      });
+      await reloadMe();
+      setToast('Google connected.');
+    } catch (failure) {
+      setToast(connectFailure(failure));
+    } finally {
+      setGoogleBusy(false);
+    }
   }
 
   async function disconnectGoogle() {
@@ -196,14 +217,12 @@ export default function AccountPage() {
               label="Google"
               value="Not connected"
               action={
-                <button
-                  type="button"
-                  data-testid="W-ACCOUNT-01.connect-google"
-                  onClick={() => setOpen('connect-google')}
-                  className={buttonStyles.small}
-                >
-                  Connect
-                </button>
+                <GoogleButton
+                  testId="W-ACCOUNT-01.connect-google"
+                  text="continue_with"
+                  onCredential={(credential) => void connectGoogle(credential)}
+                  onUnavailable={() => setToast("Google sign-in isn't available right now.")}
+                />
               }
             />
           )}
@@ -284,16 +303,6 @@ export default function AccountPage() {
           }}
         />
       )}
-      {open === 'connect-google' && (
-        <ConnectGoogleDialog
-          onClose={close}
-          onConnected={async () => {
-            close();
-            await reloadMe();
-            setToast('Google connected.');
-          }}
-        />
-      )}
       {open === 'log-out-everywhere' && (
         <LogOutEverywhereDialog
           me={me}
@@ -360,6 +369,19 @@ function Row({
 }
 
 /** What to say when disconnecting Google did not work (`409`: the account has no password). */
+function connectFailure(failure: unknown): string {
+  if (!(failure instanceof ApiError)) return copy.failed;
+  if (failure.code === 'conflict')
+    return 'That Google account is connected to another Solaris account.';
+  if (failure.code === 'validation') return "Couldn't connect Google. Try again.";
+  if (failure.code === 'not_found') return "Google sign-in isn't available right now.";
+  if (failure.code === 'rate_limited') {
+    const minutes = Math.max(1, Math.ceil((failure.retryAfterSeconds ?? 60) / 60));
+    return `Too many attempts. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;
+  }
+  return failure.status === 0 ? copy.noConnection : copy.failed;
+}
+
 function disconnectFailure(failure: unknown): string {
   if (!(failure instanceof ApiError)) return copy.failed;
   if (failure.code === 'conflict') {
