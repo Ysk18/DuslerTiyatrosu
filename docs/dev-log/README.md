@@ -10,8 +10,8 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-03 | [Sign in with Google](2026-12-03-identity-auth-google.md)                                                               |
 | 2026-12-03 | [Identity in the app: log in, sign up, recovery and account settings](2026-12-03-identity-auth-mobile.md)               |
-| 2026-12-03 | [Identity web: log in, sign up, recovery and account settings](2026-12-03-identity-auth-web.md)                         |
 | 2026-12-03 | [Parallel sessions on one Windows laptop: reserved ports, Docker, a full disk](2026-12-03-windows-ports-docker-disk.md) |
+| 2026-12-03 | [Identity web: log in, sign up, recovery and account settings](2026-12-03-identity-auth-web.md)                         |
 | 2026-11-28 | [Parallel `#[sqlx::test]` tests waited 30 s for a connection](2026-11-28-sqlx-test-pool-starvation.md)                  |
 | 2026-11-26 | [Acceptance tests: the UI automation framework in `tests/acceptance/`](2026-11-26-acceptance-tests.md)                  |
 | 2026-11-25 | [Identity: country setting and account deletion steps](2026-11-25-identity-country-and-deletion-steps.md)               |

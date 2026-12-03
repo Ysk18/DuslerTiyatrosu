@@ -862,7 +862,7 @@ no lookup, a `matches_only` owner one; the timing difference is not practical to
 
 **Blocking never reveals a block:** `PUT /api/users/me/blocks/{user_id}` answers `204` for any
 verified account other than the caller, whatever it is to them, and stores the caller's own
-direction; only an unknown or unverified account is `404` (section 24).
+direction; only an unknown or unverified account is `404` (section 25).
 
 **Wiring `RelationshipLookup`** (authz-policy): `recommender` is built after `identity` in
 `state.rs`, so identity holds the lookup in a late-bound slot (`OnceLock`, shared by every clone
@@ -1265,7 +1265,7 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
     `revoked_by_name` snapshots, and indexes.
   - Rate limit `apply` with `identity::KeyedLimit`.
 - Film twins (FR-02.12): build `skip` from `policy.blocked_with(me)` and
-  `policy.twin_opt_outs()`. Both are real since authz-policy (section 24).
+  `policy.twin_opt_outs()`. Both are real since authz-policy (section 25).
 
 **@akifdundar (db, CI, deployment):**
 

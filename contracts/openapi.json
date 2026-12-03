@@ -2519,6 +2519,9 @@
           },
           "401": {
             "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: the id is not a UUID"
           }
         },
         "security": [

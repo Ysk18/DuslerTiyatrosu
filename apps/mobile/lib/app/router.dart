@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/session/session_controller.dart';
+import '../api/generated/solaris_api.dart';
 import '../core/widgets/placeholder_screen.dart';
 import '../features/account/account_screen.dart';
 import '../features/account/change_password_screen.dart';
@@ -19,6 +20,11 @@ import '../features/auth/welcome_screen.dart';
 import '../features/catalog/film_screen.dart';
 import '../features/catalog/person_screen.dart';
 import '../features/catalog/search_screen.dart';
+import '../features/diary/diary_screen.dart';
+import '../features/diary/log_film_screen.dart';
+import '../features/diary/stats_screen.dart';
+import '../features/profile/my_cinema_screen.dart';
+import '../features/profile/profile_routes.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
 import 'app_shell.dart';
@@ -167,6 +173,27 @@ GoRouter buildRouter(SessionController session) {
       above(Routes.setPassword, SetPasswordScreen.new),
       above(Routes.region, RegionScreen.new),
       GoRoute(
+        path: Routes.logFilm,
+        parentNavigatorKey: root,
+        builder: (context, state) => LogFilmScreen(
+          film: state.extra is FilmCardDto ? state.extra! as FilmCardDto : null,
+        ),
+      ),
+      GoRoute(
+        path: Routes.diary,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            DiaryScreen(username: state.uri.queryParameters['user']),
+      ),
+      GoRoute(
+        path: Routes.stats,
+        parentNavigatorKey: root,
+        builder: (context, state) => StatsScreen(
+          username: state.uri.queryParameters['user'],
+          year: int.tryParse(state.uri.queryParameters['year'] ?? ''),
+        ),
+      ),
+      GoRoute(
         path: Routes.film,
         parentNavigatorKey: root,
         builder: (context, state) =>
@@ -178,6 +205,7 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state) =>
             PersonScreen(id: state.pathParameters['id'] ?? ''),
       ),
+      ...profileRoutes(root: root),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [
@@ -197,12 +225,9 @@ GoRouter buildRouter(SessionController session) {
           ),
           StatefulShellBranch(
             routes: [
-              tab(
-                Routes.profile,
-                ScreenIds.myCinema,
-                'My cinema',
-                'WBS-7.3',
-                settings: true,
+              GoRoute(
+                path: Routes.profile,
+                builder: (context, state) => const MyCinemaScreen(),
               ),
             ],
           ),

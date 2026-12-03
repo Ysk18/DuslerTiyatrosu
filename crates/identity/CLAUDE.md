@@ -77,7 +77,7 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - Blocks and privacy (authz-policy): `block(actor, user)`, `unblock`,
   `blocked_users(actor, page)`; `privacy(actor)`, `change_privacy(actor, PrivacyChange)`.
   Routes `GET /api/users/me/blocks`, `PUT`/`DELETE /api/users/me/blocks/{user_id}`,
-  `GET`/`PATCH /api/users/me/privacy` (spec §24). Blocking never reveals a block: `204` for any
+  `GET`/`PATCH /api/users/me/privacy` (spec §25). Blocking never reveals a block: `204` for any
   verified account but oneself (also one that blocked the caller), `404` only for an unknown
   or unverified one; the two directions are independent rows.
 - `IdentityService::suspend(by, user, reason, ends_at)` (FR-02.10, FR-04.4, FR-15.7):

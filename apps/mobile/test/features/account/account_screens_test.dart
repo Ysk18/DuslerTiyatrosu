@@ -66,7 +66,17 @@ Future<void> _tap(WidgetTester tester, String id) async {
 void main() {
   group('M-SETTINGS-01 Settings hub', () {
     testWidgets('the Profile tab opens Settings', (tester) async {
-      await _signedIn(tester, api(), at: Routes.profile);
+      // The tab shows the user's own cinema, which loads its lobby first.
+      final lobby = {
+        'username': 'ece',
+        'photo_version': null,
+        'favorites': <Object?>[],
+      };
+      await _signedIn(
+        tester,
+        api(routes: {'GET /api/profiles/ece': (_) => json(200, lobby)}),
+        at: Routes.profile,
+      );
       await _tap(tester, '${ScreenIds.myCinema}.settings');
       expect(byId(_settings), findsOneWidget);
     });
