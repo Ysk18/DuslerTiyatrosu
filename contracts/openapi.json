@@ -2712,7 +2712,7 @@
     "/api/rooms/{room}/join": {
       "post": {
         "tags": ["chat"],
-        "summary": "Joins a public room (FR-11.2). Joining again answers the membership.",
+        "summary": "Joins a public room (FR-11.2). Joining again answers the membership. At most 30 joins an\nhour per user, `429`.",
         "operationId": "join_public_room",
         "parameters": [
           {
@@ -2748,6 +2748,9 @@
           },
           "409": {
             "description": "`conflict`: the room is full, or the caller is in 100 rooms"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
           }
         },
         "security": [
