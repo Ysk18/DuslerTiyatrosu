@@ -38,13 +38,15 @@ Design: `design/web/auth-settings.dc.html` frames D10–D14 and E1–E6; texts `
 
 ## Review Focus
 
-1. Two privacy changes in a row while the first is still saving: controls are disabled while a
-   save runs, so answers cannot arrive out of order (test in Task 1).
+1. Two privacy changes in a row while the first is still saving: a change made during a save is
+   not sent, so answers cannot arrive out of order (test in Task 1). (Review fix: the controls
+   stay enabled; disabling the focused radio threw keyboard users out of the group.)
 2. A failed privacy save must show the previous level again, not the one the user clicked
    ("Your previous levels are kept.") (Task 1).
-3. Unblocking the last user on the page, and "Load more" after an unblock: rows are removed
-   locally, and the next page is fetched by page number, so a row may repeat; the list keys by id
-   and drops duplicates (Task 2).
+3. Unblocking the last user on the page, and "Load more" after an unblock: the server pages by
+   offset, so an unblock moves later users _up_. Load more reads the page that holds the first
+   user not shown yet (from the number of rows shown) and keeps each user once (Task 2). (Review
+   fix: the first version read the next page number and skipped the users who moved up.)
 4. Reporting with no reason chosen must not send (Task 3).
 5. Report buttons must not appear for guests or on one's own review or list (Task 4).
 
@@ -69,7 +71,7 @@ Design: `design/web/auth-settings.dc.html` frames D10–D14 and E1–E6; texts `
     (Diary, Reviews, Lists, Watchlist, Statistics) map to `diary`, `reviews`, `lists`,
     `watchlist`, `stats`; the switch `W-PRIVACY-01.use-ratings-for-twins` (`role="switch"`).
   - choosing a level sends only that field (`PATCH` body `{ reviews: 'private' }`), applies the
-    answer, toast "Privacy settings saved"; controls are disabled while saving.
+    answer, toast "Privacy settings saved"; a change made while saving is not sent.
   - a failed save shows "Couldn't save. Your previous levels are kept." with Try again, shows
     the previous level, and Try again sends the same change.
   - `429` with `Retry-After: 42` shows "Try again in 0:42" on the disabled retry button.

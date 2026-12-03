@@ -91,9 +91,13 @@ describe('W-SAFETY-01 · Blocked users', () => {
   });
 
   test('Load more reads the next page and shows each user once', async () => {
+    // A full page of 50 (the server's page size); a block made elsewhere pushed the last one down.
+    const others = Array.from({ length: 48 }, (_, n) =>
+      blocked(`other${n}`, `0190e6c0-0000-7000-8000-${String(900 + n).padStart(12, '0')}`),
+    );
     const server = fakeApi({
-      [PAGE_1]: json(page([mert, spoiler], 1, true)),
-      [PAGE_2]: json(page([spoiler, reel], 2, false)),
+      [PAGE_1]: json(page([mert, spoiler, ...others], 1, true)),
+      [PAGE_2]: json(page([others[47], reel], 2, false)),
     });
     await renderBlocked();
     await screen.findByText('@mertkareler');
@@ -101,7 +105,7 @@ describe('W-SAFETY-01 · Blocked users', () => {
     await userEvent.click(screen.getByTestId('W-SAFETY-01.load-more'));
 
     await screen.findByText('@reel_talk_99');
-    expect(rows()).toHaveLength(3);
+    expect(rows()).toHaveLength(51);
     expect(server.count(PAGE_2)).toBe(1);
     expect(screen.queryByTestId('W-SAFETY-01.load-more')).not.toBeInTheDocument();
   });

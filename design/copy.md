@@ -88,6 +88,7 @@ This file lists every error and refusal message (checked against every frame on 
 | [M-SAFETY-03](mobile/privacy-safety.dc.html#M-SAFETY-03) [W-SAFETY-01](web/auth-settings.dc.html#W-SAFETY-01)     | Confirmation | They'll be able to find your cinema and contact you again, as your privacy settings allow.                                                                                                                                                |
 | [M-SAFETY-03](mobile/privacy-safety.dc.html#M-SAFETY-03) [W-SAFETY-01](web/auth-settings.dc.html#W-SAFETY-01)     | Toast        | @{username} is unblocked                                                                                                                                                                                                                  |
 | [M-SAFETY-02](mobile/privacy-safety.dc.html#M-SAFETY-02) [W-SAFETY-03](web/auth-settings.dc.html#W-SAFETY-03)     | Error        | (content gone) It may have been removed already, so there's nothing left to report.                                                                                                                                                       |
+| [W-SAFETY-01](web/auth-settings.dc.html#W-SAFETY-01)                                                              | Empty        | You haven't blocked anyone. (added by authz-web; the design has no empty state)                                                                                                                                                           |
 
 ## VERIFIED
 

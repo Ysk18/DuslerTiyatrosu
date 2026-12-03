@@ -41,9 +41,11 @@ const kebab = (level: PrivacyLevel) => level.replace('_', '-');
 /**
  * W-PRIVACY-01 · Privacy (FR-02.3, FR-02.4, FR-02.12): who sees the cinema and each of its
  * sections, and "Use my ratings for film twins". A change is saved at once with only that field
- * (`PATCH /api/users/me/privacy`); while it is saved every control waits, so answers cannot
- * arrive out of order. A failed save shows the previous level again (`.limited-by-profile`: a
- * section stricter-limited by the profile keeps its own choice, greyed).
+ * (`PATCH /api/users/me/privacy`). One change is saved at a time: a change made while another
+ * is saved, or while a `429` asks to wait, is not sent (the controls stay enabled, so a keyboard
+ * user keeps the focus), so answers cannot arrive out of order. A failed save shows the previous
+ * level again (`.limited-by-profile`: a section stricter-limited by the profile keeps its own
+ * choice, greyed).
  */
 export default function PrivacyPage() {
   const [loaded, setLoaded] = useState<'loading' | 'failed' | Settings>('loading');
@@ -66,6 +68,8 @@ export default function PrivacyPage() {
   }, [attempt]);
 
   async function save(change: Change) {
+    // The radios are controlled: an ignored change leaves the level shown as it was.
+    if (pending !== null || wait > 0) return;
     setFailed(null);
     setSaved(false);
     setPending(change);
@@ -82,7 +86,11 @@ export default function PrivacyPage() {
   }
 
   return (
-    <section data-testid="W-PRIVACY-01" className="flex flex-col gap-8">
+    <section
+      data-testid="W-PRIVACY-01"
+      aria-busy={pending !== null}
+      className="flex flex-col gap-8"
+    >
       <h1 className="text-4xl font-extrabold uppercase">Privacy</h1>
       {loaded === 'loading' && <p className="text-neutral-400">Loading…</p>}
       {loaded === 'failed' && (
@@ -103,7 +111,6 @@ export default function PrivacyPage() {
       {typeof loaded === 'object' && (
         <Levels
           shown={{ ...loaded, ...withoutNulls(pending) }}
-          busy={pending !== null}
           onChange={(change) => void save(change)}
         />
       )}
@@ -113,7 +120,7 @@ export default function PrivacyPage() {
           <button
             type="button"
             data-testid="W-PRIVACY-01.try-again"
-            disabled={wait > 0 || pending !== null}
+            disabled={wait > 0}
             onClick={() => void save(failed)}
             className="font-semibold underline underline-offset-4 disabled:text-neutral-400 disabled:no-underline"
           >
@@ -135,15 +142,7 @@ function withoutNulls(change: Change | null): Partial<Settings> {
   ) as Partial<Settings>;
 }
 
-function Levels({
-  shown,
-  busy,
-  onChange,
-}: {
-  shown: Settings;
-  busy: boolean;
-  onChange: (change: Change) => void;
-}) {
+function Levels({ shown, onChange }: { shown: Settings; onChange: (change: Change) => void }) {
   const profileHelp = PROFILE_HELP[shown.profile];
   return (
     <>
@@ -155,7 +154,6 @@ function Levels({
               label="My cinema"
               detail="Who can see your cinema"
               value={shown.profile}
-              busy={busy}
               help={profileHelp}
               onChange={(profile) => onChange({ profile })}
             />
@@ -171,7 +169,6 @@ function Levels({
                 label={section.label}
                 detail={section.detail}
                 value={shown[section.key]}
-                busy={busy}
                 limitedBy={stricter(shown.profile, shown[section.key]) ? shown.profile : undefined}
                 onChange={(level) => onChange({ [section.key]: level })}
               />
@@ -189,7 +186,6 @@ function Levels({
       </div>
       <TwinsSwitch
         on={shown.use_ratings_for_twins}
-        busy={busy}
         onChange={(use_ratings_for_twins) => onChange({ use_ratings_for_twins })}
       />
     </>
@@ -222,7 +218,6 @@ function LevelRow({
   label,
   detail,
   value,
-  busy,
   help,
   limitedBy,
   onChange,
@@ -231,7 +226,6 @@ function LevelRow({
   label: string;
   detail?: string;
   value: PrivacyLevel;
-  busy: boolean;
   help?: string;
   limitedBy?: PrivacyLevel;
   onChange: (level: PrivacyLevel) => void;
@@ -273,14 +267,13 @@ function LevelRow({
         {LEVELS.map((level) => (
           <label
             key={level}
-            className="cursor-pointer rounded-lg border border-neutral-700 px-3 py-2 text-sm text-neutral-300 has-checked:border-rose-400 has-checked:bg-rose-950 has-checked:text-neutral-50 has-disabled:cursor-wait has-focus-visible:outline-2 has-focus-visible:outline-rose-400"
+            className="cursor-pointer rounded-lg border border-neutral-700 px-3 py-2 text-sm text-neutral-300 has-checked:border-rose-400 has-checked:bg-rose-950 has-checked:text-neutral-50 has-focus-visible:outline-2 has-focus-visible:outline-rose-400"
           >
             <input
               type="radio"
               name={`privacy-${id}`}
               value={level}
               checked={value === level}
-              disabled={busy}
               data-testid={`W-PRIVACY-01.${id}-${kebab(level)}`}
               onChange={() => onChange(level)}
               className="sr-only"
@@ -299,15 +292,7 @@ function LevelRow({
 }
 
 /** "Use my ratings for film twins" (FR-02.12). */
-function TwinsSwitch({
-  on,
-  busy,
-  onChange,
-}: {
-  on: boolean;
-  busy: boolean;
-  onChange: (on: boolean) => void;
-}) {
+function TwinsSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   const labelId = useId();
   const textId = useId();
   return (
@@ -327,9 +312,8 @@ function TwinsSwitch({
         aria-labelledby={labelId}
         aria-describedby={textId}
         data-testid="W-PRIVACY-01.use-ratings-for-twins"
-        disabled={busy}
         onClick={() => onChange(!on)}
-        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400 disabled:cursor-wait ${
+        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400 ${
           on ? 'bg-rose-700' : 'bg-neutral-700'
         }`}
       >
