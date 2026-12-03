@@ -28,8 +28,9 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
   startup. Built on distroless (no shell, package manager or system tools), runs as uid 65532,
   port 3000, not published on the host.
 - **`web` image:** Caddy with the built web app and `infra/caddy/Caddyfile`. Caddy gets the
-  Let's Encrypt certificate for `SITE_ADDRESS`, redirects HTTP to HTTPS, sets security headers,
-  overwrites `X-Real-IP` (ADR 0015) and drops `ticket` from logged URLs (SEC-80).
+  Let's Encrypt certificate for `SITE_ADDRESS`, redirects HTTP to HTTPS, sets security headers
+  (a Content-Security-Policy and COOP among them, "Content security policy" below), overwrites
+  `X-Real-IP` (ADR 0015) and drops `ticket` from logged URLs (SEC-80).
 - **Images are tagged** `develop` and `sha-<commit>`; a deploy uses the commit tag, so a
   rollback is `IMAGE_TAG=sha-<older commit> docker compose up -d` on the server.
 - **Pull requests** that change the images or the workflow build them without pushing.
@@ -61,8 +62,10 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
    not `172.30.0.1`. If it shows the Docker gateway, Docker's userland proxy is in the way (for
    example on IPv6): set `"userland-proxy": false` in `/etc/docker/daemon.json`, restart Docker,
    and check again. Otherwise every visitor shares one rate limit (ADR 0015).
-9. **Before the address is shared:** a per-IP rate limit on the public catalogue routes
-   (SEC-CAT-03, added with the film API in #76).
+9. **Before the address is shared:** check that the request limits fit the audience ("Request
+   limits" below). Everyone behind one address, a campus network or the demo room, shares one
+   budget. Also open the site once in a browser and look at the console for blocked content
+   ("Content security policy" below).
 
 ## Choosing the host
 
@@ -110,6 +113,46 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
 10. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
     the date they were checked.
 
+## Request limits
+
+`services/api/src/limits.rs` limits every request to `/api` and `/ws`, on top of each route's
+own limit (ADR 0028, SEC-OPS-09, SEC-OPS-10). The defaults need no setting. To change one, add
+it to `/opt/solaris/.env`:
+
+| Variable                    | Default | What                                                                                                                    |
+| --------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `API_RATE_LIMIT_PER_MINUTE` | 1200    | Requests a minute per client IP (an IPv6 client: per /64), `/api` and `/ws` together. Over it: `429` with `Retry-After` |
+| `API_MAX_JSON_BODY_BYTES`   | 65536   | Largest JSON request body. Over it: `413 payload_too_large`. The photo upload keeps its own 5 MB                        |
+| `API_REQUEST_TIMEOUT_SECS`  | 30      | Longest time one request may take, its body included. Over it: `503 timeout`                                            |
+
+An empty value keeps the default; anything but a whole number above 0 stops the API at start.
+The budget counts the visitor's address only when Caddy's `X-Real-IP` is trusted
+(`TRUSTED_PROXIES`, step 8): if it shows the Docker gateway, every visitor shares one budget.
+
+## Content security policy
+
+The production Caddyfile sends a `Content-Security-Policy` and
+`Cross-Origin-Opener-Policy: same-origin-allow-popups` (ADR 0028, SEC-OPS-06):
+
+- **The web app** may load only its own files. The exceptions are Google Identity Services
+  (`https://accounts.google.com/gsi/client`, frames and requests under `/gsi/`, the
+  `/gsi/style` stylesheet), TMDB images (`https://image.tmdb.org`), `blob:` images (the photo
+  crop) and its own WebSocket. No inline script or style, no `eval`, no framing. Profile photos
+  come from the API, so they need no storage host.
+- **`/api/docs`** (Swagger UI) has its own policy: the pinned `swagger-ui-dist` files on
+  unpkg and its one inline script, allowed by its SHA-256.
+- **Checking it:** `scripts/check-caddy-headers.sh apps/web/dist` (after
+  `yarn workspace @solaris/web build`) runs Caddy's image with the Caddyfile and
+  `SITE_ADDRESS=:80` and checks every header. It also fails on inline script or style in the
+  built HTML, and on a docs hash that no longer matches `services/api/src/openapi.rs`. CI runs
+  it in the web job.
+- **Adding an external host** (an image CDN, a script, an API the browser calls): add it to
+  the matching directive in `infra/caddy/Caddyfile` and to the expectations in the check
+  script, in the same PR. Development has no CSP (`Caddyfile.dev`: Vite's hot reload injects
+  inline scripts), so a missing host shows up only on staging, as a console error.
+- **Google sign-in:** the staging and production origins must also be added to the web OAuth
+  client in Google Cloud (#151).
+
 ## Image scan
 
 The image job scans both images with Trivy before it pushes them (SEC-OPS-05): a HIGH or
@@ -122,8 +165,9 @@ arrive with the next push to `develop`.
 
 ## Dependency audit
 
-`.github/workflows/audit.yml` (SEC-50) runs `cargo audit` and `yarn npm audit` on every pull
-request, on pushes to `develop` and `main`, and weekly. Rust dependencies and the JS
-dependencies that ship to users must be clean; a finding in JS development tools is reported
-but does not fail the run. Ignored Rust advisories, each with its reason, are in
-`.cargo/audit.toml`.
+`.github/workflows/audit.yml` (SEC-50) runs `cargo audit`, `yarn npm audit` and Google's
+OSV-Scanner on the Flutter app's `apps/mobile/pubspec.lock` on every pull request, on pushes to
+`develop` and `main`, and weekly. Rust dependencies, the JS dependencies that ship to users and
+every Dart package must be clean. A finding in JS development tools is reported but does not
+fail the run. Ignored Rust advisories, each with its reason, are in `.cargo/audit.toml`. Dart
+ones would go to `apps/mobile/osv-scanner.toml`.

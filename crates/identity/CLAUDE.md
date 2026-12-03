@@ -78,7 +78,8 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `mail::{Mailer, Mail, SmtpMailer, MemoryMailer}`; `jobs::cleanup`; `Operator` (first Admin,
   `services/api` binary `grant_admin`; never reachable from a route).
 - `identity::testing` (feature `test-util`): `test_service`, `service_with_mailer`,
-  `test_config`, `register_and_verify`, `log_in` (an `Actor` with a real session), `link_token`,
+  `test_config`, `register_and_verify`, `log_in` (an `Actor` with a real web session),
+  `log_in_mobile` (an app session, the only kind that issues hand-off codes), `link_token`,
   `subscribe` (domain events), `FixedClock`, `suspend(db, user)`, `set_role(db, user, role)`,
   `user(db)` (a verified account without a password, for other areas' foreign keys; no tokens). Add
   `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
@@ -152,6 +153,12 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 - Every path that turns a credential into an `Actor` or new tokens (resolver, refresh, ws ticket,
   hand-off code) uses `service::resolver::session_access`: session alive, e-mail verified, not
   suspended. Do not add a second copy of these checks.
+- Every session records its client (`sessions.client`, `SessionClient`): `mobile` when the
+  tokens go out in the body (`X-Client: mobile`), else `web`. A new way to start a session passes
+  the transport its refresh token uses to `start_session`. Only a `mobile` session may issue a
+  web hand-off code; any other gets `NotFound` before the limit counts (SEC-ID-05,
+  authz-hardening). `login(input)` makes a web session; the HTTP route calls `login_from(client,
+input)`.
 - Lock order in transactions: user row → sessions → tokens (account deletion's cascade order).
   A new session goes through `start_session` with a `SessionProof`, which locks the user row
   `FOR SHARE` and re-checks the proof, so a concurrent reset, password change or logout-all
