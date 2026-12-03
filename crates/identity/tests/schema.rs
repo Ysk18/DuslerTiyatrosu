@@ -187,3 +187,28 @@ async fn usernames_are_stored_lowercase_only(db: PgPool) {
         Some("23514")
     );
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_user_starts_in_turkey_and_the_country_is_two_capital_letters(db: PgPool) {
+    // FR-05.10: Turkey by default; the CHECK backs the domain rule (#75).
+    let ada = insert_user(&db, "ada@solaris.test", "ada", "user").await;
+    let country: String = sqlx::query_scalar("SELECT country FROM identity.users WHERE id = $1")
+        .bind(ada)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(country, "TR");
+    for bad in ["de", "DEU", "D", ""] {
+        let result = sqlx::query("UPDATE identity.users SET country = $2 WHERE id = $1")
+            .bind(ada)
+            .bind(bad)
+            .execute(&db)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            result.as_database_error().unwrap().code().as_deref(),
+            Some("23514"),
+            "{bad:?}"
+        );
+    }
+}

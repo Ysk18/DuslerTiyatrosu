@@ -3,6 +3,7 @@
 //! Plan tasks: T-01, T-02, T-03, T-04. See `CLAUDE.md` in this crate for the rules.
 
 pub mod config;
+mod deletion_steps;
 mod domain;
 mod http;
 pub mod jobs;
@@ -19,6 +20,7 @@ pub mod testing;
 mod tokens;
 mod verification;
 
+pub use deletion_steps::{AccountDeletionStep, AfterCommit};
 pub use http::{ApiDoc, router};
 pub use operator::{GrantAdmin, Operator};
 pub use policy::{AccessPolicy, PrivacyLevel, Scope};
