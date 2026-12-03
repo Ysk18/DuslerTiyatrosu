@@ -69,7 +69,7 @@ impl IdentityService {
         let mut tx = self.inner.db.begin().await?;
         // The user row first (user → sessions → tokens, the order of every other writer), so a
         // racing refresh or login waits instead of deadlocking.
-        match users::lock_for_delete(&mut tx, user.id).await? {
+        match users::lock_for_update(&mut tx, user.id).await? {
             None => return Ok(()),
             Some(Role::Admin) => return Err(AppError::Conflict(ADMIN_REFUSED.to_owned())),
             Some(_) => {}
