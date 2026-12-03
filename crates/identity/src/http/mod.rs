@@ -41,6 +41,7 @@ pub(crate) mod users;
         blocks::unblock,
         privacy::privacy,
         privacy::change_privacy,
+        admin::statistics,
         admin::users,
         admin::user,
         admin::history,
@@ -85,6 +86,7 @@ pub(crate) mod users;
         crate::HistoryPage,
         crate::HistoryEntry,
         crate::HistoryKind,
+        crate::PlatformStatistics,
     ))
 )]
 pub struct ApiDoc;

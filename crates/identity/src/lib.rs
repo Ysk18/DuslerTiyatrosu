@@ -15,6 +15,7 @@ mod policy;
 mod rate_limit;
 mod relationships;
 mod service;
+mod stats;
 mod store;
 #[cfg(feature = "test-util")]
 pub mod testing;
@@ -23,8 +24,8 @@ mod verification;
 
 pub use admin::{
     ActiveSuspension, AdminService, AdminUser, AdminUserDetail, Decider, HISTORY_PAGE_SIZE,
-    HistoryEntry, HistoryKind, HistoryPage, RegisteredSort, RoleChange, SuspensionOrigin,
-    SuspensionSummary, USERS_PER_PAGE, UserPage, UserQuery, UserStatus,
+    HistoryEntry, HistoryKind, HistoryPage, PlatformStatistics, RegisteredSort, RoleChange,
+    SuspensionOrigin, SuspensionSummary, USERS_PER_PAGE, UserPage, UserQuery, UserStatus,
 };
 pub use deletion_steps::{AccountDeletionStep, AfterCommit};
 pub use http::{ApiDoc, admin_router, router};
@@ -36,6 +37,7 @@ pub use service::{
     BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser, DeleteAccountInput, IdentityService, IssuedTokens,
     LoginInput, Me, PrivacyChange, PrivacySettings, RegisterInput, UserRole, WebHandoff, WsTicket,
 };
+pub use stats::{PlatformCount, StatsSource};
 pub use verification::{
     AccountType, Application, ApplicationForm, ApplicationId, PENDING_PAGE_SIZE,
     VerificationService, VerificationStatus,
