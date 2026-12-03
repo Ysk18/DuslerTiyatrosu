@@ -8,6 +8,11 @@ import '../features/auth/welcome_screen.dart';
 import '../features/catalog/film_screen.dart';
 import '../features/catalog/person_screen.dart';
 import '../features/catalog/search_screen.dart';
+import '../features/chat/create_room_screen.dart';
+import '../features/chat/discover_screen.dart';
+import '../features/chat/join_with_code_screen.dart';
+import '../features/chat/room_screen.dart';
+import '../features/chat/rooms_screen.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
 import 'app_shell.dart';
@@ -99,6 +104,29 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state) =>
             PersonScreen(id: state.pathParameters['id'] ?? ''),
       ),
+      // The chat screens above the tabs (M-CHAT-02 to M-CHAT-10); the fixed paths come before
+      // the room id.
+      GoRoute(
+        path: Routes.discoverRooms,
+        parentNavigatorKey: root,
+        builder: (context, state) => const DiscoverScreen(),
+      ),
+      GoRoute(
+        path: Routes.createRoom,
+        parentNavigatorKey: root,
+        builder: (context, state) => const CreateRoomScreen(),
+      ),
+      GoRoute(
+        path: Routes.joinWithCode,
+        parentNavigatorKey: root,
+        builder: (context, state) => const JoinWithCodeScreen(),
+      ),
+      GoRoute(
+        path: Routes.room,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            RoomScreen(id: state.pathParameters['id'] ?? ''),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [
@@ -114,7 +142,12 @@ GoRouter buildRouter(SessionController session) {
             ],
           ),
           StatefulShellBranch(
-            routes: [tab(Routes.rooms, ScreenIds.rooms, 'Rooms', 'WBS-11.3')],
+            routes: [
+              GoRoute(
+                path: Routes.rooms,
+                builder: (context, state) => const RoomsScreen(),
+              ),
+            ],
           ),
           StatefulShellBranch(
             routes: [
