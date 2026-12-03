@@ -15,10 +15,10 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 dist="${1:-}"
 image="${CADDY_IMAGE:-caddy:2-alpine}"
 port="${CADDY_CHECK_PORT:-56549}"
-name="solaris-caddy-check-$$"
+container="solaris-caddy-check-$$"
 work="$(mktemp -d)"
 cleanup() {
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker rm -f "$container" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -53,7 +53,7 @@ else
 fi
 
 # --- Run Caddy with the production Caddyfile. -------------------------------------------------
-docker run -d --name "$name" -e SITE_ADDRESS=:80 -p "127.0.0.1:$port:80" \
+docker run -d --name "$container" -e SITE_ADDRESS=:80 -p "127.0.0.1:$port:80" \
   -v "$root/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$srv:/srv:ro" \
   "$image" >/dev/null
 base="http://127.0.0.1:$port"
@@ -62,7 +62,7 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 curl -fsS -o /dev/null "$base/" || {
-  docker logs "$name" >&2
+  docker logs "$container" >&2
   echo "Caddy did not answer on $base" >&2
   exit 2
 }
@@ -114,8 +114,8 @@ else
   expect_sources "$csp" "web app" base-uri "'none'"
   expect_sources "$csp" "web app" frame-ancestors "'none'"
   expect_sources "$csp" "web app" form-action "'self'"
-  for name in default-src script-src style-src; do
-    refuse_sources "$csp" "web app" "$name" "'unsafe-inline'" "'unsafe-eval'" "*" "data:" "http:" "https:"
+  for kind in default-src script-src style-src; do
+    refuse_sources "$csp" "web app" "$kind" "'unsafe-inline'" "'unsafe-eval'" "*" "data:" "http:" "https:"
   done
 fi
 [ "$(header "$app" Cross-Origin-Opener-Policy)" = "same-origin-allow-popups" ] ||
