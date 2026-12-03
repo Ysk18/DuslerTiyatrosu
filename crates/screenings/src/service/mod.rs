@@ -131,3 +131,8 @@ pub(crate) fn may_manage(
 pub(crate) fn acts_as_creator(actor: &Actor, created_by: Option<uuid::Uuid>) -> bool {
     created_by == Some(actor.id.0)
 }
+
+/// Rows a room's list reads: one page and one more, which tells whether another page follows.
+fn page_rows() -> Result<i64, AppError> {
+    i64::try_from(crate::domain::ROOM_LIST_PAGE + 1).map_err(AppError::internal)
+}

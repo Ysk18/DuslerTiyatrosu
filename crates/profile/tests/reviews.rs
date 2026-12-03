@@ -229,6 +229,44 @@ async fn the_snapshot_follows_the_privacy_check(db: PgPool) {
     assert!(source.snapshot(&moderator, id).await.is_ok());
 }
 
+/// FR-02.4, decision 6 of authz-policy: moderation's source is a staff tool, so a moderator or
+/// an admin who reports a review gets its snapshot even when the author's reviews are private
+/// or a block stands between them; a user does not.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn staff_get_the_snapshot_of_a_private_or_blocked_review(db: PgPool) {
+    let service = setup(&db).await;
+    let author = new_user(&db).await;
+    let reader = actor(new_user(&db).await, Role::User);
+    let moderator = actor(new_user(&db).await, Role::Moderator);
+    let admin = actor(new_user(&db).await, Role::Admin);
+    let entry = logged(&service, author).await;
+    service
+        .write_review(author, entry, "Hidden from readers.", false)
+        .await
+        .unwrap();
+    let id = review(&service, author).await.unwrap().id;
+    let source = service.review_source();
+    identity::testing::set_privacy(
+        &db,
+        author,
+        identity::Scope::Reviews,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+    identity::testing::block(&db, author, moderator.id).await;
+
+    assert!(matches!(
+        source.snapshot(&reader, id).await,
+        Err(AppError::NotFound)
+    ));
+    for staff in [&moderator, &admin] {
+        assert_eq!(
+            source.snapshot(staff, id).await.unwrap(),
+            (author, "Hidden from readers.".to_owned())
+        );
+    }
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_visitor_sees_the_review_with_its_spoiler_mark(db: PgPool) {
     let service = setup(&db).await;
