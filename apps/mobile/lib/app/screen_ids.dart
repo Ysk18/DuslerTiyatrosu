@@ -20,6 +20,12 @@ abstract final class ScreenIds {
   static const film = 'M-FILM-01';
   static const searchFilters = 'M-SEARCH-01';
   static const person = 'M-PERSON-01';
+  static const discoverRooms = 'M-CHAT-02';
+  static const roomPreview = 'M-CHAT-03';
+  static const createRoom = 'M-CHAT-04';
+  static const joinWithCode = 'M-CHAT-06';
+  static const conversation = 'M-CHAT-09';
+  static const room = 'M-CHAT-10';
 
   // Diary (WBS-8.3).
   static const logFilm = 'M-DIARY-01';
@@ -50,6 +56,12 @@ abstract final class ScreenIds {
     film,
     searchFilters,
     person,
+    discoverRooms,
+    roomPreview,
+    createRoom,
+    joinWithCode,
+    conversation,
+    room,
     logFilm,
     reviewEditor,
     diaryEntry,
