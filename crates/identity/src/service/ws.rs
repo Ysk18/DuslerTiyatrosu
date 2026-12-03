@@ -80,9 +80,9 @@ impl IdentityService {
     }
 
     /// A single-use code with which the browser gets its own session (FR-01.20). Only a session
-    /// the app made can issue one (SEC-ID-05): for any other the route does not exist
-    /// (`NotFound`, before the limit counts anything), so a stolen web access token cannot be
-    /// turned into a new web session, nor tell that the route is there.
+    /// the app made can issue one (SEC-ID-05): any other gets `NotFound`, before the limit counts
+    /// anything, so a stolen web access token cannot be turned into a new web session. (The
+    /// route is public in the API contract; the protection is the refusal, not hiding it.)
     pub async fn issue_web_handoff(&self, actor: &Actor) -> Result<WebHandoff, AppError> {
         let mut conn = self.inner.db.acquire().await?;
         let client = sessions::client_of(&mut conn, actor.session.0).await?;

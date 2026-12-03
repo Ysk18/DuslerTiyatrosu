@@ -429,8 +429,8 @@ async fn handoff_code(app: &TestApp) -> String {
     code["code"].as_str().unwrap().to_owned()
 }
 
-/// SEC-ID-05: a web session (a stolen web access token) cannot issue a hand-off code, and cannot
-/// even tell the route exists: it gets what a missing route gets.
+/// SEC-ID-05: a web session (a stolen web access token) cannot issue a hand-off code; its `POST`
+/// gets the same answer as a `POST` to a missing route.
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_web_session_gets_the_answer_of_a_missing_route(db: PgPool) {
     let app = TestApp::new(db);
