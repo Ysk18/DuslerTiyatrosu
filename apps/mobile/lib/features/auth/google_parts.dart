@@ -114,8 +114,8 @@ class GoogleProblemBanner extends StatelessWidget {
       icon: Icons.error_outline,
       title: "Couldn't sign in with Google",
       text:
-          'Your Solaris account is connected to a different Google account. '
-          'Log in with your e-mail.',
+          "An account with this e-mail exists, and this Google account isn't "
+          'connected to it. Log in with your e-mail.',
     ),
     GoogleProblem.failed => AuthBanner(
       id: '$screenId.google-failed',
@@ -174,6 +174,10 @@ mixin GoogleSignInFlow<T extends StatefulWidget> on State<T> {
         ApiError(code: 'rate_limited') => GoogleProblem.limited,
         _ => GoogleProblem.failed,
       };
+    } on Object {
+      // An unexpected error (a plugin error, an answer without a refresh token): the button
+      // must not stay busy.
+      problem = GoogleProblem.failed;
     }
     if (!mounted) return;
     setState(() {

@@ -2,20 +2,19 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../api/generated/auth/models/google_sign_in_request.dart';
 import '../../api/generated/auth/models/me.dart';
 import '../../api/generated/auth/models/user_role.dart';
 import '../../app/app_scope.dart';
 import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
-import '../../core/session/google_auth.dart';
 import '../../core/session/session_controller.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
 import '../catalog/parts.dart' show LoadFailed;
 import 'account_parts.dart';
+import 'connect_google_sheet.dart';
 import 'delete_account_sheet.dart';
 
 const _id = ScreenIds.account;
@@ -62,52 +61,54 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
-  /// Links (with a fresh ID token from the picker) or unlinks Google, then reads the account
-  /// again and says how it went.
-  Future<void> _changeGoogle({required bool link}) async {
+  /// Connects Google through [ConnectGoogleSheet] (password, then the picker), then reads the
+  /// account again.
+  Future<void> _connectGoogle() async {
+    if (_googleBusy) return;
+    final scope = AppScope.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final connected = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => const ConnectGoogleSheet(),
+    );
+    if (connected != true) return;
+    await _reloadMe(scope);
+    messenger.showSnackBar(const SnackBar(content: Text('Google connected.')));
+  }
+
+  /// Disconnects Google (`409` means the account has no password), then reads the account again.
+  Future<void> _disconnectGoogle() async {
     if (_googleBusy) return;
     final scope = AppScope.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _googleBusy = true);
     String message;
     try {
-      if (link) {
-        final token = await scope.google.idToken();
-        await scope.api.auth.linkGoogle(
-          body: GoogleSignInRequest(idToken: token),
-        );
-      } else {
-        await scope.api.auth.unlinkGoogle();
-      }
-      message = link ? 'Google connected.' : 'Google disconnected.';
-      try {
-        scope.session.updateMe(await scope.api.auth.me());
-      } on DioException {
-        // The change is made; the screen shows it after the next load.
-      }
-    } on GoogleSignInFailed catch (failure) {
-      message = failure.reason == GoogleFailure.cancelled
-          ? 'Google sign-in was cancelled.'
-          : "Couldn't connect Google. Try again.";
+      await scope.api.auth.unlinkGoogle();
+      await _reloadMe(scope);
+      message = 'Google disconnected.';
     } on DioException catch (error) {
-      message = _googleFailure(ApiError.from(error));
+      message = switch (ApiError.from(error)) {
+        ApiError(status: 409) =>
+          'Set a password first, so you can still log in after disconnecting '
+              'Google.',
+        ApiError(code: 'rate_limited') => 'Too many attempts. Try again later.',
+        final failure => failure.message,
+      };
     }
     if (!mounted) return;
     setState(() => _googleBusy = false);
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  static String _googleFailure(ApiError failure) => switch (failure) {
-    ApiError(status: 409) when failure.message.contains('password') =>
-      'Set a password first, so you can still log in after disconnecting '
-          'Google.',
-    ApiError(status: 409) =>
-      'That Google account is connected to another Solaris account.',
-    ApiError(code: 'validation') => "Couldn't connect Google. Try again.",
-    ApiError(status: 404) => "Google sign-in isn't available right now.",
-    ApiError(code: 'rate_limited') => 'Too many attempts. Try again later.',
-    _ => failure.message,
-  };
+  static Future<void> _reloadMe(AppScope scope) async {
+    try {
+      scope.session.updateMe(await scope.api.auth.me());
+    } on DioException {
+      // The change is made; the screen shows it after the next load.
+    }
+  }
 
   Future<void> _logOutEverywhere(Me me) async {
     final confirmed = await showModalBottomSheet<bool>(
@@ -213,7 +214,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     '$_id.disconnect-google',
                     child: TextButton(
                       onPressed: me.hasPassword && !_googleBusy
-                          ? () => _changeGoogle(link: false)
+                          ? _disconnectGoogle
                           : null,
                       child: const Text('Disconnect'),
                     ),
@@ -221,9 +222,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 : TestId(
                     '$_id.connect-google',
                     child: TextButton(
-                      onPressed: _googleBusy
-                          ? null
-                          : () => _changeGoogle(link: true),
+                      onPressed: _googleBusy ? null : _connectGoogle,
                       child: const Text('Connect'),
                     ),
                   ),
