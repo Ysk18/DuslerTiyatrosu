@@ -5,7 +5,7 @@ use sqlx::PgPool;
 
 use crate::{
     domain::parse_email,
-    store::{role_changes, users},
+    store::{role_changes, suspensions, users},
 };
 
 /// What `grant_admin` did.
@@ -42,17 +42,16 @@ impl Operator {
         if user.role() == Role::Admin {
             return Ok(GrantAdmin::AlreadyAdmin);
         }
+        let now = time::OffsetDateTime::now_utc();
+        // Spec section 25: no staff role for a suspended account, from the operator neither.
+        if suspensions::is_active(&mut tx, user.id, now).await? {
+            return Err(AppError::Conflict(
+                "the account is suspended: an Admin lifts the suspension first".to_owned(),
+            ));
+        }
         users::set_role_admin(&mut tx, user.id).await?;
         // FR-04.5: the history shows the change with no Admin: the operator made it (§6.2).
-        role_changes::insert(
-            &mut tx,
-            user.id,
-            user.role(),
-            Role::Admin,
-            None,
-            time::OffsetDateTime::now_utc(),
-        )
-        .await?;
+        role_changes::insert(&mut tx, user.id, user.role(), Role::Admin, None, now).await?;
         tx.commit().await?;
         tracing::info!(user = %user.id, "Admin role granted by the operator");
         Ok(GrantAdmin::Granted)

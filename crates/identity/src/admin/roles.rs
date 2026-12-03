@@ -23,7 +23,7 @@ impl AdminService {
     /// - Unknown or unverified user: `NotFound`. The same role: `Unchanged`, no audit row.
     /// - Staff roles for a suspended user: `Conflict` (`suspend` never makes a suspended
     ///   Moderator; lift first).
-    /// - 30 per hour per Admin (`RateLimited`).
+    /// - 30 per hour per Admin (`RateLimited`), refused ones included.
     pub async fn change_role(
         &self,
         actor: &Actor,
@@ -31,10 +31,10 @@ impl AdminService {
         role: Role,
     ) -> Result<RoleChange, AppError> {
         require_admin(actor)?;
+        self.role_limit.check(&actor.id.0.to_string())?;
         if user == actor.id {
             return Err(AppError::Forbidden);
         }
-        self.role_limit.check(&actor.id.0.to_string())?;
         let now = self.now();
 
         let mut tx = self.db().begin().await?;

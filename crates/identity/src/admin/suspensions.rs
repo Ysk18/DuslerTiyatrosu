@@ -1,7 +1,7 @@
 //! Suspending and lifting from the admin panel (FR-04.4, UC-04.2). Moderators suspend from the
 //! moderation queue only (FR-15.7, `IdentityService::suspend`); nothing here is theirs.
 
-use kernel::{Actor, AppError, UserId};
+use kernel::{Actor, AppError, Role, UserId};
 use time::OffsetDateTime;
 
 use super::{AdminService, require_admin};
@@ -32,7 +32,8 @@ impl AdminService {
 
     /// Lifts `user`'s active suspension (UC-04.2 A1): they can use Solaris again from their
     /// next request. `Conflict` when there is none (never suspended, already lifted, or ended
-    /// by itself); unknown or unverified `NotFound`. The user row is locked first; the lifting
+    /// by itself); unknown or unverified `NotFound`. The Admin's and the user's rows are locked
+    /// first and the Admin's role read again (a demoted Admin lifts nothing); the lifting
     /// Admin's name is kept (ADR 0020). Nothing is published: every request reads the
     /// suspension again, and the kernel has no event for a lift (ADR 0016).
     pub async fn lift_suspension(&self, actor: &Actor, user: UserId) -> Result<(), AppError> {
@@ -40,18 +41,15 @@ impl AdminService {
         self.suspension_limit.check(&actor.id.0.to_string())?;
         let now = self.now();
         let mut tx = self.db().begin().await?;
-        users::lock_many_for_update(&mut tx, &[user.0])
-            .await?
-            .into_iter()
-            .find(|row| row.verified)
-            .ok_or(AppError::NotFound)?;
-        let name = users::usernames(&mut tx, &[actor.id.0])
-            .await?
-            .into_iter()
-            .next()
-            .map(|(_, name)| name)
+        let rows = users::lock_many_for_update(&mut tx, &[actor.id.0, user.0]).await?;
+        let admin = rows
+            .iter()
+            .find(|row| row.id == actor.id.0 && row.role() == Role::Admin)
             .ok_or(AppError::Forbidden)?;
-        if !suspensions::lift(&mut tx, user.0, actor.id.0, &name, now).await? {
+        rows.iter()
+            .find(|row| row.id == user.0 && row.verified)
+            .ok_or(AppError::NotFound)?;
+        if !suspensions::lift(&mut tx, user.0, actor.id.0, &admin.username, now).await? {
             return Err(AppError::Conflict("this user is not suspended".to_owned()));
         }
         tx.commit().await?;

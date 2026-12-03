@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use identity::{
     GrantAdmin, Operator,
-    testing::{register_and_verify, test_service},
+    testing::{self, register_and_verify, test_service},
 };
 use kernel::AppError;
 use sqlx::PgPool;
@@ -84,4 +84,21 @@ async fn unknown_or_unverified_email_is_refused(db: PgPool) {
         operator.grant_admin("not an email").await,
         Err(AppError::Validation(_))
     ));
+}
+
+/// Spec section 25: nobody makes a suspended user staff, the operator neither (a suspended
+/// Admin would be refused everywhere, yet could not be suspended or demoted by the rules).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_account_is_not_made_admin(db: PgPool) {
+    let (svc, mailer) = test_service(db.clone());
+    let ada = register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    testing::suspend(&db, ada).await;
+    assert!(matches!(
+        Operator::new(db.clone())
+            .grant_admin("ada@solaris.test")
+            .await,
+        Err(AppError::Conflict(_))
+    ));
+    assert_eq!(role(&db, "ada@solaris.test").await, "user");
+    assert!(audit(&db, "ada@solaris.test").await.is_empty());
 }

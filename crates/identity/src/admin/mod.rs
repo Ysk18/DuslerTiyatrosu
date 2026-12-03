@@ -40,10 +40,6 @@ const SUSPENSIONS_PER_HOUR: u32 = 60;
 #[derive(Clone)]
 pub struct AdminService {
     identity: IdentityService,
-    #[allow(
-        dead_code,
-        reason = "the user list shows the blue tick (admin-api --users)"
-    )]
     verification: VerificationService,
     role_limit: KeyedLimit,
     suspension_limit: KeyedLimit,
