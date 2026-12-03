@@ -58,6 +58,8 @@ pub(crate) async fn blocked_users(
 
 /// Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send
 /// each other messages or match requests. The blocked user is not told. Blocking twice is fine.
+/// Any existing account can be blocked, also one that blocked the caller, so the answer never
+/// reveals a block; the two directions are independent.
 #[utoipa::path(
     put,
     path = "/api/users/me/blocks/{user_id}",
@@ -67,7 +69,7 @@ pub(crate) async fn blocked_users(
     responses(
         (status = 204, description = "Blocked"),
         (status = 401, description = "`unauthorized`"),
-        (status = 404, description = "`not_found`: no such user, as far as the caller can tell"),
+        (status = 404, description = "`not_found`: no such (verified) account"),
         (status = 422, description = "`validation`: the caller's own id"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
