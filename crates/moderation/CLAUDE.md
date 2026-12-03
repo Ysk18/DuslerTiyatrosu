@@ -45,14 +45,14 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   with `set_source` in `services/api/src/state.rs`.
 - `ModerationService::decide(actor, item, DecisionInput)`: dismiss or remove with a reason, one
   decision per item (`Conflict` names the first), `ContentRemoved` after a removal and
-  `ReportsReviewed` to the live reporters after every decision. Suspending
-  from the queue answers `Validation` until identity has a suspend use case (design section 4).
+  `ReportsReviewed` to the live reporters after every decision. `suspend_days` (1–30) asks
+  `IdentityService::suspend` for the author inside the decision's lock (design section 4);
+  a refusal leaves the item open.
 - `ModerationService::user_history(actor, user, before)`, `content_history(actor, target)`:
   staff only, newest first, 50 a page (FR-15.8, W-MOD-04, W-MOD-05).
 - `ModerationService::my_reports(actor, before)`: the caller's reports as `open` or `reviewed`,
   never the decision (D7).
-- Planned (backend): the
-  suspension (FR-15.7), word lists and blocked domains in
+- Planned (backend): word lists and blocked domains in
   the database (FR-15.2, FR-15.9), linked content and its job (FR-15.4).
 
 ## Web screens
@@ -86,7 +86,11 @@ available once identity's auth-core is on `develop`.
 - Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
 - Tests: create users with `identity::testing::register_and_verify` (dev-dependency
   `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
-- Moderator routes: `actor.require(Role::Moderator)?` at the top. Staff bypass privacy and
-  blocks in `AccessPolicy`, so moderators can see reported content.
+- Moderator routes: `actor.require(Role::Moderator)?` at the top. Staff see reported content
+  whatever its privacy, block or suspension only in the tools: content sources check
+  `AccessPolicy::ensure_can_view_in_tools` (profile's sources do). Browsing the site, staff
+  follow privacy and blocks like anyone (FR-02.4, authz-policy).
+- Suspending: `IdentityService::suspend(by, user, reason, ends_at)` (Moderator: at most 30
+  days ahead, an end required; Admin: any; `Conflict` when already suspended).
 - Suspension is stored by `identity` (`identity.suspensions`); ask identity to suspend.
 - Reports live in `moderation` (spec §16 option A, agreed on PR #23).

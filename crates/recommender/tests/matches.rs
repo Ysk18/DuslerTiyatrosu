@@ -567,3 +567,37 @@ async fn each_user_on_a_list_shows_where_the_viewer_stands(db: PgPool) {
     let seen = service.relations(&actor(ada), &[deniz]).await.unwrap();
     assert_eq!(seen[&deniz], Relation::None, "may ask again");
 }
+
+/// The lookup identity's `matches_only` level uses (bound in `services/api/src/state.rs`): it
+/// answers from the matches table, in either order, and for many users in one call; a pending
+/// request is no match. It holds only the pool, so binding it into identity makes no reference
+/// cycle once recommender holds identity (#94).
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn the_match_lookup_answers_for_identity(db: PgPool) {
+    let (service, _) = service(db);
+    let (ada, deniz, cem, emre) = (user(ADA), user(DENIZ), user(3), user(4));
+    service.request_match(&actor(ada), deniz).await.unwrap();
+    service.approve(&actor(deniz), ada).await.unwrap();
+    service.request_match(&actor(ada), cem).await.unwrap();
+
+    let lookup: Arc<dyn RelationshipLookup> = Arc::new(service.match_lookup());
+
+    assert!(lookup.are_matched(ada, deniz).await.unwrap());
+    assert!(lookup.are_matched(deniz, ada).await.unwrap());
+    assert!(!lookup.are_matched(ada, cem).await.unwrap(), "pending");
+    assert_eq!(
+        lookup
+            .matched_among(ada, &[deniz, cem, emre])
+            .await
+            .unwrap(),
+        [deniz].into()
+    );
+    assert_eq!(
+        lookup.matched_among(deniz, &[ada, cem]).await.unwrap(),
+        [ada].into()
+    );
+    assert!(lookup.matched_among(ada, &[]).await.unwrap().is_empty());
+}

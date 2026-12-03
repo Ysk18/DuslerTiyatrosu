@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use identity::{IdentityService, KeyedLimit, Quota};
 use kernel::{Actor, AppError, DomainEvent, EventBus, Role, UserId};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
@@ -278,8 +279,10 @@ impl ModerationService {
     ///
     /// - `NotFound`: no such item. `Validation`: the decision's own rules (D3).
     /// - `Conflict`: the item is already closed; the message names that decision (D1).
-    /// - A removal asks the owner area to hide the content first (D4, idempotent) and, after
-    ///   commit, publishes `ContentRemoved` for the author.
+    /// - The item is locked and closed first; then `suspend_days` asks identity to suspend the
+    ///   author (D5, design section 4: a refusal leaves the item open), then a removal asks the
+    ///   owner area to hide the content (D4, idempotent). After commit, a removal publishes
+    ///   `ContentRemoved` for the author.
     /// - After commit, `ReportsReviewed` tells the item's live reporters (none: no event).
     pub async fn decide(
         &self,
@@ -292,26 +295,35 @@ impl ModerationService {
         let row = store::find_item(&mut *self.db.acquire().await?, item)
             .await?
             .ok_or(AppError::NotFound)?;
-        if input.suspend_days.is_some() {
-            // D5: identity has no suspend use case yet (design section 4); fail closed.
-            return Err(AppError::Validation(
-                "Suspending from the queue is not available yet. Ask an Admin.".into(),
-            ));
-        }
+        // D5: the author is suspended until this end, through identity (design section 4).
+        let suspension = match input.suspend_days {
+            None => None,
+            Some(days) => {
+                let author = row.author_id.map(UserId).ok_or_else(|| {
+                    AppError::Validation(
+                        "The author deleted their account. Decide without a suspension.".into(),
+                    )
+                })?;
+                let ends_at = OffsetDateTime::now_utc() + time::Duration::days(i64::from(days));
+                Some((author, ends_at))
+            }
+        };
         if let Some(earlier) = store::decision_of(&mut *self.db.acquire().await?, item).await? {
             return Err(already_decided(&earlier));
         }
         let kind = ContentKind::parse(&row.kind)
             .ok_or_else(|| AppError::internal(format!("unknown content kind {:?}", row.kind)))?;
-        if input.action == DecisionAction::Remove {
-            self.source(kind)?.remove(row.target_id).await?;
-        }
         let name = self
             .names(&[actor.id])
             .await?
             .remove(&actor.id)
             .unwrap_or_default();
 
+        // The item is locked and closed before anything else happens, so of two moderators
+        // deciding at once only one suspends or removes; the other waits here and gets the
+        // `Conflict` (SEC-MOD-02, #124 review). The suspension comes first: it is the step
+        // most likely to be refused (staff, oneself, already suspended), and a refusal then
+        // leaves nothing behind. Removing is idempotent, so a later retry is safe.
         let mut tx = self.db.begin().await?;
         store::lock_item(&mut tx, item)
             .await?
@@ -323,6 +335,16 @@ impl ModerationService {
                 .ok_or_else(|| AppError::internal("a closed item without a decision"))?;
             return Err(already_decided(&earlier));
         }
+        if let (Some((author, ends_at)), Some(reason)) = (suspension, input.reason) {
+            let notice = removal_notice(reason, details.as_deref());
+            self.identity
+                .suspend(actor, author, &notice, Some(ends_at))
+                .await
+                .map_err(suspension_refused)?;
+        }
+        if input.action == DecisionAction::Remove {
+            self.source(kind)?.remove(row.target_id).await?;
+        }
         let stored = store::insert_decision(
             &mut tx,
             NewDecision {
@@ -331,6 +353,7 @@ impl ModerationService {
                 action: input.action.as_str(),
                 reason: input.reason.map(ReportReason::as_str),
                 details: details.as_deref(),
+                suspended_until: suspension.map(|(_, ends_at)| ends_at),
                 decided_by: actor.id.0,
                 decided_by_name: &name,
             },
@@ -550,6 +573,25 @@ fn parse_filter_reasons(names: &[String]) -> Result<Vec<Reason>, AppError> {
 
 fn blocked(reason: Reason) -> AppError {
     AppError::Validation(reason.message().to_owned())
+}
+
+/// D5: identity's refusal of a queue suspension, in words the moderator can act on. Nothing was
+/// decided: the item is still open.
+fn suspension_refused(error: AppError) -> AppError {
+    match error {
+        AppError::Forbidden => AppError::Validation(
+            "Staff and your own account cannot be suspended from the queue. Decide without a \
+             suspension."
+                .into(),
+        ),
+        AppError::Conflict(_) => AppError::Conflict(
+            "This user is already suspended. Decide without a suspension.".into(),
+        ),
+        AppError::NotFound => AppError::Validation(
+            "The author deleted their account. Decide without a suspension.".into(),
+        ),
+        other => other,
+    }
 }
 
 /// D1: the answer when an item already has a decision; it names who decided and how.

@@ -112,9 +112,10 @@ async fn an_unknown_username_is_not_found_in_every_section(db: PgPool) {
 }
 
 /// The privacy check runs on every section (FR-07.8): a suspended owner is hidden from
-/// visitors and anonymous viewers, but not from themselves or a moderator.
+/// visitors, anonymous viewers and staff browsing the site (FR-02.4, FR-02.10: staff see hidden
+/// content only in the moderation and admin tools), but not from themselves.
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn a_hidden_owner_is_not_found_except_by_themselves_and_staff(db: PgPool) {
+async fn a_hidden_owner_is_not_found_except_by_themselves(db: PgPool) {
     let service = setup(&db).await;
     let owner = new_user(&db).await;
     let visitor = new_user(&db).await;
@@ -128,7 +129,8 @@ async fn a_hidden_owner_is_not_found_except_by_themselves_and_staff(db: PgPool) 
     suspend(&db, owner).await;
 
     let visitor = actor(visitor, Role::User);
-    for viewer in [None, Some(&visitor)] {
+    let moderator = actor(moderator, Role::Moderator);
+    for viewer in [None, Some(&visitor), Some(&moderator)] {
         assert!(matches!(
             service.lobby(viewer, &name).await,
             Err(AppError::NotFound)
@@ -143,7 +145,7 @@ async fn a_hidden_owner_is_not_found_except_by_themselves_and_staff(db: PgPool) 
         ));
     }
 
-    for viewer in [actor(owner, Role::User), actor(moderator, Role::Moderator)] {
+    for viewer in [actor(owner, Role::User)] {
         assert!(service.lobby(Some(&viewer), &name).await.is_ok());
         let diary = service
             .visible_diary(Some(&viewer), &name, None, None, 1)

@@ -10,17 +10,15 @@ CREATE TABLE moderation.decisions (
     reason          text        CHECK (reason IN ('spam', 'harassment', 'hate_speech',
                                                   'sexual_content', 'spoiler', 'other')),
     details         text        CHECK (char_length(details) BETWEEN 1 AND 500),
-    -- Set when the decision suspended the author; the suspension itself is identity's row,
-    -- referred to without a foreign key (no keys across areas apart from users and films).
+    -- Set when the decision suspended the author until then. The suspension itself is
+    -- identity's row (identity.suspensions); moderation keeps only the end it asked for.
     suspended_until timestamptz,
-    suspension_id   uuid,
     -- A record about what staff did to someone else (ADR 0020): the name outlives the account.
     decided_by      uuid        REFERENCES identity.users (id) ON DELETE SET NULL,
     decided_by_name text        NOT NULL,
     decided_at      timestamptz NOT NULL DEFAULT clock_timestamp(),
     -- D3: a removal and a suspension need a reason.
     CHECK (action = 'dismiss' OR reason IS NOT NULL),
-    CHECK ((suspended_until IS NULL) = (suspension_id IS NULL)),
     CHECK (suspended_until IS NULL OR reason IS NOT NULL)
 );
 
