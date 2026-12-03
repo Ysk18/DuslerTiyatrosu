@@ -429,6 +429,29 @@ async fn handoff_code(app: &TestApp) -> String {
     code["code"].as_str().unwrap().to_owned()
 }
 
+/// SEC-ID-05: a web session (a stolen web access token) cannot issue a hand-off code, and cannot
+/// even tell the route exists: it gets what a missing route gets.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_web_session_gets_the_answer_of_a_missing_route(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (tokens, _) = app.web_login().await;
+    let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+    let issue = app
+        .post("/api/auth/web-handoff", &[("authorization", &bearer)], None)
+        .await;
+    let missing = app
+        .post(
+            "/api/auth/no-such-route",
+            &[("authorization", &bearer)],
+            None,
+        )
+        .await;
+    assert_eq!(issue.0, StatusCode::NOT_FOUND, "{}", issue.2);
+    assert_eq!((issue.0, &issue.2), (missing.0, &missing.2));
+    assert_eq!(issue.2["error"]["code"], "not_found");
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn redeem_sets_the_web_cookie(db: PgPool) {
     let app = TestApp::new(db);

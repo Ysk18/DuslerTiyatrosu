@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use axum::{Extension, Router, body::Body, http::Request};
 use identity::TrustedProxies;
-use kernel::ActorResolverHandle;
+use kernel::{ActorResolverHandle, AppError};
 use sqlx::migrate::Migrator;
 use tower_http::trace::TraceLayer;
 
@@ -41,6 +41,9 @@ pub fn app(state: AppState) -> Router {
         .merge(notification::router(state.notification))
         .merge(chat::router(state.chat))
         .merge(screenings::router(state.screenings))
+        // An unknown `/api` path answers the error contract like a hidden resource, so a route a
+        // caller may not use (a web session's hand-off code, SEC-ID-05) looks the same as none.
+        .fallback(|| async { AppError::NotFound })
         .layer(Extension(resolver));
 
     let routes = Router::new().nest("/api", api).merge(live);
