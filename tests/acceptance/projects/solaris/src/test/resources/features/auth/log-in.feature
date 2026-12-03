@@ -6,7 +6,7 @@ Feature: Log in
   @smoke @FR-01.7
   Scenario: A verified user logs in and lands on Home
     Given I open "/login"
-    Then I should be on "LoginPage" page
+    Then I should be on "LogInPage" page
     When I send "${login.email}" to "EMAIL"
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"
@@ -15,7 +15,7 @@ Feature: Log in
   @FR-01.7
   Scenario: A wrong password is refused
     Given I open "/login"
-    Then I should be on "LoginPage" page
+    Then I should be on "LogInPage" page
     When I send "${login.email}" to "EMAIL"
     And I send "${login.wrongPassword}" to "PASSWORD"
     And I tap on "LOG_IN"
@@ -27,4 +27,4 @@ Feature: Log in
     Given I open "/"
     Then I should be on "WelcomePage" page
     When I tap on "LOG_IN"
-    Then I should be on "LoginPage" page
+    Then I should be on "LogInPage" page
