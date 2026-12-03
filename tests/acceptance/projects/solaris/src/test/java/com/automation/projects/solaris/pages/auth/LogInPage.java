@@ -28,4 +28,7 @@ public class LogInPage {
 
     /** Web only: session ended, not verified, too many attempts, no connection. */
     public static final Locator BANNER = Locator.testId("W-AUTH-02.banner");
+
+    /** Web only: Google's "Sign in with Google" button (C-GOOGLE-BUTTON), shown when Google is configured. */
+    public static final Locator GOOGLE = Locator.testId("W-AUTH-02.google");
 }
