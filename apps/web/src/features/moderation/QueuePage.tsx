@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import {
   age,
@@ -40,6 +40,8 @@ export default function QueuePage() {
   const [status, setStatus] = useState<string | null>(null);
   const [moreError, setMoreError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  /** The Load more request in flight; a new kind aborts it (#141 review). */
+  const more = useRef<AbortController | null>(null);
   const now = useNow();
 
   useEffect(() => {
@@ -55,24 +57,33 @@ export default function QueuePage() {
   }, [kind, version]);
 
   function chooseKind(next: ContentKind | '') {
+    more.current?.abort();
+    setLoadingMore(false);
+    setMoreError(null);
     setKind(next);
     setSelected(null);
     setState({ kind: 'loading' });
   }
 
+  /** Adds the next page. An answer for a kind the moderator has left is dropped. */
   async function loadMore(queue: Queue) {
+    const controller = new AbortController();
+    more.current = controller;
     setLoadingMore(true);
     setMoreError(null);
     try {
-      const page = await api<Schemas['QueuePage']>(paths.queue(kind, queue.next));
+      const page = await api<Schemas['QueuePage']>(paths.queue(kind, queue.next), {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       setState({
         kind: 'ready',
         data: { items: [...queue.items, ...page.items], next: page.next ?? null },
       });
     } catch (error) {
-      setMoreError(messageOf(error));
+      if (!controller.signal.aborted) setMoreError(messageOf(error));
     } finally {
-      setLoadingMore(false);
+      if (!controller.signal.aborted) setLoadingMore(false);
     }
   }
 

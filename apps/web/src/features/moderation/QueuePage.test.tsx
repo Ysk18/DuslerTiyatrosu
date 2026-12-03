@@ -114,6 +114,29 @@ test('the next page loads after the last item', async () => {
   expect(screen.queryByTestId('W-MOD-01.load-more')).not.toBeInTheDocument();
 });
 
+test('a Load more answer that arrives after the kind changed is dropped', async () => {
+  // #141 review: the old kind's next page must not land in the new list.
+  const user = userEvent.setup();
+  let answerLate: (value: unknown) => void = () => {};
+  stubApi({
+    [QUEUE]: page([item('i1')], 'i1'),
+    [`${QUEUE}?after=i1`]: new Promise((resolve) => {
+      answerLate = resolve;
+    }),
+    [`${QUEUE}?kind=review`]: page([item('r1', { target: { kind: 'review', id: 'rv1' } })]),
+  });
+
+  open();
+  await user.click(await screen.findByTestId('W-MOD-01.load-more'));
+  await user.selectOptions(screen.getByTestId('W-MOD-01.kind'), 'review');
+  await screen.findByTestId('W-MOD-01.item-r1');
+  answerLate(page([item('i2')]));
+
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByTestId('W-MOD-01.item-i2')).not.toBeInTheDocument();
+  expect(screen.getByTestId('W-MOD-01.item-r1')).toBeInTheDocument();
+});
+
 test('opening an item shows its reports, flags and history links', async () => {
   const user = userEvent.setup();
   const open1 = item('i1', { filter_reasons: ['flagged_word'], flag_count: 1 });
@@ -198,6 +221,22 @@ test('W-MOD-02: removing needs a reason, which the author sees', async () => {
   });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.queryByTestId('W-MOD-01.item-i1')).not.toBeInTheDocument();
+});
+
+test('W-MOD-02: removing a profile says what is cleared and that the account stays', async () => {
+  // #141 review: profile's AboutSource clears the name, bio and photo; it hides no account.
+  const user = userEvent.setup();
+  const profile = item('p1', { target: { kind: 'user', id: 'u-ada' }, text: 'Ada · bio' });
+  stubApi({ [QUEUE]: page([profile]), [`${QUEUE}/p1`]: detail(profile) });
+
+  open();
+  await user.click(await screen.findByTestId('W-MOD-01.open-p1'));
+  await user.click(await screen.findByTestId('W-MOD-01.remove'));
+
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('Their display name, bio and photo are cleared.');
+  expect(dialog).toHaveTextContent('The account stays.');
+  expect(dialog).not.toHaveTextContent('hidden from everyone except staff');
 });
 
 test('W-MOD-01.already-closed-by-another-moderator: a conflict changes nothing', async () => {
