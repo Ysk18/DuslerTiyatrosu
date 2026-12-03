@@ -226,20 +226,21 @@ async fn link_and_unlink_over_http(db: PgPool) {
     let access = tokens.access_token.as_str();
 
     let id_token = google_token(&app.keys, "google-ada", "ada@gmail.test");
-    // Without the right password: 403, never 401 (the session is fine).
-    let wrong = Some(json!({ "id_token": id_token, "password": "wrong horse battery staple" }));
+    // The password is gone from this route (ADR 0027): a body that still carries one is
+    // refused, so no client sends a password where nothing checks it.
+    let with_password =
+        Some(json!({ "id_token": id_token, "password": "correct horse battery staple" }));
     let (status, _, body) = app
-        .send(bearer_request("POST", "/api/auth/google/link", access, wrong).await)
+        .send(bearer_request("POST", "/api/auth/google/link", access, with_password).await)
         .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    assert_eq!(error_code(&body), "forbidden");
-    let missing = Some(json!({ "id_token": id_token }));
-    let (status, _, _) = app
-        .send(bearer_request("POST", "/api/auth/google/link", access, missing).await)
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(error_code(&body), "validation");
+    let (_, _, me) = app
+        .send(bearer_request("GET", "/api/auth/me", access, None).await)
         .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(me["google_linked"], json!(false));
 
-    let link = Some(json!({ "id_token": id_token, "password": "correct horse battery staple" }));
+    let link = Some(json!({ "id_token": id_token }));
     let (status, _, body) = app
         .send(bearer_request("POST", "/api/auth/google/link", access, link).await)
         .await;
@@ -248,9 +249,16 @@ async fn link_and_unlink_over_http(db: PgPool) {
         .send(bearer_request("GET", "/api/auth/me", access, None).await)
         .await;
     assert_eq!(me["google_email"], json!("ada@gmail.test"));
+    // The notice E-05 went to the account's address and names the Google one.
+    let notice = app
+        .mailer
+        .last_to("ada@solaris.test")
+        .expect("a notice mail");
+    assert_eq!(notice.template, "google-linked");
+    assert!(notice.text.contains("ada@gmail.test"));
 
     // A bad Google token is 422, never 401 (which would end the session in the clients).
-    let bad = Some(json!({ "id_token": "x.y.z", "password": "correct horse battery staple" }));
+    let bad = Some(json!({ "id_token": "x.y.z" }));
     let (status, _, body) = app
         .send(bearer_request("POST", "/api/auth/google/link", access, bad).await)
         .await;
@@ -328,7 +336,6 @@ async fn linking_without_google_configured_is_404(db: PgPool) {
         .unwrap();
     let link = Some(json!({
         "id_token": google_token(&app.keys, "google-ada", "ada@gmail.test"),
-        "password": "correct horse battery staple",
     }));
     let (status, _, _) = app
         .send(

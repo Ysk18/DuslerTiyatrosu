@@ -364,3 +364,96 @@ async fn an_address_google_does_not_vouch_for_still_signs_up_and_signs_in(db: Pg
         .unwrap();
     assert_eq!(again.tokens.user.id, first.tokens.user.id);
 }
+
+// --- the notice mail E-05 (ADR 0027): every link, never a new account ---
+
+fn notices(mailer: &identity::mail::MemoryMailer) -> Vec<identity::mail::Mail> {
+    mailer
+        .sent()
+        .into_iter()
+        .filter(|mail| mail.template == "google-linked")
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_auto_link_sends_one_notice(db: PgPool) {
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@gmail.com", "ada", PASSWORD).await;
+    google_sign_in(&svc, &keys, SUB, "ADA@gmail.com")
+        .await
+        .unwrap();
+    let sent = notices(&mailer);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].to, "ada@gmail.com");
+    assert_eq!(
+        sent[0].subject,
+        "Google was connected to your Solaris account"
+    );
+    assert!(sent[0].text.contains("ADA@gmail.com"), "{}", sent[0].text);
+
+    // The next sign-ins use the link; nothing new is linked.
+    google_sign_in(&svc, &keys, SUB, "ADA@gmail.com")
+        .await
+        .unwrap();
+    assert_eq!(notices(&mailer).len(), 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_workspace_auto_link_sends_one_notice(db: PgPool) {
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let mut claims =
+        GoogleTestKeys::claims(SUB, "ada@solaris.test", time::OffsetDateTime::now_utc());
+    claims["hd"] = json!("solaris.test");
+    sign_in_with(&svc, &keys, claims).await.unwrap();
+    assert_eq!(notices(&mailer).len(), 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_new_google_account_sends_no_notice(db: PgPool) {
+    // Creating an account with Google is not a link to an existing account.
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    let first = google_sign_in(&svc, &keys, SUB, "ece@gmail.test")
+        .await
+        .unwrap();
+    assert!(first.created);
+    google_sign_in(&svc, &keys, SUB, "ece@gmail.test")
+        .await
+        .unwrap();
+    assert!(mailer.sent().is_empty(), "{:?}", mailer.sent());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_pending_account_replaced_by_google_sends_no_notice(db: PgPool) {
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    register(&svc, "ada@solaris.test", "ada").await;
+    let created = google_sign_in(&svc, &keys, SUB, "ada@solaris.test")
+        .await
+        .unwrap();
+    assert!(created.created);
+    assert!(notices(&mailer).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_refused_auto_link_sends_no_notice(db: PgPool) {
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    // Google does not vouch for this address (no `hd`): 409, nothing linked.
+    let result = google_sign_in(&svc, &keys, SUB, "ada@solaris.test").await;
+    assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
+    assert!(notices(&mailer).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_account_is_not_auto_linked_and_gets_no_notice(db: PgPool) {
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    let ada = register_and_verify(&svc, &mailer, "ada@gmail.com", "ada", PASSWORD).await;
+    suspend(&db, ada.0).await;
+    let result = google_sign_in(&svc, &keys, SUB, "ada@gmail.com").await;
+    assert!(
+        matches!(result, Err(AppError::AccountSuspended)),
+        "{result:?}"
+    );
+    assert!(links(&db).await.is_empty());
+    assert!(notices(&mailer).is_empty());
+}

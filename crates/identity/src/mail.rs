@@ -359,6 +359,31 @@ mod tests {
     }
 
     #[test]
+    fn google_linked_mail_names_the_google_address_and_the_way_back() {
+        let mail = google_linked_mail(
+            "ada@solaris.test",
+            "ada",
+            "ada.films@gmail.com",
+            datetime!(2026-11-19 11:05 UTC),
+            "http://localhost:8080/settings/account",
+            "http://localhost:8080/forgot-password",
+        );
+        assert_eq!(mail.template, "google-linked");
+        assert_eq!(mail.to, "ada@solaris.test");
+        assert_eq!(mail.subject, "Google was connected to your Solaris account");
+        let html = mail.html.clone().unwrap();
+        for body in [&mail.text, &html] {
+            assert!(body.contains("ada.films@gmail.com"), "{body}");
+            assert!(body.contains("http://localhost:8080/settings/account"));
+            assert!(body.contains("http://localhost:8080/forgot-password"));
+            assert!(body.contains("19 Nov 2026, 14:05 (Istanbul time, UTC+3)"));
+        }
+        assert!(mail.text.contains("Hi ada,"));
+        assert!(mail.text.contains("Disconnect Google"), "{}", mail.text);
+        assert!(mail.text.contains("change your password"), "{}", mail.text);
+    }
+
+    #[test]
     fn istanbul_time_crosses_midnight() {
         assert_eq!(
             istanbul_time(datetime!(2026-01-05 22:30 UTC)),
@@ -374,6 +399,14 @@ mod tests {
             already_registered_mail("a@b.test", "ada", base, base),
             reset_password_mail("a@b.test", "ada", base),
             password_changed_mail("a@b.test", "ada", datetime!(2026-11-19 11:05 UTC), base),
+            google_linked_mail(
+                "a@b.test",
+                "ada",
+                "ada@gmail.com",
+                datetime!(2026-11-19 11:05 UTC),
+                base,
+                base,
+            ),
         ];
         for mail in mails {
             let html = mail.html.unwrap();
