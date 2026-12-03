@@ -43,6 +43,26 @@ pub fn profile_service(db: &PgPool, events: EventBus) -> ProfileService {
     )
 }
 
+/// Like [`profile_service`], with a match lookup bound into identity, so the `matches_only`
+/// privacy level works: add mutual matches to the returned `Matches` (recommender's job in the
+/// app).
+pub fn profile_service_with_matches(
+    db: &PgPool,
+    events: EventBus,
+) -> (ProfileService, identity::testing::Matches) {
+    let (identity, _) = identity::testing::test_service(db.clone());
+    let matches = identity::testing::Matches::default();
+    identity.bind_relationships(Arc::new(matches.clone()));
+    let service = ProfileService::new(
+        db.clone(),
+        events,
+        identity,
+        CatalogService::new(db.clone()),
+        Arc::new(FakeScreen),
+    );
+    (service, matches)
+}
+
 /// The word the fake content filter blocks.
 pub const BLOCKED_WORD: &str = "forbiddenword";
 
