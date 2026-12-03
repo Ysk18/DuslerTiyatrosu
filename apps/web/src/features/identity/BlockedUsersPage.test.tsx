@@ -91,9 +91,13 @@ describe('W-SAFETY-01 · Blocked users', () => {
   });
 
   test('Load more reads the next page and shows each user once', async () => {
+    // A full page of 50 (the server's page size); a block made elsewhere pushed the last one down.
+    const others = Array.from({ length: 48 }, (_, n) =>
+      blocked(`other${n}`, `0190e6c0-0000-7000-8000-${String(900 + n).padStart(12, '0')}`),
+    );
     const server = fakeApi({
-      [PAGE_1]: json(page([mert, spoiler], 1, true)),
-      [PAGE_2]: json(page([spoiler, reel], 2, false)),
+      [PAGE_1]: json(page([mert, spoiler, ...others], 1, true)),
+      [PAGE_2]: json(page([others[47], reel], 2, false)),
     });
     await renderBlocked();
     await screen.findByText('@mertkareler');
@@ -101,7 +105,7 @@ describe('W-SAFETY-01 · Blocked users', () => {
     await userEvent.click(screen.getByTestId('W-SAFETY-01.load-more'));
 
     await screen.findByText('@reel_talk_99');
-    expect(rows()).toHaveLength(3);
+    expect(rows()).toHaveLength(51);
     expect(server.count(PAGE_2)).toBe(1);
     expect(screen.queryByTestId('W-SAFETY-01.load-more')).not.toBeInTheDocument();
   });
@@ -171,5 +175,64 @@ describe('W-SAFETY-01 · Blocked users', () => {
     await userEvent.click(within(root).getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByText('@mertkareler')).toBeInTheDocument();
+  });
+});
+
+describe('W-SAFETY-01 · Blocked users after an unblock (review fixes)', () => {
+  const many = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, n) =>
+      blocked(`user${from + n}`, `0190e6c0-0000-7000-8000-${String(from + n).padStart(12, '0')}`),
+    );
+
+  test('Load more after an unblock still shows the user who moved up to the earlier page', async () => {
+    // The server pages by offset: unblocking one of the first 50 moves user50 onto page 1.
+    const first = many(0, 50);
+    const remove = `DELETE /api/users/me/blocks/${first[0].id}`;
+    const server = fakeApi({
+      [PAGE_1]: [json(page(first, 1, true)), json(page(many(1, 51), 1, true))],
+      [PAGE_2]: json(page(many(51, 53), 2, false)),
+      [remove]: empty(204),
+    });
+    await renderBlocked();
+    await screen.findByText('@user0');
+
+    await userEvent.click(within(rows()[0]).getByTestId('W-SAFETY-01.unblock'));
+    await userEvent.click(screen.getByTestId('W-SAFETY-01.confirm-unblock'));
+    await screen.findByTestId('W-SAFETY-01.toast');
+    await userEvent.click(screen.getByTestId('W-SAFETY-01.load-more'));
+    expect(await screen.findByText('@user50')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('W-SAFETY-01.load-more'));
+
+    expect(await screen.findByText('@user52')).toBeInTheDocument();
+    expect(rows()).toHaveLength(52);
+    expect(server.count(PAGE_1)).toBe(2);
+    expect(server.count(PAGE_2)).toBe(1);
+  });
+
+  test('unblocking every user shown while more exist does not say nobody is blocked', async () => {
+    const remove = `DELETE /api/users/me/blocks/${mert.id}`;
+    fakeApi({ [PAGE_1]: json(page([mert], 1, true)), [remove]: empty(204) });
+    await renderBlocked();
+    await screen.findByText('@mertkareler');
+
+    await userEvent.click(screen.getByTestId('W-SAFETY-01.unblock'));
+    await userEvent.click(screen.getByTestId('W-SAFETY-01.confirm-unblock'));
+    await screen.findByTestId('W-SAFETY-01.toast');
+
+    expect(screen.queryByTestId('W-SAFETY-01.empty')).not.toBeInTheDocument();
+    expect(screen.getByTestId('W-SAFETY-01.load-more')).toBeInTheDocument();
+  });
+
+  test('after an unblock the focus goes to the page heading, not to the removed row', async () => {
+    const remove = `DELETE /api/users/me/blocks/${mert.id}`;
+    fakeApi({ [PAGE_1]: json(page([mert, spoiler])), [remove]: empty(204) });
+    await renderBlocked();
+    await screen.findByText('@mertkareler');
+
+    await userEvent.click(within(rows()[0]).getByTestId('W-SAFETY-01.unblock'));
+    await userEvent.click(screen.getByTestId('W-SAFETY-01.confirm-unblock'));
+    await screen.findByTestId('W-SAFETY-01.toast');
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Blocked users' })).toHaveFocus();
   });
 });

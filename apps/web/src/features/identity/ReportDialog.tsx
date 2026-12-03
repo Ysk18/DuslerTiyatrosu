@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import BlockDialog from './BlockDialog.tsx';
 import Dialog from './Dialog.tsx';
@@ -54,19 +54,30 @@ export interface ReportDialogProps {
  */
 export default function ReportDialog(props: ReportDialogProps) {
   const [stage, setStage] = useState<'form' | 'thanks' | 'block'>('form');
+  // Each stage is its own dialog, so the opener is kept here: the focus goes back to the page's
+  // Report button, never to a button of a stage that is gone.
+  const [opener] = useState(() =>
+    typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null),
+  );
 
   if (stage === 'block' && props.blockable) {
     return (
       <BlockDialog
         user={props.blockable}
         onClose={props.onClose}
-        onBlocked={(username) => props.onBlocked?.(username)}
+        onBlocked={(username) => (props.onBlocked ? props.onBlocked(username) : props.onClose())}
+        returnFocusTo={opener}
       />
     );
   }
   if (stage === 'thanks') {
     return (
-      <Dialog testId="W-SAFETY-03" title="Thanks for reporting" onClose={props.onClose}>
+      <Dialog
+        testId="W-SAFETY-03"
+        title="Thanks for reporting"
+        onClose={props.onClose}
+        returnFocusTo={opener}
+      >
         <p data-testid="W-SAFETY-03.thanks" className="text-neutral-300">
           Moderators will review it. They won't know it was you.
         </p>
@@ -93,7 +104,7 @@ export default function ReportDialog(props: ReportDialogProps) {
       </Dialog>
     );
   }
-  return <ReportForm {...props} onSent={() => setStage('thanks')} />;
+  return <ReportForm {...props} opener={opener} onSent={() => setStage('thanks')} />;
 }
 
 function ReportForm({
@@ -103,13 +114,20 @@ function ReportForm({
   quote,
   onClose,
   onSent,
-}: ReportDialogProps & { onSent: () => void }) {
+  opener,
+}: ReportDialogProps & { onSent: () => void; opener: HTMLElement | null }) {
   const [reason, setReason] = useState<Reason | null>(null);
   const [comment, setComment] = useState('');
   const [missingReason, setMissingReason] = useState(false);
   const action = useSafetyAction();
   const reasonId = useId();
   const commentId = useId();
+  const errorId = useId();
+  const cancel = useRef<HTMLButtonElement>(null);
+  // Send disappears when the content is gone: keep the focus inside the dialog.
+  useEffect(() => {
+    if (action.gone) cancel.current?.focus();
+  }, [action.gone]);
   const title = target.kind === 'user' ? `Report @${username ?? 'user'}` : TITLES[target.kind];
 
   async function send(event: FormEvent) {
@@ -123,9 +141,10 @@ function ReportForm({
     if (await action.run(() => api('/api/reports', { method: 'POST', body }))) onSent();
   }
 
-  const error = missingReason && reason === null ? safetyCopy.chooseReason : action.error;
+  const noReason = missingReason && reason === null;
+  const error = noReason ? safetyCopy.chooseReason : action.error;
   return (
-    <Dialog testId="W-SAFETY-03" title={title} onClose={onClose}>
+    <Dialog testId="W-SAFETY-03" title={title} onClose={onClose} returnFocusTo={opener}>
       <form onSubmit={(event) => void send(event)} className="flex flex-col gap-4" noValidate>
         {context && <p className="-mt-2 text-sm text-neutral-400">{context}</p>}
         {quote && (
@@ -140,6 +159,8 @@ function ReportForm({
         <div
           role="radiogroup"
           aria-labelledby={reasonId}
+          aria-invalid={noReason || undefined}
+          aria-describedby={noReason ? errorId : undefined}
           className="grid grid-cols-1 gap-2 sm:grid-cols-2"
         >
           {REASONS.map(([value, label]) => (
@@ -180,12 +201,13 @@ function ReportForm({
         </div>
         {error && (
           <div role="alert" className="text-sm text-orange-300">
-            <p>{error}</p>
+            <p id={errorId}>{error}</p>
             {action.gone && <p className="text-neutral-400">{safetyCopy.goneDetail}</p>}
           </div>
         )}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button
+            ref={cancel}
             type="button"
             data-testid="W-SAFETY-03.cancel"
             onClick={onClose}

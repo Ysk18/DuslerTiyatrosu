@@ -80,3 +80,13 @@ test('W-SAFETY-02: any other failure says so and keeps Block', async () => {
   expect(await within(dialog).findByRole('alert')).toHaveTextContent("Couldn't send. Try again.");
   expect(within(dialog).getByTestId('W-SAFETY-02.block')).toBeEnabled();
 });
+
+test('W-SAFETY-02: when the account is gone, the focus moves to Cancel', async () => {
+  fakeApi({ [BLOCK]: failure(404, 'not_found') });
+  const { dialog } = renderDialog();
+
+  await userEvent.click(within(dialog).getByTestId('W-SAFETY-02.block'));
+  await within(dialog).findByRole('alert');
+
+  expect(within(dialog).getByTestId('W-SAFETY-02.cancel')).toHaveFocus();
+});

@@ -138,9 +138,9 @@ describe('W-PRIVACY-01 · Privacy', () => {
     expect(choice('Reviews', 'Private')).toBeChecked();
   });
 
-  test('every control waits while a change is being saved', async () => {
+  test('a change made while another is saved is not sent, and the controls keep their focus', async () => {
     let answer: (response: Response) => void = () => {};
-    fakeApi({
+    const server = fakeApi({
       [PRIVACY]: json(settings()),
       [CHANGE]: () => new Promise<Response>((resolve) => (answer = resolve)),
     });
@@ -149,12 +149,21 @@ describe('W-PRIVACY-01 · Privacy', () => {
 
     await userEvent.click(choice('Lists', 'Matches only'));
 
-    expect(choice('My cinema', 'Private')).toBeDisabled();
-    expect(choice('Diary', 'Public')).toBeDisabled();
-    expect(screen.getByRole('switch', { name: 'Use my ratings for film twins' })).toBeDisabled();
+    // Disabling the focused radio would throw keyboard users out of the group (review fix).
+    expect(choice('Lists', 'Matches only')).toBeEnabled();
+    expect(choice('Lists', 'Matches only')).toHaveFocus();
+    await userEvent.click(choice('My cinema', 'Private'));
+    await userEvent.click(screen.getByRole('switch', { name: 'Use my ratings for film twins' }));
+    expect(server.count(CHANGE)).toBe(1);
+    expect(choice('My cinema', 'Private')).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Use my ratings for film twins' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     answer(Response.json(settings({ lists: 'matches_only' })));
     expect(await screen.findByTestId('W-PRIVACY-01.toast')).toBeInTheDocument();
-    expect(choice('My cinema', 'Private')).toBeEnabled();
+    await userEvent.click(choice('My cinema', 'Private'));
+    expect(server.count(CHANGE)).toBe(2);
   });
 
   test('a failed save shows the previous level again and offers Try again', async () => {
@@ -192,6 +201,22 @@ describe('W-PRIVACY-01 · Privacy', () => {
     const retry = await screen.findByTestId('W-PRIVACY-01.try-again');
     expect(retry).toHaveTextContent('Try again in 0:42');
     expect(retry).toBeDisabled();
+  });
+
+  test('while Retry-After runs, other changes are held too', async () => {
+    const server = fakeApi({
+      [PRIVACY]: json(settings()),
+      [CHANGE]: failure(429, 'rate_limited', 'too many requests', { 'Retry-After': '42' }),
+    });
+    await renderPrivacy();
+    await screen.findByRole('radiogroup', { name: 'My cinema' });
+
+    await userEvent.click(choice('Statistics', 'Private'));
+    await screen.findByText('Try again in 0:42');
+    await userEvent.click(choice('Diary', 'Private'));
+
+    expect(server.count(CHANGE)).toBe(1);
+    expect(choice('Diary', 'Public')).toBeChecked();
   });
 
   test('limited by profile: a section keeps its own choice and says the profile level wins', async () => {

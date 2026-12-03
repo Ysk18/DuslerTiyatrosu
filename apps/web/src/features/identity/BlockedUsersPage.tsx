@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import Dialog from './Dialog.tsx';
 import { copy } from './rules.ts';
@@ -8,6 +8,9 @@ import { buttonStyles } from './styles.ts';
 import Toast from './Toast.tsx';
 
 type Blocked = Schemas['BlockedUser'];
+
+/** `GET /api/users/me/blocks` answers 50 users a page. */
+const PAGE_SIZE = 50;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -20,29 +23,35 @@ function blockedOn(at: string): string {
 /**
  * W-SAFETY-01 · Blocked users (FR-02.7): the users the caller blocked, newest first, 50 a page
  * (`GET /api/users/me/blocks?page=`), each with Unblock after a confirmation (`.unblock`).
- * Pages are read by number, so after an unblock the next page may repeat a user: rows are kept
- * once per id.
+ * The server pages by offset, so an unblock moves later users up a page: Load more reads the
+ * page that holds the first user not shown yet (from the number of rows still shown), and rows
+ * are kept once per id. After an unblock the focus moves to the heading (the row is gone).
  */
 export default function BlockedUsersPage() {
   const [items, setItems] = useState<Blocked[]>([]);
-  // The page to read; Load more moves it on, Try again (`attempt`) reads it again.
-  const [pageNumber, setPageNumber] = useState(1);
-  const [attempt, setAttempt] = useState(0);
+  // A new object for every read, so the same page can be read again (Try again, after an unblock).
+  const [request, setRequest] = useState({ page: 1 });
   const [status, setStatus] = useState<'loading' | 'failed' | 'ready'>('loading');
   const [hasMore, setHasMore] = useState(false);
+  // A page that added nobody (blocks made elsewhere pushed rows down): never read it again.
+  const [stalledAt, setStalledAt] = useState(0);
   const [unblocking, setUnblocking] = useState<Blocked | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Set by an unblock: the next render moves the focus to the heading (its row is gone).
+  const focusHeading = useRef(false);
 
   useEffect(() => {
     let current = true;
-    api<Schemas['BlockedPage']>(`/api/users/me/blocks?page=${pageNumber}`).then(
+    api<Schemas['BlockedPage']>(`/api/users/me/blocks?page=${request.page}`).then(
       (page) => {
         if (!current) return;
-        setItems((shown) => [
-          ...shown,
-          ...page.items.filter((item) => !shown.some((other) => other.id === item.id)),
-        ]);
+        setItems((shown) => {
+          const added = page.items.filter((item) => !shown.some((other) => other.id === item.id));
+          if (added.length === 0 && page.has_more) setStalledAt(request.page);
+          return [...shown, ...added];
+        });
         setHasMore(page.has_more);
         setStatus('ready');
       },
@@ -51,16 +60,33 @@ export default function BlockedUsersPage() {
     return () => {
       current = false;
     };
-  }, [pageNumber, attempt]);
+  }, [request]);
+
+  useEffect(() => {
+    if (!focusHeading.current) return;
+    focusHeading.current = false;
+    heading.current?.focus();
+  });
+
+  function loadMore() {
+    setStatus('loading');
+    setRequest({ page: Math.max(Math.floor(items.length / PAGE_SIZE) + 1, stalledAt + 1) });
+  }
 
   return (
     <section data-testid="W-SAFETY-01" className="flex flex-col gap-6">
-      <h1 className="text-4xl font-extrabold uppercase">Blocked users</h1>
+      <h1
+        ref={heading}
+        tabIndex={-1}
+        className="text-4xl font-extrabold uppercase focus:outline-none"
+      >
+        Blocked users
+      </h1>
       <p className="text-neutral-300">
         People you block can't see your cinema, reviews or messages, and you won't see theirs. They
         aren't told.
       </p>
-      {status === 'ready' && items.length === 0 && (
+      {status === 'ready' && items.length === 0 && !hasMore && (
         <p data-testid="W-SAFETY-01.empty" className="text-neutral-400">
           {safetyCopy.noBlocks}
         </p>
@@ -100,7 +126,7 @@ export default function BlockedUsersPage() {
             type="button"
             onClick={() => {
               setStatus('loading');
-              setAttempt((n) => n + 1);
+              setRequest((last) => ({ ...last }));
             }}
             className="font-semibold underline underline-offset-4"
           >
@@ -112,10 +138,7 @@ export default function BlockedUsersPage() {
         <button
           type="button"
           data-testid="W-SAFETY-01.load-more"
-          onClick={() => {
-            setStatus('loading');
-            setPageNumber((n) => n + 1);
-          }}
+          onClick={loadMore}
           className={`${buttonStyles.secondary} self-start`}
         >
           Load more
@@ -129,6 +152,7 @@ export default function BlockedUsersPage() {
             setItems((shown) => shown.filter((item) => item.id !== unblocking.id));
             setUnblocking(null);
             setToast(unblockedToast(unblocking.username));
+            focusHeading.current = true;
           }}
         />
       )}

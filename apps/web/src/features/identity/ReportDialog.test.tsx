@@ -1,6 +1,7 @@
 import type { Schemas } from '@solaris/api-types';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import ReportDialog from './ReportDialog.tsx';
 import { empty, failure, fakeApi } from './testing.ts';
@@ -188,5 +189,88 @@ describe('W-SAFETY-03 · Report dialog', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Thanks for reporting' })).toBeInTheDocument();
     expect(server.count(REPORT)).toBe(2);
+  });
+});
+
+describe('W-SAFETY-03 · focus and follow-ups (review fixes)', () => {
+  /** A page with a Report button that opens the dialog, as the entry points do. */
+  function Page(props: { blockable?: { id: string; username: string }; onBlocked?: () => void }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Report
+        </button>
+        {open && (
+          <ReportDialog
+            target={{ kind: 'review', id: reviewId }}
+            blockable={props.blockable}
+            onBlocked={props.onBlocked}
+            onClose={() => setOpen(false)}
+          />
+        )}
+      </>
+    );
+  }
+
+  async function sendReport() {
+    await userEvent.click(screen.getByRole('button', { name: 'Report' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+    await userEvent.click(screen.getByTestId('W-SAFETY-03.send'));
+    await screen.findByRole('dialog', { name: 'Thanks for reporting' });
+  }
+
+  test('after Send and Done the focus returns to the Report button', async () => {
+    fakeApi({ [REPORT]: empty(204) });
+    render(<Page />);
+
+    await sendReport();
+    await userEvent.click(screen.getByTestId('W-SAFETY-03.done'));
+
+    expect(screen.getByRole('button', { name: 'Report' })).toHaveFocus();
+  });
+
+  test('after Also block and Cancel the focus returns to the Report button', async () => {
+    fakeApi({ [REPORT]: empty(204) });
+    render(<Page blockable={mert} onBlocked={() => {}} />);
+
+    await sendReport();
+    await userEvent.click(screen.getByTestId('W-SAFETY-03.also-block'));
+    await userEvent.click(screen.getByTestId('W-SAFETY-02.cancel'));
+
+    expect(screen.getByRole('button', { name: 'Report' })).toHaveFocus();
+  });
+
+  test('a block without onBlocked still closes the dialog', async () => {
+    fakeApi({ [REPORT]: empty(204), [`PUT /api/users/me/blocks/${mert.id}`]: empty(204) });
+    render(<Page blockable={mert} />);
+
+    await sendReport();
+    await userEvent.click(screen.getByTestId('W-SAFETY-03.also-block'));
+    await userEvent.click(screen.getByTestId('W-SAFETY-02.block'));
+
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  test('when the content is gone, the focus moves to Cancel', async () => {
+    fakeApi({ [REPORT]: failure(404, 'not_found') });
+    const { dialog } = renderReport();
+
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Spam' }));
+    await userEvent.click(within(dialog).getByTestId('W-SAFETY-03.send'));
+    await within(dialog).findByRole('alert');
+
+    expect(within(dialog).getByTestId('W-SAFETY-03.cancel')).toHaveFocus();
+  });
+
+  test('a missing reason is tied to the reason group', async () => {
+    fakeApi({});
+    const { dialog } = renderReport();
+
+    await userEvent.click(within(dialog).getByTestId('W-SAFETY-03.send'));
+
+    const reasons = within(dialog).getByRole('radiogroup', { name: 'Reason' });
+    expect(reasons).toHaveAttribute('aria-invalid', 'true');
+    expect(reasons).toHaveAccessibleDescription('Choose a reason to send.');
   });
 });

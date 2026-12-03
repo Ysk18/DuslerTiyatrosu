@@ -123,9 +123,9 @@ describe('W-LISTS-03: Report list', () => {
     });
   });
 
-  test('the owner and guests get no Report button', async () => {
+  test('the owner gets no Report button, whatever the case of the name', async () => {
     signIn('token');
-    stubApi({ '/api/auth/me': me('deniz'), ...list('deniz') });
+    stubApi({ '/api/auth/me': me('deniz'), ...list('Deniz') });
     await openList();
     await screen.findByRole('button', { name: 'Edit list' });
     expect(screen.queryByTestId('W-LISTS-03.report')).not.toBeInTheDocument();

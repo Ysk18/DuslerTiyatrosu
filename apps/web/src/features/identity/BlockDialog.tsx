@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { api } from '../../api/client.ts';
 import Dialog from './Dialog.tsx';
 import { safetyCopy, useSafetyAction, waitingLabel } from './safety.ts';
@@ -14,12 +15,20 @@ export default function BlockDialog({
   user,
   onClose,
   onBlocked,
+  returnFocusTo,
 }: {
   user: { id: string; username: string };
   onClose: () => void;
   onBlocked: (username: string) => void;
+  /** Where the focus goes on close, when this dialog replaces another one (report → block). */
+  returnFocusTo?: HTMLElement | null;
 }) {
   const action = useSafetyAction();
+  const cancel = useRef<HTMLButtonElement>(null);
+  // Block disappears when the account is gone: keep the focus inside the dialog.
+  useEffect(() => {
+    if (action.gone) cancel.current?.focus();
+  }, [action.gone]);
 
   async function block() {
     const done = await action.run(() =>
@@ -29,7 +38,12 @@ export default function BlockDialog({
   }
 
   return (
-    <Dialog testId="W-SAFETY-02" title={`Block @${user.username}?`} onClose={onClose}>
+    <Dialog
+      testId="W-SAFETY-02"
+      title={`Block @${user.username}?`}
+      onClose={onClose}
+      returnFocusTo={returnFocusTo}
+    >
       <p className="text-neutral-300">{safetyCopy.blockText}</p>
       {action.error && (
         <p role="alert" className="text-sm text-orange-300">
@@ -38,6 +52,7 @@ export default function BlockDialog({
       )}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button
+          ref={cancel}
           type="button"
           data-testid="W-SAFETY-02.cancel"
           onClick={onClose}
