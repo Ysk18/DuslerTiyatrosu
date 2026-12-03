@@ -167,8 +167,7 @@ pub async fn private_room(chat: &ChatService, owner: &Actor, members: &[&Actor])
     testing::room(chat, RoomKind::Private, owner.id, &members).await
 }
 
-/// A public room of `owner` with `members`. `create_room` refuses public rooms until
-/// identity can tell who is verified (design D1), so tests create them directly.
+/// A public room of `owner` with `members`, created directly so the owner need not be verified.
 pub async fn public_room(chat: &ChatService, owner: &Actor, members: &[&Actor]) -> RoomId {
     let members: Vec<UserId> = members.iter().map(|m| m.id).collect();
     testing::room(chat, RoomKind::Public, owner.id, &members).await

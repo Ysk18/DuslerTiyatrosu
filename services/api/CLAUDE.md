@@ -21,7 +21,9 @@ types and forward the call, with no rules of their own.
   (matches, for private conversations) with `chat`, and registers chat's `MessageSource` and
   `RoomSource` with moderation, and chat's `AccountDeletion` with identity
   (`with_deletion_step`, ADR 0023; every clone of `IdentityService`, such as moderation's and
-  profile's, runs it). A port, source or step
+  profile's, runs it). It binds `recommender.match_lookup()` into identity
+  (`bind_relationships`) for the `matches_only` privacy level; `tests/match_privacy.rs` checks
+  it. A port, source or step
   registered after construction must not hold a service that holds the registry (a cycle
   keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the

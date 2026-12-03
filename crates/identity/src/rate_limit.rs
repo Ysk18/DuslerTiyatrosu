@@ -167,10 +167,14 @@ pub enum Rule {
     /// Reset attempts per IP. The spec lists no reset rule; modelled on hand-off redeem, the
     /// other anonymous route that redeems a single-use token.
     ResetPerIp,
+    /// Blocks per user (authz-policy); unblocking is not limited.
+    BlockPerUser,
+    /// Privacy setting changes per user (authz-policy).
+    PrivacyChangePerUser,
 }
 
 impl Rule {
-    const ALL: [Rule; 15] = [
+    const ALL: [Rule; 17] = [
         Rule::LoginPerIp,
         Rule::LoginFailuresPerEmail,
         Rule::RegisterPerIp,
@@ -186,6 +190,8 @@ impl Rule {
         Rule::ForgotPerEmail,
         Rule::ForgotPerIp,
         Rule::ResetPerIp,
+        Rule::BlockPerUser,
+        Rule::PrivacyChangePerUser,
     ];
 
     fn spec(self) -> (&'static str, Quota) {
@@ -214,6 +220,8 @@ impl Rule {
             Rule::ForgotPerEmail => ("forgot_per_email", Quota::per_hour(3)),
             Rule::ForgotPerIp => ("forgot_per_ip", Quota::per_hour(10)),
             Rule::ResetPerIp => ("reset_per_ip", Quota::per_minute(30)),
+            Rule::BlockPerUser => ("block_per_user", Quota::per_hour(30)),
+            Rule::PrivacyChangePerUser => ("privacy_change_per_user", Quota::per_hour(60)),
         }
     }
 }

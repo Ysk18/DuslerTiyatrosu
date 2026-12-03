@@ -439,7 +439,8 @@ class ChatClient {
     );
   }
 
-  /// Joins a public room (FR-11.2). Joining again answers the membership.
+  /// Joins a public room (FR-11.2). Joining again answers the membership. At most 30 joins an
+  /// hour per user, `429`.
   Future<models.Membership> joinPublicRoom({
     Map<String, Object?> extra = const {
       "openapi.security": [

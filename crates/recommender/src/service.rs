@@ -14,7 +14,7 @@ mod recommendations;
 
 pub use crate::domain::recommend::GroupScore;
 pub(crate) use engine::Engine;
-pub use matches::MatchRequestOutcome;
+pub use matches::{MatchLookup, MatchRequestOutcome};
 pub use recommendations::{FallbackReason, RecommendationSource, Recommendations};
 
 /// Where the recommender reads ratings from.
