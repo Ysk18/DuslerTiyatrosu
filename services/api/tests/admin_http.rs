@@ -25,6 +25,8 @@ const ADMIN_ROUTES: &[(&str, &str)] = &[
     ("PUT", "/api/admin/users/{id}/role"),
     ("POST", "/api/admin/users/{id}/suspension"),
     ("DELETE", "/api/admin/users/{id}/suspension"),
+    ("GET", "/api/admin/users"),
+    ("GET", "/api/admin/users/{id}"),
 ];
 
 /// The app and a way to make logged-in users.
@@ -304,4 +306,55 @@ async fn suspend_and_lift_over_http(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(fx.send(me()).await.0, StatusCode::FORBIDDEN);
+}
+
+/// FR-04.2 acceptance over HTTP: search, the status of each user, the user page.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn list_and_detail_over_http(db: PgPool) {
+    let fx = Fixture::new(db);
+    let (_, admin) = fx.user("boss", Role::Admin).await;
+    let (ada, _) = fx.user("ada", Role::User).await;
+    let get = |uri: &str| request(Method::GET, uri, Some(&admin), None);
+
+    let (status, body) = fx.send(get("/api/admin/users?q=ADA&per_page=10")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["total"], 1);
+    assert_eq!(body["page"], 1);
+    assert_eq!(body["per_page"], 10);
+    let user = &body["users"][0];
+    assert_eq!(user["id"], ada.0.to_string());
+    assert_eq!(user["username"], "ada");
+    assert_eq!(user["email"], "ada@solaris.test");
+    assert_eq!(user["role"], "user");
+    assert_eq!(user["verified"], false);
+    assert_eq!(user["suspension"], Value::Null);
+    assert!(user["registered_at"].is_string());
+
+    let (status, body) = fx
+        .send(get("/api/admin/users?role=admin&status=active&sort=oldest"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["users"][0]["username"], "boss");
+
+    for bad in [
+        "/api/admin/users?role=owner",
+        "/api/admin/users?status=banned",
+        "/api/admin/users?per_page=1000",
+        "/api/admin/users?page=0",
+        "/api/admin/users?verified=maybe",
+    ] {
+        let (status, body) = fx.send(get(bad)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+        assert_eq!(body["error"]["code"], "validation", "{bad}");
+    }
+
+    let (status, body) = fx.send(get(&format!("/api/admin/users/{}", ada.0))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["user"]["username"], "ada");
+    assert_eq!(body["suspension"], Value::Null);
+    for id in [uuid::Uuid::now_v7().to_string(), "nope".to_owned()] {
+        let (status, body) = fx.send(get(&format!("/api/admin/users/{id}"))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"]["code"], "not_found");
+    }
 }
