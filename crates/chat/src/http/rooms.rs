@@ -163,7 +163,8 @@ pub(crate) async fn edit_room(
     Ok(Json(service.room(&actor, room).await?))
 }
 
-/// Joins a public room (FR-11.2). Joining again answers the membership.
+/// Joins a public room (FR-11.2). Joining again answers the membership. At most 30 joins an
+/// hour per user, `429`.
 #[utoipa::path(
     post,
     path = "/api/rooms/{room}/join",
@@ -176,6 +177,7 @@ pub(crate) async fn edit_room(
         (status = 403, description = "`forbidden`: removed from the room (FR-11.5)"),
         (status = 404, description = "`not_found`: no such public room"),
         (status = 409, description = "`conflict`: the room is full, or the caller is in 100 rooms"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
 )]
 pub(crate) async fn join_public_room(

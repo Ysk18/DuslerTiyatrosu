@@ -1027,7 +1027,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Joins a public room (FR-11.2). Joining again answers the membership. */
+    /**
+     * Joins a public room (FR-11.2). Joining again answers the membership. At most 30 joins an
+     *     hour per user, `429`.
+     */
     post: operations['join_public_room'];
     delete?: never;
     options?: never;
@@ -4871,6 +4874,13 @@ export interface operations {
       };
       /** @description `conflict`: the room is full, or the caller is in 100 rooms */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
         headers: {
           [name: string]: unknown;
         };
