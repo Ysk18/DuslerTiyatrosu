@@ -90,9 +90,9 @@ async fn cleanup_sweeps_expired_tickets(db: PgPool) {
     let clock = FixedClock::default();
     let svc = svc.with_clock(Arc::new(clock.clone()));
     register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
-    let actor = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    let actor = identity::testing::log_in_mobile(&svc, "ada@solaris.test", PASSWORD).await;
     svc.issue_ws_ticket(&actor).unwrap();
-    svc.issue_web_handoff(&actor).unwrap();
+    svc.issue_web_handoff(&actor).await.unwrap();
     clock.advance(61);
     assert_eq!(jobs::cleanup(&svc).await.unwrap().codes, 2);
 }
