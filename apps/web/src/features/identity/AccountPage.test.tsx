@@ -6,7 +6,16 @@ import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { getSession, signOutLocally, startSessionWith } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
-import { empty, FakeChannel, failure, fakeApi, json, tokenResponse, user } from './testing.ts';
+import {
+  empty,
+  FakeChannel,
+  failure,
+  fakeApi,
+  fakeGoogle,
+  json,
+  tokenResponse,
+  user,
+} from './testing.ts';
 
 function renderAccount(me: Schemas['Me'] = user()) {
   startSessionWith(tokenResponse('t', me));
@@ -351,24 +360,59 @@ describe('W-ACCOUNT-01 · Account', () => {
       expect(getSession()).toMatchObject({ status: 'authenticated' });
     });
 
-    test('an account without a password confirms with its username, never a password', async () => {
+    test('an account without a password confirms with Google, never a password or its username', async () => {
+      fakeGoogle('confirm-token');
       const noPassword = user({ has_password: false, google_linked: true });
       const server = fakeApi({
         ...meRoute(noPassword),
-        'DELETE /api/auth/account': failure(422, 'validation', 'the username does not match'),
+        'DELETE /api/auth/account': failure(422, 'validation', "couldn't confirm with Google"),
       });
       renderAccount(noPassword);
 
       const dialog = await openDelete();
-      expect(dialog).toHaveTextContent('Type your username to confirm.');
+      expect(dialog).toHaveTextContent('Sign in with Google again to confirm.');
       expect(within(dialog).queryByLabelText('Password')).not.toBeInTheDocument();
-      await userEvent.type(within(dialog).getByLabelText('Username'), 'adaa');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete account' }));
+      expect(within(dialog).queryByLabelText('Username')).not.toBeInTheDocument();
+      const remove = within(dialog).getByRole('button', { name: 'Delete account' });
+      expect(remove).toBeDisabled();
+
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Continue with Google' }));
+      expect(dialog).toHaveTextContent('Confirmed with Google.');
+      await userEvent.click(remove);
 
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-        "The username doesn't match. Nothing was deleted.",
+        "Couldn't confirm with Google. Use the Google account connected to Solaris. Nothing was deleted.",
       );
-      expect(server.bodies('DELETE /api/auth/account')).toEqual([{ username: 'adaa' }]);
+      expect(server.bodies('DELETE /api/auth/account')).toEqual([
+        { google_id_token: 'confirm-token' },
+      ]);
+    });
+
+    test('an account without a password deletes after confirming with Google', async () => {
+      fakeGoogle('confirm-token');
+      const noPassword = user({ has_password: false, google_linked: true });
+      fakeApi({ ...meRoute(noPassword), 'DELETE /api/auth/account': empty(204) });
+      const router = renderAccount(noPassword);
+
+      const dialog = await openDelete();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Continue with Google' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete account' }));
+
+      expect(await screen.findByTestId('W-AUTH-01')).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/');
+      expect(getSession()).toEqual({ status: 'anonymous' });
+    });
+
+    test('without Google on this site, an account without a password sets one first', async () => {
+      const noPassword = user({ has_password: false, google_linked: true });
+      fakeApi(meRoute(noPassword));
+      renderAccount(noPassword);
+
+      const dialog = await openDelete();
+      expect(dialog).toHaveTextContent(
+        'Google sign-in is not available here. Set a password first, then confirm with it.',
+      );
+      expect(within(dialog).getByRole('button', { name: 'Delete account' })).toBeDisabled();
     });
 
     test('too many attempts says how many minutes to wait', async () => {
@@ -420,5 +464,119 @@ describe('W-ACCOUNT-01 · Account', () => {
       await userEvent.click(button);
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('W-ACCOUNT-01 · Connected accounts (Google)', () => {
+  const linked = (overrides = {}) =>
+    user({ google_linked: true, google_email: 'ada.films@gmail.test', ...overrides });
+
+  test('shows the connected Google account; Disconnect removes it', async () => {
+    fakeGoogle();
+    const server = fakeApi({
+      'GET /api/auth/me': [json(linked()), json(user())],
+      'DELETE /api/auth/google/link': empty(204),
+    });
+    renderAccount(linked());
+
+    const row = await screen.findByTestId('W-ACCOUNT-01.google');
+    expect(screen.getByText('CONNECTED ACCOUNTS')).toBeInTheDocument();
+    expect(row).toHaveTextContent('Connected · ada.films@gmail.test');
+    await userEvent.click(within(row).getByRole('button', { name: 'Disconnect' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Google disconnected.');
+    expect(server.count('DELETE /api/auth/google/link')).toBe(1);
+    expect(await within(row).findByText('Not connected')).toBeInTheDocument();
+    expect(getSession()).toMatchObject({ user: { google_linked: false } });
+  });
+
+  test('without a password, Disconnect is disabled with the reason', async () => {
+    const noPassword = linked({ has_password: false });
+    const server = fakeApi(meRoute(noPassword));
+    renderAccount(noPassword);
+
+    const row = await screen.findByTestId('W-ACCOUNT-01.google');
+    const disconnect = within(row).getByRole('button', { name: 'Disconnect' });
+    expect(disconnect).toHaveAttribute('aria-disabled', 'true');
+    expect(disconnect).toHaveAccessibleDescription(
+      'Set a password first, so you can still log in after disconnecting Google.',
+    );
+    await userEvent.click(disconnect);
+    expect(server.count('DELETE /api/auth/google/link')).toBe(0);
+  });
+
+  test('a linked Google account still shows, and disconnects, when Google is off here', async () => {
+    fakeApi({
+      'GET /api/auth/me': [json(linked()), json(user())],
+      'DELETE /api/auth/google/link': empty(204),
+    });
+    renderAccount(linked());
+
+    const row = await screen.findByTestId('W-ACCOUNT-01.google');
+    await userEvent.click(within(row).getByRole('button', { name: 'Disconnect' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Google disconnected.');
+    expect(screen.queryByTestId('W-ACCOUNT-01.google')).not.toBeInTheDocument();
+  });
+
+  test('connecting Google links the account', async () => {
+    fakeGoogle('link-token');
+    const server = fakeApi({
+      'GET /api/auth/me': [json(user()), json(linked({ google_email: 'ada@gmail.test' }))],
+      'POST /api/auth/google/link': empty(204),
+    });
+    renderAccount();
+
+    const row = await screen.findByTestId('W-ACCOUNT-01.google');
+    expect(row).toHaveTextContent('Not connected');
+    await userEvent.click(await within(row).findByRole('button', { name: 'Continue with Google' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Google connected.');
+    expect(server.bodies('POST /api/auth/google/link')).toEqual([{ id_token: 'link-token' }]);
+    expect(await within(row).findByText('Connected · ada@gmail.test')).toBeInTheDocument();
+  });
+
+  test("a Google account that is someone else's is refused", async () => {
+    fakeGoogle();
+    fakeApi({
+      ...meRoute(),
+      'POST /api/auth/google/link': failure(409, 'conflict', 'linked to another account'),
+    });
+    renderAccount();
+
+    const row = await screen.findByTestId('W-ACCOUNT-01.google');
+    await userEvent.click(await within(row).findByRole('button', { name: 'Continue with Google' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'That Google account is connected to another Solaris account.',
+    );
+    expect(getSession()).toMatchObject({ status: 'authenticated' });
+  });
+
+  test('a Google confirmation that fails keeps the session', async () => {
+    fakeGoogle();
+    fakeApi({
+      ...meRoute(),
+      'POST /api/auth/google/link': failure(422, 'validation', "couldn't confirm with Google"),
+    });
+    renderAccount();
+
+    const row = await screen.findByTestId('W-ACCOUNT-01.google');
+    await userEvent.click(await within(row).findByRole('button', { name: 'Continue with Google' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      "Couldn't connect Google. Try again.",
+    );
+    expect(getSession()).toMatchObject({ status: 'authenticated' });
+  });
+
+  test('Log out of all devices names Google when it is connected', async () => {
+    fakeApi(meRoute(linked()));
+    renderAccount(linked());
+
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.log-out-everywhere'));
+    expect(screen.getByRole('dialog', { name: 'Log out of all devices?' })).toHaveTextContent(
+      "You'll be logged out everywhere, including this browser. Log back in with your password or Google.",
+    );
   });
 });

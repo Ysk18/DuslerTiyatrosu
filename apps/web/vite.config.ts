@@ -21,5 +21,8 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     restoreMocks: true,
     unstubGlobals: true,
+    unstubEnvs: true,
+    // Google is off unless a test turns it on (`fakeGoogle()` in features/identity/testing.ts).
+    env: { VITE_GOOGLE_CLIENT_ID: '' },
   },
 });
