@@ -88,9 +88,10 @@ async fn the_creator_and_room_moderators_may_manage_a_night_and_members_may_not(
     let listed = r
         .world
         .screenings
-        .room_nights(&r.cem, r.room)
+        .room_nights(&r.cem, r.room, 1)
         .await
-        .unwrap();
+        .unwrap()
+        .items;
     assert!(!listed[0].me.can_manage, "the room list says the same");
     assert!(!night.me.can_pick, "nothing to pick while voting is open");
 }

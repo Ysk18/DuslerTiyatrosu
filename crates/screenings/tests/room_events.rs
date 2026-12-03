@@ -130,6 +130,56 @@ async fn a_member_who_leaves_the_room_leaves_its_open_nights_and_upcoming_events
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_night_that_fails_does_not_keep_the_member_in_the_others(db: PgPool) {
+    // #92 review: one night that cannot be changed is logged and skipped, as in `run_due`.
+    let r = Room::new(db).await;
+    let broken = r
+        .world
+        .screenings
+        .create_night(
+            &r.bob,
+            NewMovieNight {
+                room: r.room,
+                title: Some("Broken".into()),
+                starts_at: STARTS_AT,
+                voting_deadline: DEADLINE,
+            },
+        )
+        .await
+        .unwrap();
+    r.world
+        .screenings
+        .join_night(&r.cem, broken.id)
+        .await
+        .unwrap();
+    // Any leave from `broken` fails in the database.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE FUNCTION screenings.fail_leave() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           IF OLD.night_id = '{}' THEN RAISE EXCEPTION 'injected failure'; END IF;
+           RETURN OLD;
+         END $$;
+         CREATE TRIGGER fail_leave BEFORE DELETE ON screenings.night_participants
+           FOR EACH ROW EXECUTE FUNCTION screenings.fail_leave();",
+        broken.id.0
+    )))
+    .execute(&r.world.db)
+    .await
+    .unwrap();
+
+    r.leaves(&r.cem).await;
+
+    assert_eq!(ids(&r.night().await.participants), vec![r.bob.id]);
+    let event = r
+        .world
+        .screenings
+        .film_event(&r.ada, r.event)
+        .await
+        .unwrap();
+    assert_eq!(ids(&event.going), vec![r.bob.id]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn a_removed_member_leaves_them_too(db: PgPool) {
     let r = Room::new(db).await;
     rooms::remove(&r.world.chat, r.room, r.cem.id).await;

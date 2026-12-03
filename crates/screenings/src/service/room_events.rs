@@ -29,42 +29,62 @@ impl ScreeningsService {
     /// deadline only the participant list changes; the result stays.
     async fn member_gone(&self, room: RoomId, user: UserId) -> Result<(), AppError> {
         let now = self.now();
+        // A night or event that fails is logged and skipped, as in `run_due`: the room's other
+        // nights and its events still let the user go (#92 review, SEC-SCR-04).
         for id in store::nights::open_of_room(&self.db, room.0).await? {
-            let mut tx = self.db.begin().await?;
-            let Some(row) = store::nights::lock(&mut tx, id).await? else {
-                continue;
-            };
-            let state = NightState::parse(&row.state).ok_or_else(|| {
-                AppError::internal(format!("unknown night state {:?}", row.state))
-            })?;
-            if !state.is_changeable() {
-                continue;
-            }
-            let left = store::nights::leave(&mut tx, id, user.0).await?;
-            let voting = domain::is_voting_open(state, now, row.voting_deadline);
-            let mut cancelled = false;
-            if voting
-                && store::nights::participants(&mut tx, &[id])
-                    .await?
-                    .is_empty()
-            {
-                cancelled =
-                    store::nights::cancel(&mut tx, id, NightCancelReason::NoParticipants.as_str())
-                        .await?;
-            }
-            tx.commit().await?;
-            if voting && left && !cancelled {
-                self.refresh(MovieNightId(id)).await;
-            }
-            if left || cancelled {
-                self.night_updated(room, MovieNightId(id));
+            if let Err(error) = self.leave_night_of_gone(room, id, user, now).await {
+                tracing::warn!(%error, night = %id, "a member who left the room is still in a night");
             }
         }
         let mut conn = self.db.acquire().await?;
         for id in store::events::upcoming_of_room(&self.db, room.0, now).await? {
-            if store::events::leave(&mut conn, id, user.0).await? {
-                self.event_updated(room, FilmEventId(id));
+            match store::events::leave(&mut conn, id, user.0).await {
+                Ok(true) => self.event_updated(room, FilmEventId(id)),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(%error, event = %id, "a member who left the room is still going to an event");
+                }
             }
+        }
+        Ok(())
+    }
+
+    /// One night of [`Self::member_gone`]: leave it if it can still change, cancel it when the
+    /// last participant left while voting, then refresh and tell the room.
+    async fn leave_night_of_gone(
+        &self,
+        room: RoomId,
+        id: uuid::Uuid,
+        user: UserId,
+        now: time::OffsetDateTime,
+    ) -> Result<(), AppError> {
+        let mut tx = self.db.begin().await?;
+        let Some(row) = store::nights::lock(&mut tx, id).await? else {
+            return Ok(());
+        };
+        let state = NightState::parse(&row.state)
+            .ok_or_else(|| AppError::internal(format!("unknown night state {:?}", row.state)))?;
+        if !state.is_changeable() {
+            return Ok(());
+        }
+        let left = store::nights::leave(&mut tx, id, user.0).await?;
+        let voting = domain::is_voting_open(state, now, row.voting_deadline);
+        let mut cancelled = false;
+        if voting
+            && store::nights::participants(&mut tx, &[id])
+                .await?
+                .is_empty()
+        {
+            cancelled =
+                store::nights::cancel(&mut tx, id, NightCancelReason::NoParticipants.as_str())
+                    .await?;
+        }
+        tx.commit().await?;
+        if voting && left && !cancelled {
+            self.refresh(MovieNightId(id)).await;
+        }
+        if left || cancelled {
+            self.night_updated(room, MovieNightId(id));
         }
         Ok(())
     }

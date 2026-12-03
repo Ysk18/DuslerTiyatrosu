@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -11,6 +12,11 @@ function renderPlans() {
     initialEntries: ['/rooms/r-club/plans'],
   });
   render(<RouterProvider router={router} />);
+}
+
+/** One page of a room list (SEC-SCR-05: 20 a page). */
+function page<T>(items: T[], hasMore = false, number = 1) {
+  return { items, page: number, has_more: hasMore };
 }
 
 beforeEach(() => {
@@ -26,11 +32,10 @@ afterEach(() => {
 
 test("lists the room's nights and events with links to plan new ones", async () => {
   fakeApi({
-    'GET /api/rooms/r-club/movie-nights': json([
-      votingNight,
-      { ...scheduledNight, id: 'n-old', title: null },
-    ]),
-    'GET /api/rooms/r-club/film-events': json([festivalEvent]),
+    'GET /api/rooms/r-club/movie-nights': json(
+      page([votingNight, { ...scheduledNight, id: 'n-old', title: null }]),
+    ),
+    'GET /api/rooms/r-club/film-events': json(page([festivalEvent])),
   });
 
   renderPlans();
@@ -52,6 +57,49 @@ test("lists the room's nights and events with links to plan new ones", async () 
     'href',
     '/rooms/r-club/film-events/new',
   );
+  expect(screen.queryByRole('button', { name: /Load more/ })).not.toBeInTheDocument();
+});
+
+test('loads older nights a page at a time and keeps the events', async () => {
+  const user = userEvent.setup();
+  const calls = fakeApi({
+    'GET /api/rooms/r-club/movie-nights': json(page([votingNight], true)),
+    'GET /api/rooms/r-club/movie-nights?page=2': json(
+      page([votingNight, { ...scheduledNight, id: 'n-old', title: 'Last summer' }], false, 2),
+    ),
+    'GET /api/rooms/r-club/film-events': json(page([festivalEvent])),
+  });
+
+  renderPlans();
+  await user.click(await screen.findByTestId('W-NIGHT-02.more-nights'));
+
+  const nights = await screen.findByRole('list', { name: 'Movie Nights' });
+  expect(await within(nights).findByText('Last summer')).toBeInTheDocument();
+  expect(within(nights).getAllByRole('link')).toHaveLength(2);
+  expect(screen.queryByTestId('W-NIGHT-02.more-nights')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('W-NIGHT-02.more-events')).not.toBeInTheDocument();
+  expect(calls.keys()).toContain('GET /api/rooms/r-club/movie-nights?page=2');
+  expect(
+    within(screen.getByRole('list', { name: 'Film Events' })).getAllByRole('link'),
+  ).toHaveLength(1);
+});
+
+test('a failed page keeps the list and lets the member try again', async () => {
+  const user = userEvent.setup();
+  fakeApi({
+    'GET /api/rooms/r-club/movie-nights': json(page([votingNight])),
+    'GET /api/rooms/r-club/film-events': json(page([festivalEvent], true)),
+    'GET /api/rooms/r-club/film-events?page=2': failure(500, 'internal', 'internal server error'),
+  });
+
+  renderPlans();
+  await user.click(await screen.findByTestId('W-NIGHT-02.more-events'));
+
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(
+    within(screen.getByRole('list', { name: 'Film Events' })).getAllByRole('link'),
+  ).toHaveLength(1);
+  expect(screen.getByTestId('W-NIGHT-02.more-events')).toBeEnabled();
 });
 
 test('a room the viewer is not in is not available', async () => {

@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { useEffect, useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
@@ -8,11 +8,82 @@ import { when } from './format.ts';
 import { ErrorLine, PageFrame, Poster } from './parts.tsx';
 import { buttonStyles, messageOf } from './ui.ts';
 
-type Plans =
+type Status =
   | { kind: 'loading' }
-  | { kind: 'ready'; nights: Schemas['MovieNight'][]; events: Schemas['FilmEvent'][] }
+  | { kind: 'ready' }
   | { kind: 'missing' }
   | { kind: 'failed'; message: string };
+
+/** The pages of one room list read so far (SEC-SCR-05: the API answers 20 a page). */
+type List<T> = { items: T[]; page: number; hasMore: boolean; busy: boolean; error: string | null };
+
+type Page<T> = { items: T[]; page: number; has_more: boolean };
+
+function firstPage<T>(page: Page<T>): List<T> {
+  return { items: page.items, page: page.page, hasMore: page.has_more, busy: false, error: null };
+}
+
+const EMPTY = { items: [], page: 0, hasMore: false, busy: false, error: null };
+
+/**
+ * Reads the next page of `path` and adds it to the list. An item already shown (a plan created
+ * since the first page moved the pages) is not shown twice. A failure keeps the list and the
+ * button, so the member can try again.
+ */
+function loadMore<T extends { id: string }>(
+  path: string,
+  list: List<T>,
+  setList: Dispatch<SetStateAction<List<T>>>,
+) {
+  if (list.busy || !list.hasMore) return;
+  setList((current) => ({ ...current, busy: true, error: null }));
+  api<Page<T>>(`${path}?page=${list.page + 1}`)
+    .then((next) =>
+      setList((current) => {
+        const shown = new Set(current.items.map((item) => item.id));
+        return {
+          items: [...current.items, ...next.items.filter((item) => !shown.has(item.id))],
+          page: next.page,
+          hasMore: next.has_more,
+          busy: false,
+          error: null,
+        };
+      }),
+    )
+    .catch((error: unknown) =>
+      setList((current) => ({ ...current, busy: false, error: messageOf(error) })),
+    );
+}
+
+/** "Load more …" under a list while the API has more pages, and the error of the last try. */
+function LoadMore({
+  list,
+  testId,
+  label,
+  onMore,
+}: {
+  list: List<unknown>;
+  testId: string;
+  label: string;
+  onMore: () => void;
+}) {
+  return (
+    <>
+      {list.hasMore && (
+        <button
+          type="button"
+          className={`${buttonStyles.secondary} self-start`}
+          data-testid={testId}
+          disabled={list.busy}
+          onClick={onMore}
+        >
+          {list.busy ? 'Loading…' : label}
+        </button>
+      )}
+      <ErrorLine message={list.error} />
+    </>
+  );
+}
 
 const NIGHT_STATES: Record<Schemas['NightState'], string> = {
   voting: 'Voting',
@@ -31,33 +102,39 @@ export default function RoomPlansPage() {
   const { roomId = '' } = useParams();
   const session = useSession();
   const signedIn = session.status === 'authenticated';
-  const [plans, setPlans] = useState<Plans>({ kind: 'loading' });
+  const [status, setStatus] = useState<Status>({ kind: 'loading' });
+  const [nights, setNights] = useState<List<Schemas['MovieNight']>>(EMPTY);
+  const [events, setEvents] = useState<List<Schemas['FilmEvent']>>(EMPTY);
+  const base = `/api/rooms/${encodeURIComponent(roomId)}`;
 
   useEffect(() => {
     if (!signedIn) return;
-    const room = encodeURIComponent(roomId);
     Promise.all([
-      api<Schemas['MovieNight'][]>(`/api/rooms/${room}/movie-nights`),
-      api<Schemas['FilmEvent'][]>(`/api/rooms/${room}/film-events`),
+      api<Schemas['MovieNightPage']>(`${base}/movie-nights`),
+      api<Schemas['FilmEventPage']>(`${base}/film-events`),
     ])
-      .then(([nights, events]) => setPlans({ kind: 'ready', nights, events }))
+      .then(([nightPage, eventPage]) => {
+        setNights(firstPage(nightPage));
+        setEvents(firstPage(eventPage));
+        setStatus({ kind: 'ready' });
+      })
       .catch((error: unknown) =>
-        setPlans(
+        setStatus(
           error instanceof ApiError && error.status === 404
             ? { kind: 'missing' }
             : { kind: 'failed', message: messageOf(error) },
         ),
       );
-  }, [roomId, signedIn]);
+  }, [base, signedIn]);
 
   if (session.status === 'anonymous') {
     return <p className="px-4 py-6 text-neutral-300">Log in to see this room's plans.</p>;
   }
-  if (plans.kind === 'loading') return <p className="px-4 py-6">Loading…</p>;
-  if (plans.kind === 'missing') {
+  if (status.kind === 'loading') return <p className="px-4 py-6">Loading…</p>;
+  if (status.kind === 'missing') {
     return <p className="px-4 py-6 text-neutral-300">This room is not available.</p>;
   }
-  if (plans.kind === 'failed') return <ErrorLine message={plans.message} />;
+  if (status.kind === 'failed') return <ErrorLine message={status.message} />;
 
   return (
     <PageFrame testId="W-NIGHT-02">
@@ -83,9 +160,9 @@ export default function RoomPlansPage() {
       </div>
 
       <h2 className="text-lg font-semibold">Movie Nights</h2>
-      {plans.nights.length === 0 && <p className="text-neutral-400">No Movie Nights yet.</p>}
+      {nights.items.length === 0 && <p className="text-neutral-400">No Movie Nights yet.</p>}
       <ul aria-label="Movie Nights" className="flex flex-col gap-2">
-        {plans.nights.map((night) => (
+        {nights.items.map((night) => (
           <li key={night.id}>
             <Link
               to={`/movie-nights/${night.id}`}
@@ -105,11 +182,17 @@ export default function RoomPlansPage() {
           </li>
         ))}
       </ul>
+      <LoadMore
+        list={nights}
+        testId="W-NIGHT-02.more-nights"
+        label="Load more Movie Nights"
+        onMore={() => loadMore(`${base}/movie-nights`, nights, setNights)}
+      />
 
       <h2 className="text-lg font-semibold">Film Events</h2>
-      {plans.events.length === 0 && <p className="text-neutral-400">No Film Events yet.</p>}
+      {events.items.length === 0 && <p className="text-neutral-400">No Film Events yet.</p>}
       <ul aria-label="Film Events" className="flex flex-col gap-2">
-        {plans.events.map((event) => (
+        {events.items.map((event) => (
           <li key={event.id}>
             <Link
               to={`/film-events/${event.id}`}
@@ -130,6 +213,12 @@ export default function RoomPlansPage() {
           </li>
         ))}
       </ul>
+      <LoadMore
+        list={events}
+        testId="W-NIGHT-02.more-events"
+        label="Load more Film Events"
+        onMore={() => loadMore(`${base}/film-events`, events, setEvents)}
+      />
     </PageFrame>
   );
 }

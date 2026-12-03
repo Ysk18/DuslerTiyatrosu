@@ -139,9 +139,10 @@ async fn a_removed_night_is_cancelled_and_hidden(db: PgPool) {
     assert_not_found(screenings.movie_night(&r.ada, id).await);
     assert!(
         screenings
-            .room_nights(&r.ada, r.room)
+            .room_nights(&r.ada, r.room, 1)
             .await
             .unwrap()
+            .items
             .is_empty()
     );
     assert_not_found(source.snapshot(&r.staff, id.0).await);
@@ -192,9 +193,10 @@ async fn a_removed_event_is_cancelled_and_hidden(db: PgPool) {
     assert_not_found(screenings.film_event(&r.ada, id).await);
     assert!(
         screenings
-            .room_events(&r.ada, r.room)
+            .room_events(&r.ada, r.room, 1)
             .await
             .unwrap()
+            .items
             .is_empty()
     );
     let reason: Option<String> =
