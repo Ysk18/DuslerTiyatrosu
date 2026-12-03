@@ -21,6 +21,7 @@ mod recovery;
 pub(crate) mod resolver;
 pub(crate) mod sessions;
 mod settings;
+mod suspend;
 mod ws;
 
 pub use accounts::RegisterInput;

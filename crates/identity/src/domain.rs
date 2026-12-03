@@ -152,6 +152,48 @@ pub fn effective_level(
     section.max(profile)
 }
 
+/// The longest suspension a Moderator may give (FR-15.7); only an Admin goes further or leaves
+/// the end open (FR-04.4).
+pub const MODERATOR_MAX_SUSPENSION: time::Duration = time::Duration::days(30);
+/// A suspension reason: 1–1000 characters after surrounding spaces (the table's check).
+pub const SUSPENSION_REASON_MAX_CHARS: usize = 1000;
+
+/// The trimmed reason, or `Validation`.
+pub fn parse_suspension_reason(raw: &str) -> Result<&str, AppError> {
+    let reason = raw.trim();
+    let chars = reason.chars().count();
+    if chars == 0 || chars > SUSPENSION_REASON_MAX_CHARS {
+        return Err(invalid("the reason must be 1 to 1000 characters"));
+    }
+    Ok(reason)
+}
+
+/// Whether `by` may give a suspension ending at `ends_at` (`None`: indefinite) at `now`: the end
+/// must lie ahead (`Validation`); a Moderator must give one at most 30 days ahead, only an Admin
+/// may go further or leave it open (`Forbidden`); users never suspend (`Forbidden`).
+pub fn check_suspension_end(
+    by: kernel::Role,
+    now: time::OffsetDateTime,
+    ends_at: Option<time::OffsetDateTime>,
+) -> Result<(), AppError> {
+    use kernel::Role;
+    if by < Role::Moderator {
+        return Err(AppError::Forbidden);
+    }
+    if let Some(end) = ends_at
+        && end <= now
+    {
+        return Err(invalid("the suspension must end in the future"));
+    }
+    if by == Role::Admin {
+        return Ok(());
+    }
+    match ends_at {
+        Some(end) if end <= now + MODERATOR_MAX_SUSPENSION => Ok(()),
+        _ => Err(AppError::Forbidden),
+    }
+}
+
 /// What a viewer browsing the site may see of an owner's section (spec §11.2, rules 1 and 3–5;
 /// staff in the tools are handled before this).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
