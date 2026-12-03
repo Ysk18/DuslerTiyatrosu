@@ -251,8 +251,10 @@ username?: string }` → `204`, and the refresh cookie is cleared.
        adjusted then.
      - Why not `401`: the request itself is authenticated (valid Bearer token); only the typed
        confirmation is wrong, which is a validation error _(designer's call)_. (Password change
-       keeps `401` for a wrong current password, as designed; the web client never refreshes or
-       retries `/api/auth/*`, so neither answer logs the user out.)
+       keeps `401` for a wrong current password, as designed; `api()` never refreshes or
+       retries `/api/auth/*`, so neither answer logs the user out. The web's Bearer auth calls
+       refresh a token that expires within a minute first; only logout-all and deletion also
+       refresh once on `401`, never password change: section 24.)
 - **Transaction:**
   - Lock the user row (`FOR UPDATE`) and read the user's live session ids.
   - Run every registered **deletion step** of another area (ADR 0023) on the same connection,
@@ -1302,7 +1304,21 @@ Choices made from #75, the review of #78 and ADR 0020 (ADR 0023 records the seco
 | A step's error is logged with the step's name only, and answers `500`                                                                  | The error may carry personal data; the user can try again                                                  |
 | Steps run after the row lock, the Admin check and the confirmation; the clean-up job of unverified accounts runs none                  | A refused deletion must not touch other areas; unverified accounts never logged in                         |
 
-## 24. Blocks, privacy levels and suspensions (2026-12-03, authz-policy)
+## 24. Web client notes (2026-12-03, auth-web)
+
+Choices made in the web login and account screens (`apps/web/src/features/identity/`, task
+branch `feat/identity-auth-web`):
+
+| Choice                                                                                                                                                                                              | Why                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| The session (`src/api/session.ts`) keeps `Me` from the `TokenResponse`; `unknown` until the startup refresh answers, `anonymous` with `ended: other-tab \| elsewhere`, `authenticated`, `suspended` | Header, settings and Log in banners read one source; protected pages wait instead of sending to Log in                              |
+| Bearer calls under `/api/auth/` go through `callWithFreshToken`: refresh first when the token expires within a minute; on `401`, refresh once and send again, except password change                | `api()` skips refresh there (a wrong password is a `401`); a retried password change would use two of its five attempts             |
+| A refresh answer that arrives after a login or logout is dropped; Log in and the hand-off redeem wait for the startup refresh                                                                       | Otherwise a late `401` logs the new session out, or a late success signs a logged-out user back in (and may replace the new cookie) |
+| Logout, logout-all and deletion go to `/` (with `flushSync`) before the session ends, and tell other tabs over `BroadcastChannel('solaris-session')`                                                | A protected page still on screen would redirect to Log in; the channel carries no token                                             |
+| `/stats#code=` redeems the hand-off code and opens `/u/{username}?tab=stats`; a used or expired code goes to `/login?next=/stats`                                                                   | The statistics live on the profile page (`?tab=stats`); there is no `/stats` page of its own                                        |
+| `next` passes `safeNext()` (same-site paths only, entry pages go home)                                                                                                                              | Open redirect (SEC-WEB-01)                                                                                                          |
+
+## 25. Blocks, privacy levels and suspensions (2026-12-03, authz-policy)
 
 Choices made in authz-policy from the requirements, section 11.2 and Emre's decisions of
 2026-12-03. Routes: `GET /api/users/me/blocks?page=`, `PUT` / `DELETE
