@@ -295,6 +295,47 @@ mod tests {
     }
 
     #[test]
+    fn a_google_username_comes_from_the_e_mail_local_part() {
+        // Spec §8.3, plan "Session auth-google": [a-z0-9_] only, 3–30 characters.
+        for (local, expected) in [
+            ("ece", "ece"),
+            ("Ece.Yilmaz", "ece_yilmaz"),
+            ("Ece.Yılmaz+films", "ece_y_lmaz_films"),
+            ("a..b--c", "a_b_c"),
+            ("_x_", "x__"),
+            ("a", "a__"),
+            ("...", "user"),
+            ("ğüş", "user"),
+            (
+                "0123456789012345678901234567890123456789",
+                "012345678901234567890123456789",
+            ),
+        ] {
+            let base = google_username_base(local);
+            assert_eq!(base, expected, "{local:?}");
+            assert!(parse_username(&base).is_ok(), "{base}");
+        }
+    }
+
+    #[test]
+    fn a_taken_google_username_gets_a_number() {
+        assert_eq!(username_candidate("ece", 1), "ece");
+        assert_eq!(username_candidate("ece", 2), "ece2");
+        assert_eq!(username_candidate("ece", 13), "ece13");
+        // The number replaces the end of a long name, so the total stays at 30.
+        let long = "a".repeat(30);
+        assert_eq!(username_candidate(&long, 1), long);
+        assert_eq!(username_candidate(&long, 2), format!("{}2", "a".repeat(29)));
+        assert_eq!(
+            username_candidate(&long, 100),
+            format!("{}100", "a".repeat(27))
+        );
+        for n in 1..200 {
+            assert!(parse_username(&username_candidate("ab_", n)).is_ok());
+        }
+    }
+
+    #[test]
     fn reserved_usernames_are_rejected() {
         assert!(parse_username("Admin").is_err());
         assert!(parse_username("solaris").is_err());

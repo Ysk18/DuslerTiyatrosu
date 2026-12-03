@@ -225,6 +225,22 @@ mod tests {
     }
 
     #[test]
+    fn without_google_client_ids_startup_warns_that_google_is_disabled() {
+        let mut config = IdentityConfig {
+            jwt_secret: SecretBytes::new(SECRET.as_bytes().to_vec()).unwrap(),
+            public_base_url: PublicBaseUrl::parse("http://localhost:8080").unwrap(),
+            trusted_proxies: Vec::new(),
+            google_client_ids: Vec::new(),
+        };
+        assert_eq!(
+            google_sign_in_warning(&config),
+            Some("GOOGLE_CLIENT_IDS is not set: Google sign-in is disabled (404)")
+        );
+        config.google_client_ids = vec!["web.apps.googleusercontent.com".to_owned()];
+        assert_eq!(google_sign_in_warning(&config), None);
+    }
+
+    #[test]
     fn unset_trusted_proxies_trust_nobody() {
         assert!(parse_trusted_proxies(None).unwrap().is_empty());
         assert!(parse_trusted_proxies(Some("  ")).unwrap().is_empty());
