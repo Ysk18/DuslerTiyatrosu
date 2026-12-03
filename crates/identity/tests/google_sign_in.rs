@@ -457,3 +457,27 @@ async fn a_suspended_account_is_not_auto_linked_and_gets_no_notice(db: PgPool) {
     assert!(links(&db).await.is_empty());
     assert!(notices(&mailer).is_empty());
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+#[tracing_test::traced_test]
+async fn a_mail_failure_on_auto_link_keeps_the_link_and_the_session(db: PgPool) {
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    let ada = register_and_verify(&svc, &mailer, "ada@gmail.com", "ada", PASSWORD).await;
+    mailer.set_down(true);
+    let token = google_token(&keys, SUB, "ada@gmail.com");
+    let signed_in = svc
+        .google_sign_in(GoogleSignInInput {
+            id_token: token.clone(),
+            user_agent: None,
+            ip: IpAddr::from([10, 0, 0, 4]),
+        })
+        .await
+        .unwrap();
+    assert_eq!(signed_in.tokens.user.id, ada.0);
+    assert_eq!(links(&db).await.len(), 1);
+    assert_eq!(sessions_of(&db, ada.0).await, 1);
+    assert!(logs_contain("mail not sent"));
+    assert!(logs_contain("google-linked"));
+    assert!(!logs_contain("ada@gmail.com"));
+    assert!(!logs_contain(&token));
+}

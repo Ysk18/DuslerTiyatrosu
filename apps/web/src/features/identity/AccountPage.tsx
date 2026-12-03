@@ -32,6 +32,7 @@ export default function AccountPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [settingPassword, setSettingPassword] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleUnavailable, setGoogleUnavailable] = useState(false);
   const clearToast = useCallback(() => setToast(null), []);
   const adminHelpId = useId();
   const googleHelpId = useId();
@@ -216,12 +217,14 @@ export default function AccountPage() {
               testId="W-ACCOUNT-01.google"
               label="Google"
               value="Not connected"
+              help={googleUnavailable ? "Google sign-in isn't available right now." : undefined}
               action={
                 <GoogleButton
                   testId="W-ACCOUNT-01.connect-google"
                   text="continue_with"
                   onCredential={(credential) => void connectGoogle(credential)}
-                  onUnavailable={() => setToast("Google sign-in isn't available right now.")}
+                  // Said in the row, not as a toast: the script fails while the page loads.
+                  onUnavailable={() => setGoogleUnavailable(true)}
                 />
               }
             />
@@ -368,7 +371,7 @@ function Row({
   );
 }
 
-/** What to say when disconnecting Google did not work (`409`: the account has no password). */
+/** What to say when connecting Google did not work (`409`: the Google account is someone else's). */
 function connectFailure(failure: unknown): string {
   if (!(failure instanceof ApiError)) return copy.failed;
   if (failure.code === 'conflict')
@@ -382,6 +385,7 @@ function connectFailure(failure: unknown): string {
   return failure.status === 0 ? copy.noConnection : copy.failed;
 }
 
+/** What to say when disconnecting Google did not work (`409`: the account has no password). */
 function disconnectFailure(failure: unknown): string {
   if (!(failure instanceof ApiError)) return copy.failed;
   if (failure.code === 'conflict') {

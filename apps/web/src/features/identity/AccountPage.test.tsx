@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
@@ -13,6 +13,7 @@ import {
   fakeApi,
   fakeGoogle,
   json,
+  TEST_GOOGLE_CLIENT_ID,
   tokenResponse,
   user,
 } from './testing.ts';
@@ -582,6 +583,24 @@ describe('W-ACCOUNT-01 · Connected accounts (Google)', () => {
       "Couldn't connect Google. Try again.",
     );
     expect(getSession()).toMatchObject({ status: 'authenticated' });
+  });
+
+  test('when Google cannot load, the row says so without a toast', async () => {
+    // A blocker or no network: the page must not pop a toast on every visit (review of ADR 0027).
+    const script = 'https://accounts.google.com/gsi/client';
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', TEST_GOOGLE_CLIENT_ID);
+    vi.stubGlobal('google', undefined);
+    fakeApi(meRoute());
+    renderAccount();
+
+    const row = await connectRow();
+    await act(async () => {
+      document.head.querySelector(`script[src="${script}"]`)?.dispatchEvent(new Event('error'));
+    });
+
+    expect(row).toHaveTextContent("Google sign-in isn't available right now.");
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    document.head.querySelectorAll(`script[src="${script}"]`).forEach((tag) => tag.remove());
   });
 
   test('a refused Disconnect says to set a password, whatever the server wording', async () => {

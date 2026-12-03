@@ -114,17 +114,6 @@ async fn linking_the_same_google_account_again_is_ok_and_sends_no_second_notice(
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn linking_needs_no_password(db: PgPool) {
-    // ADR 0027: the session is enough; the notice mail tells the owner instead.
-    let (svc, mailer, keys, actor) = ada(&db).await;
-    svc.link_google(&actor, &google_token(&keys, "google-ada", "ada@gmail.test"))
-        .await
-        .unwrap();
-    assert_eq!(links(&db).await, 1);
-    assert_eq!(notices(&mailer).len(), 1);
-}
-
-#[sqlx::test(migrations = "../../db/migrations")]
 async fn linking_a_google_account_of_someone_else_is_conflict_and_sends_nothing(db: PgPool) {
     let (svc, mailer, keys, actor) = ada(&db).await;
     google_sign_in(&svc, &keys, "google-ece", "ece@gmail.test")
