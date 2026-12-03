@@ -2,7 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { useState } from 'react';
 import { ApiError } from '../../api/errors.ts';
 import { useCountdown } from './hooks.ts';
-import { copy, formatWait } from './rules.ts';
+import { copy, formatWait, sentence } from './rules.ts';
 
 export type PrivacyLevel = Schemas['PrivacyLevel'];
 
@@ -57,7 +57,7 @@ export function rateLimitWait(error: unknown): number | null {
  * One action of a safety dialog (block, unblock, report): `run` resolves to `true` when it
  * worked. A `404` sets `gone` (the target is hidden or no longer exists; the dialog shows
  * "no longer available" and drops its action), a `429` starts `wait` (seconds, from
- * `Retry-After`), any other failure sets `error`.
+ * `Retry-After`), a `422` sets `error` to the server's reason, any other failure a general one.
  */
 export function useSafetyAction() {
   const [busy, setBusy] = useState(false);
@@ -78,6 +78,9 @@ export function useSafetyAction() {
       else if (failure instanceof ApiError && failure.status === 404) {
         setGone(true);
         setError(safetyCopy.gone);
+      } else if (failure instanceof ApiError && failure.status === 422) {
+        // Refused for a reason the user can act on (own content, a comment with an unsafe link).
+        setError(sentence(failure.message));
       } else setError(actionFailure(failure));
       return false;
     } finally {
