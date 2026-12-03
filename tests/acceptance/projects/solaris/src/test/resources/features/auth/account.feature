@@ -6,7 +6,7 @@ Feature: Account settings
   @FR-01.11
   Scenario: A guest who opens the account page logs in and lands back on it
     Given I open "/settings/account"
-    Then I should be on "LoginPage" page
+    Then I should be on "LogInPage" page
     When I send "${login.email}" to "EMAIL"
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"
@@ -21,7 +21,7 @@ Feature: Account settings
   @FR-01.11
   Scenario: Log out returns to the landing page
     Given I open "/settings/account"
-    Then I should be on "LoginPage" page
+    Then I should be on "LogInPage" page
     When I send "${login.email}" to "EMAIL"
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"

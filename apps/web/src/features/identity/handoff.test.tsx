@@ -75,6 +75,35 @@ describe('redeemHandoffCode', () => {
     expect(getAccessToken()).toBe('web-1');
   });
 
+  test('a browser that is already logged in ends its old session on the server first', async () => {
+    const order: string[] = [];
+    fakeApi({
+      'POST /api/auth/logout': () => {
+        order.push('logout');
+        return new Response(null, { status: 204 });
+      },
+      'POST /api/auth/web-handoff/redeem': () => {
+        order.push('redeem');
+        return Response.json(tokenResponse('web-2'));
+      },
+    });
+    startSessionWith(tokenResponse('old', user({ username: 'grace' })));
+
+    await expect(redeemHandoffCode('code-2')).resolves.toBe('signed-in');
+
+    expect(order).toEqual(['logout', 'redeem']);
+    expect(getAccessToken()).toBe('web-2');
+    expect(getSession()).toEqual({ status: 'authenticated', user: user() });
+  });
+
+  test('a guest browser has no old session to end', async () => {
+    const server = fakeApi({ 'POST /api/auth/web-handoff/redeem': json(tokenResponse('web-1')) });
+
+    await expect(redeemHandoffCode('code-1')).resolves.toBe('signed-in');
+
+    expect(server.count('POST /api/auth/logout')).toBe(0);
+  });
+
   test('a used or expired code is "expired" and signs nobody in', async () => {
     fakeApi({ 'POST /api/auth/web-handoff/redeem': failure(401, 'unauthorized') });
 
