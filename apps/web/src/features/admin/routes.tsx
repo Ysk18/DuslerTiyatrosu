@@ -2,6 +2,8 @@ import type { RouteObject } from 'react-router';
 import NotFoundPage from '../../app/NotFoundPage.tsx';
 import AdminLayout from './AdminLayout.tsx';
 import RequireAdmin from './RequireAdmin.tsx';
+import UserPage from './UserPage.tsx';
+import UsersPage from './UsersPage.tsx';
 
 /**
  * The admin panel (T-04, WBS-4.2): web only, desktop only, for Admins (FR-04.1). Every page is
@@ -15,6 +17,10 @@ export const adminRoutes: RouteObject[] = [
         <AdminLayout />
       </RequireAdmin>
     ),
-    children: [{ path: '*', element: <NotFoundPage /> }],
+    children: [
+      { path: 'users', element: <UsersPage /> },
+      { path: 'users/:userId', element: <UserPage /> },
+      { path: '*', element: <NotFoundPage /> },
+    ],
   },
 ];

@@ -17,7 +17,7 @@ export function adminUser(overrides: Partial<Schemas['AdminUser']> = {}): Schema
     email: 'mert.kaya@outlook.com',
     role: 'user',
     verified: false,
-    registered_at: '2025-06-04T21:17:00Z',
+    registered_at: '2025-06-04T12:00:00Z',
     suspension: null,
     ...overrides,
   };

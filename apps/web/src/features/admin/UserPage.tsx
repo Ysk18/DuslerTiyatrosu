@@ -1,0 +1,208 @@
+import type { Schemas } from '@solaris/api-types';
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useParams } from 'react-router';
+import { api } from '../../api/client.ts';
+import { useCurrentUser } from '../../api/session.ts';
+import NotFoundPage from '../../app/NotFoundPage.tsx';
+import { useCrumbs } from './crumbs.ts';
+import {
+  failedLoad,
+  formatDay,
+  formatLongDay,
+  initials,
+  paths,
+  statusLabel,
+  type HistoryEntry,
+  type Load,
+} from './data.ts';
+import History from './History.tsx';
+import { Badge, LoadError, RoleBadge, Tick } from './parts.tsx';
+
+const id = 'W-ADMIN-03';
+const PAGE_SIZE = 50;
+
+interface UserData {
+  detail: Schemas['AdminUserDetail'];
+  entries: HistoryEntry[];
+  /** The last history page read; the history is complete when it held fewer than 50. */
+  page: number;
+  complete: boolean;
+}
+
+/**
+ * W-ADMIN-03: one user (FR-04.3–FR-04.5): who they are, their status, the staff actions on them
+ * and their history. Unknown, unverified (pending) and, after a `403`, every user is "Page not
+ * found".
+ */
+export default function UserPage() {
+  const { userId = '' } = useParams();
+  const me = useCurrentUser();
+  const [state, setState] = useState<{ userId: string; load: Load<UserData> }>({
+    userId: '',
+    load: { kind: 'loading' },
+  });
+  const [version, setVersion] = useState(0);
+  const [more, setMore] = useState<{ loading: boolean; failed: boolean }>({
+    loading: false,
+    failed: false,
+  });
+  const load = state.userId === userId ? state.load : { kind: 'loading' as const };
+  const username = load.kind === 'ready' ? load.data.detail.user.username : null;
+  const mine = load.kind === 'ready' && load.data.detail.user.id === me?.id;
+  useCrumbs('Users', ...(username ? [`@${username}${mine ? ' (you)' : ''}`] : []));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    Promise.all([
+      api<Schemas['AdminUserDetail']>(paths.user(userId), { signal }),
+      api<Schemas['HistoryPage']>(paths.history(userId, 1), { signal }),
+    ])
+      .then(([detail, history]) =>
+        setState({
+          userId,
+          load: {
+            kind: 'ready',
+            data: {
+              detail,
+              entries: history.entries,
+              page: 1,
+              complete: history.entries.length < PAGE_SIZE,
+            },
+          },
+        }),
+      )
+      .catch((error: unknown) => {
+        if (!signal.aborted) setState({ userId, load: failedLoad(error) });
+      });
+    return () => controller.abort();
+  }, [userId, version]);
+
+  /** Reads the user and the first history page again (after an action). */
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
+
+  async function showOlder(data: UserData) {
+    setMore({ loading: true, failed: false });
+    try {
+      const next = await api<Schemas['HistoryPage']>(paths.history(userId, data.page + 1));
+      setState({
+        userId,
+        load: {
+          kind: 'ready',
+          data: {
+            ...data,
+            entries: [...data.entries, ...next.entries],
+            page: data.page + 1,
+            complete: next.entries.length < PAGE_SIZE,
+          },
+        },
+      });
+      setMore({ loading: false, failed: false });
+    } catch {
+      setMore({ loading: false, failed: true });
+    }
+  }
+
+  if (load.kind === 'not-found') return <NotFoundPage />;
+  if (load.kind === 'failed') {
+    return (
+      <LoadError
+        testId={`${id}.error`}
+        title="This user couldn't be loaded"
+        onReload={() => {
+          setState({ userId: '', load: { kind: 'loading' } });
+          reload();
+        }}
+      />
+    );
+  }
+  if (load.kind === 'loading') {
+    return (
+      <p role="status" className="text-neutral-300">
+        Loading…
+      </p>
+    );
+  }
+  const { detail } = load.data;
+  return (
+    <div className="flex flex-col gap-6">
+      <UserHead detail={detail} actions={null} />
+      <History
+        entries={load.data.entries}
+        registeredAt={detail.user.registered_at}
+        complete={load.data.complete}
+        loadingMore={more.loading}
+        moreFailed={more.failed}
+        onMore={() => void showOlder(load.data)}
+      />
+    </div>
+  );
+}
+
+/** The user's header: name, badges, facts, View cinema and the staff actions. */
+export function UserHead({
+  detail,
+  actions,
+}: {
+  detail: Schemas['AdminUserDetail'];
+  actions: ReactNode;
+}) {
+  const { user, suspension } = detail;
+  const status = suspension
+    ? suspension.ends_at
+      ? `Suspended until ${formatLongDay(suspension.ends_at)}`
+      : 'Suspended until lifted'
+    : 'Active';
+  return (
+    <div
+      data-testid={id}
+      className="flex items-start gap-5 rounded-xl border border-neutral-800 bg-neutral-900 p-5"
+    >
+      <span
+        aria-hidden="true"
+        className="grid h-[72px] w-[72px] flex-none place-items-center rounded-full bg-sky-800 text-2xl font-black"
+      >
+        {initials(user.username)}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-2xl font-bold">@{user.username}</h1>
+          {user.verified && <Tick />}
+          <RoleBadge role={user.role} />
+          {user.verified && <Badge kind="verified">Verified</Badge>}
+          <Badge kind={suspension ? 'suspended' : 'active'}>{statusLabel(user)}</Badge>
+        </div>
+        <dl className="grid grid-cols-[repeat(4,auto)] justify-start gap-x-7 gap-y-1">
+          <Fact name="Username">@{user.username}</Fact>
+          <Fact name="E-mail">{user.email}</Fact>
+          <Fact name="Registered">{formatDay(user.registered_at)}</Fact>
+          <Fact name="Status">{status}</Fact>
+        </dl>
+        <a
+          href={`/u/${encodeURIComponent(user.username)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="self-start text-sm font-semibold text-rose-300 hover:underline"
+        >
+          View cinema <span aria-hidden="true">↗</span>
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
+      </div>
+      {actions && <div className="flex w-60 flex-none flex-col gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+function Fact({ name, children }: { name: string; children: ReactNode }) {
+  const nameId = useId();
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt id={nameId} className="font-mono text-[10px] tracking-widest text-neutral-400 uppercase">
+        {name}
+      </dt>
+      <dd aria-labelledby={nameId} className="text-sm">
+        {children}
+      </dd>
+    </div>
+  );
+}
