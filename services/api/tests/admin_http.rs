@@ -20,6 +20,9 @@ use utoipa::openapi::path::HttpMethod;
 
 const PASSWORD: &str = "correct horse battery staple";
 
+/// The admin routes of this crate, so the role matrix cannot pass by finding none.
+const ADMIN_ROUTES: &[(&str, &str)] = &[("PUT", "/api/admin/users/{id}/role")];
+
 /// The app and a way to make logged-in users.
 struct Fixture {
     app: Router,
@@ -138,16 +141,12 @@ async fn every_admin_route_refuses_guests_users_and_moderators(db: PgPool) {
     let (_, moderator) = fx.user("maud", Role::Moderator).await;
 
     let operations = admin_operations();
-    for expected in [
-        (Method::PUT, "/api/admin/users/{id}/role"),
-    ] {
+    for (method, path) in ADMIN_ROUTES {
         assert!(
             operations
                 .iter()
-                .any(|(m, p)| *m == expected.0 && p == expected.1),
-            "{} {} is in the contract",
-            expected.0,
-            expected.1
+                .any(|(m, p)| m.as_str() == *method && p == path),
+            "{method} {path} is in the contract"
         );
     }
 
@@ -165,9 +164,7 @@ async fn every_admin_route_refuses_guests_users_and_moderators(db: PgPool) {
                 .uri(&uri)
                 .header(header::CONTENT_TYPE, "application/json")
         };
-        let (status, _) = fx
-            .send(garbage().body(Body::from("{")).unwrap())
-            .await;
+        let (status, _) = fx.send(garbage().body(Body::from("{")).unwrap()).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "guest: {method} {path}");
         for (who, token) in [("user", &user), ("moderator", &moderator)] {
             let (status, body) = fx
@@ -202,7 +199,10 @@ async fn a_new_role_applies_from_the_next_request(db: PgPool) {
     };
 
     assert_eq!(fx.send(queue()).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(fx.send(set_role("moderator")).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        fx.send(set_role("moderator")).await.0,
+        StatusCode::NO_CONTENT
+    );
     assert_eq!(fx.send(queue()).await.0, StatusCode::OK);
     assert_eq!(fx.send(set_role("user")).await.0, StatusCode::NO_CONTENT);
     assert_eq!(fx.send(queue()).await.0, StatusCode::FORBIDDEN);
@@ -223,7 +223,9 @@ async fn role_changes_over_http(db: PgPool) {
     };
     // The same role again: `204`, nothing changes.
     assert_eq!(
-        fx.send(put(ada.0.to_string(), json!({ "role": "user" }))).await.0,
+        fx.send(put(ada.0.to_string(), json!({ "role": "user" })))
+            .await
+            .0,
         StatusCode::NO_CONTENT
     );
     // Own role: `403`.

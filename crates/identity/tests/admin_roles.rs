@@ -62,7 +62,10 @@ async fn an_admin_promotes_and_demotes_with_a_history_row(db: PgPool) {
     let svc = admin_service(&db);
     let user = testing::user(&db).await;
 
-    let outcome = svc.change_role(&admin, user, Role::Moderator).await.unwrap();
+    let outcome = svc
+        .change_role(&admin, user, Role::Moderator)
+        .await
+        .unwrap();
     assert_eq!(outcome, RoleChange::Changed);
     assert_eq!(role_of(&db, user).await, "moderator");
     svc.change_role(&admin, user, Role::Admin).await.unwrap();
@@ -199,7 +202,9 @@ async fn role_changes_are_rate_limited(db: PgPool) {
     assert_eq!(role_of(&db, user).await, "user");
     // Another Admin has their own budget.
     let other = staff(&db, Role::Admin).await;
-    svc.change_role(&other, user, Role::Moderator).await.unwrap();
+    svc.change_role(&other, user, Role::Moderator)
+        .await
+        .unwrap();
 }
 
 /// Deleting the deciding Admin keeps the row and the name (ADR 0020).
@@ -208,7 +213,9 @@ async fn a_deleted_admin_keeps_their_name_on_the_row(db: PgPool) {
     let admin = staff(&db, Role::Admin).await;
     let svc = admin_service(&db);
     let user = testing::user(&db).await;
-    svc.change_role(&admin, user, Role::Moderator).await.unwrap();
+    svc.change_role(&admin, user, Role::Moderator)
+        .await
+        .unwrap();
     let name = username_of(&db, admin.id).await;
     sqlx::query("DELETE FROM identity.users WHERE id = $1")
         .bind(admin.id.0)

@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+  '/api/admin/users/{id}/role': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Gives another user a role (FR-04.3). It applies from their next request. Giving the role they
+     *     already have changes nothing and is also `204`.
+     */
+    put: operations['change_role'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/account': {
     parameters: {
       query?: never;
@@ -1064,6 +1084,10 @@ export interface components {
       current_password: string;
       new_password: string;
     };
+    /** @description The role to give. */
+    ChangeRoleRequest: {
+      role: components['schemas']['UserRole'];
+    };
     ChangeUsernameRequest: {
       username: string;
     };
@@ -1672,7 +1696,8 @@ export interface components {
       page: number;
     };
     /**
-     * @description The role as clients see it (`Me.role`).
+     * @description The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
+     *     /api/admin/users/{id}/role`).
      * @enum {string}
      */
     UserRole: 'user' | 'moderator' | 'admin';
@@ -1749,6 +1774,73 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  change_role: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangeRoleRequest'];
+      };
+    };
+    responses: {
+      /** @description The user has the role */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, or the Admin's own role */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: a staff role for a suspended user */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: unknown role or malformed body */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   delete_account: {
     parameters: {
       query?: never;

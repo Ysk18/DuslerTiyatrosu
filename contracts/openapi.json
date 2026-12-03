@@ -9,6 +9,63 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/users/{id}/role": {
+      "put": {
+        "tags": ["admin"],
+        "summary": "Gives another user a role (FR-04.3). It applies from their next request. Giving the role they\nalready have changes nothing and is also `204`.",
+        "operationId": "change_role",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The user has the role"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, or the Admin's own role"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "409": {
+            "description": "`conflict`: a staff role for a suspended user"
+          },
+          "422": {
+            "description": "`validation`: unknown role or malformed body"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/auth/account": {
       "delete": {
         "tags": ["auth"],
@@ -2774,6 +2831,17 @@
           }
         }
       },
+      "ChangeRoleRequest": {
+        "type": "object",
+        "description": "The role to give.",
+        "required": ["role"],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/UserRole"
+          }
+        },
+        "additionalProperties": false
+      },
       "ChangeUsernameRequest": {
         "type": "object",
         "required": ["username"],
@@ -4162,7 +4230,7 @@
       },
       "UserRole": {
         "type": "string",
-        "description": "The role as clients see it (`Me.role`).",
+        "description": "The role as clients see it (`Me.role`); also the role an Admin gives (`PUT\n/api/admin/users/{id}/role`).",
         "enum": ["user", "moderator", "admin"]
       },
       "VerifyEmailRequest": {
