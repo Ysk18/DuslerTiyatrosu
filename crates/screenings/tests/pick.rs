@@ -124,6 +124,34 @@ async fn a_room_moderator_picks_when_the_creator_has_left_the_room(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_moderator_picks_when_the_creator_deleted_their_account(db: PgPool) {
+    // #90 review: account deletion leaves the night with no creator (`created_by` is NULL, A4),
+    // so a room moderator decides, as when the creator left the room.
+    let night = Unpicked::new(db).await;
+    let screenings = &night.world.screenings;
+    rooms::set_role(
+        &night.world.chat,
+        night.room,
+        night.cem.id,
+        RoomRole::Moderator,
+    )
+    .await;
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(night.bob.id)
+        .execute(&night.world.db)
+        .await
+        .unwrap();
+    assert_eq!(night.seen().await.created_by, None);
+
+    screenings
+        .pick_film(&night.cem, night.id, MATRIX)
+        .await
+        .unwrap();
+
+    assert_eq!(night.seen().await.winner.map(|film| film.id), Some(MATRIX));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn a_member_without_a_room_role_cannot_pick_for_a_creator_who_left(db: PgPool) {
     let night = Unpicked::new(db).await;
     rooms::remove(&night.world.chat, night.room, night.bob.id).await;
