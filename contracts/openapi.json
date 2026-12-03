@@ -3053,6 +3053,17 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out. 20 a page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -3061,10 +3072,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/FilmEvent"
-                  }
+                  "$ref": "#/components/schemas/FilmEventPage"
                 }
               }
             }
@@ -3074,6 +3082,9 @@
           },
           "404": {
             "description": "`not_found`: no such room for the caller"
+          },
+          "422": {
+            "description": "`validation`: a page outside 1 to 1000"
           }
         },
         "security": [
@@ -3086,7 +3097,7 @@
     "/api/rooms/{room}/movie-nights": {
       "get": {
         "tags": ["screenings"],
-        "summary": "The room's Movie Nights, newest first.",
+        "summary": "One page of the room's Movie Nights, newest first, 20 a page.",
         "operationId": "room_nights",
         "parameters": [
           {
@@ -3098,6 +3109,17 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out. 20 a page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -3106,10 +3128,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/MovieNight"
-                  }
+                  "$ref": "#/components/schemas/MovieNightPage"
                 }
               }
             }
@@ -3119,6 +3138,9 @@
           },
           "404": {
             "description": "`not_found`: no such room for the caller"
+          },
+          "422": {
+            "description": "`validation`: a page outside 1 to 1000"
           }
         },
         "security": [
@@ -4035,6 +4057,28 @@
           }
         }
       },
+      "FilmEventPage": {
+        "type": "object",
+        "description": "One page of a room's Film Events, latest date first (FR-14.2).",
+        "required": ["items", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether the next page has events."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmEvent"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "FilmInfoDto": {
         "type": "object",
         "required": ["id", "title", "original_title", "genres", "directors"],
@@ -4579,6 +4623,28 @@
           "winner": {
             "type": ["integer", "null"],
             "format": "int64"
+          }
+        }
+      },
+      "MovieNightPage": {
+        "type": "object",
+        "description": "One page of a room's Movie Nights, newest first (FR-13.11).",
+        "required": ["items", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether the next page has nights."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MovieNight"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },

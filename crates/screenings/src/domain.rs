@@ -33,6 +33,10 @@ pub const EVENT_REMINDER_BEFORE: Duration = Duration::hours(24);
 /// How long after the start a ticket card is still returned (E3); clients hide it after the
 /// end of the event's day in their own time zone.
 pub const TICKET_CARD_AFTER_START: Duration = Duration::hours(36);
+/// Movie Nights or Film Events per page of a room's list (FR-13.11, FR-14.2, SEC-SCR-05).
+pub const ROOM_LIST_PAGE: usize = 20;
+/// Highest page number a room's list accepts.
+pub const MAX_PAGE: u32 = 1000;
 
 fn invalid(message: impl Into<String>) -> AppError {
     AppError::Validation(message.into())
@@ -475,6 +479,18 @@ pub fn ticket_card_visible(
 ) -> bool {
     !cancelled && now < starts_at + TICKET_CARD_AFTER_START
 }
+
+/// The rows a room's list skips before `page` (1 to [`MAX_PAGE`], [`ROOM_LIST_PAGE`] a page).
+pub fn page_offset(page: u32) -> Result<i64, AppError> {
+    if !(1..=MAX_PAGE).contains(&page) {
+        return Err(invalid(PAGE_HINT));
+    }
+    let size = i64::try_from(ROOM_LIST_PAGE).map_err(AppError::internal)?;
+    Ok(i64::from(page - 1) * size)
+}
+
+/// The answer to a page number outside 1 to [`MAX_PAGE`], from the rule or the query string.
+pub const PAGE_HINT: &str = "The page is a number from 1 to 1000.";
 
 #[cfg(test)]
 mod tests {

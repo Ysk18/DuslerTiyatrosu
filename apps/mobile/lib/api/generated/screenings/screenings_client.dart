@@ -7,7 +7,9 @@ import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 import 'models/candidate_input.dart' as models show CandidateInput;
 import 'models/film_event.dart' as models show FilmEvent;
 import 'models/film_event_change.dart' as models show FilmEventChange;
+import 'models/film_event_page.dart' as models show FilmEventPage;
 import 'models/movie_night.dart' as models show MovieNight;
+import 'models/movie_night_page.dart' as models show MovieNightPage;
 import 'models/new_film_event.dart' as models show NewFilmEvent;
 import 'models/new_movie_night.dart' as models show NewMovieNight;
 import 'models/night_time_change.dart' as models show NightTimeChange;
@@ -714,7 +716,7 @@ class ScreeningsClient {
   }
 
   /// The room's Film Events, latest date first (FR-14.2).
-  Future<List<models.FilmEvent>> roomEvents({
+  Future<models.FilmEventPage> roomEvents({
     Map<String, Object?> extra = const {
       "openapi.security": [
         {"bearer": []},
@@ -733,6 +735,9 @@ class ScreeningsClient {
 
     /// Chat room id
     required String room,
+
+    /// 1 to 1000; 1 when left out. 20 a page.
+    int? page,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(room))) {
       throw ArgumentError('Invalid path segment.');
@@ -747,15 +752,14 @@ class ScreeningsClient {
     final response = await _transport.request<dynamic>(
       "/api/rooms/" + Uri.encodeComponent(room) + "/film-events",
       options: _options,
+      queryParameters: <String, Object?>{if (page != null) "page": page},
       cancelToken: cancelToken,
     );
-    return (response.data as List<Object?>)
-        .map((item) => models.FilmEvent.fromJson(item as Map<String, Object?>))
-        .toList();
+    return models.FilmEventPage.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// The room's Movie Nights, newest first.
-  Future<List<models.MovieNight>> roomNights({
+  /// One page of the room's Movie Nights, newest first, 20 a page.
+  Future<models.MovieNightPage> roomNights({
     Map<String, Object?> extra = const {
       "openapi.security": [
         {"bearer": []},
@@ -774,6 +778,9 @@ class ScreeningsClient {
 
     /// Chat room id
     required String room,
+
+    /// 1 to 1000; 1 when left out. 20 a page.
+    int? page,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(room))) {
       throw ArgumentError('Invalid path segment.');
@@ -788,10 +795,9 @@ class ScreeningsClient {
     final response = await _transport.request<dynamic>(
       "/api/rooms/" + Uri.encodeComponent(room) + "/movie-nights",
       options: _options,
+      queryParameters: <String, Object?>{if (page != null) "page": page},
       cancelToken: cancelToken,
     );
-    return (response.data as List<Object?>)
-        .map((item) => models.MovieNight.fromJson(item as Map<String, Object?>))
-        .toList();
+    return models.MovieNightPage.fromJson(response.data as Map<String, Object?>);
   }
 }
