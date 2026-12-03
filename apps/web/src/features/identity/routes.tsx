@@ -1,5 +1,6 @@
 import { Navigate, type RouteObject } from 'react-router';
 import AccountPage from './AccountPage.tsx';
+import BlockedUsersPage from './BlockedUsersPage.tsx';
 import CheckInboxPage from './CheckInboxPage.tsx';
 import ForgotPasswordPage from './ForgotPasswordPage.tsx';
 import LoginPage from './LoginPage.tsx';
@@ -38,6 +39,7 @@ export const identityRoutes: RouteObject[] = [
       { index: true, element: <Navigate to="account" replace /> },
       { path: 'account', element: <AccountPage /> },
       { path: 'privacy', element: <PrivacyPage /> },
+      { path: 'blocked', element: <BlockedUsersPage /> },
       { path: 'region', element: <RegionPage /> },
     ],
   },
