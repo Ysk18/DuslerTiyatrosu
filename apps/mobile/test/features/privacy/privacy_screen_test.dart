@@ -181,7 +181,10 @@ void main() {
       await tester.pump();
       await tester.ensureVisible(byId('$_id.statistics.matches-only'));
       await tester.tap(byId('$_id.statistics.matches-only'));
-      await tester.pump();
+      // Let the first request through the app's interceptors (the spinner never settles).
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
 
       // The second waits for the first answer.
       expect(_patches(app), hasLength(1));
