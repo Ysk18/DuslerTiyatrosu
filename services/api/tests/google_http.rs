@@ -25,17 +25,15 @@ struct TestApp {
     app: Router,
     state: AppState,
     keys: GoogleTestKeys,
+    mailer: Arc<MemoryMailer>,
 }
 
 impl TestApp {
     /// Google enabled for `testing::TEST_GOOGLE_CLIENT_ID`.
     fn new(db: PgPool) -> Self {
         let keys = GoogleTestKeys::new();
-        let mut state = AppState::new(
-            db,
-            testing::google_test_config(),
-            Arc::new(MemoryMailer::default()),
-        );
+        let mailer = Arc::new(MemoryMailer::default());
+        let mut state = AppState::new(db, testing::google_test_config(), mailer.clone());
         state.identity = state
             .identity
             .clone()
@@ -44,20 +42,19 @@ impl TestApp {
             app: api::app(state.clone()),
             state,
             keys,
+            mailer,
         }
     }
 
     /// `GOOGLE_CLIENT_IDS` unset.
     fn without_google(db: PgPool) -> Self {
-        let state = AppState::new(
-            db,
-            testing::test_config(),
-            Arc::new(MemoryMailer::default()),
-        );
+        let mailer = Arc::new(MemoryMailer::default());
+        let state = AppState::new(db, testing::test_config(), mailer.clone());
         Self {
             app: api::app(state.clone()),
             state,
             keys: GoogleTestKeys::new(),
+            mailer,
         }
     }
 
@@ -183,4 +180,149 @@ async fn a_suspended_account_is_403(db: PgPool) {
     let (status, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(error_code(&body), "account_suspended");
+}
+
+async fn bearer_request(
+    method: &str,
+    uri: &str,
+    access: &str,
+    body: Option<Value>,
+) -> Request<Body> {
+    let request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {access}"));
+    match body {
+        Some(body) => request
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+        None => request.body(Body::empty()).unwrap(),
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn link_and_unlink_over_http(db: PgPool) {
+    let app = TestApp::new(db);
+    testing::register_and_verify(
+        &app.state.identity,
+        &app.mailer,
+        "ada@solaris.test",
+        "ada",
+        "correct horse battery staple",
+    )
+    .await;
+    let tokens = app
+        .state
+        .identity
+        .login(identity::LoginInput {
+            email: "ada@solaris.test".to_owned(),
+            password: "correct horse battery staple".to_owned(),
+            user_agent: None,
+            ip: std::net::IpAddr::from([10, 0, 0, 9]),
+        })
+        .await
+        .unwrap();
+    let access = tokens.access_token.as_str();
+
+    let link = Some(app.token("google-ada", "ada@gmail.test"));
+    let (status, _, body) = app
+        .send(bearer_request("POST", "/api/auth/google/link", access, link).await)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, _, me) = app
+        .send(bearer_request("GET", "/api/auth/me", access, None).await)
+        .await;
+    assert_eq!(me["google_email"], json!("ada@gmail.test"));
+
+    // A bad Google token is 422, never 401 (which would end the session in the clients).
+    let bad = Some(json!({ "id_token": "x.y.z" }));
+    let (status, _, body) = app
+        .send(bearer_request("POST", "/api/auth/google/link", access, bad).await)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error_code(&body), "validation");
+
+    let (status, _, _) = app
+        .send(bearer_request("DELETE", "/api/auth/google/link", access, None).await)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, _, me) = app
+        .send(bearer_request("GET", "/api/auth/me", access, None).await)
+        .await;
+    assert_eq!(me["google_linked"], json!(false));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_google_only_account_cannot_unlink_and_deletes_with_a_google_token(db: PgPool) {
+    let app = TestApp::new(db);
+    let (_, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;
+    let access = body["access_token"].as_str().unwrap().to_owned();
+
+    let (status, _, body) = app
+        .send(bearer_request("DELETE", "/api/auth/google/link", &access, None).await)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error_code(&body), "conflict");
+
+    let (status, _, _) = app
+        .send(
+            bearer_request(
+                "DELETE",
+                "/api/auth/account",
+                &access,
+                Some(json!({ "username": "ece" })),
+            )
+            .await,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "the username is not enough"
+    );
+
+    let confirm = json!({ "google_id_token": google_token(&app.keys, SUB, "ece@gmail.test") });
+    let (status, headers, _) = app
+        .send(bearer_request("DELETE", "/api/auth/account", &access, Some(confirm)).await)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(headers.get(header::SET_COOKIE).is_some());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn linking_without_google_configured_is_404(db: PgPool) {
+    let app = TestApp::without_google(db);
+    testing::register_and_verify(
+        &app.state.identity,
+        &app.mailer,
+        "ada@solaris.test",
+        "ada",
+        "correct horse battery staple",
+    )
+    .await;
+    let actor_tokens = app
+        .state
+        .identity
+        .login(identity::LoginInput {
+            email: "ada@solaris.test".to_owned(),
+            password: "correct horse battery staple".to_owned(),
+            user_agent: None,
+            ip: std::net::IpAddr::from([10, 0, 0, 9]),
+        })
+        .await
+        .unwrap();
+    let link = Some(app.token("google-ada", "ada@gmail.test"));
+    let (status, _, _) = app
+        .send(
+            bearer_request(
+                "POST",
+                "/api/auth/google/link",
+                &actor_tokens.access_token,
+                link,
+            )
+            .await,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

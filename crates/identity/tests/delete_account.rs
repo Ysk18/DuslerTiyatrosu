@@ -13,15 +13,18 @@ use async_trait::async_trait;
 use axum::response::IntoResponse;
 use identity::{
     AccountDeletionStep, AfterCommit, DeleteAccountInput,
-    testing::{log_in, register_and_verify, subscribe, test_service},
+    testing::{
+        GoogleTestKeys, google_sign_in, google_test_service, google_token, log_in,
+        register_and_verify, subscribe, test_service,
+    },
 };
-use kernel::{AppError, DomainEvent, UserId};
+use kernel::{ActorResolver, AppError, DomainEvent, UserId};
 use sqlx::{PgConnection, PgPool};
 
 fn with_password(password: &str) -> DeleteAccountInput {
     DeleteAccountInput {
         password: Some(password.to_owned()),
-        username: None,
+        google_id_token: None,
     }
 }
 
@@ -92,11 +95,11 @@ async fn wrong_password_is_validation_and_deletes_nothing(db: PgPool) {
         with_password("wrong horse battery staple"),
         DeleteAccountInput {
             password: None,
-            username: Some("ada".into()),
+            google_id_token: Some("a.google.token".into()),
         },
         DeleteAccountInput {
             password: None,
-            username: None,
+            google_id_token: None,
         },
     ] {
         let result = svc.delete_account(&actor, input).await;
@@ -105,31 +108,108 @@ async fn wrong_password_is_validation_and_deletes_nothing(db: PgPool) {
     assert_eq!(user_count(&db).await, 1);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
-async fn google_only_account_confirms_with_its_username(db: PgPool) {
-    let (svc, mailer) = test_service(db.clone());
-    let id = register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
-    let actor = log_in(&svc, "ada@solaris.test", PASSWORD).await;
-    sqlx::query("UPDATE identity.users SET password_hash = NULL WHERE id = $1")
-        .bind(id.0)
-        .execute(&db)
+/// Spec §6.1 (auth-google): an account without a password confirms with a Google ID token of
+/// its own linked Google account, issued at most 10 minutes ago. The username (public) is no
+/// longer enough.
+async fn google_only_account(
+    db: &PgPool,
+) -> (identity::IdentityService, GoogleTestKeys, kernel::Actor) {
+    let (svc, _, keys) = google_test_service(db.clone());
+    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.test")
         .await
         .unwrap();
+    let actor = svc.resolve(&signed_in.tokens.access_token).await.unwrap();
+    (svc, keys, actor)
+}
 
-    let wrong = DeleteAccountInput {
+fn with_google(token: String) -> DeleteAccountInput {
+    DeleteAccountInput {
         password: None,
-        username: Some("baran".into()),
-    };
-    assert!(matches!(
-        svc.delete_account(&actor, wrong).await,
-        Err(AppError::Validation(_))
-    ));
-    let right = DeleteAccountInput {
-        password: None,
-        username: Some("ADA".into()),
-    };
-    svc.delete_account(&actor, right).await.unwrap();
+        google_id_token: Some(token),
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn google_only_account_confirms_with_a_fresh_google_token(db: PgPool) {
+    let (svc, keys, actor) = google_only_account(&db).await;
+    svc.delete_account(
+        &actor,
+        with_google(google_token(&keys, "google-ece", "ece@gmail.test")),
+    )
+    .await
+    .unwrap();
     assert_eq!(user_count(&db).await, 0);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn google_only_account_needs_a_google_token(db: PgPool) {
+    let (svc, _, actor) = google_only_account(&db).await;
+    for input in [
+        DeleteAccountInput::default(),
+        with_password(PASSWORD),
+        with_google("not-a-token".to_owned()),
+    ] {
+        let result = svc.delete_account(&actor, input).await;
+        assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+    }
+    assert_eq!(user_count(&db).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn another_google_account_cannot_confirm(db: PgPool) {
+    let (svc, keys, actor) = google_only_account(&db).await;
+    let result = svc
+        .delete_account(
+            &actor,
+            with_google(google_token(&keys, "someone-else", "x@gmail.test")),
+        )
+        .await;
+    assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+    assert_eq!(user_count(&db).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_old_google_token_cannot_confirm(db: PgPool) {
+    let (svc, keys, actor) = google_only_account(&db).await;
+    // Still valid for Google (an hour), but not a fresh confirmation.
+    let issued = time::OffsetDateTime::now_utc() - time::Duration::minutes(11);
+    let old = keys.sign(&GoogleTestKeys::claims(
+        "google-ece",
+        "ece@gmail.test",
+        issued,
+    ));
+    let result = svc.delete_account(&actor, with_google(old)).await;
+    assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+    assert_eq!(user_count(&db).await, 1);
+    let fresh = time::OffsetDateTime::now_utc() - time::Duration::minutes(9);
+    let fresh = keys.sign(&GoogleTestKeys::claims(
+        "google-ece",
+        "ece@gmail.test",
+        fresh,
+    ));
+    svc.delete_account(&actor, with_google(fresh))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_account_with_a_password_still_confirms_with_it(db: PgPool) {
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let actor = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    svc.link_google(&actor, &google_token(&keys, "google-ada", "ada@gmail.test"))
+        .await
+        .unwrap();
+    let result = svc
+        .delete_account(
+            &actor,
+            with_google(google_token(&keys, "google-ada", "ada@gmail.test")),
+        )
+        .await;
+    assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+    svc.delete_account(&actor, with_password(PASSWORD))
+        .await
+        .unwrap();
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
