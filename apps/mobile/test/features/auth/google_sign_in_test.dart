@@ -9,6 +9,7 @@ import 'package:solaris/app/routes.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/session/google_auth.dart';
 import 'package:solaris/core/session/session_controller.dart';
+import 'package:solaris/core/session/token_store.dart';
 
 import '../../support/accounts.dart';
 import '../../support/app.dart';
@@ -146,9 +147,8 @@ void main() {
       expect(byId(_welcome), findsOneWidget);
     });
 
-    testWidgets('an account connected to another Google account is told so', (
-      tester,
-    ) async {
+    testWidgets('an existing account Google cannot open is told to use its '
+        'e-mail', (tester) async {
       await TestApp.pump(
         tester,
         handler: api(google: (_) => apiError(409, 'conflict')),
@@ -159,11 +159,26 @@ void main() {
 
       expect(
         find.text(
-          'Your Solaris account is connected to a different Google account. '
-          'Log in with your e-mail.',
+          "An account with this e-mail exists, and this Google account isn't "
+          'connected to it. Log in with your e-mail.',
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('an unexpected Google error is google-failed, and Google can '
+        'be tried again', (tester) async {
+      await TestApp.pump(
+        tester,
+        handler: api(google: (_) => json(200, googleTokenJson())),
+        google: FakeGoogle([Exception('PlatformException'), 'google-id-token']),
+      );
+
+      await _tap(tester, '$_welcome.google');
+      expect(byId('$_welcome.google-failed'), findsOneWidget);
+
+      await _tap(tester, '$_welcome.google');
+      expect(byId(ScreenIds.home), findsOneWidget);
     });
 
     testWidgets('a suspended account goes to M-AUTH-08', (tester) async {
@@ -229,6 +244,27 @@ void main() {
       );
       expect(field.controller?.text, 'ece_yilmaz');
       expect(byId('$_choose.back'), findsNothing);
+    });
+
+    testWidgets('a suspension or leaving drops the username step', (
+      tester,
+    ) async {
+      final app = await firstSignIn(tester);
+      expect(app.session.choosingUsername, isTrue);
+      await app.session.markSuspended();
+      await tester.pumpAndSettle();
+      expect(app.session.choosingUsername, isFalse);
+    });
+
+    testWidgets('signing out, or in with other tokens, drops the username '
+        'step', (tester) async {
+      final app = await firstSignIn(tester);
+      await app.session.signOut();
+      expect(app.session.choosingUsername, isFalse);
+      await app.session.signIn(
+        const Tokens(accessToken: 'access-2', refreshToken: 'refresh-2'),
+      );
+      expect(app.session.choosingUsername, isFalse);
     });
 
     testWidgets('keeping the suggestion goes on to Home', (tester) async {

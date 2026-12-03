@@ -26,6 +26,14 @@ pub(crate) struct GoogleSignInRequest {
     id_token: String,
 }
 
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct GoogleLinkRequest {
+    /// The ID token of the Google account to connect.
+    id_token: String,
+    /// The account's current password: a session alone cannot add a way to sign in.
+    password: String,
+}
+
 /// Signs in or signs up with Google. A known Google account logs into its account; the e-mail
 /// of a verified account links to it; otherwise a verified account without a password is
 /// created (`created: true`, with a generated username). Like login, the web gets the refresh
@@ -41,7 +49,7 @@ pub(crate) struct GoogleSignInRequest {
         (status = 401, description = "`unauthorized`: the ID token is invalid or expired"),
         (status = 403, description = "`account_suspended`"),
         (status = 404, description = "`not_found`: Google sign-in is not configured"),
-        (status = 409, description = "`conflict`: the account with this e-mail is linked to another Google account"),
+        (status = 409, description = "`conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail"),
         (status = 422, description = "`validation`: no ID token"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
@@ -69,30 +77,33 @@ pub(crate) async fn google_sign_in(
     ))
 }
 
-/// Links a Google account to the caller's account, so it can sign in with Google too. Any Google
-/// account may be linked; linking the same one again changes nothing.
+/// Links a Google account to the caller's account, so it can sign in with Google too. Needs the
+/// account's password. Any Google account may be linked; linking the same one again changes
+/// nothing.
 #[utoipa::path(
     post,
     path = "/api/auth/google/link",
     tag = "auth",
     security(("bearer" = [])),
-    request_body = GoogleSignInRequest,
+    request_body = GoogleLinkRequest,
     responses(
         (status = 204, description = "Linked"),
         (status = 401, description = "`unauthorized`"),
-        (status = 403, description = "`account_suspended`"),
+        (status = 403, description = "`forbidden`: the password is wrong; `account_suspended`"),
         (status = 404, description = "`not_found`: Google sign-in is not configured"),
-        (status = 409, description = "`conflict`: the Google account is linked to another account, or this account has another Google account"),
-        (status = 422, description = "`validation`: the ID token is missing, invalid or expired"),
+        (status = 409, description = "`conflict`: the Google account is linked to another account, or this account has a Google account already (always so without a password)"),
+        (status = 422, description = "`validation`: the ID token or the password is missing, or the ID token is invalid or expired"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
 )]
 pub(crate) async fn link_google(
     State(service): State<IdentityService>,
     actor: Actor,
-    JsonBody(body): JsonBody<GoogleSignInRequest>,
+    JsonBody(body): JsonBody<GoogleLinkRequest>,
 ) -> Result<StatusCode, AppError> {
-    service.link_google(&actor, &body.id_token).await?;
+    service
+        .link_google(&actor, &body.id_token, &body.password)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

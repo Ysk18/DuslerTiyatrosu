@@ -519,7 +519,15 @@ describe('W-ACCOUNT-01 · Connected accounts (Google)', () => {
     expect(screen.queryByTestId('W-ACCOUNT-01.google')).not.toBeInTheDocument();
   });
 
-  test('connecting Google links the account', async () => {
+  /** Opens Connect Google from the row: the dialog that asks for the password. */
+  async function openConnect() {
+    const row = await screen.findByTestId('W-ACCOUNT-01.google');
+    expect(row).toHaveTextContent('Not connected');
+    await userEvent.click(within(row).getByRole('button', { name: 'Connect' }));
+    return screen.findByTestId('W-ACCOUNT-01.connect-google-dialog');
+  }
+
+  test('connecting Google asks for the password, then links the account', async () => {
     fakeGoogle('link-token');
     const server = fakeApi({
       'GET /api/auth/me': [json(user()), json(linked({ google_email: 'ada@gmail.test' }))],
@@ -527,13 +535,48 @@ describe('W-ACCOUNT-01 · Connected accounts (Google)', () => {
     });
     renderAccount();
 
-    const row = await screen.findByTestId('W-ACCOUNT-01.google');
-    expect(row).toHaveTextContent('Not connected');
-    await userEvent.click(await within(row).findByRole('button', { name: 'Continue with Google' }));
+    const dialog = await openConnect();
+    expect(dialog).toHaveTextContent(
+      'Enter your password, then choose the Google account to connect.',
+    );
+    await userEvent.type(within(dialog).getByLabelText('Password'), 'my password 123');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue with Google' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent('Google connected.');
-    expect(server.bodies('POST /api/auth/google/link')).toEqual([{ id_token: 'link-token' }]);
+    expect(server.bodies('POST /api/auth/google/link')).toEqual([
+      { id_token: 'link-token', password: 'my password 123' },
+    ]);
+    expect(screen.queryByTestId('W-ACCOUNT-01.connect-google-dialog')).not.toBeInTheDocument();
+    const row = screen.getByTestId('W-ACCOUNT-01.google');
     expect(await within(row).findByText('Connected · ada@gmail.test')).toBeInTheDocument();
+  });
+
+  test('Google without a password typed asks for the password first', async () => {
+    fakeGoogle();
+    const server = fakeApi(meRoute());
+    renderAccount();
+
+    const dialog = await openConnect();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue with Google' }));
+
+    expect(within(dialog).getByText('Enter your password first.')).toBeInTheDocument();
+    expect(server.count('POST /api/auth/google/link')).toBe(0);
+  });
+
+  test('a wrong password is refused and the session stays', async () => {
+    fakeGoogle();
+    fakeApi({
+      ...meRoute(),
+      'POST /api/auth/google/link': failure(403, 'forbidden', 'forbidden'),
+    });
+    renderAccount();
+
+    const dialog = await openConnect();
+    await userEvent.type(within(dialog).getByLabelText('Password'), 'not it at all');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue with Google' }));
+
+    expect(await within(dialog).findByText('Your password is incorrect.')).toBeInTheDocument();
+    expect(getSession()).toMatchObject({ status: 'authenticated' });
   });
 
   test("a Google account that is someone else's is refused", async () => {
@@ -544,12 +587,15 @@ describe('W-ACCOUNT-01 · Connected accounts (Google)', () => {
     });
     renderAccount();
 
-    const row = await screen.findByTestId('W-ACCOUNT-01.google');
-    await userEvent.click(await within(row).findByRole('button', { name: 'Continue with Google' }));
+    const dialog = await openConnect();
+    await userEvent.type(within(dialog).getByLabelText('Password'), 'my password 123');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue with Google' }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'That Google account is connected to another Solaris account.',
-    );
+    expect(
+      await within(dialog).findByText(
+        'That Google account is connected to another Solaris account.',
+      ),
+    ).toBeInTheDocument();
     expect(getSession()).toMatchObject({ status: 'authenticated' });
   });
 
@@ -561,13 +607,29 @@ describe('W-ACCOUNT-01 · Connected accounts (Google)', () => {
     });
     renderAccount();
 
+    const dialog = await openConnect();
+    await userEvent.type(within(dialog).getByLabelText('Password'), 'my password 123');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue with Google' }));
+
+    expect(
+      await within(dialog).findByText("Couldn't connect Google. Try again."),
+    ).toBeInTheDocument();
+    expect(getSession()).toMatchObject({ status: 'authenticated' });
+  });
+
+  test('a refused Disconnect says to set a password, whatever the server wording', async () => {
+    fakeApi({
+      ...meRoute(linked()),
+      'DELETE /api/auth/google/link': failure(409, 'conflict', 'no'),
+    });
+    renderAccount(linked());
+
     const row = await screen.findByTestId('W-ACCOUNT-01.google');
-    await userEvent.click(await within(row).findByRole('button', { name: 'Continue with Google' }));
+    await userEvent.click(within(row).getByRole('button', { name: 'Disconnect' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent(
-      "Couldn't connect Google. Try again.",
+      'Set a password first, so you can still log in after disconnecting Google.',
     );
-    expect(getSession()).toMatchObject({ status: 'authenticated' });
   });
 
   test('Log out of all devices names Google when it is connected', async () => {

@@ -32,10 +32,10 @@ export function useGoogleSignIn({ onLimited }: { onLimited?: (seconds: number) =
     if (busy) return;
     setBusy(true);
     setProblem(null);
-    // As for Log in: a startup refresh still in flight answers first.
-    if (getSession().status === 'unknown') await refreshSession();
-    if (getSession().status === 'authenticated') return;
     try {
+      // As for Log in: a startup refresh still in flight answers first.
+      if (getSession().status === 'unknown') await refreshSession();
+      if (getSession().status === 'authenticated') return;
       const answer = await api<Schemas['GoogleTokenResponse']>('/api/auth/google', {
         method: 'POST',
         body: { id_token: idToken },

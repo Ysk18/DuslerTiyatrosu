@@ -11,6 +11,7 @@ use super::{IdentityService, IssuedTokens, sessions::SessionProof};
 use crate::{
     GoogleIdentity,
     domain::{google_username_base, parse_email, parse_username, username_candidate},
+    password::verify_password,
     rate_limit::Rule,
     store::{oauth, suspensions, unique_violation, users},
 };
@@ -38,6 +39,8 @@ const LINKED_ELSEWHERE: &str = "this Google account is linked to another Solaris
 const ALREADY_LINKED: &str = "disconnect the linked Google account first";
 const NO_PASSWORD: &str = "set a password first, so you can still log in";
 const NOT_CONFIRMED: &str = "couldn't confirm with Google";
+const NOT_VOUCHED: &str =
+    "an account with this e-mail exists; log in with your e-mail and connect Google in Account";
 
 /// A Google confirmation of a deletion must be this recent (spec §6.1, "a fresh ID token").
 pub(crate) const FRESH_CONFIRMATION: Duration = Duration::minutes(10);
@@ -109,7 +112,12 @@ impl IdentityService {
             .as_ref()
             .filter(|user| user.email_verified_at.is_some())
         {
-            // Auto-link (D8): only a verified account, whose e-mail Google also proves.
+            // Auto-link (D8): only a verified account, and only when Google vouches that this
+            // Google account owns the address now (§27). Checked first: a refusal says nothing
+            // about the account (not even a suspension).
+            if !google.email_authoritative {
+                return Err(AppError::Conflict(NOT_VOUCHED.to_owned()));
+            }
             if suspensions::is_active(&mut tx, user.id, now).await? {
                 return Err(AppError::AccountSuspended);
             }
@@ -163,14 +171,29 @@ impl IdentityService {
 }
 
 impl IdentityService {
-    /// Links the Google account of `id_token` to the caller (`POST /api/auth/google/link`).
-    /// The same account again is `Ok`; one linked to someone else, or a second Google account,
-    /// is `Conflict`. A bad token is `Validation`: on a Bearer route `Unauthorized` would tell
-    /// the client that its session ended. `NotFound` when Google sign-in is not configured.
-    pub async fn link_google(&self, actor: &Actor, id_token: &str) -> Result<(), AppError> {
+    /// Links the Google account of `id_token` to the caller (`POST /api/auth/google/link`),
+    /// confirmed with the account's `password`: an access token alone must not add a way in
+    /// (SEC-ID-21). A wrong password is `Forbidden` (on a Bearer route `Unauthorized` would tell
+    /// the client that its session ended); an account without one is `Conflict` (it was made
+    /// with Google and has its Google account). The same Google account again is `Ok`; one
+    /// linked to someone else, or a second Google account, is `Conflict`. A bad token is
+    /// `Validation`. `NotFound` when Google sign-in is not configured.
+    pub async fn link_google(
+        &self,
+        actor: &Actor,
+        id_token: &str,
+        password: &str,
+    ) -> Result<(), AppError> {
         self.inner
             .limits
             .check(Rule::GoogleLinkPerUser, &actor.id.to_string())?;
+        let user = self.current_user(actor).await?;
+        if user.password_hash.is_none() {
+            return Err(AppError::Conflict(ALREADY_LINKED.to_owned()));
+        }
+        if !verify_password(password.to_owned(), user.password_hash).await? {
+            return Err(AppError::Forbidden);
+        }
         let google = self.google_confirmation(id_token).await?;
         let mut tx = self.inner.db.begin().await?;
         // User row first, the order of every writer.

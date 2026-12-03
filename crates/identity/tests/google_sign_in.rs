@@ -104,8 +104,9 @@ async fn known_subject_logs_into_the_same_account(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn google_email_of_a_verified_account_links_to_it(db: PgPool) {
     let (svc, mailer, keys) = google_test_service(db.clone());
-    let ada = register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
-    let signed_in = google_sign_in(&svc, &keys, SUB, "ADA@solaris.test")
+    // A gmail.com address: Google vouches for it (see the tests below for the others).
+    let ada = register_and_verify(&svc, &mailer, "ada@gmail.com", "ada", PASSWORD).await;
+    let signed_in = google_sign_in(&svc, &keys, SUB, "ADA@gmail.com")
         .await
         .unwrap();
     assert!(!signed_in.created);
@@ -167,9 +168,9 @@ async fn suspended_user_gets_account_suspended_and_no_session(db: PgPool) {
     assert_eq!(sessions_of(&db, ece).await, 1);
 
     // A suspended account is not linked by its e-mail either.
-    let ada = register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let ada = register_and_verify(&svc, &mailer, "ada@gmail.com", "ada", PASSWORD).await;
     suspend(&db, ada.0).await;
-    let result = google_sign_in(&svc, &keys, "other-sub", "ada@solaris.test").await;
+    let result = google_sign_in(&svc, &keys, "other-sub", "ada@gmail.com").await;
     assert!(matches!(result, Err(AppError::AccountSuspended)));
     assert_eq!(links(&db).await.len(), 1);
     assert_eq!(sessions_of(&db, ada.0).await, 0);
@@ -251,7 +252,7 @@ async fn concurrent_first_sign_ins_make_one_account(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn auto_link_refuses_an_account_linked_to_another_google_account(db: PgPool) {
     let (svc, mailer, keys) = google_test_service(db.clone());
-    let ada = register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let ada = register_and_verify(&svc, &mailer, "ada@gmail.com", "ada", PASSWORD).await;
     sqlx::query(
         "INSERT INTO identity.oauth_identities (provider, subject, user_id, email, created_at)
          VALUES ('google', 'first-google-account', $1, 'ada.personal@gmail.test', now())",
@@ -261,7 +262,7 @@ async fn auto_link_refuses_an_account_linked_to_another_google_account(db: PgPoo
     .await
     .unwrap();
 
-    let result = google_sign_in(&svc, &keys, "second-google-account", "ada@solaris.test").await;
+    let result = google_sign_in(&svc, &keys, "second-google-account", "ada@gmail.com").await;
     assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
     assert_eq!(links(&db).await.len(), 1);
     assert_eq!(user_count(&db).await, 1);
@@ -299,4 +300,67 @@ async fn a_session_needs_the_link_to_still_exist(db: PgPool) {
     let result = task.await.unwrap();
     assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
     assert_eq!(sessions_of(&db, ece).await, 1);
+}
+
+/// Signs in with a token whose claims the test shaped.
+async fn sign_in_with(
+    svc: &identity::IdentityService,
+    keys: &GoogleTestKeys,
+    claims: serde_json::Value,
+) -> Result<identity::GoogleSignIn, AppError> {
+    svc.google_sign_in(GoogleSignInInput {
+        id_token: keys.sign(&claims),
+        user_agent: None,
+        ip: IpAddr::from([10, 0, 0, 3]),
+    })
+    .await
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_address_google_does_not_vouch_for_does_not_auto_link(db: PgPool) {
+    // ada@solaris.test on a Google account without `hd`: Google checked the address once, when
+    // that Google account was made; it may have changed hands since (an expired domain, a
+    // reused work address). Such a sign-in must not open Ada's account.
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    let ada = register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let claims = GoogleTestKeys::claims(SUB, "ada@solaris.test", time::OffsetDateTime::now_utc());
+    let result = sign_in_with(&svc, &keys, claims.clone()).await;
+    assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
+    assert!(links(&db).await.is_empty());
+    assert_eq!(user_count(&db).await, 1);
+    assert_eq!(sessions_of(&db, ada.0).await, 0);
+
+    // A Workspace for another domain does not vouch for it either.
+    let mut other = claims;
+    other["hd"] = json!("other.test");
+    let result = sign_in_with(&svc, &keys, other).await;
+    assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
+    assert!(links(&db).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_workspace_address_auto_links(db: PgPool) {
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    let ada = register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let mut claims =
+        GoogleTestKeys::claims(SUB, "ada@solaris.test", time::OffsetDateTime::now_utc());
+    claims["hd"] = json!("solaris.test");
+    let signed_in = sign_in_with(&svc, &keys, claims).await.unwrap();
+    assert!(!signed_in.created);
+    assert_eq!(signed_in.tokens.user.id, ada.0);
+    assert_eq!(links(&db).await.len(), 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_address_google_does_not_vouch_for_still_signs_up_and_signs_in(db: PgPool) {
+    // Only linking to an existing account needs Google's word for the address.
+    let (svc, _, keys) = google_test_service(db.clone());
+    let first = google_sign_in(&svc, &keys, SUB, "ece@outlook.test")
+        .await
+        .unwrap();
+    assert!(first.created);
+    let again = google_sign_in(&svc, &keys, SUB, "ece@outlook.test")
+        .await
+        .unwrap();
+    assert_eq!(again.tokens.user.id, first.tokens.user.id);
 }

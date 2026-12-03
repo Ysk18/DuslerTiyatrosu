@@ -111,6 +111,7 @@ class SessionController extends ChangeNotifier {
       _me = answer.user;
       _lastEmail = answer.user.email;
       _ended = null;
+      _choosingUsername = false;
       _set(SessionStatus.signedIn, notify: true);
       return answer.user;
     } on DioException catch (error) {
@@ -196,6 +197,7 @@ class SessionController extends ChangeNotifier {
   Future<void> signIn(Tokens tokens) async {
     await _store.write(tokens);
     _ended = null;
+    _choosingUsername = false;
     _set(SessionStatus.signedIn);
   }
 
@@ -203,12 +205,14 @@ class SessionController extends ChangeNotifier {
   Future<void> signOut() async {
     await _store.clear();
     _me = null;
+    _choosingUsername = false;
     _set(SessionStatus.signedOut);
   }
 
   Future<void> markSuspended() async {
     await _store.clear();
     _me = null;
+    _choosingUsername = false;
     _ended = null;
     _set(SessionStatus.suspended);
   }

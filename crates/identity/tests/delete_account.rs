@@ -197,9 +197,13 @@ async fn an_account_with_a_password_still_confirms_with_it(db: PgPool) {
     let (svc, mailer, keys) = google_test_service(db.clone());
     register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
     let actor = log_in(&svc, "ada@solaris.test", PASSWORD).await;
-    svc.link_google(&actor, &google_token(&keys, "google-ada", "ada@gmail.test"))
-        .await
-        .unwrap();
+    svc.link_google(
+        &actor,
+        &google_token(&keys, "google-ada", "ada@gmail.test"),
+        PASSWORD,
+    )
+    .await
+    .unwrap();
     let result = svc
         .delete_account(
             &actor,
@@ -702,4 +706,23 @@ async fn a_step_reaches_clones_made_before_it_was_registered(db: PgPool) {
         log.entries().first().map(String::as_str),
         Some("chat: sees ada")
     );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn google_only_account_asks_for_a_password_when_google_is_off(db: PgPool) {
+    // Google sign-in turned off after the account was made: the account cannot confirm with
+    // Google, so it is told to set a password (by e-mail) and confirm with that.
+    let (_, keys, actor) = google_only_account(&db).await;
+    let (without_google, _) = identity::testing::test_service(db.clone());
+    let result = without_google
+        .delete_account(
+            &actor,
+            with_google(google_token(&keys, "google-ece", "ece@gmail.test")),
+        )
+        .await;
+    match result {
+        Err(AppError::Validation(message)) => assert!(message.contains("password"), "{message}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(user_count(&db).await, 1);
 }

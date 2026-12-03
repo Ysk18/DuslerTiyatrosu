@@ -65,7 +65,7 @@ export function GoogleProblemBanner({
   return (
     <Banner testId={testId} tone="danger" title="Couldn't sign in with Google">
       {problem.kind === 'google-other-account'
-        ? 'Your Solaris account is connected to a different Google account. Log in with your e-mail.'
+        ? "An account with this e-mail exists, and this Google account isn't connected to it. Log in with your e-mail."
         : 'Something went wrong on the way. Try again, or use your e-mail.'}
     </Banner>
   );

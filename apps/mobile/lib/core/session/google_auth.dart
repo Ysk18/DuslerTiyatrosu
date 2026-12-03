@@ -92,6 +92,12 @@ class PluginGoogleAuth implements GoogleAuth {
       // An initialisation that failed is tried again next time.
       if (error.code != GoogleSignInExceptionCode.canceled) _initialized = null;
       throw GoogleSignInFailed(googleFailureOf(error.code));
+    } on GoogleSignInFailed {
+      rethrow;
+    } on Object {
+      // Anything else (a PlatformException, a plugin error) is a failure the user can retry.
+      _initialized = null;
+      throw const GoogleSignInFailed(GoogleFailure.failed);
     }
   }
 }

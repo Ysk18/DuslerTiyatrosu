@@ -16,6 +16,9 @@ identity auth spec §8.3 and §27).
 - `GOOGLE_CLIENT_IDS` (web and iOS ids) is set in `.devcontainer/compose.yaml` and
   `infra/deploy/.env.example`. No client secret exists anywhere: nothing needs it.
 
+- After the branch review: linking Google needs the password, and auto-link needs Google to be
+  authoritative for the address (gmail.com, or a Workspace `hd` of the address's domain).
+
 ## Pitfalls
 
 - **Yarn 4 cuts redirected output at 128 KiB.** `yarn api:generate` ran
@@ -42,5 +45,6 @@ identity auth spec §8.3 and §27).
 
 At `http://localhost:8080` with `yarn dev`: Log in shows "Sign in with Google" above "or with
 e-mail"; a new Google account lands on "Pick your username", then Home; Account shows "Connected
-· your Gmail" with Disconnect (disabled without a password); Disconnect, then Continue with
-Google links it again; deleting a Google-only account asks for Google again.
+· your Gmail" with Disconnect (disabled without a password); Disconnect, then Connect asks for
+the password and Google links it again; a non-Gmail address without Workspace does not open an
+existing account; deleting a Google-only account asks for Google again.

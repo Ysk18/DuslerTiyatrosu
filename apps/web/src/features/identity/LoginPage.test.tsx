@@ -357,7 +357,7 @@ describe('W-AUTH-02 · Log in with Google', () => {
     expect(screen.getByTestId('W-AUTH-02.email')).toBeEnabled();
   });
 
-  test('an account connected to another Google account is told to use its e-mail', async () => {
+  test('an existing account that Google cannot open is told to use its e-mail', async () => {
     fakeGoogle();
     fakeApi({
       'POST /api/auth/google': failure(
@@ -371,7 +371,7 @@ describe('W-AUTH-02 · Log in with Google', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
 
     expect(await screen.findByTestId('W-AUTH-02.banner')).toHaveTextContent(
-      'Your Solaris account is connected to a different Google account. Log in with your e-mail.',
+      "An account with this e-mail exists, and this Google account isn't connected to it. Log in with your e-mail.",
     );
   });
 

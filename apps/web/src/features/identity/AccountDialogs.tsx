@@ -356,3 +356,88 @@ function deleteFailure(failure: unknown, hasPassword: boolean): string {
   if (failure.code === 'conflict') return copy.adminCannotDelete;
   return generalFailure(failure);
 }
+
+/**
+ * "Connect Google" (W-ACCOUNT-01.connect-google): the account's password, then Google's button.
+ * The password keeps a stolen session from adding a way in (identity spec §27, SEC-ID-21).
+ * `onConnected` runs once the API linked the account.
+ */
+export function ConnectGoogleDialog({
+  onClose,
+  onConnected,
+}: {
+  onClose: () => void;
+  onConnected: () => void | Promise<void>;
+}) {
+  const [password, setPassword] = useState('');
+  const [passwordProblem, setPasswordProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function connect(credential: string) {
+    if (busy) return;
+    setProblem(null);
+    if (!password) {
+      setPasswordProblem('Enter your password first.');
+      return;
+    }
+    setPasswordProblem(null);
+    setBusy(true);
+    try {
+      // A wrong password is 403, so an expired session (401) is still refreshed and retried.
+      await callWithFreshToken('/api/auth/google/link', {
+        method: 'POST',
+        body: { id_token: credential, password },
+      });
+      await onConnected();
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.code === 'forbidden') {
+        setPasswordProblem('Your password is incorrect.');
+      } else setProblem(connectFailure(failure));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog testId="W-ACCOUNT-01.connect-google-dialog" title="Connect Google" onClose={onClose}>
+      <p className="text-neutral-300">
+        Enter your password, then choose the Google account to connect.
+      </p>
+      <PasswordField
+        testId="W-ACCOUNT-01.connect-google-password"
+        label="Password"
+        autoComplete="current-password"
+        value={password}
+        onChange={(event) => setPassword(event.target.value)}
+        error={passwordProblem}
+      />
+      <GoogleButton
+        testId="W-ACCOUNT-01.connect-google-confirm"
+        text="continue_with"
+        onCredential={(credential) => void connect(credential)}
+        onUnavailable={() => setProblem("Google sign-in isn't available right now.")}
+      />
+      {problem && (
+        <p role="alert" className="text-sm text-orange-300">
+          {problem}
+        </p>
+      )}
+      <Actions>
+        <CancelButton onClick={onClose} />
+      </Actions>
+    </Dialog>
+  );
+}
+
+function connectFailure(failure: unknown): string {
+  if (!(failure instanceof ApiError)) return copy.failed;
+  if (failure.code === 'conflict')
+    return 'That Google account is connected to another Solaris account.';
+  if (failure.code === 'validation') return "Couldn't connect Google. Try again.";
+  if (failure.code === 'not_found') return "Google sign-in isn't available right now.";
+  if (failure.code === 'rate_limited') {
+    const minutes = Math.max(1, Math.ceil((failure.retryAfterSeconds ?? 60) / 60));
+    return `Too many attempts. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;
+  }
+  return generalFailure(failure);
+}

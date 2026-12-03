@@ -189,7 +189,9 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 - Google (auth-google, spec §8.3 and §27): ID tokens are checked by `GoogleVerifier`
   (`src/google.rs`) against Google's JWKS behind the `GoogleKeys` trait (`HttpGoogleKeys` in
   production; tests sign their own tokens with `testing::GoogleTestKeys` and build the service
-  with `testing::google_test_service`). Auto-link only to a **verified** account. A bad Google
+  with `testing::google_test_service`). Auto-link only to a **verified** account, and only when
+  Google is authoritative for the address (`GoogleIdentity::email_authoritative`: gmail.com or a
+  matching `hd`). Link needs the account's password (`403` when wrong). A bad Google
   token is `401` on `POST /auth/google` but `422` on the Bearer routes (link, deletion
   confirmation), so clients never end the session over it. Unlink needs a password. A
   Google-only account confirms deletion with a fresh (≤ 10 min) ID token of its own Google

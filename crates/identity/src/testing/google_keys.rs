@@ -33,6 +33,8 @@ struct State {
     current: usize,
     max_age: Option<Duration>,
     fetches: usize,
+    /// Fetches fail (Google unreachable).
+    failing: bool,
 }
 
 /// A fake Google key server and token issuer. Clones share their state.
@@ -53,6 +55,7 @@ impl GoogleTestKeys {
             current: 0,
             max_age: Some(Duration::from_secs(3600)),
             fetches: 0,
+            failing: false,
         })))
     }
 
@@ -72,7 +75,12 @@ impl GoogleTestKeys {
         self.state().max_age = max_age;
     }
 
-    /// How often the keys were fetched.
+    /// Makes the next fetches fail (`true`), as when Google cannot be reached, or work again.
+    pub fn set_failing(&self, failing: bool) {
+        self.state().failing = failing;
+    }
+
+    /// How often the keys were fetched (failed fetches included).
     pub fn fetches(&self) -> usize {
         self.state().fetches
     }
@@ -164,6 +172,9 @@ impl GoogleKeys for GoogleTestKeys {
     async fn fetch(&self) -> Result<GoogleKeySet, AppError> {
         let mut state = self.state();
         state.fetches += 1;
+        if state.failing {
+            return Err(AppError::internal("Google's keys are unreachable (test)"));
+        }
         Ok(GoogleKeySet {
             keys: state
                 .published
