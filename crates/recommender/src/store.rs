@@ -311,6 +311,24 @@ pub(crate) async fn are_matched(db: &PgPool, x: UserId, y: UserId) -> sqlx::Resu
     matched(&mut *db.acquire().await?, x, y).await
 }
 
+/// Which of `others` are matched with `user`, in one query.
+pub(crate) async fn matched_among(
+    db: &PgPool,
+    user: UserId,
+    others: &[UserId],
+) -> sqlx::Result<Vec<UserId>> {
+    let others: Vec<_> = others.iter().map(|other| other.0).collect();
+    sqlx::query_scalar(
+        "SELECT CASE WHEN user_a = $1 THEN user_b ELSE user_a END
+           FROM recommender.matches
+          WHERE (user_a = $1 AND user_b = ANY($2)) OR (user_b = $1 AND user_a = ANY($2))",
+    )
+    .bind(user)
+    .bind(others)
+    .fetch_all(db)
+    .await
+}
+
 /// Everyone `user` is matched with, newest match first.
 pub(crate) async fn matches_of(db: &PgPool, user: UserId) -> sqlx::Result<Vec<UserId>> {
     sqlx::query_scalar(
