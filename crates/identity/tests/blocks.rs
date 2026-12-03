@@ -202,7 +202,7 @@ async fn blocking_twice_keeps_one_block_and_one_event(db: PgPool) {
     );
 }
 
-/// Spec §24: `PUT` is idempotent. Blocking again a user I already blocked answers `204`, also
+/// Spec §25: `PUT` is idempotent. Blocking again a user I already blocked answers `204`, also
 /// once they are suspended or have blocked me back (the block is my own data); no second event.
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn blocking_again_is_ok_after_the_target_was_suspended_or_blocked_back(db: PgPool) {
