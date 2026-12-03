@@ -541,7 +541,6 @@ async fn a_suspended_user_is_left_out_of_the_going_list_but_counted(db: PgPool) 
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-#[ignore = "identity gelince: AccessPolicy::blocked_with returns nobody until authz-policy"]
 async fn a_blocked_user_is_hidden_from_the_going_list_of_the_user_who_blocked_them(db: PgPool) {
     let r = Room::new(db).await;
     let screenings = &r.world.screenings;
@@ -551,7 +550,8 @@ async fn a_blocked_user_is_hidden_from_the_going_list_of_the_user_who_blocked_th
         .unwrap();
     screenings.join_event(&r.bob, event.id).await.unwrap();
 
-    // Cem blocks Bob (FR-02.6), once identity has a way to block.
+    // Cem blocks Bob (FR-02.6).
+    identity::testing::block(&r.world.db, r.cem.id, r.bob.id).await;
     let seen = screenings.film_event(&r.cem, event.id).await.unwrap();
     assert_eq!(seen.going, vec![r.ada.id]);
     assert_eq!(

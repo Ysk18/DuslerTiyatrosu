@@ -1,9 +1,14 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/app/app.dart';
+import 'package:solaris/app/app_scope.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
+
+import '../core/api/fake_http.dart';
 
 const _tokens = Tokens(accessToken: 'access', refreshToken: 'refresh');
 
@@ -15,7 +20,16 @@ Future<SessionController> pumpApp(
   bool restore = true,
 }) async {
   final session = SessionController(MemoryTokenStore(stored));
-  await tester.pumpWidget(SolarisApp(session: session));
+  // As in main.dart; Home's calls get `404` (the screens have their own tests).
+  final dio = Dio(BaseOptions(baseUrl: 'http://solaris.test'))
+    ..httpClientAdapter = FakeAdapter((_) => apiError(404, 'not_found'));
+  await tester.pumpWidget(
+    AppScope(
+      session: session,
+      api: SolarisApi(dio),
+      child: SolarisApp(session: session),
+    ),
+  );
   if (restore) await session.restore();
   await tester.pumpAndSettle();
   return session;

@@ -4,8 +4,8 @@ import com.automation.core.pages.Locator;
 import com.automation.core.pages.annotations.PageAnchor;
 
 /**
- * Welcome: the first screen of a logged-out user (mobile M-AUTH-01, built; web landing W-AUTH-01,
- * not built yet). Test ids follow the design IDs: {@code <screen ID>} for the screen and
+ * Welcome: the first screen of a logged-out user (mobile M-AUTH-01; web landing W-AUTH-01 at the
+ * root address). Test ids follow the design IDs: {@code <screen ID>} for the screen and
  * {@code <screen ID>.<element>} inside it ({@code apps/mobile/CLAUDE.md}, {@code apps/web/CLAUDE.md}).
  */
 public class WelcomePage {
