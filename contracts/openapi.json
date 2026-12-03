@@ -109,7 +109,7 @@
     "/api/auth/google/link": {
       "post": {
         "tags": ["auth"],
-        "summary": "Links a Google account to the caller's account, so it can sign in with Google too. Needs the\naccount's password. Any Google account may be linked; linking the same one again changes\nnothing.",
+        "summary": "Links a Google account to the caller's account, so it can sign in with Google too. Asks for\nno password; a new link sends the notice e-mail \"Google was connected to your Solaris\naccount\" (E-05) to the account's address. Any Google account may be linked; linking the same\none again changes nothing and sends nothing.",
         "operationId": "link_google",
         "requestBody": {
           "content": {
@@ -129,7 +129,7 @@
             "description": "`unauthorized`"
           },
           "403": {
-            "description": "`forbidden`: the password is wrong; `account_suspended`"
+            "description": "`account_suspended`"
           },
           "404": {
             "description": "`not_found`: Google sign-in is not configured"
@@ -138,7 +138,7 @@
             "description": "`conflict`: the Google account is linked to another account, or this account has a Google account already (always so without a password)"
           },
           "422": {
-            "description": "`validation`: the ID token or the password is missing, or the ID token is invalid or expired"
+            "description": "`validation`: the ID token is missing, invalid or expired, or the body has another field (such as `password`)"
           },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
@@ -3341,17 +3341,15 @@
       },
       "GoogleLinkRequest": {
         "type": "object",
-        "required": ["id_token", "password"],
+        "description": "No password (ADR 0027): a body with any other field, such as `password`, is `422`, so no\nclient sends a password where nothing checks it.",
+        "required": ["id_token"],
         "properties": {
           "id_token": {
             "type": "string",
             "description": "The ID token of the Google account to connect."
-          },
-          "password": {
-            "type": "string",
-            "description": "The account's current password: a session alone cannot add a way to sign in."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "GoogleSignInRequest": {
         "type": "object",

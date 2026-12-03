@@ -197,13 +197,9 @@ async fn an_account_with_a_password_still_confirms_with_it(db: PgPool) {
     let (svc, mailer, keys) = google_test_service(db.clone());
     register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
     let actor = log_in(&svc, "ada@solaris.test", PASSWORD).await;
-    svc.link_google(
-        &actor,
-        &google_token(&keys, "google-ada", "ada@gmail.test"),
-        PASSWORD,
-    )
-    .await
-    .unwrap();
+    svc.link_google(&actor, &google_token(&keys, "google-ada", "ada@gmail.test"))
+        .await
+        .unwrap();
     let result = svc
         .delete_account(
             &actor,
