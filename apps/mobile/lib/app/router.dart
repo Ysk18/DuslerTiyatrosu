@@ -20,6 +20,7 @@ import '../features/catalog/person_screen.dart';
 import '../features/catalog/search_screen.dart';
 import '../features/privacy/privacy_preview_screen.dart';
 import '../features/privacy/privacy_screen.dart';
+import '../features/safety/blocked_users_screen.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
 import 'app_shell.dart';
@@ -143,6 +144,7 @@ GoRouter buildRouter(SessionController session) {
       above(Routes.setPassword, SetPasswordScreen.new),
       above(Routes.region, RegionScreen.new),
       above(Routes.privacy, PrivacyScreen.new),
+      above(Routes.blockedUsers, BlockedUsersScreen.new),
       GoRoute(
         path: Routes.privacyPreview,
         parentNavigatorKey: root,
