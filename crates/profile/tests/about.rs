@@ -229,16 +229,19 @@ async fn a_hidden_profile_and_its_texts_are_not_found(db: PgPool) {
         .unwrap();
     suspend(&db, owner).await;
 
-    for viewer in [None, Some(&visitor)] {
+    // Staff browsing the site are visitors like anyone (FR-02.4); moderation reads the texts
+    // through its source.
+    for viewer in [None, Some(&visitor), Some(&moderator)] {
         assert!(matches!(
             service.lobby(viewer, &name).await,
             Err(AppError::NotFound)
         ));
     }
+    let owner = actor(owner, Role::User);
     assert_eq!(
-        lobby_texts(&service, Some(&moderator), &name).await,
+        lobby_texts(&service, Some(&owner), &name).await,
         (Some("Owner".to_owned()), Some("A bio.".to_owned())),
-        "staff still see the profile"
+        "the owner still sees their profile"
     );
 }
 

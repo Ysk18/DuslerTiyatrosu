@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::films::{FilmCards, ScreeningFilm};
 use super::people::ScreeningUser;
 use super::{ScreeningsService, acts_as_creator, may_manage};
-use crate::domain::{self, EventTexts};
+use crate::domain::{self, EventTexts, ROOM_LIST_PAGE};
 use crate::store::{self, events::EventFields, events::EventRow, events::NewEventRow};
 
 /// A new Film Event (E1, FR-14.1). Times carry their UTC offset (NFR-34).
@@ -84,6 +84,15 @@ impl EventCancelReason {
 pub struct MyAttendance {
     pub going: bool,
     pub has_ticket: bool,
+}
+
+/// One page of a room's Film Events, latest date first (FR-14.2).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct FilmEventPage {
+    pub items: Vec<FilmEvent>,
+    pub page: u32,
+    /// Whether the next page has events.
+    pub has_more: bool,
 }
 
 /// A Film Event as its card shows it (FR-14.2). Upcoming, today, started and past come from
@@ -175,15 +184,25 @@ impl ScreeningsService {
         Ok(self.views(actor, vec![row]).await?.remove(0))
     }
 
-    /// The room's Film Events, latest date first (FR-14.2).
+    /// One page of the room's Film Events, latest date first (FR-14.2), [`ROOM_LIST_PAGE`] a
+    /// page (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     pub async fn room_events(
         &self,
         actor: &Actor,
         room: RoomId,
-    ) -> Result<Vec<FilmEvent>, AppError> {
+        page: u32,
+    ) -> Result<FilmEventPage, AppError> {
+        let offset = domain::page_offset(page)?;
         self.member(actor, room).await?;
-        let rows = store::events::of_room(&self.db, room.0).await?;
-        self.views(actor, rows).await
+        let mut rows =
+            store::events::of_room(&self.db, room.0, offset, super::page_rows()?).await?;
+        let has_more = rows.len() > ROOM_LIST_PAGE;
+        rows.truncate(ROOM_LIST_PAGE);
+        Ok(FilmEventPage {
+            items: self.views(actor, rows).await?,
+            page,
+            has_more,
+        })
     }
 
     /// E4: the creator or a room moderator changes the event before it starts. Texts and links

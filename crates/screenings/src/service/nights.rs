@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::films::{FilmCards, ScreeningFilm};
 use super::people::ScreeningUser;
 use super::{ScreeningsService, acts_as_creator, may_manage, may_pick};
-use crate::domain::{self, CandidateState, NightState, Source};
+use crate::domain::{self, CandidateState, NightState, ROOM_LIST_PAGE, Source};
 use crate::store::{self, nights::NewCandidate, nights::NewNightRow, nights::NightRow};
 
 /// A new Movie Night (N1, N2, FR-13.1). Times carry their UTC offset (NFR-34).
@@ -95,6 +95,15 @@ pub struct Candidate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 pub struct MyNightPart {
     pub participant: bool,
+}
+
+/// One page of a room's Movie Nights, newest first (FR-13.11).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MovieNightPage {
+    pub items: Vec<MovieNight>,
+    pub page: u32,
+    /// Whether the next page has nights.
+    pub has_more: bool,
 }
 
 /// A Movie Night as its card and detail screen show it (D1).
@@ -204,15 +213,25 @@ impl ScreeningsService {
         Ok(self.night_views(actor, vec![row]).await?.remove(0))
     }
 
-    /// The room's Movie Nights, newest first.
+    /// One page of the room's Movie Nights, newest first, [`ROOM_LIST_PAGE`] a page
+    /// (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     pub async fn room_nights(
         &self,
         actor: &Actor,
         room: RoomId,
-    ) -> Result<Vec<MovieNight>, AppError> {
+        page: u32,
+    ) -> Result<MovieNightPage, AppError> {
+        let offset = domain::page_offset(page)?;
         self.member(actor, room).await?;
-        let rows = store::nights::of_room(&self.db, room.0).await?;
-        self.night_views(actor, rows).await
+        let mut rows =
+            store::nights::of_room(&self.db, room.0, offset, super::page_rows()?).await?;
+        let has_more = rows.len() > ROOM_LIST_PAGE;
+        rows.truncate(ROOM_LIST_PAGE);
+        Ok(MovieNightPage {
+            items: self.night_views(actor, rows).await?,
+            page,
+            has_more,
+        })
     }
 
     /// N3: a room member joins while voting is open. Joining twice changes nothing.

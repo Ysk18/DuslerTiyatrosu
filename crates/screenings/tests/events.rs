@@ -6,7 +6,10 @@ mod common;
 use chat::{RoomKind, RoomRole, testing as rooms};
 use common::*;
 use kernel::{Actor, RoomId};
-use screenings::{EventCancelReason, FilmEventChange, NewFilmEvent, ScreeningUser};
+use screenings::{
+    EventCancelReason, FilmEvent, FilmEventChange, MAX_PAGE, NewFilmEvent, ROOM_LIST_PAGE,
+    ScreeningUser,
+};
 use sqlx::PgPool;
 use time::Duration;
 
@@ -109,9 +112,10 @@ async fn the_card_shows_the_films_title_year_and_poster(db: PgPool) {
     let listed = r
         .world
         .screenings
-        .room_events(&r.cem, r.room)
+        .room_events(&r.cem, r.room, 1)
         .await
-        .unwrap();
+        .unwrap()
+        .items;
 
     for film in [&event.film, &listed[0].film] {
         assert_eq!(film.id, MATRIX);
@@ -255,7 +259,7 @@ async fn for_a_non_member_the_room_and_its_events_do_not_exist(db: PgPool) {
 
     assert_not_found(screenings.create_event(&eve, new_event(r.room)).await);
     assert_not_found(screenings.film_event(&eve, event.id).await);
-    assert_not_found(screenings.room_events(&eve, r.room).await);
+    assert_not_found(screenings.room_events(&eve, r.room, 1).await);
     assert_not_found(screenings.join_event(&eve, event.id).await);
     assert_not_found(screenings.cancel_event(&eve, event.id).await);
 }
@@ -274,7 +278,7 @@ async fn a_member_who_left_and_a_closed_room_lose_the_events(db: PgPool) {
 
     rooms::close(&r.world.chat, r.room).await;
     assert_not_found(screenings.film_event(&r.ada, event.id).await);
-    assert_not_found(screenings.room_events(&r.ada, r.room).await);
+    assert_not_found(screenings.room_events(&r.ada, r.room, 1).await);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -302,13 +306,46 @@ async fn the_room_lists_its_events_latest_date_first(db: PgPool) {
         .unwrap();
 
     let ids: Vec<_> = screenings
-        .room_events(&r.cem, r.room)
+        .room_events(&r.cem, r.room, 1)
         .await
         .unwrap()
+        .items
         .into_iter()
         .map(|event| event.id)
         .collect();
     assert_eq!(ids, vec![later.id, sooner.id]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_room_lists_its_events_twenty_a_page(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let mut latest_first = Vec::new();
+    for day in 0..=ROOM_LIST_PAGE as i64 {
+        let event = NewFilmEvent {
+            starts_at: NOW + Duration::days(2 + day),
+            ..new_event(r.room)
+        };
+        latest_first.insert(0, screenings.create_event(&r.bob, event).await.unwrap().id);
+    }
+
+    let first = screenings.room_events(&r.cem, r.room, 1).await.unwrap();
+    let second = screenings.room_events(&r.cem, r.room, 2).await.unwrap();
+
+    let ids = |events: &[FilmEvent]| events.iter().map(|e| e.id).collect::<Vec<_>>();
+    assert_eq!((first.page, first.has_more), (1, true));
+    assert_eq!(ids(&first.items), latest_first[..ROOM_LIST_PAGE]);
+    assert_eq!((second.page, second.has_more), (2, false));
+    assert_eq!(ids(&second.items), latest_first[ROOM_LIST_PAGE..]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_event_page_outside_one_to_a_thousand_is_refused(db: PgPool) {
+    let r = Room::new(db).await;
+
+    for page in [0, MAX_PAGE + 1] {
+        validation(r.world.screenings.room_events(&r.cem, r.room, page).await);
+    }
 }
 
 // E2: going (FR-14.3)
@@ -599,7 +636,6 @@ async fn a_suspended_user_is_left_out_of_the_going_list_but_counted(db: PgPool) 
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-#[ignore = "identity gelince: AccessPolicy::blocked_with returns nobody until authz-policy"]
 async fn a_blocked_user_is_hidden_from_the_going_list_of_the_user_who_blocked_them(db: PgPool) {
     let r = Room::new(db).await;
     let screenings = &r.world.screenings;
@@ -609,7 +645,8 @@ async fn a_blocked_user_is_hidden_from_the_going_list_of_the_user_who_blocked_th
         .unwrap();
     screenings.join_event(&r.bob, event.id).await.unwrap();
 
-    // Cem blocks Bob (FR-02.6), once identity has a way to block.
+    // Cem blocks Bob (FR-02.6).
+    identity::testing::block(&r.world.db, r.cem.id, r.bob.id).await;
     let seen = screenings.film_event(&r.cem, event.id).await.unwrap();
     assert_eq!(ids(&seen.going), vec![r.ada.id]);
     assert_eq!(

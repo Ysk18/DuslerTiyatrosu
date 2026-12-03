@@ -24,7 +24,7 @@ jobs, routes).
   schema guarantees is tested in `tests/schema.rs`. `build.rs` reruns the build when a migration
   is added.
 - Routes: `/api/movie-nights/*`, `/api/film-events/*`, `/api/rooms/{room}/movie-nights`,
-  `/api/rooms/{room}/film-events`
+  `/api/rooms/{room}/film-events` (both `?page=`, 20 a page: `MovieNightPage`, `FilmEventPage`)
 - Jobs (run by `services/api`): `jobs::hourly` (forget idle write-limit keys, SEC-SCR-01);
   `jobs::every_minute` (`run_due(now)`: closing the vote and the winner, cancelling an unpicked
   night, live, end; design J1 steps 2–4). Planned with the notifications: the voting and event
