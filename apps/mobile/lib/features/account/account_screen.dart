@@ -2,12 +2,14 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../api/generated/auth/models/google_sign_in_request.dart';
 import '../../api/generated/auth/models/me.dart';
 import '../../api/generated/auth/models/user_role.dart';
 import '../../app/app_scope.dart';
 import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
+import '../../core/session/google_auth.dart';
 import '../../core/session/session_controller.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
@@ -19,8 +21,8 @@ import 'delete_account_sheet.dart';
 const _id = ScreenIds.account;
 
 /// M-ACCOUNT-01 Account and security (FR-01.11, FR-01.15, FR-01.19). Sign-in (e-mail, username,
-/// password), sessions (log out here, log out of all devices) and deleting the account. Google
-/// sign-in is hidden for now, so there is no "Connected accounts" section.
+/// password), the connected Google account (when linked, or when this phone can link one),
+/// sessions (log out here, log out of all devices) and deleting the account.
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key});
 
@@ -31,6 +33,7 @@ class AccountScreen extends StatefulWidget {
 class _AccountScreenState extends State<AccountScreen> {
   bool _started = false;
   bool _failed = false;
+  bool _googleBusy = false;
 
   @override
   void didChangeDependencies() {
@@ -59,10 +62,57 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
-  Future<void> _logOutEverywhere() async {
+  /// Links (with a fresh ID token from the picker) or unlinks Google, then reads the account
+  /// again and says how it went.
+  Future<void> _changeGoogle({required bool link}) async {
+    if (_googleBusy) return;
+    final scope = AppScope.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _googleBusy = true);
+    String message;
+    try {
+      if (link) {
+        final token = await scope.google.idToken();
+        await scope.api.auth.linkGoogle(
+          body: GoogleSignInRequest(idToken: token),
+        );
+      } else {
+        await scope.api.auth.unlinkGoogle();
+      }
+      message = link ? 'Google connected.' : 'Google disconnected.';
+      try {
+        scope.session.updateMe(await scope.api.auth.me());
+      } on DioException {
+        // The change is made; the screen shows it after the next load.
+      }
+    } on GoogleSignInFailed catch (failure) {
+      message = failure.reason == GoogleFailure.cancelled
+          ? 'Google sign-in was cancelled.'
+          : "Couldn't connect Google. Try again.";
+    } on DioException catch (error) {
+      message = _googleFailure(ApiError.from(error));
+    }
+    if (!mounted) return;
+    setState(() => _googleBusy = false);
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  static String _googleFailure(ApiError failure) => switch (failure) {
+    ApiError(status: 409) when failure.message.contains('password') =>
+      'Set a password first, so you can still log in after disconnecting '
+          'Google.',
+    ApiError(status: 409) =>
+      'That Google account is connected to another Solaris account.',
+    ApiError(code: 'validation') => "Couldn't connect Google. Try again.",
+    ApiError(status: 404) => "Google sign-in isn't available right now.",
+    ApiError(code: 'rate_limited') => 'Too many attempts. Try again later.',
+    _ => failure.message,
+  };
+
+  Future<void> _logOutEverywhere(Me me) async {
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
-      builder: (context) => const _LogOutEverywhereSheet(),
+      builder: (context) => _LogOutEverywhereSheet(me: me),
     );
     if (confirmed != true || !mounted) return;
     final scope = AppScope.of(context);
@@ -105,6 +155,7 @@ class _AccountScreenState extends State<AccountScreen> {
 
   Widget _rows(Me me, SessionController session) {
     final admin = me.role == UserRole.admin;
+    final googleHere = AppScope.of(context).google.available;
     return ListView(
       children: [
         const SettingsSection('SIGN-IN'),
@@ -143,6 +194,41 @@ class _AccountScreenState extends State<AccountScreen> {
             trailing: chevron,
             onTap: () => context.push(Routes.setPassword),
           ),
+        if (me.googleLinked || googleHere) ...[
+          const SettingsSection('CONNECTED ACCOUNTS'),
+          SettingsRow(
+            id: '$_id.google',
+            icon: Icons.link,
+            label: 'Google',
+            enabled: true,
+            value: me.googleLinked
+                ? 'Connected · ${me.googleEmail ?? ''}'
+                : 'Not connected',
+            helper: me.googleLinked && !me.hasPassword
+                ? 'Set a password first, so you can still log in after '
+                      'disconnecting Google.'
+                : null,
+            trailing: me.googleLinked
+                ? TestId(
+                    '$_id.google-disconnect',
+                    child: TextButton(
+                      onPressed: me.hasPassword && !_googleBusy
+                          ? () => _changeGoogle(link: false)
+                          : null,
+                      child: const Text('Disconnect'),
+                    ),
+                  )
+                : TestId(
+                    '$_id.google-connect',
+                    child: TextButton(
+                      onPressed: _googleBusy
+                          ? null
+                          : () => _changeGoogle(link: true),
+                      child: const Text('Connect'),
+                    ),
+                  ),
+          ),
+        ],
         const SettingsSection('SESSIONS'),
         SettingsRow(
           id: '$_id.log-out',
@@ -156,7 +242,7 @@ class _AccountScreenState extends State<AccountScreen> {
           label: 'Log out of all devices',
           value: 'Including this phone',
           danger: true,
-          onTap: _logOutEverywhere,
+          onTap: () => _logOutEverywhere(me),
         ),
         const SettingsSection('DELETE ACCOUNT'),
         SettingsRow(
@@ -177,7 +263,16 @@ class _AccountScreenState extends State<AccountScreen> {
 
 /// M-ACCOUNT-01.log-out-of-all-devices: the confirmation sheet.
 class _LogOutEverywhereSheet extends StatelessWidget {
-  const _LogOutEverywhereSheet();
+  const _LogOutEverywhereSheet({required this.me});
+
+  final Me me;
+
+  /// How the user logs back in (design/copy.md).
+  String get _again => !me.hasPassword
+      ? 'Google'
+      : me.googleLinked
+      ? 'your password or Google'
+      : 'your password';
 
   @override
   Widget build(BuildContext context) {
@@ -196,7 +291,8 @@ class _LogOutEverywhereSheet extends StatelessWidget {
               Text('Log out of all devices?', style: text.titleLarge),
               const SizedBox(height: SolarisSpacing.s2),
               Text(
-                "You'll need to log in again everywhere, including here.",
+                "You'll be logged out everywhere, including this phone. Log back "
+                'in with $_again.',
                 style: text.bodyMedium?.copyWith(color: palette.textSecondary),
               ),
               const SizedBox(height: SolarisSpacing.s6),
