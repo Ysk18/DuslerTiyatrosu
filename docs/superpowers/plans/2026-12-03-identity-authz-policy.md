@@ -84,8 +84,8 @@ FR-02.10, FR-02.12, FR-04.4, FR-15.7, UC-02.1–02.3. This plan's choices are ad
 - `identity::testing::block(db: &PgPool, blocker: UserId, blocked: UserId)`.
 
 Rules: limit `KeyedLimit::new("block_per_user", Quota::per_hour(30))` on `block` only, checked
-first; self → `Validation`; target unknown, unverified, suspended or having blocked the actor →
-`NotFound`; already blocked → `Ok` without a second event; new row → `UserBlocked { blocker,
+first; self → `Validation`; target unknown or unverified → `NotFound` (changed in the review of
+#145: a user who blocked the actor, a private or a suspended one is blocked with `Ok`, spec §24); already blocked → `Ok` without a second event; new row → `UserBlocked { blocker,
 blocked }` after commit; FK violation (target deleted meanwhile) → `NotFound`. Unblock removes
 only `(actor, target)`; unknown target → `Ok`. The list shows every blocked user (also suspended
 ones, so they can be unblocked).
