@@ -96,8 +96,9 @@ pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor
         .expect("the new token resolves")
 }
 
-/// Suspends `user` indefinitely, as a moderator would, until authz-hardening and admin-api add
-/// the routes. The suspension starts a minute ago, so it is active for the system clock at once.
+/// Suspends `user` indefinitely by SQL, without the rules or a decider (the admin panel and the
+/// moderation queue use `AdminService::suspend` / `IdentityService::suspend`). The suspension
+/// starts a minute ago, so it is active for the system clock at once.
 pub async fn suspend(db: &PgPool, user: UserId) {
     sqlx::query(
         "INSERT INTO identity.suspensions (id, user_id, reason, starts_at)
@@ -207,7 +208,8 @@ impl RelationshipLookup for Matches {
     }
 }
 
-/// Gives `user` a role directly, until admin-api adds the route. Takes effect on the next request.
+/// Gives `user` a role directly by SQL, without the audit row `AdminService::change_role`
+/// writes. Takes effect on the next request.
 pub async fn set_role(db: &PgPool, user: UserId, role: Role) {
     let role = match role {
         Role::User => "user",

@@ -21,7 +21,9 @@ types and forward the call, with no rules of their own.
   registers chat's `MessageSource` and `RoomSource` with moderation, and chat's
   `AccountDeletion` with identity (`with_deletion_step`, ADR 0023; every clone of
   `IdentityService`, such as moderation's, runs it). It binds `recommender.match_lookup()`
-  into identity (`bind_relationships`) for the `matches_only` privacy level;
+  into identity (`bind_relationships`) for the `matches_only` privacy level; it builds
+  `AppState::admin` (`identity::AdminService`) with every area's statistics source
+  (`with_stats_source`, ADR 0026; `tests/admin_stats_http.rs`) and mounts `identity::admin_router`;
   `tests/match_privacy.rs` checks it. A port, source or step
   registered after construction must not hold a service that holds the registry (a cycle
   keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
@@ -54,7 +56,7 @@ types and forward the call, with no rules of their own.
   (from `TRUSTED_PROXIES`) as an extension (ADR 0015).
 - The request log (`TraceLayer`) records method and **path only**, never the query string
   (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
-- `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly` and
+- `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly`, `AdminService::retain_recent` and
   `ProfileService::retain_recent` (forget idle write-limit keys) every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
