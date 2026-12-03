@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../api/generated/solaris_api.dart';
+import '../core/live/live_connection.dart';
 import '../core/session/session_controller.dart';
 
 /// Gives every screen the session and the generated API client: `AppScope.of(context).api`.
@@ -9,11 +10,16 @@ class AppScope extends InheritedWidget {
     super.key,
     required this.session,
     required this.api,
+    this.live,
     required super.child,
   });
 
   final SessionController session;
   final SolarisApi api;
+
+  /// The app's one live connection (`/ws`); screens listen through `LiveUpdates`. Tests that do
+  /// not need it leave it out.
+  final LiveConnection? live;
 
   static AppScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
@@ -23,5 +29,7 @@ class AppScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(AppScope oldWidget) =>
-      session != oldWidget.session || api != oldWidget.api;
+      session != oldWidget.session ||
+      api != oldWidget.api ||
+      live != oldWidget.live;
 }
