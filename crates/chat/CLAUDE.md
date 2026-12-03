@@ -72,8 +72,9 @@ contract K6), `/ws`.
 Design: `design/web/chat.dc.html` (#56). Built: the Rooms page (`/rooms`, `/rooms/:roomId`,
 W-CHAT-07) with the list, the timeline, the composer and the info pane; Discover with the
 preview (`/rooms/discover`, W-CHAT-02, W-CHAT-08); New room (`/rooms/new`, W-CHAT-01); Join
-with code (`/rooms/join`, W-CHAT-03). Next: members, removals, room moderators, leaving and
-invite codes (W-CHAT-04, W-CHAT-05), then live updates over `/ws`. `testing.ts` is the fake API
+with code (`/rooms/join`, W-CHAT-03). The info pane (`RoomInfo.tsx`) manages the room:
+members and room moderators, removals, invite codes, leaving and renaming (W-CHAT-04,
+W-CHAT-05). Next: live updates over `/ws`. `testing.ts` is the fake API
 the screen tests share; limits in `data.ts` mirror `domain.rs`.
 
 ## Rules for this area
