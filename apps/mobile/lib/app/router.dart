@@ -10,6 +10,7 @@ import '../features/account/region_screen.dart';
 import '../features/account/set_password_screen.dart';
 import '../features/account/settings_screen.dart';
 import '../features/auth/check_inbox_screen.dart';
+import '../features/auth/choose_username_screen.dart';
 import '../features/auth/create_account_screen.dart';
 import '../features/auth/forgot_password_screen.dart';
 import '../features/auth/log_in_screen.dart';
@@ -26,27 +27,34 @@ import 'screen_ids.dart';
 
 /// Where the session sends a user who asks for [path], or `null` to let them stay. After a
 /// session [ended] on the server (expired, or "log out of all devices") a signed-out user goes to
-/// Log in; otherwise to Welcome.
-String? redirectFor(SessionStatus status, String path, {SessionEnd? ended}) =>
-    switch (status) {
-      SessionStatus.loading => path == Routes.launch ? null : Routes.launch,
-      SessionStatus.suspended =>
-        path == Routes.suspended ? null : Routes.suspended,
-      SessionStatus.signedOut =>
-        Routes.public.contains(path)
-            ? null
-            : switch (ended) {
-                SessionEnd.expired ||
-                SessionEnd.loggedOutEverywhere => Routes.logIn,
-                _ => Routes.welcome,
-              },
-      SessionStatus.signedIn =>
-        Routes.public.contains(path) ||
-                path == Routes.launch ||
-                path == Routes.suspended
-            ? Routes.home
-            : null,
-    };
+/// Log in; otherwise to Welcome. A signed-in user [choosingUsername] (first Google sign-in) stays
+/// on M-AUTH-06; nobody else opens it.
+String? redirectFor(
+  SessionStatus status,
+  String path, {
+  SessionEnd? ended,
+  bool choosingUsername = false,
+}) => switch (status) {
+  SessionStatus.signedIn when choosingUsername =>
+    path == Routes.chooseUsername ? null : Routes.chooseUsername,
+  SessionStatus.signedIn when path == Routes.chooseUsername => Routes.home,
+  SessionStatus.loading => path == Routes.launch ? null : Routes.launch,
+  SessionStatus.suspended => path == Routes.suspended ? null : Routes.suspended,
+  SessionStatus.signedOut =>
+    Routes.public.contains(path)
+        ? null
+        : switch (ended) {
+            SessionEnd.expired ||
+            SessionEnd.loggedOutEverywhere => Routes.logIn,
+            _ => Routes.welcome,
+          },
+  SessionStatus.signedIn =>
+    Routes.public.contains(path) ||
+            path == Routes.launch ||
+            path == Routes.suspended
+        ? Routes.home
+        : null,
+};
 
 /// The app's routes. The router listens to [session], so signing in, out or a suspension moves
 /// the user at once.
@@ -56,8 +64,18 @@ GoRouter buildRouter(SessionController session) {
   // The router moves only when the login state or the reason a session ended changes. A new
   // copy of the account (`updateMe`) must not refresh it: the refresh re-reads the location
   // asynchronously and would put back a screen that was just popped.
-  final routing = ValueNotifier((session.status, session.ended));
-  session.addListener(() => routing.value = (session.status, session.ended));
+  final routing = ValueNotifier((
+    session.status,
+    session.ended,
+    session.choosingUsername,
+  ));
+  session.addListener(
+    () => routing.value = (
+      session.status,
+      session.ended,
+      session.choosingUsername,
+    ),
+  );
 
   GoRoute tab(
     String path,
@@ -88,8 +106,12 @@ GoRouter buildRouter(SessionController session) {
     navigatorKey: root,
     initialLocation: Routes.launch,
     refreshListenable: routing,
-    redirect: (context, state) =>
-        redirectFor(session.status, state.uri.path, ended: session.ended),
+    redirect: (context, state) => redirectFor(
+      session.status,
+      state.uri.path,
+      ended: session.ended,
+      choosingUsername: session.choosingUsername,
+    ),
     errorBuilder: (context, state) => const NotFoundScreen(),
     routes: [
       GoRoute(
@@ -103,6 +125,10 @@ GoRouter buildRouter(SessionController session) {
       GoRoute(
         path: Routes.logIn,
         builder: (context, state) => LogInScreen(session: session),
+      ),
+      GoRoute(
+        path: Routes.chooseUsername,
+        builder: (context, state) => ChooseUsernameScreen(session: session),
       ),
       GoRoute(
         path: Routes.forgotPassword,

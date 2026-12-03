@@ -23,9 +23,9 @@ class FakeGoogle implements GoogleAuth {
         ? _answers.removeFirst()
         : _answers.first;
     return switch (answer) {
-      String token => token,
-      GoogleFailure failure => throw GoogleSignInFailed(failure),
-      Completer<String> pending => pending.future,
+      final String token => token,
+      final GoogleFailure failure => throw GoogleSignInFailed(failure),
+      final Completer<String> pending => pending.future,
       _ => throw ArgumentError('unknown answer $answer'),
     };
   }

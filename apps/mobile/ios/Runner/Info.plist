@@ -73,5 +73,23 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- Google Sign-In (google_sign_in_ios): the iOS OAuth client id, the server (web) client id
+	     the API also accepts, and the reversed iOS client id as the URL scheme Google returns to.
+	     Public values, never a secret. -->
+	<key>GIDClientID</key>
+	<string>819688777968-oui3om6l5tuk4meg0uqg883c6pi6lk7u.apps.googleusercontent.com</string>
+	<key>GIDServerClientID</key>
+	<string>819688777968-vcsf4hi9geh2q0ub4hsiq2mhmli9c3q2.apps.googleusercontent.com</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.819688777968-oui3om6l5tuk4meg0uqg883c6pi6lk7u</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

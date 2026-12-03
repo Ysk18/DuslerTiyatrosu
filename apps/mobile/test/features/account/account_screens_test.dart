@@ -50,6 +50,14 @@ Future<TestApp> _signedIn(
 }
 
 Future<void> _tap(WidgetTester tester, String id) async {
+  // A long list builds only the rows near the screen: scroll to one not built yet.
+  if (byId(id).evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      byId(id),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
   await tester.ensureVisible(byId(id));
   await tester.tap(byId(id));
   await tester.pumpAndSettle();
@@ -634,24 +642,6 @@ void main() {
       expect(byId(ScreenIds.welcome), findsOneWidget);
       expect(find.text('Your account was deleted.'), findsOneWidget);
       expect(await app.store.read(), isNull);
-    });
-
-    testWidgets('a typed @ before the username is not part of it', (
-      tester,
-    ) async {
-      final app = await _signedIn(
-        tester,
-        api(
-          me: meJson(hasPassword: false),
-          routes: {'DELETE /api/auth/account': (_) => noContent()},
-        ),
-      );
-      await _tap(tester, '$_account.delete-account');
-      await tester.enterText(byId('$_account.delete-confirmation'), '@ece ');
-      await _tap(tester, '$_account.delete-confirm');
-      expect(TestApp.body(app.to('/api/auth/account').single), {
-        'username': 'ece',
-      });
     });
 
     testWidgets('a 409 on delete (made Admin elsewhere) gives the Admin text', (

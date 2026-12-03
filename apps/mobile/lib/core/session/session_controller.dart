@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../api/generated/auth/auth_client.dart';
+import '../../api/generated/auth/models/google_sign_in_request.dart';
 import '../../api/generated/auth/models/login_request.dart';
 import '../../api/generated/auth/models/me.dart';
 import '../../api/generated/auth/models/refresh_request.dart';
@@ -54,6 +55,7 @@ class SessionController extends ChangeNotifier {
   Me? _me;
   SessionEnd? _ended;
   String? _lastEmail;
+  bool _choosingUsername = false;
 
   SessionStatus get status => _status;
 
@@ -70,6 +72,11 @@ class SessionController extends ChangeNotifier {
   /// The e-mail of the last login in this run of the app, to prefill Log in after a session
   /// ended. Never stored.
   String? get lastEmail => _lastEmail;
+
+  /// A first Google sign-in created the account: the router holds M-AUTH-06 until the user
+  /// keeps or changes the generated username ([finishChoosingUsername]). Not stored: after a
+  /// restart the user is simply in the app.
+  bool get choosingUsername => _choosingUsername;
 
   AuthClient get _client =>
       _auth ?? (throw StateError('SessionController has no AuthClient'));
@@ -114,6 +121,42 @@ class SessionController extends ChangeNotifier {
     }
   }
 
+  /// `POST /api/auth/google` with the ID token from Google. Like [logIn]: both tokens are stored
+  /// and the user is signed in; a new account goes to M-AUTH-06 first. A suspended account moves
+  /// to the suspended screen. Failures are rethrown as the [DioException].
+  Future<Me> signInWithGoogle(String idToken) async {
+    try {
+      final answer = await _client.googleSignIn(
+        body: GoogleSignInRequest(idToken: idToken),
+      );
+      final refresh = answer.refreshToken;
+      if (refresh == null) {
+        throw StateError('The Google sign-in answer has no refresh token');
+      }
+      await _store.write(
+        Tokens(accessToken: answer.accessToken, refreshToken: refresh),
+      );
+      _me = answer.user;
+      _lastEmail = answer.user.email;
+      _ended = null;
+      _choosingUsername = answer.created;
+      _set(SessionStatus.signedIn, notify: true);
+      return answer.user;
+    } on DioException catch (error) {
+      if (ApiError.from(error).code == 'account_suspended') {
+        await markSuspended();
+      }
+      rethrow;
+    }
+  }
+
+  /// The user kept or changed the generated username (M-AUTH-06): on to the app.
+  void finishChoosingUsername() {
+    if (!_choosingUsername) return;
+    _choosingUsername = false;
+    notifyListeners();
+  }
+
   /// Logs out on this phone: forgets the tokens at once (the router moves to Welcome), then asks
   /// the API to end the session (`POST /api/auth/logout {refresh_token}`). If that call fails,
   /// the server session simply runs out.
@@ -141,6 +184,7 @@ class SessionController extends ChangeNotifier {
   Future<void> end(SessionEnd reason) async {
     await _store.clear();
     _me = null;
+    _choosingUsername = false;
     _ended = reason;
     _set(SessionStatus.signedOut, notify: true);
   }

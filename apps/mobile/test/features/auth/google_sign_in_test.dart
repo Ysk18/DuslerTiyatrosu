@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -62,7 +63,7 @@ void main() {
       expect(TestApp.body(app.to('/api/auth/google').single), {
         'id_token': 'id-token-1',
       });
-      expect(app.store.tokens?.refreshToken, 'refresh-1');
+      expect((await app.store.read())?.refreshToken, 'refresh-1');
       expect(app.session.me?.username, 'ece');
     });
 
