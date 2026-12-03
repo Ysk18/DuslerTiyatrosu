@@ -19,7 +19,8 @@ pub(crate) struct OwnerFacts {
     pub(crate) section: String,
 }
 
-/// Facts for every existing user among `owners` (unknown ids are left out, duplicates count
+/// Facts for every verified user among `owners` (unknown and unverified ids are left out, as
+/// for blocking; duplicates count
 /// once). `section` is the column of the asked scope, one of the constants of
 /// `AccessPolicy` (never user input).
 pub(crate) async fn owner_facts(
@@ -41,7 +42,7 @@ pub(crate) async fn owner_facts(
                 COALESCE(p.{section}::text, 'public') AS section
            FROM identity.users u
            LEFT JOIN identity.privacy_settings p ON p.user_id = u.id
-          WHERE u.id = ANY($1)"
+          WHERE u.id = ANY($1) AND u.email_verified_at IS NOT NULL"
     );
     // Only the constant column name is formatted in; every value is a bind parameter.
     sqlx::query_as(sqlx::AssertSqlSafe(sql))
@@ -52,10 +53,13 @@ pub(crate) async fn owner_facts(
         .await
 }
 
-/// Whether a user with this id exists.
+/// Whether a verified user with this id exists.
 pub(crate) async fn exists(conn: &mut PgConnection, user: Uuid) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM identity.users WHERE id = $1)")
-        .bind(user)
-        .fetch_one(conn)
-        .await
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM identity.users
+                         WHERE id = $1 AND email_verified_at IS NOT NULL)",
+    )
+    .bind(user)
+    .fetch_one(conn)
+    .await
 }

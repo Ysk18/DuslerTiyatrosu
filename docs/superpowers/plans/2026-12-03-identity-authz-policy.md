@@ -51,7 +51,7 @@ FR-02.10, FR-02.12, FR-04.4, FR-15.7, UC-02.1–02.3. This plan's choices are ad
 3. Privacy PATCH with an empty body, or one field → only that field changes, `200` with all
    fields → `privacy.rs::a_partial_update_changes_only_the_given_fields`.
 4. Suspension end in the past or exactly now → `422`; exactly 30 days for a Moderator → ok
-   → `suspend.rs::the_moderator_cap_is_thirty_days`.
+   → `suspend.rs::a_moderator_suspends_for_at_most_thirty_days`.
 5. The match lookup errors (database down) → error propagates, nothing becomes visible
    → `policy_table.rs::a_failing_match_lookup_hides_nothing_more`.
 

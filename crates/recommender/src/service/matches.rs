@@ -4,9 +4,9 @@
 //! viewer sees where they stand ([`Relation`]) and can answer from there.
 //!
 //! **Not yet enforced: blocking and suspension (FR-09.6).** identity's access policy
-//! (`AccessPolicy`, `is_blocked` / `blocked_with`) is not on `develop` yet. When it is, every use
-//! case here hides blocked users (as `NotFound`, never `Forbidden`) and `twins` filters them out,
-//! with a test for each rule.
+//! (`AccessPolicy`, `is_blocked` / `blocked_with`, `is_suspended`) is real since authz-policy;
+//! this service does not hold identity yet (#94). Then every use case here hides blocked users
+//! (as `NotFound`, never `Forbidden`) and `twins` filters them out, with a test for each rule.
 
 use std::collections::{HashMap, HashSet};
 

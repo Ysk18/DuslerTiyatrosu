@@ -414,4 +414,78 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn access_follows_the_rules_in_order() {
+        use crate::PrivacyLevel::{MatchesOnly, Private, Public};
+        // The owner sees everything, also suspended, blocked (impossible) or private.
+        assert_eq!(access(true, true, true, Private, false), Access::Visible);
+        // A suspension or a block hides whatever the level.
+        assert_eq!(access(false, true, false, Public, false), Access::Hidden);
+        assert_eq!(access(false, false, true, Public, false), Access::Hidden);
+        assert_eq!(
+            access(false, false, true, MatchesOnly, false),
+            Access::Hidden
+        );
+        // Levels.
+        assert_eq!(access(false, false, false, Public, true), Access::Visible);
+        assert_eq!(
+            access(false, false, false, MatchesOnly, false),
+            Access::IfMatched
+        );
+        assert_eq!(
+            access(false, false, false, MatchesOnly, true),
+            Access::Hidden
+        );
+        assert_eq!(access(false, false, false, Private, false), Access::Hidden);
+    }
+
+    #[test]
+    fn suspension_ends_by_role() {
+        use kernel::Role::{Admin, Moderator, User};
+        use time::{Duration, OffsetDateTime};
+        let now = OffsetDateTime::UNIX_EPOCH + Duration::days(20_000);
+        let cap = now + MODERATOR_MAX_SUSPENSION;
+        assert!(matches!(
+            check_suspension_end(User, now, Some(now + Duration::days(1))),
+            Err(AppError::Forbidden)
+        ));
+        assert!(matches!(
+            check_suspension_end(Moderator, now, Some(now)),
+            Err(AppError::Validation(_))
+        ));
+        assert!(matches!(
+            check_suspension_end(Admin, now, Some(now - Duration::seconds(1))),
+            Err(AppError::Validation(_))
+        ));
+        assert!(check_suspension_end(Moderator, now, Some(cap)).is_ok());
+        assert!(matches!(
+            check_suspension_end(Moderator, now, Some(cap + Duration::nanoseconds(1))),
+            Err(AppError::Forbidden)
+        ));
+        assert!(matches!(
+            check_suspension_end(Moderator, now, None),
+            Err(AppError::Forbidden)
+        ));
+        assert!(check_suspension_end(Admin, now, None).is_ok());
+        assert!(check_suspension_end(Admin, now, Some(cap + Duration::days(365))).is_ok());
+    }
+
+    #[test]
+    fn a_suspension_reason_is_one_to_a_thousand_characters() {
+        assert_eq!(parse_suspension_reason("  spam  ").unwrap(), "spam");
+        assert_eq!(
+            parse_suspension_reason(&"ş".repeat(1000))
+                .unwrap()
+                .chars()
+                .count(),
+            1000
+        );
+        for bad in [String::new(), " \n\t ".to_owned(), "ş".repeat(1001)] {
+            assert!(matches!(
+                parse_suspension_reason(&bad),
+                Err(AppError::Validation(_))
+            ));
+        }
+    }
 }

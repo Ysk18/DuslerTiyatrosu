@@ -30,6 +30,21 @@ pub(crate) async fn is_blockable(
     .await
 }
 
+/// Whether `blocker` has blocked `blocked` (one direction).
+pub(crate) async fn exists(
+    conn: &mut PgConnection,
+    blocker: Uuid,
+    blocked: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM identity.blocks WHERE blocker = $1 AND blocked = $2)",
+    )
+    .bind(blocker)
+    .bind(blocked)
+    .fetch_one(conn)
+    .await
+}
+
 /// Stores the block; `false` when it already existed.
 pub(crate) async fn insert(
     conn: &mut PgConnection,
