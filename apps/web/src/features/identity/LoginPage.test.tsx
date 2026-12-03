@@ -11,7 +11,16 @@ import {
   startSessionWith,
 } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
-import { empty, FakeChannel, failure, fakeApi, json, tokenResponse, user } from './testing.ts';
+import {
+  empty,
+  FakeChannel,
+  failure,
+  fakeApi,
+  fakeGoogle,
+  json,
+  tokenResponse,
+  user,
+} from './testing.ts';
 
 const health = { 'GET /api/health': json({ status: 'ok', database: 'ok' }) };
 
@@ -56,7 +65,7 @@ describe('W-AUTH-02 · Log in', () => {
       'href',
       '/register',
     );
-    // Google and passkeys come later (W-AUTH-06, W-ACCOUNT-03): nothing of them is shown.
+    // No Google client id configured: Google is not offered. Passkeys come later (W-ACCOUNT-03).
     expect(within(page).queryByText(/google/i)).not.toBeInTheDocument();
     expect(within(page).queryByText(/passkey/i)).not.toBeInTheDocument();
   });
@@ -276,5 +285,123 @@ describe('W-AUTH-02 · Log in', () => {
     expect(banner).toHaveTextContent(
       'Your session ended, or you logged out on another device. Log in again to continue.',
     );
+  });
+});
+
+describe('W-AUTH-02 · Log in with Google', () => {
+  const googleAnswer = (token: string, created: boolean, me = user()) =>
+    json({ ...tokenResponse(token, me), created });
+
+  test('offers Google first, then e-mail', async () => {
+    const gis = fakeGoogle();
+    renderAt('/login');
+
+    const page = await screen.findByTestId('W-AUTH-02');
+    const google = within(page).getByTestId('W-AUTH-02.google');
+    expect(
+      await within(google).findByRole('button', { name: 'Sign in with Google' }),
+    ).toBeInTheDocument();
+    expect(within(page).getByText('or with e-mail')).toBeInTheDocument();
+    expect(gis.id.renderButton).toHaveBeenCalledWith(
+      google,
+      expect.objectContaining({ text: 'signin_with' }),
+    );
+  });
+
+  test('Google signs in an existing account and opens Home', async () => {
+    fakeGoogle('id-token-1');
+    const server = fakeApi({ ...health, 'POST /api/auth/google': googleAnswer('access-g', false) });
+    const router = renderAt('/login');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+
+    expect(await screen.findByTestId('W-HOME-01')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
+    expect(server.bodies('POST /api/auth/google')).toEqual([{ id_token: 'id-token-1' }]);
+    expect(getAccessToken()).toBe('access-g');
+  });
+
+  test('a first Google sign-in asks for a username, then goes on to next', async () => {
+    fakeGoogle();
+    const ece = user({ username: 'ece', has_password: false, google_linked: true });
+    fakeApi({
+      'POST /api/auth/google': googleAnswer('access-g', true, ece),
+      'GET /api/auth/me': json(ece),
+    });
+    const router = renderAt('/login?next=%2Fsettings%2Faccount');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+
+    const welcome = await screen.findByTestId('W-AUTH-06');
+    expect(router.state.location.pathname).toBe('/welcome/username');
+    expect(within(welcome).getByLabelText('Username')).toHaveValue('ece');
+    await userEvent.click(within(welcome).getByRole('button', { name: 'Continue to Solaris' }));
+
+    expect(await screen.findByTestId('W-ACCOUNT-01')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/settings/account');
+  });
+
+  test('a failed Google sign-in says so and leaves e-mail open', async () => {
+    fakeGoogle();
+    fakeApi({ 'POST /api/auth/google': failure(401, 'unauthorized') });
+    renderAt('/login');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+
+    const banner = await screen.findByTestId('W-AUTH-02.banner');
+    expect(banner).toHaveTextContent("Couldn't sign in with Google");
+    expect(banner).toHaveTextContent(
+      'Something went wrong on the way. Try again, or use your e-mail.',
+    );
+    expect(getSession()).toEqual({ status: 'anonymous' });
+    expect(screen.getByTestId('W-AUTH-02.email')).toBeEnabled();
+  });
+
+  test('an account connected to another Google account is told to use its e-mail', async () => {
+    fakeGoogle();
+    fakeApi({
+      'POST /api/auth/google': failure(
+        409,
+        'conflict',
+        'this account is linked to another Google account',
+      ),
+    });
+    renderAt('/login');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+
+    expect(await screen.findByTestId('W-AUTH-02.banner')).toHaveTextContent(
+      'Your Solaris account is connected to a different Google account. Log in with your e-mail.',
+    );
+  });
+
+  test('too many Google attempts pause logging in', async () => {
+    fakeGoogle();
+    fakeApi({
+      'POST /api/auth/google': failure(429, 'rate_limited', 'too many requests', {
+        'Retry-After': '30',
+      }),
+    });
+    renderAt('/login');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+
+    expect(await screen.findByTestId('W-AUTH-02.banner')).toHaveTextContent('Too many attempts');
+    expect(screen.getByTestId('W-AUTH-02.log-in')).toBeDisabled();
+  });
+
+  test('when Google cannot load, the page shows only e-mail', async () => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-web.apps.googleusercontent.com');
+    renderAt('/login');
+    await screen.findByTestId('W-AUTH-02');
+
+    await act(async () => {
+      document.head
+        .querySelector('script[src="https://accounts.google.com/gsi/client"]')
+        ?.dispatchEvent(new Event('error'));
+    });
+
+    expect(screen.queryByTestId('W-AUTH-02.google')).not.toBeInTheDocument();
+    expect(screen.queryByText('or with e-mail')).not.toBeInTheDocument();
   });
 });
