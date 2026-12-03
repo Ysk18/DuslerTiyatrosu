@@ -35,6 +35,9 @@ async fn main() -> anyhow::Result<()> {
 
     let mailer = SmtpMailer::new(&config.smtp_url, &config.mail_from)
         .map_err(|error| anyhow::anyhow!("mail settings: {error}"))?;
+    if let Some(warning) = identity::config::google_sign_in_warning(&config.identity) {
+        tracing::warn!("{warning}");
+    }
     let mut state = AppState::new(db, config.identity, Arc::new(mailer));
     // Film and person pages fetch missing details from TMDB when they are opened (FR-05.14).
     // Without a token they show only what is stored, as when TMDB is down (NFR-21).

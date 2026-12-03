@@ -16,6 +16,8 @@ pub(crate) struct UserRow {
     pub(crate) created_at: OffsetDateTime,
     /// ISO 3166-1 alpha-2, `TR` by default (FR-05.10).
     pub(crate) country: String,
+    /// The linked Google account's address (`oauth_identities`), `None` when none is linked.
+    pub(crate) google_email: Option<String>,
 }
 
 impl UserRow {
@@ -37,7 +39,9 @@ pub(crate) fn role_from_db(role: &str) -> Role {
 }
 
 const COLUMNS: &str = "id, email::text AS email, username::text AS username, password_hash, \
-                       role::text AS role, email_verified_at, created_at, country";
+                       role::text AS role, email_verified_at, created_at, country, \
+                       (SELECT o.email::text FROM identity.oauth_identities o \
+                         WHERE o.user_id = users.id AND o.provider = 'google') AS google_email";
 
 pub(crate) async fn find_by_email(
     conn: &mut PgConnection,
@@ -96,6 +100,27 @@ pub(crate) async fn insert(
     .bind(email)
     .bind(username)
     .bind(password_hash)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A verified account without a password (a first Google sign-in, spec §8.3).
+pub(crate) async fn insert_verified_without_password(
+    conn: &mut PgConnection,
+    id: Uuid,
+    email: &str,
+    username: &str,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO identity.users (id, email, username, email_verified_at, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $4, $4)",
+    )
+    .bind(id)
+    .bind(email)
+    .bind(username)
     .bind(now)
     .execute(conn)
     .await?;

@@ -89,6 +89,44 @@ pub fn parse_username(raw: &str) -> Result<Username, AppError> {
     Ok(Username(username))
 }
 
+/// The username a first Google sign-in proposes (spec §8.3): the e-mail's local part,
+/// lowercased; anything but `[a-z0-9_]` becomes `_`, runs of `_` collapse and `_` is trimmed at
+/// both ends; at most 30 characters, padded with `_` to 3; `user` when nothing is left. The
+/// user can change it at once (W-AUTH-06, M-AUTH-06).
+pub fn google_username_base(local_part: &str) -> String {
+    let mut name = String::with_capacity(local_part.len());
+    for c in local_part.chars().map(|c| c.to_ascii_lowercase()) {
+        let c = if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            c
+        } else {
+            '_'
+        };
+        if !(c == '_' && name.ends_with('_')) {
+            name.push(c);
+        }
+    }
+    let name = name.trim_matches('_');
+    if name.is_empty() {
+        return "user".to_owned();
+    }
+    let mut name: String = name.chars().take(30).collect();
+    while name.len() < 3 {
+        name.push('_');
+    }
+    name
+}
+
+/// The `n`th try for `base` (`n` from 1): `base` itself, then `base2`, `base3`, …, cutting
+/// `base` so the whole stays within 30 characters.
+pub fn username_candidate(base: &str, n: u32) -> String {
+    if n <= 1 {
+        return base.to_owned();
+    }
+    let suffix = n.to_string();
+    let keep = 30usize.saturating_sub(suffix.len()).min(base.len());
+    format!("{}{suffix}", &base[..keep])
+}
+
 /// 10–128 characters (not bytes), then a `zxcvbn` score of at least 3 with the e-mail and
 /// username as user inputs. The message carries zxcvbn's warning and first suggestion.
 pub fn check_password(password: &str, email: &Email, username: &Username) -> Result<(), AppError> {

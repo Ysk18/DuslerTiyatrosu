@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use crate::{
-    AccountDeletionStep, RelationshipLookup,
+    AccountDeletionStep, GoogleKeys, GoogleVerifier, HttpGoogleKeys, RelationshipLookup,
     config::{Clock, IdentityConfig, SystemClock},
     mail::{Mail, Mailer, recipient_domain},
     rate_limit::RateLimiter,
@@ -15,6 +15,7 @@ pub(crate) mod accounts;
 mod blocks;
 mod codes;
 mod delete;
+mod google;
 mod lookup;
 mod privacy;
 mod recovery;
@@ -27,6 +28,7 @@ mod ws;
 pub use accounts::RegisterInput;
 pub use blocks::{BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser};
 pub use delete::DeleteAccountInput;
+pub use google::{GoogleSignIn, GoogleSignInInput};
 pub use privacy::{PrivacyChange, PrivacySettings};
 pub use sessions::{IssuedTokens, LoginInput, Me, UserRole};
 pub use ws::{WebHandoff, WsTicket};
@@ -53,6 +55,9 @@ pub(crate) struct Inner {
     /// ([`IdentityService::bind_relationships`]); shared by every clone. Empty: `matches_only`
     /// behaves like `private`.
     pub(crate) relationships: Relationships,
+    /// Google ID token verification; `None` when `GOOGLE_CLIENT_IDS` is empty (Google sign-in
+    /// answers `404`).
+    pub(crate) google: Option<Arc<GoogleVerifier>>,
 }
 
 /// The late-bound match lookup (identity auth spec §11.2).
@@ -66,6 +71,7 @@ impl IdentityService {
         events: EventBus,
     ) -> Self {
         crate::password::prepare_dummy_hash();
+        let google = google_verifier(&config, || Arc::new(HttpGoogleKeys::google()));
         Self {
             inner: Arc::new(Inner {
                 db,
@@ -78,6 +84,7 @@ impl IdentityService {
                 handoff_codes: codes::SingleUseCodes::default(),
                 deletion_steps: Arc::default(),
                 relationships: Arc::default(),
+                google,
             }),
         }
     }
@@ -85,6 +92,17 @@ impl IdentityService {
     /// Replaces the clock (tests: `testing::FixedClock`).
     pub fn with_clock(self, clock: Arc<dyn Clock>) -> Self {
         self.map_inner(|inner| inner.clock = clock)
+    }
+
+    /// Replaces where Google's keys come from (tests: `testing::GoogleTestKeys`). Changes nothing
+    /// while Google sign-in is disabled.
+    pub fn with_google_keys(self, keys: Arc<dyn GoogleKeys>) -> Self {
+        self.map_inner(|inner| inner.google = google_verifier(&inner.config, || keys))
+    }
+
+    /// Whether Google sign-in is configured (`GOOGLE_CLIENT_IDS`).
+    pub fn google_enabled(&self) -> bool {
+        self.inner.google.is_some()
     }
 
     /// Registers another area's part of account deletion (ADR 0023). Steps run in the order
@@ -135,6 +153,7 @@ impl IdentityService {
             handoff_codes: shared.handoff_codes.clone(),
             deletion_steps: shared.deletion_steps.clone(),
             relationships: shared.relationships.clone(),
+            google: shared.google.clone(),
         });
         change(&mut inner);
         Self {
@@ -174,4 +193,17 @@ impl IdentityService {
     pub fn config(&self) -> &IdentityConfig {
         &self.inner.config
     }
+}
+
+/// A verifier for the configured client ids, or `None` when there are none.
+fn google_verifier(
+    config: &IdentityConfig,
+    keys: impl FnOnce() -> Arc<dyn GoogleKeys>,
+) -> Option<Arc<GoogleVerifier>> {
+    (!config.google_client_ids.is_empty()).then(|| {
+        Arc::new(GoogleVerifier::new(
+            config.google_client_ids.clone(),
+            keys(),
+        ))
+    })
 }

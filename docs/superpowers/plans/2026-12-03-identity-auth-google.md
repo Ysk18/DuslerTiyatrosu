@@ -40,7 +40,7 @@ M-AUTH-01/05/06, M-ACCOUNT-01, `design/copy.md`.
   iOS client id `819688777968-oui3om6l5tuk4meg0uqg883c6pi6lk7u.apps.googleusercontent.com`.
 - Test-first: each behaviour part commits its failing tests alone (`test(<scope>): …`) first.
 - Checks run one at a time with `CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=4 CARGO_INCREMENTAL=0
-  CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`; `free -m` ≥ 2000 MB available first.
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`; `free -m` ≥ 2000 MB available first.
 
 ## Review Focus
 
@@ -62,12 +62,14 @@ M-AUTH-01/05/06, M-ACCOUNT-01, `design/copy.md`.
 ### Task 1: `--verify` — Google ID token verification
 
 **Files:**
+
 - Create: `crates/identity/src/google.rs`, `crates/identity/tests/google_verify.rs`
 - Modify: `crates/identity/Cargo.toml` (`reqwest`; optional `rsa` for `test-util`),
   `Cargo.toml` (`rsa` workspace dependency), `crates/identity/src/lib.rs`,
   `crates/identity/src/testing.rs`
 
 **Interfaces:**
+
 - Produces: `pub struct GoogleIdentity { pub subject: String, pub email: String, pub issued_at: OffsetDateTime }`;
   `#[async_trait] pub trait GoogleKeys: Send + Sync { async fn fetch(&self) -> Result<GoogleKeySet, AppError>; }`;
   `pub struct GoogleKeySet { pub keys: Vec<GoogleKey>, pub max_age: Option<std::time::Duration> }`,
@@ -79,18 +81,19 @@ M-AUTH-01/05/06, M-ACCOUNT-01, `design/copy.md`.
   `claims(sub, email, aud, now)`, `rotate()`, `fetches()`), `testing::TEST_GOOGLE_CLIENT_ID`.
 
 - [ ] Step 1: tests in `tests/google_verify.rs`: `a_valid_token_gives_subject_and_email`,
-  `wrong_issuer_is_refused`, `wrong_audience_is_refused`, `expired_token_is_refused`,
-  `unverified_google_email_is_refused`, `bad_signature_is_refused`, `other_algorithms_are_refused`
-  (HS256 header), `unknown_kid_refetches_once`, `unknown_kid_right_after_a_fetch_does_not_refetch`,
-  `keys_are_cached_until_max_age`, `http_keys_read_max_age_from_cache_control` (wiremock).
+      `wrong_issuer_is_refused`, `wrong_audience_is_refused`, `expired_token_is_refused`,
+      `unverified_google_email_is_refused`, `bad_signature_is_refused`, `other_algorithms_are_refused`
+      (HS256 header), `unknown_kid_refetches_once`, `unknown_kid_right_after_a_fetch_does_not_refetch`,
+      `keys_are_cached_until_max_age`, `http_keys_read_max_age_from_cache_control` (wiremock).
 - [ ] Step 2: run, expect compile failure (no `google` module); commit `test(identity): …`.
 - [ ] Step 3: implement; `jsonwebtoken::Validation::new(RS256)` with `validate_exp = false`
-  (checked against `now`), audience and issuer sets; claims `{sub, email, email_verified, iat, exp}`.
+      (checked against `now`), audience and issuer sets; claims `{sub, email, email_verified, iat, exp}`.
 - [ ] Step 4: run `cargo test -p identity --test google_verify`; PASS. Commit `feat(identity): …`.
 
 ### Task 2: `--sign-in` — `POST /api/auth/google`
 
 **Files:**
+
 - Create: `db/migrations/<ts>_identity_create_oauth_identities.sql`,
   `crates/identity/src/store/oauth.rs`, `crates/identity/src/service/google.rs`,
   `crates/identity/src/http/google.rs`, `crates/identity/tests/google_sign_in.rs`,
@@ -102,19 +105,20 @@ M-AUTH-01/05/06, M-ACCOUNT-01, `design/copy.md`.
   (`GoogleTokenResponse`), `services/api/src/main.rs` (startup warning), `tests/schema.rs`.
 
 **Interfaces:**
+
 - Produces: `IdentityService::google_sign_in(GoogleSignInInput { id_token, user_agent, ip }) -> Result<(IssuedTokens, bool /* created */), AppError>`;
   `IdentityService::google_enabled() -> bool`; `GoogleTokenResponse` = `TokenResponse` fields + `created: bool`;
   `Me.google_email: Option<String>`, `Me.google_linked` real.
 - Migration: `identity.oauth_identities (provider text, subject text, user_id uuid NOT NULL REFERENCES identity.users(id) ON DELETE CASCADE, email citext NOT NULL, created_at timestamptz NOT NULL, PRIMARY KEY (provider, subject), UNIQUE (user_id, provider), CHECK (provider IN ('google')))`.
 
 - [ ] Step 1: tests: domain unit tests for the username rules; `tests/google_sign_in.rs`:
-  `a_new_google_user_gets_a_verified_account_without_password`, `known_subject_logs_into_the_same_account`,
-  `google_email_of_a_verified_account_links_to_it`, `a_pending_account_is_replaced_by_a_verified_google_account`,
-  `generated_username_skips_taken_and_reserved_names`, `suspended_user_gets_account_suspended_and_no_session`,
-  `invalid_token_is_unauthorized`, `google_disabled_is_not_found`, `sign_in_is_rate_limited_per_ip`,
-  plus the Review Focus tests 1–3; `services/api/tests/google_http.rs`: `created_is_in_the_answer`,
-  `mobile_gets_the_refresh_token_in_the_body`, `web_gets_the_cookie`, `not_configured_is_404`,
-  `me_shows_the_linked_google_account`; schema test for the new table's FK and index.
+      `a_new_google_user_gets_a_verified_account_without_password`, `known_subject_logs_into_the_same_account`,
+      `google_email_of_a_verified_account_links_to_it`, `a_pending_account_is_replaced_by_a_verified_google_account`,
+      `generated_username_skips_taken_and_reserved_names`, `suspended_user_gets_account_suspended_and_no_session`,
+      `invalid_token_is_unauthorized`, `google_disabled_is_not_found`, `sign_in_is_rate_limited_per_ip`,
+      plus the Review Focus tests 1–3; `services/api/tests/google_http.rs`: `created_is_in_the_answer`,
+      `mobile_gets_the_refresh_token_in_the_body`, `web_gets_the_cookie`, `not_configured_is_404`,
+      `me_shows_the_linked_google_account`; schema test for the new table's FK and index.
 - [ ] Step 2: run, expect compile failure; commit the tests alone.
 - [ ] Step 3: implement (§8.3 order: limit → enabled → verify → transaction → suspended → session).
 - [ ] Step 4: full identity and api test suites PASS; commit.
@@ -126,6 +130,7 @@ M-AUTH-01/05/06, M-ACCOUNT-01, `design/copy.md`.
 `contracts/openapi.json`, `packages/api-types`, `apps/mobile/lib/api/generated`.
 
 **Interfaces:**
+
 - Produces: `link_google(&Actor, &str) -> Result<(), AppError>` (`409` linked to another
   account, `409` this account already has another Google account; same one → `Ok`);
   `unlink_google(&Actor) -> Result<(), AppError>` (`409` without a password; nothing linked → `Ok`);
@@ -133,11 +138,11 @@ M-AUTH-01/05/06, M-ACCOUNT-01, `design/copy.md`.
   password-less account confirms with a Google ID token of its linked subject issued at most
   10 minutes ago, else `422`.
 - [ ] Steps: failing tests (`link_adds_google_to_my_account`, `linking_a_google_account_of_someone_else_is_conflict`,
-  `linking_a_second_google_account_is_conflict`, `linking_the_same_one_again_is_ok`,
-  `unlink_without_password_is_conflict`, `unlink_removes_the_link`, `link_is_rate_limited`;
-  deletion: `google_only_account_confirms_with_a_fresh_google_token`,
-  `google_only_account_refuses_the_username`, `another_google_account_cannot_confirm`,
-  `an_old_google_token_cannot_confirm`) → commit → implement → `yarn api:generate` → commit.
+      `linking_a_second_google_account_is_conflict`, `linking_the_same_one_again_is_ok`,
+      `unlink_without_password_is_conflict`, `unlink_removes_the_link`, `link_is_rate_limited`;
+      deletion: `google_only_account_confirms_with_a_fresh_google_token`,
+      `google_only_account_refuses_the_username`, `another_google_account_cannot_confirm`,
+      `an_old_google_token_cannot_confirm`) → commit → implement → `yarn api:generate` → commit.
 
 ### Task 4: `--web`
 

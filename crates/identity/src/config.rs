@@ -125,8 +125,17 @@ pub struct IdentityConfig {
     pub jwt_secret: SecretBytes,
     pub public_base_url: PublicBaseUrl,
     pub trusted_proxies: Vec<IpNet>,
-    /// Empty until auth-google.
+    /// `GOOGLE_CLIENT_IDS`: the OAuth client ids whose Google ID tokens are accepted (`aud`). Not
+    /// secret. Empty: Google sign-in is disabled.
     pub google_client_ids: Vec<String>,
+}
+
+/// The warning the API logs at startup when Google sign-in is disabled (spec §14).
+pub fn google_sign_in_warning(config: &IdentityConfig) -> Option<&'static str> {
+    config
+        .google_client_ids
+        .is_empty()
+        .then_some("GOOGLE_CLIENT_IDS is not set: Google sign-in is disabled (404)")
 }
 
 /// The time source of every expiry. Tests use `testing::FixedClock`.

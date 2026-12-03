@@ -11,7 +11,11 @@ class Me {
     required this.createdAt,
     required this.email,
 
-    /// Always `false` until auth-google.
+    /// The linked Google account's address, shown in the account settings; `null` when none is
+    /// linked. It may differ from `email`, the account's own address.
+    this.googleEmail,
+
+    /// Whether a Google account is linked (sign in with Google, `POST /api/auth/google/link`).
     required this.googleLinked,
 
     /// `false` for Google-only accounts.
@@ -31,6 +35,7 @@ class Me {
     country: json["country"] as String,
     createdAt: DateTime.parse(json["created_at"] as String).toUtc(),
     email: json["email"] as String,
+    googleEmail: json.containsKey("google_email") ? json["google_email"] as String? : null,
     googleLinked: json["google_linked"] as bool,
     hasPassword: json["has_password"] as bool,
     id: json["id"] as String,
@@ -51,7 +56,11 @@ class Me {
 
   final String email;
 
-  /// Always `false` until auth-google.
+  /// The linked Google account's address, shown in the account settings; `null` when none is
+  /// linked. It may differ from `email`, the account's own address.
+  final String? googleEmail;
+
+  /// Whether a Google account is linked (sign in with Google, `POST /api/auth/google/link`).
   final bool googleLinked;
 
   /// `false` for Google-only accounts.
@@ -71,6 +80,7 @@ class Me {
     "country",
     "created_at",
     "email",
+    "google_email",
     "google_linked",
     "has_password",
     "id",
@@ -87,6 +97,7 @@ class Me {
     "country": this.country,
     "created_at": this.createdAt.toUtc().toIso8601String(),
     "email": this.email,
+    if (this.googleEmail != null) "google_email": this.googleEmail,
     "google_linked": this.googleLinked,
     "has_password": this.hasPassword,
     "id": this.id,

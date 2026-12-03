@@ -7,6 +7,8 @@ import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 import 'models/change_password_request.dart' as models show ChangePasswordRequest;
 import 'models/delete_account_request.dart' as models show DeleteAccountRequest;
 import 'models/forgot_password_request.dart' as models show ForgotPasswordRequest;
+import 'models/google_sign_in_request.dart' as models show GoogleSignInRequest;
+import 'models/google_token_response.dart' as models show GoogleTokenResponse;
 import 'models/login_request.dart' as models show LoginRequest;
 import 'models/me.dart' as models show Me;
 import 'models/redeem_handoff_request.dart' as models show RedeemHandoffRequest;
@@ -61,6 +63,41 @@ class AuthClient {
       data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
+  }
+
+  /// Signs in or signs up with Google. A known Google account logs into its account; the e-mail
+  /// of a verified account links to it; otherwise a verified account without a password is
+  /// created (`created: true`, with a generated username). Like login, the web gets the refresh
+  /// token as a cookie and `X-Client: mobile` gets it in the body.
+  Future<models.GoogleTokenResponse> googleSignIn({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// `mobile` for the app
+    String? xClient,
+    required models.GoogleSignInRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        if (xClient != null) "x-client": xClient,
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/google",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.GoogleTokenResponse.fromJson(response.data as Map<String, Object?>);
   }
 
   /// Logs in with e-mail and password. The web gets the refresh token as an `HttpOnly` cookie;

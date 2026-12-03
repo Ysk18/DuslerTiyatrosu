@@ -32,8 +32,9 @@ pub use policy::{AccessPolicy, PrivacyLevel, Scope};
 pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies};
 pub use relationships::RelationshipLookup;
 pub use service::{
-    BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser, DeleteAccountInput, IdentityService, IssuedTokens,
-    LoginInput, Me, PrivacyChange, PrivacySettings, RegisterInput, UserRole, WebHandoff, WsTicket,
+    BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser, DeleteAccountInput, GoogleSignIn,
+    GoogleSignInInput, IdentityService, IssuedTokens, LoginInput, Me, PrivacyChange,
+    PrivacySettings, RegisterInput, UserRole, WebHandoff, WsTicket,
 };
 pub use verification::{
     AccountType, Application, ApplicationForm, ApplicationId, PENDING_PAGE_SIZE,
