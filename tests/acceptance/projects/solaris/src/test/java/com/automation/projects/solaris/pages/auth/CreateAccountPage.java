@@ -19,4 +19,13 @@ public class CreateAccountPage {
 
     public static final Locator CREATE_ACCOUNT =
             Locator.testId("M-AUTH-02.create-account").web(Locator.testId("W-AUTH-03.create-account"));
+
+    public static final Locator EMAIL_ERROR =
+            Locator.testId("M-AUTH-02.email-error").web(Locator.testId("W-AUTH-03.email-error"));
+
+    public static final Locator USERNAME_ERROR =
+            Locator.testId("M-AUTH-02.username-error").web(Locator.testId("W-AUTH-03.username-error"));
+
+    public static final Locator PASSWORD_ERROR =
+            Locator.testId("M-AUTH-02.password-error").web(Locator.testId("W-AUTH-03.password-error"));
 }

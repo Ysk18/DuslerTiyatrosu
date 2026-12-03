@@ -20,6 +20,9 @@ public class LogInPage {
     public static final Locator PASSWORD_ERROR =
             Locator.testId("M-AUTH-04.password-error").web(Locator.testId("W-AUTH-02.password-error"));
 
+    /** Web only: session ended, not verified, too many attempts, no connection. */
+    public static final Locator BANNER = Locator.testId("W-AUTH-02.banner");
+
     public static final Locator FORGOT_PASSWORD =
             Locator.testId("M-AUTH-04.forgot-password").web(Locator.testId("W-AUTH-02.forgot-password"));
 
