@@ -109,6 +109,27 @@ pub async fn suspend(db: &PgPool, user: UserId) {
     .expect("insert a suspension");
 }
 
+/// Inserts a verified account without a password and returns its id: a row that other areas'
+/// foreign keys to `identity.users` can reference (ADR 0020), without the password hashing and
+/// the mail of `register_and_verify` (about 0.3 s per user in a debug build). Nobody can log in
+/// as it; use `register_and_verify` when the test needs tokens.
+pub async fn user(db: &PgPool) -> UserId {
+    let id = sqlx::types::Uuid::now_v7();
+    // The random tail of the v7 id: unique, and within the 3-30 characters of a username.
+    let username = format!("t_{}", &id.simple().to_string()[8..]);
+    sqlx::query(
+        "INSERT INTO identity.users (id, email, username, email_verified_at)
+         VALUES ($1, $2, $3, now())",
+    )
+    .bind(id)
+    .bind(format!("{username}@solaris.test"))
+    .bind(&username)
+    .execute(db)
+    .await
+    .expect("insert a test user");
+    UserId(id)
+}
+
 /// Gives `user` a role directly, until admin-api adds the route. Takes effect on the next request.
 pub async fn set_role(db: &PgPool, user: UserId, role: Role) {
     let role = match role {

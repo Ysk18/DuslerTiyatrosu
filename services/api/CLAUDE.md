@@ -18,13 +18,16 @@ types and forward the call, with no rules of their own.
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
   It also builds the one `realtime::Hub` (`state.realtime`), shares it with `chat`, and
-  registers chat's `MessageSource` and `RoomSource` with moderation. A port or source
+  registers chat's `MessageSource` and `RoomSource` with moderation, and chat's
+  `AccountDeletion` with identity (`with_deletion_step`, ADR 0023; every clone of
+  `IdentityService`, such as moderation's, runs it). A port, source or step
   registered after construction must not hold a service that holds the registry (a cycle
   keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
   same layer (ADR 0017). Today: `ModerationTextScreen` (`profile::TextScreen` over
-  `ModerationService`) and `ProfileReviewSource` / `ProfileListSource` (moderation's `ContentSource` for reviews and
-  lists over `profile::ReviewSource` / `ListSource`). Each adapter has a test in `tests/adapters.rs`.
+  `ModerationService`) and `ProfileAboutSource` / `ProfileReviewSource` / `ProfileListSource` (moderation's
+  `ContentSource` for profiles, reviews and lists over `profile::AboutSource` / `ReviewSource` /
+  `ListSource`). Each adapter has a test in `tests/adapters.rs`.
 - `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
   area crate's `router()` under `/api`, plus `/ws` outside it; `MIGRATOR` embeds `db/migrations`.
 - `src/ws.rs`: `GET /ws?ticket=…`, the WebSocket (close codes in `crates/realtime/CLAUDE.md`).

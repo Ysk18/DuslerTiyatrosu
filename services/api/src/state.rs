@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use catalog::CatalogService;
-use chat::{ChatService, MessageSource, RoomSource};
+use chat::{AccountDeletion, ChatService, MessageSource, RoomSource};
 use identity::{IdentityService, VerificationService, config::IdentityConfig, mail::Mailer};
 use kernel::EventBus;
 use moderation::{ContentKind, ModerationService};
@@ -13,7 +13,8 @@ use screenings::ScreeningsService;
 use sqlx::PgPool;
 
 use crate::adapters::{
-    ModerationTextScreen, ProfileListSource, ProfileRatingsSource, ProfileReviewSource,
+    ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileRatingsSource,
+    ProfileReviewSource,
 };
 
 /// Every service of the application, built once at startup.
@@ -58,6 +59,9 @@ impl AppState {
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
+        // private conversations close (ADR 0023, FR-11.7).
+        let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
         let profile = ProfileService::new(
             db.clone(),
             events.clone(),
@@ -65,7 +69,12 @@ impl AppState {
             catalog.clone(),
             Arc::new(ModerationTextScreen::new(moderation.clone())),
         );
-        // Reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no cycle.
+        // Profiles, reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no
+        // cycle. A photo store set later with `with_photo_store` must be set before this.
+        moderation.set_source(
+            ContentKind::User,
+            Arc::new(ProfileAboutSource::new(profile.about_source())),
+        );
         moderation.set_source(
             ContentKind::Review,
             Arc::new(ProfileReviewSource::new(profile.review_source())),

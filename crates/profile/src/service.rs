@@ -3,13 +3,19 @@ use std::{
     sync::Arc,
 };
 
+use axum::body::Bytes;
 use catalog::CatalogService;
 use identity::{AccessPolicy, IdentityService, KeyedLimit, Quota, Scope};
 use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, UserId};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{ProfileText, TextScreen, domain, domain::Stars, store};
+use crate::{
+    ProfileText, TextScreen, domain,
+    domain::Stars,
+    photos::{MemoryPhotoStore, PhotoStore},
+    store,
+};
 
 /// A film to log in the diary (FR-08.1).
 #[derive(Debug, Clone, PartialEq)]
@@ -121,13 +127,37 @@ pub struct ListView {
     pub films: Page<FilmCard>,
 }
 
+/// The texts a user writes about themselves in their lobby (FR-07.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    /// 1–50 characters on one line.
+    pub display_name: String,
+    /// At most 300 characters; `None`: no bio.
+    pub bio: Option<String>,
+}
+
 /// The cinema lobby (FR-07.1): what this part can show of it so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lobby {
     pub user: UserId,
     pub username: String,
+    /// `None` until the owner sets one; the apps then show the username alone.
+    pub display_name: Option<String>,
+    /// `None`: no bio.
+    pub bio: Option<String>,
     /// In the owner's order, at most four.
     pub favorites: Vec<FilmCard>,
+    /// Changes with every new photo (FR-07.4); `None`: no photo, the apps show the default image.
+    pub photo_version: Option<String>,
+}
+
+/// A profile photo as it is served.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Photo {
+    pub content_type: String,
+    pub bytes: Bytes,
+    /// The lobby's `photo_version`, used as the HTTP `ETag`.
+    pub version: String,
 }
 
 /// The caller's own state of one film, for the buttons of a film page.
@@ -136,6 +166,44 @@ pub struct FilmState {
     /// The current rating in stars.
     pub rating: Option<f32>,
     pub on_watchlist: bool,
+}
+
+/// A review as the film page shows it (FR-08.7).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilmReview {
+    pub id: Uuid,
+    pub author: UserId,
+    /// The author's current username, for the link to their cinema (FR-07.8).
+    pub username: String,
+    pub text: String,
+    /// The apps keep the text hidden until the reader chooses to show it (FR-08.3).
+    pub spoiler: bool,
+    /// The viewing the review belongs to (`YYYY-MM-DD`); `None` when the viewer may not see
+    /// the author's diary (SEC-PROF-10).
+    pub watched_on: Option<String>,
+    /// The rating given in that log, in stars; `None` when not rated or when the viewer may not
+    /// see the author's diary.
+    pub rating: Option<f32>,
+    /// Whether that log is a rewatch; `None` when the viewer may not see the author's diary.
+    pub rewatch: Option<bool>,
+}
+
+/// The film page's Solaris data (FR-08.7): the average rating and a page of the reviews the
+/// viewer may see.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilmReviews {
+    /// Average of the current ratings in stars, two decimals; `None` without ratings.
+    ///
+    /// Every rating counts, whatever the rater's privacy levels, also when it is the only one
+    /// (then the average is that rating). Ratings feed matching and recommendations the same
+    /// way (issue #49); privacy controls only what people see of a user's own sections. Accepted
+    /// risk SEC-PROF-11. The one exception: ratings of users suspended now are left out, as
+    /// their reviews are hidden, so a suspended account does not move a film's score.
+    pub average_rating: Option<f32>,
+    /// The ratings in the average (suspended users left out).
+    pub rating_count: i64,
+    /// Newest first.
+    pub reviews: Page<FilmReview>,
 }
 
 /// Use cases of the profile area. Other crates reach profile data only through this type.
@@ -149,6 +217,10 @@ pub struct ProfileService {
     screen: Arc<dyn TextScreen>,
     /// SEC-PROF-01: every profile write route counts here first.
     write_limit: KeyedLimit,
+    /// Photo files (FR-07.4); in memory until the S3 store ([`ProfileService::with_photo_store`]).
+    photos: Arc<dyn PhotoStore>,
+    /// SEC-PROF-06: photo uploads per user, on top of the write limit.
+    photo_limit: KeyedLimit,
 }
 
 impl ProfileService {
@@ -169,7 +241,18 @@ impl ProfileService {
                 "profile_write_per_user",
                 Quota::per_minute(domain::WRITES_PER_MINUTE),
             ),
+            photos: Arc::new(MemoryPhotoStore::default()),
+            photo_limit: KeyedLimit::new(
+                "profile_photo_per_user",
+                Quota::per_hour(domain::PHOTO_UPLOADS_PER_HOUR),
+            ),
         }
+    }
+
+    /// Sets where photo files are stored (the default keeps them in memory).
+    pub fn with_photo_store(mut self, photos: Arc<dyn PhotoStore>) -> Self {
+        self.photos = photos;
+        self
     }
 
     /// Counts one write of `user` (SEC-PROF-01): every profile write route calls it before the
@@ -181,6 +264,7 @@ impl ProfileService {
     /// Every hour: forget idle rate-limit keys (identity's `KeyedLimit` rule).
     pub fn retain_recent(&self) {
         self.write_limit.retain_recent();
+        self.photo_limit.retain_recent();
     }
 
     /// Sets `user`'s current rating of `film`, replacing an older one (FR-08.2), and publishes
@@ -749,6 +833,17 @@ impl ProfileService {
         }
     }
 
+    /// How moderation reads and removes a whole profile's texts and photo (K5,
+    /// `ContentKind::User`); adapted like [`Self::review_source`]. It takes the photo store as
+    /// it is now, so call it after [`Self::with_photo_store`].
+    pub fn about_source(&self) -> AboutSource {
+        AboutSource {
+            db: self.db.clone(),
+            policy: self.identity.policy(),
+            photos: self.photos.clone(),
+        }
+    }
+
     /// `NotFound` unless `list` is `user`'s; `Conflict` when a moderator removed it.
     async fn own_list(&self, user: UserId, list: Uuid) -> Result<(), AppError> {
         list_state(
@@ -809,11 +904,147 @@ impl ProfileService {
             .remove(&owner)
             .ok_or(AppError::NotFound)?;
         let favorites = self.favorites(owner).await?;
+        let photo = store::photo_of(&self.db, owner)
+            .await
+            .map_err(AppError::internal)?;
+        let (display_name, bio) = match self.about(owner).await? {
+            Some(about) => (Some(about.display_name), about.bio),
+            None => (None, None),
+        };
         Ok(Lobby {
             user: owner,
             username,
+            display_name,
+            bio,
             favorites: self.cards(&favorites).await?,
+            photo_version: photo.map(|(key, _)| photo_version(&key).to_owned()),
         })
+    }
+
+    /// Sets `user`'s display name and bio (FR-07.3) and returns them as stored: trimmed, an empty
+    /// bio as `None`. Both pass the content filter first, as one text; a refusal stores nothing
+    /// and keeps the previous texts (UC-07.1 E2, E4).
+    ///
+    /// - `Validation`: an empty or too long display name, a too long bio, control characters,
+    ///   or a text blocked by the filter.
+    pub async fn set_about(
+        &self,
+        user: UserId,
+        display_name: &str,
+        bio: Option<&str>,
+    ) -> Result<About, AppError> {
+        let (display_name, bio) = domain::about_texts(display_name, bio)?;
+        let text = match bio {
+            Some(bio) => format!("{display_name}\n\n{bio}"),
+            None => display_name.to_owned(),
+        };
+        self.screen
+            .screen(user, ProfileText::Profile(user), &text)
+            .await?;
+        store::set_about(&self.db, user, display_name, bio)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(About {
+            display_name: display_name.to_owned(),
+            bio: bio.map(str::to_owned),
+        })
+    }
+
+    /// `user`'s display name and bio; `None` until they set them. Their own data: other users
+    /// read it through [`Self::lobby`], which checks the privacy level.
+    pub async fn about(&self, user: UserId) -> Result<Option<About>, AppError> {
+        let about = store::about_of(&self.db, user)
+            .await
+            .map_err(AppError::internal)?;
+        Ok(about.map(|(display_name, bio)| About { display_name, bio }))
+    }
+
+    /// Makes `upload` `user`'s profile photo, replacing an older one (FR-07.4), and returns the
+    /// new [`Lobby::photo_version`]. The file type is judged by its bytes and its metadata is
+    /// removed first (SEC-PROF-06).
+    ///
+    /// - `RateLimited`: over [`domain::PHOTO_UPLOADS_PER_HOUR`] uploads in an hour.
+    /// - `Validation`: over 5 MB, not a JPEG, PNG or WebP, broken, animated or too many pixels.
+    pub async fn set_photo(&self, user: UserId, upload: &[u8]) -> Result<String, AppError> {
+        self.photo_limit.check(&user.0.to_string())?;
+        let photo = domain::photo::check_photo(upload)?;
+        let key = format!("{}.{}", Uuid::now_v7(), photo.format.extension());
+        let size = i32::try_from(photo.bytes.len()).map_err(AppError::internal)?;
+        let content_type = photo.format.content_type();
+        // The object first: if the row fails, the hourly clean-up removes the unnamed object.
+        self.photos
+            .put(&key, content_type, Bytes::from(photo.bytes))
+            .await?;
+        let old = store::replace_photo(&self.db, user, &key, content_type, size)
+            .await
+            .map_err(AppError::internal)?;
+        if let Some(old) = old {
+            self.forget_photo(&old).await;
+        }
+        Ok(photo_version(&key).to_owned())
+    }
+
+    /// Removes `user`'s photo; the lobby shows the default image again. Harmless without one.
+    pub async fn remove_photo(&self, user: UserId) -> Result<(), AppError> {
+        let old = store::remove_photo(&self.db, user)
+            .await
+            .map_err(AppError::internal)?;
+        if let Some(old) = old {
+            self.forget_photo(&old).await;
+        }
+        Ok(())
+    }
+
+    /// The photo of `username` for `viewer`, with the lobby's privacy rule (`Scope::Profile`).
+    /// `NotFound`: no such user, the profile is hidden, no photo, or its file is gone.
+    pub async fn visible_photo(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+    ) -> Result<Photo, AppError> {
+        let owner = self.visible_owner(viewer, username, Scope::Profile).await?;
+        let (key, content_type) = store::photo_of(&self.db, owner)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?;
+        let bytes = self.photos.get(&key).await?.ok_or(AppError::NotFound)?;
+        Ok(Photo {
+            content_type,
+            bytes,
+            version: photo_version(&key).to_owned(),
+        })
+    }
+
+    /// Every hour: removes stored photo files that no photo row names (a replaced photo whose
+    /// removal failed, an upload whose row failed, a deleted account's photo, SEC-ID-09).
+    /// Files younger than an hour are left alone, so an upload in progress keeps its file.
+    /// Returns how many files were removed.
+    pub async fn sweep_photos(&self) -> Result<usize, AppError> {
+        let old = self
+            .photos
+            .keys_older_than(std::time::Duration::from_secs(60 * 60))
+            .await?;
+        if old.is_empty() {
+            return Ok(0);
+        }
+        let named: std::collections::HashSet<String> = store::named_photo_keys(&self.db, &old)
+            .await
+            .map_err(AppError::internal)?
+            .into_iter()
+            .collect();
+        let mut removed = 0;
+        for key in old.iter().filter(|key| !named.contains(*key)) {
+            self.photos.delete(key).await?;
+            removed += 1;
+        }
+        Ok(removed)
+    }
+
+    /// Removes a replaced photo's file. A failure is only logged: the hourly clean-up retries.
+    async fn forget_photo(&self, key: &str) {
+        if let Err(error) = self.photos.delete(key).await {
+            tracing::warn!(%error, "profile: removing a replaced photo failed; the clean-up retries");
+        }
     }
 
     /// One page of the diary of `username` (FR-08.5), newest viewing first, optionally of a year
@@ -993,6 +1224,172 @@ impl ProfileService {
         })
     }
 
+    /// The statistics of `username` for `year` (FR-08.8): films and viewings, watch time, films
+    /// per month, the rating distribution and the most-watched genres and directors. The rules
+    /// are in [`domain::stats`]. Statistics are their own privacy section (FR-02.3), so the owner
+    /// can share them (SC-08.1) while keeping the diary private.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their statistics.
+    /// - `Validation`: a year outside 1–9999.
+    pub async fn visible_stats(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        year: i32,
+    ) -> Result<domain::stats::YearStats, AppError> {
+        domain::stats::check_year(year)?;
+        let owner = self.visible_owner(viewer, username, Scope::Stats).await?;
+        let rows = store::year_films(&self.db, owner, year)
+            .await
+            .map_err(AppError::internal)?;
+        let months = store::year_months(&self.db, owner, year)
+            .await
+            .map_err(AppError::internal)?;
+        let ids: Vec<FilmId> = rows.iter().map(|(film, _, _)| *film).collect();
+        let mut summaries = self.catalog.summaries(&ids).await?;
+        let films: Vec<domain::stats::WatchedFilm> = rows
+            .into_iter()
+            .map(|(film, viewings, half_stars)| {
+                // The film keys are `RESTRICT`, so a film is never missing; if it were, its
+                // viewings still count, without runtime, genres or directors.
+                let summary = summaries.remove(&film);
+                domain::stats::WatchedFilm {
+                    viewings: u32::try_from(viewings).unwrap_or(u32::MAX),
+                    half_stars,
+                    runtime_minutes: summary.as_ref().and_then(|s| s.runtime_minutes),
+                    genres: summary
+                        .as_ref()
+                        .map(|s| s.genres.clone())
+                        .unwrap_or_default(),
+                    directors: summary
+                        .map(|s| {
+                            s.directors
+                                .into_iter()
+                                .map(|director| (director.id, director.name))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                }
+            })
+            .collect();
+        Ok(domain::stats::year_stats(year, &films, &months))
+    }
+
+    /// The film page's average Solaris rating and one page of its reviews, newest first
+    /// (FR-08.7). A review is shown only when `viewer` may see its author's reviews
+    /// (`Scope::Reviews`: privacy, suspension) and no block stands between them (FR-02.6);
+    /// removed reviews (FR-15.6) are shown to nobody. The watch date, rating and rewatch mark of
+    /// a review are diary data: they come only when `viewer` may also see the author's diary
+    /// (`Scope::Diary`, one policy call for the page's authors) or wrote it (SEC-PROF-10). The
+    /// average counts every current rating
+    /// except those of suspended users, without a privacy check (see
+    /// [`FilmReviews::average_rating`]), so it is the same for every viewer.
+    ///
+    /// Bounded for a film with many reviews: only the newest [`domain::REVIEW_WINDOW`] review
+    /// ids are read, filtered by author, and the texts of the one page are read by id.
+    ///
+    /// - `NotFound`: the film is not in the catalogue.
+    /// - `Validation`: a bad page.
+    pub async fn film_reviews(
+        &self,
+        viewer: Option<&Actor>,
+        film: FilmId,
+        page: u32,
+    ) -> Result<FilmReviews, AppError> {
+        domain::check_page(page)?;
+        if self.catalog.summaries(&[film]).await?.is_empty() {
+            return Err(AppError::NotFound);
+        }
+        let policy = self.identity.policy();
+        // One identity query and one SQL aggregate, however many users rated the film.
+        let suspended: Vec<UserId> = policy.suspended_now().await?.into_iter().collect();
+        let (average, rating_count) = store::film_rating(&self.db, film, &suspended)
+            .await
+            .map_err(AppError::internal)?;
+
+        // The newest review ids, then the visible authors among them, then the page by id.
+        let window = store::film_review_window(&self.db, film, domain::REVIEW_WINDOW)
+            .await
+            .map_err(AppError::internal)?;
+        let mut authors: Vec<UserId> = window.iter().map(|(_, author)| *author).collect();
+        authors.sort_unstable_by_key(|author| author.0);
+        authors.dedup();
+        let mut visible = policy
+            .visible_owners(viewer, &authors, Scope::Reviews)
+            .await?;
+        if let Some(viewer) = viewer {
+            let blocked = policy.blocked_with(viewer.id).await?;
+            visible.retain(|author| !blocked.contains(author));
+        }
+        let shown: Vec<Uuid> = window
+            .into_iter()
+            .filter(|(_, author)| visible.contains(author))
+            .map(|(id, _)| id)
+            .skip(usize::try_from(domain::offset(page)).unwrap_or(usize::MAX))
+            .take(domain::PAGE_SIZE as usize + 1)
+            .collect();
+        let (shown, has_more) = domain::split_page(shown);
+        let mut rows: HashMap<Uuid, store::FilmReviewRow> = if shown.is_empty() {
+            HashMap::new()
+        } else {
+            store::reviews_by_id(&self.db, &shown)
+                .await
+                .map_err(AppError::internal)?
+                .into_iter()
+                .map(|row| (row.0, row))
+                .collect()
+        };
+        let mut author_ids: Vec<UserId> = rows.values().map(|row| row.1).collect();
+        author_ids.sort_unstable_by_key(|author| author.0);
+        author_ids.dedup();
+        let names = self.identity.usernames(&author_ids).await?;
+        // The date, rating and rewatch mark are diary data: one more policy call over the
+        // page's authors.
+        let diary_visible = policy
+            .visible_owners(viewer, &author_ids, Scope::Diary)
+            .await?;
+        // In the window's order; a review removed since the window was read is left out.
+        let items = shown
+            .iter()
+            .filter_map(|id| {
+                let (id, author, text, spoiler, watched_on, half_stars, rewatch) =
+                    rows.remove(id)?;
+                let viewing = domain::shown_viewing(
+                    diary_visible.contains(&author),
+                    viewer.is_some_and(|viewer| viewer.id == author),
+                    domain::Viewing {
+                        watched_on,
+                        rating: half_stars.map(domain::stars_from_half),
+                        rewatch,
+                    },
+                );
+                let (watched_on, rating, rewatch) = match viewing {
+                    Some(v) => (Some(v.watched_on), v.rating, Some(v.rewatch)),
+                    None => (None, None, None),
+                };
+                Some(FilmReview {
+                    id,
+                    author,
+                    username: names.get(&author)?.clone(),
+                    text,
+                    spoiler,
+                    watched_on,
+                    rating,
+                    rewatch,
+                })
+            })
+            .collect();
+        Ok(FilmReviews {
+            average_rating: average.map(domain::average_stars),
+            rating_count,
+            reviews: Page {
+                items,
+                page,
+                has_more,
+            },
+        })
+    }
+
     /// The user named `username` when `viewer` may see their `scope` (FR-07.8); `NotFound` for
     /// an unknown name and for hidden content alike.
     async fn visible_owner(
@@ -1115,6 +1512,57 @@ impl ListSource {
     }
 }
 
+/// How moderation reads and removes a profile: display name, bio and photo together
+/// (moderation contract K5, `ContentKind::User`, FR-15.6). The content id is the `UserId`. Like
+/// [`ReviewSource`], it holds no `ProfileService`.
+#[derive(Clone)]
+pub struct AboutSource {
+    db: PgPool,
+    policy: AccessPolicy,
+    photos: Arc<dyn PhotoStore>,
+}
+
+impl AboutSource {
+    /// The user and the text of their profile ([`domain::about_snapshot`]), as `viewer` may see
+    /// the lobby (`Scope::Profile`): `NotFound` for an unknown or hidden user. A profile with
+    /// nothing set still has a snapshot: a user can be reported for the account as a whole.
+    pub async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<(UserId, String), AppError> {
+        let user = UserId(id);
+        self.policy
+            .ensure_can_view(Some(viewer), user, Scope::Profile)
+            .await?;
+        let about = store::about_of(&self.db, user)
+            .await
+            .map_err(AppError::internal)?;
+        let has_photo = store::photo_of(&self.db, user)
+            .await
+            .map_err(AppError::internal)?
+            .is_some();
+        let (display_name, bio) = match &about {
+            Some((name, bio)) => (Some(name.as_str()), bio.as_deref()),
+            None => (None, None),
+        };
+        Ok((user, domain::about_snapshot(display_name, bio, has_photo)))
+    }
+
+    /// Clears the display name, bio and photo (FR-15.6); the lobby then shows the username and
+    /// the default image. It does not hide the account: only identity's suspension does. The
+    /// user may set new ones, which pass the filter again. Twice, or an unknown id, is fine.
+    pub async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        let photo = store::clear_profile(&self.db, UserId(id))
+            .await
+            .map_err(AppError::internal)?;
+        if let Some(key) = photo {
+            // The row is gone, so nobody can load the file; the hourly clean-up retries a
+            // failed delete.
+            if let Err(error) = self.photos.delete(&key).await {
+                tracing::warn!(%error, "profile: removing a moderated photo failed; the clean-up retries");
+            }
+        }
+        Ok(())
+    }
+}
+
 fn removed_review() -> AppError {
     AppError::Conflict("A moderator removed this review, so it cannot be changed.".to_owned())
 }
@@ -1184,4 +1632,9 @@ fn unknown_film_is_not_found(error: sqlx::Error) -> AppError {
         }
         _ => AppError::internal(error),
     }
+}
+
+/// The part of an object key that changes with every photo: its random name without the type.
+fn photo_version(key: &str) -> &str {
+    key.split('.').next().unwrap_or(key)
 }

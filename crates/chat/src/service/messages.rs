@@ -108,7 +108,7 @@ impl ChatService {
             }
             ItemContent::Text { .. } => {}
         }
-        if item.author != actor.id && !membership.role.can_moderate() {
+        if item.author != Some(actor.id) && !membership.role.can_moderate() {
             return Err(AppError::Forbidden);
         }
         store::delete_message(&self.db, message.0, actor.id.0).await?;

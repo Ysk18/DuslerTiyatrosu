@@ -90,6 +90,11 @@ fn spawn_hourly_jobs(state: &AppState) {
                 Ok(deleted) => tracing::info!(deleted, "old notifications deleted"),
                 Err(error) => tracing::warn!(%error, "notification clean-up failed"),
             }
+            // Photo files no profile names (replaced, failed, deleted accounts; SEC-ID-09).
+            match profile.sweep_photos().await {
+                Ok(removed) => tracing::info!(removed, "profile photo clean-up"),
+                Err(error) => tracing::warn!(%error, "profile photo clean-up failed"),
+            }
         }
     });
 }

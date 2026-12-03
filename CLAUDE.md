@@ -23,8 +23,10 @@ contracts/           openapi.json: the API contract, generated from Rust
 packages/api-types/  TypeScript types generated from the contract
 db/migrations/       sqlx migrations, the only place the schema changes
 db/seed/             sample data loaded by `yarn db:reset`
+design/              the UI design: screens, e-mails, tokens, screen IDs (ADR 0019)
 infra/caddy/         reverse proxy (single entry point http://localhost:8080)
 infra/docker/        images for staging/production (api, web); infra/deploy/: the server stack
+tests/acceptance/    acceptance tests: Cucumber + Selenium + Appium, run on the host (ADR 0024)
 .devcontainer/       the development environment every member uses
 docs/                architecture, decisions, specs/plans, dev log, security register
 ```
@@ -100,6 +102,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `cargo test`                                   | Rust tests; `#[sqlx::test]` gives each test a fresh database                  |
 | `scripts/check-schema-boundaries.sh`           | data ownership check                                                          |
 | `yarn logs:db` / `yarn logs:proxy`             | follow PostgreSQL / Caddy logs                                                |
+| `./mvnw test -pl projects/solaris -am …`       | acceptance tests, on the host in `tests/acceptance` (its `README.md`)         |
 
 Swagger UI: http://localhost:8080/api/docs. The local database is `postgres:5432` inside the
 container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
@@ -123,8 +126,11 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
   (one merge per task), `git log --first-parent <task-branch>` (one merge per part).
 - Before saying work is done: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test`, `yarn lint`, `yarn typecheck`, `yarn workspace @solaris/web test`, `flutter analyze`
-  and `flutter test` (in `apps/mobile`) if the app changed, and `yarn api:generate` if any DTO or
-  route changed. Report failures as they are; do not claim success without running them.
+  and `flutter test` (in `apps/mobile`) if the app changed, `yarn api:generate` if any DTO or
+  route changed, and in `tests/acceptance` the dry run
+  (`./mvnw test -pl projects/solaris -am -Dcucumber.execution.dry-run=true`) plus a live run of the
+  touched platforms if a screen, test id or scenario changed. Report failures as they are; do not
+  claim success without running them.
 - Tests are part of every feature (plan: a feature is done only with its tests): pure rules in
   `domain.rs` unit tests, use cases in `crates/<area>/tests/` with `#[sqlx::test]`, HTTP in
   `services/api/tests/`. Every rule that hides data (block, privacy) needs a test proving it.
@@ -133,6 +139,10 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 - Keep changes inside the area you were asked to work on. A change to `kernel`, the layer
   graph, another area's public service, or the API contract needs the owner's review: say so in
   the PR.
+- **UI work starts from `design/`** (ADR 0019, rules in `design/CLAUDE.md`): find the screen in
+  `design/screen-map.md`, build it from the tokens and components, use the texts in
+  `design/copy.md`, and cite its frozen ID (`W-CHAT-03`) in the PR. Do not edit the exported
+  folders by hand.
 - The kernel is closed (ADR 0016): apart from a new `DomainEvent` variant or id type, a kernel
   change needs an ADR first.
 

@@ -7,6 +7,9 @@ only, FR-04.8, FR-15.10). The screens are designed in `design/` (`M-*` IDs, see
 - **Shell (project, navigation, API client, theme, test setup):** WBS-16.4,
   @itu-itis23-ciftcia22
 - **Feature screens:** each feature's owner, within two weeks after its web part (plan rule)
+- **Design:** `/design` (rules in `design/CLAUDE.md`): mobile screens in `design/mobile/`
+  (`M-…` IDs, prototype `app.dc.html`), tokens in `design/tokens/solaris.tokens.json`, texts in
+  `design/copy.md`. Icons: Material Symbols Rounded (`material_symbols_icons`).
 
 ## Commands (run in `apps/mobile`)
 
