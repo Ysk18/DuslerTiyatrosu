@@ -1,6 +1,6 @@
-//! Suspending a user (FR-02.10, FR-04.4, FR-15.7). Moderation (from a queue item, #124) and
-//! admin-api (directly) call it; the routes are theirs. Lifting and changing a suspension
-//! belong to admin-api.
+//! Suspending a user (FR-02.10, FR-04.4, FR-15.7). Moderation calls [`IdentityService::suspend`]
+//! from a queue item (#124); the admin panel suspends through `AdminService::suspend` (the same
+//! rules, recorded as given from the panel). Lifting is the admin panel's (`AdminService`).
 
 use kernel::{Actor, AppError, DomainEvent, Role, UserId};
 use time::OffsetDateTime;
@@ -8,7 +8,10 @@ use time::OffsetDateTime;
 use super::IdentityService;
 use crate::{
     domain::{check_suspension_end, parse_suspension_reason},
-    store::{suspensions, users},
+    store::{
+        suspensions::{self, Origin},
+        users,
+    },
 };
 
 impl IdentityService {
@@ -25,13 +28,28 @@ impl IdentityService {
     /// The target's `users` row is locked first, so a concurrent promotion cannot end with a
     /// suspended Moderator. No session is deleted: every request and refresh checks the
     /// suspension and answers `account_suspended`. `UserSuspended` is published after the
-    /// commit (realtime closes the user's sockets). The suspender's name is kept (ADR 0020).
+    /// commit (realtime closes the user's sockets). The suspender's name and role are kept
+    /// (ADR 0020), and the history shows it as given from the moderation queue.
     pub async fn suspend(
         &self,
         by: &Actor,
         user: UserId,
         reason: &str,
         ends_at: Option<OffsetDateTime>,
+    ) -> Result<(), AppError> {
+        self.suspend_from(by, user, reason, ends_at, Origin::ModerationQueue)
+            .await
+    }
+
+    /// [`Self::suspend`], recording where it was given. An unverified account is `NotFound`,
+    /// as for the policy.
+    pub(crate) async fn suspend_from(
+        &self,
+        by: &Actor,
+        user: UserId,
+        reason: &str,
+        ends_at: Option<OffsetDateTime>,
+        origin: Origin,
     ) -> Result<(), AppError> {
         by.require(Role::Moderator)?;
         let reason = parse_suspension_reason(reason)?;
@@ -42,10 +60,13 @@ impl IdentityService {
         }
 
         let mut tx = self.inner.db.begin().await?;
-        match users::lock_for_update(&mut tx, user.0).await? {
-            None => return Err(AppError::NotFound),
-            Some(Role::User) => {}
-            Some(Role::Moderator | Role::Admin) => return Err(AppError::Forbidden),
+        let target = users::lock_many_for_update(&mut tx, &[user.0])
+            .await?
+            .into_iter()
+            .find(|row| row.verified)
+            .ok_or(AppError::NotFound)?;
+        if target.role() != Role::User {
+            return Err(AppError::Forbidden);
         }
         if suspensions::is_active(&mut tx, user.0, now).await? {
             return Err(AppError::Conflict(
@@ -59,12 +80,16 @@ impl IdentityService {
             .map(|(_, name)| name);
         suspensions::insert(
             &mut tx,
-            user.0,
-            reason,
-            by.id.0,
-            by_name.as_deref(),
-            now,
-            ends_at,
+            suspensions::NewSuspension {
+                user: user.0,
+                reason,
+                by: by.id.0,
+                by_name: by_name.as_deref(),
+                by_role: by.role,
+                origin,
+                starts_at: now,
+                ends_at,
+            },
         )
         .await?;
         tx.commit().await?;

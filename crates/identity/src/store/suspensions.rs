@@ -1,5 +1,6 @@
 //! `identity.suspensions`.
 
+use kernel::Role;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -20,31 +21,81 @@ pub(crate) async fn is_active(
     .await
 }
 
-/// Records a suspension of `user` starting at `starts_at`; `ends_at` `None` is indefinite.
+/// Where a suspension was given (the history's "from the moderation queue", FR-04.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    ModerationQueue,
+    AdminPanel,
+}
+
+impl Origin {
+    fn as_db(self) -> &'static str {
+        match self {
+            Self::ModerationQueue => "moderation_queue",
+            Self::AdminPanel => "admin_panel",
+        }
+    }
+}
+
+/// One suspension to record; `ends_at` `None` is indefinite.
+pub(crate) struct NewSuspension<'a> {
+    pub(crate) user: Uuid,
+    pub(crate) reason: &'a str,
+    pub(crate) by: Uuid,
+    pub(crate) by_name: Option<&'a str>,
+    /// The decider's role at this moment, for the history.
+    pub(crate) by_role: Role,
+    pub(crate) origin: Origin,
+    pub(crate) starts_at: OffsetDateTime,
+    pub(crate) ends_at: Option<OffsetDateTime>,
+}
+
 pub(crate) async fn insert(
     conn: &mut PgConnection,
-    user: Uuid,
-    reason: &str,
-    by: Uuid,
-    by_name: Option<&str>,
-    starts_at: OffsetDateTime,
-    ends_at: Option<OffsetDateTime>,
+    new: NewSuspension<'_>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO identity.suspensions
-                (id, user_id, reason, suspended_by, suspended_by_name, starts_at, ends_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                (id, user_id, reason, suspended_by, suspended_by_name, suspended_by_role,
+                 origin, starts_at, ends_at)
+         VALUES ($1, $2, $3, $4, $5, $6::identity.role, $7, $8, $9)",
     )
     .bind(Uuid::now_v7())
-    .bind(user)
-    .bind(reason)
-    .bind(by)
-    .bind(by_name)
-    .bind(starts_at)
-    .bind(ends_at)
+    .bind(new.user)
+    .bind(new.reason)
+    .bind(new.by)
+    .bind(new.by_name)
+    .bind(super::role_changes::role_to_db(new.by_role))
+    .bind(new.origin.as_db())
+    .bind(new.starts_at)
+    .bind(new.ends_at)
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// Lifts the active suspension of `user` at `now`, recording who lifted it. `false` when the
+/// user has none (never suspended, lifted, or ended by itself).
+pub(crate) async fn lift(
+    conn: &mut PgConnection,
+    user: Uuid,
+    by: Uuid,
+    by_name: &str,
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let lifted = sqlx::query(
+        "UPDATE identity.suspensions
+            SET lifted_at = $2, lifted_by = $3, lifted_by_name = $4
+          WHERE user_id = $1 AND lifted_at IS NULL AND starts_at <= $2
+            AND (ends_at IS NULL OR ends_at > $2)",
+    )
+    .bind(user)
+    .bind(now)
+    .bind(by)
+    .bind(by_name)
+    .execute(conn)
+    .await?;
+    Ok(lifted.rows_affected() > 0)
 }
 
 /// Every user with an active suspension now, each once. The table holds one row per moderator

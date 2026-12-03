@@ -4,6 +4,7 @@
 //! `VerificationService`'s.
 
 mod roles;
+mod suspensions;
 
 use kernel::{Actor, AppError, Role};
 use sqlx::PgPool;
@@ -18,6 +19,8 @@ pub use roles::RoleChange;
 
 /// Role changes per hour per Admin (SEC-ID-18), unchanged ones included.
 const ROLE_CHANGES_PER_HOUR: u32 = 30;
+/// Suspensions and lifts together per hour per Admin (SEC-ID-18), refused ones included.
+const SUSPENSIONS_PER_HOUR: u32 = 60;
 
 /// Use cases of the admin panel. `services/api` builds it once (`AppState::admin`) from the
 /// identity and verification services; `admin_router` serves it.
@@ -30,6 +33,7 @@ pub struct AdminService {
     )]
     verification: VerificationService,
     role_limit: KeyedLimit,
+    suspension_limit: KeyedLimit,
 }
 
 impl AdminService {
@@ -41,12 +45,17 @@ impl AdminService {
                 "admin_role_changes_per_admin",
                 Quota::per_hour(ROLE_CHANGES_PER_HOUR),
             ),
+            suspension_limit: KeyedLimit::new(
+                "admin_suspensions_per_admin",
+                Quota::per_hour(SUSPENSIONS_PER_HOUR),
+            ),
         }
     }
 
     /// Forgets idle rate-limit keys; called by the hourly job.
     pub fn retain_recent(&self) {
         self.role_limit.retain_recent();
+        self.suspension_limit.retain_recent();
     }
 
     fn db(&self) -> &PgPool {

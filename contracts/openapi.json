@@ -66,6 +66,105 @@
         ]
       }
     },
+    "/api/admin/users/{id}/suspension": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Suspends another user directly (FR-04.4): from their next request they are refused with\n`account_suspended`, their live connections close, and their profile and content are hidden\nfrom everyone but staff (FR-02.10). Moderators suspend from the moderation queue instead.",
+        "operationId": "suspend",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Suspended"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, oneself, or a Moderator or Admin (demote them first)"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "409": {
+            "description": "`conflict`: already suspended"
+          },
+          "422": {
+            "description": "`validation`: empty or too long reason, an end in the past, or a malformed body"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["admin"],
+        "summary": "Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next\nrequest.",
+        "operationId": "lift_suspension",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Lifted"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "409": {
+            "description": "`conflict`: not suspended (never, lifted, or ended by itself)"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/auth/account": {
       "delete": {
         "tags": ["auth"],
@@ -4145,6 +4244,23 @@
             "minimum": 0
           }
         }
+      },
+      "SuspendRequest": {
+        "type": "object",
+        "description": "A suspension given from the admin panel.",
+        "required": ["reason", "ends_at"],
+        "properties": {
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When it ends by itself, in the future (RFC 3339). Required: `null` means until an Admin\nlifts it, so leaving the field out cannot suspend someone forever by mistake."
+          },
+          "reason": {
+            "type": "string",
+            "description": "1–1000 characters after surrounding spaces; the user sees it on the suspended screen."
+          }
+        },
+        "additionalProperties": false
       },
       "TokenResponse": {
         "type": "object",
