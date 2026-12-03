@@ -62,3 +62,31 @@ pub(crate) async fn update_email(
     .await?;
     Ok(())
 }
+
+/// The Google account linked to `user`, if any.
+pub(crate) async fn subject_of(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT subject FROM identity.oauth_identities WHERE provider = $1 AND user_id = $2",
+    )
+    .bind(GOOGLE)
+    .bind(user)
+    .fetch_optional(conn)
+    .await
+}
+
+/// Removes the user's Google link; `false` when there was none.
+pub(crate) async fn delete_for_user(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let deleted =
+        sqlx::query("DELETE FROM identity.oauth_identities WHERE provider = $1 AND user_id = $2")
+            .bind(GOOGLE)
+            .bind(user)
+            .execute(conn)
+            .await?;
+    Ok(deleted.rows_affected() > 0)
+}

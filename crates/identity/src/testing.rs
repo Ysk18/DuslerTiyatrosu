@@ -131,6 +131,32 @@ pub async fn google_sign_in(
     .await
 }
 
+/// The confirmation `DELETE /api/auth/account` needs for an account without a password (such
+/// as [`user`]): a fresh Google ID token of its Google account, linked here first if it has
+/// none. The service must have Google enabled ([`google_test_service`]); every
+/// [`GoogleTestKeys`] signs with the same test keys.
+pub async fn google_only_confirmation(
+    svc: &IdentityService,
+    actor: &Actor,
+) -> crate::DeleteAccountInput {
+    let subject = format!("test-google-{}", actor.id.0);
+    sqlx::query(
+        "INSERT INTO identity.oauth_identities (provider, subject, user_id, email, created_at)
+         VALUES ('google', $1, $2, $1 || '@gmail.test', now())
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(&subject)
+    .bind(actor.id.0)
+    .execute(&svc.inner.db)
+    .await
+    .expect("link a test Google account");
+    let email = format!("{subject}@gmail.test");
+    crate::DeleteAccountInput {
+        password: None,
+        google_id_token: Some(google_token(&GoogleTestKeys::new(), &subject, &email)),
+    }
+}
+
 /// Logs in (a real session) and returns the `Actor` a handler would get for that token.
 pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor {
     let tokens = svc

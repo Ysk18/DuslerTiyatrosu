@@ -30,6 +30,8 @@ pub(crate) mod users;
         auth::forgot_password,
         auth::reset_password,
         google::google_sign_in,
+        google::link_google,
+        google::unlink_google,
         users::me,
         users::change_password,
         users::change_username,
