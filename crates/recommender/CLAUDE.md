@@ -16,7 +16,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `also_liked` (T-10, written with the model), `match_requests`, `matches`, `dirty_users`. Migrations: `db/migrations/*_recommender_*.sql`. Foreign keys to `identity.users` follow in a later migration, once identity's tables are on `develop`.
+- Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `also_liked` (T-10, written with the model), `match_requests`, `matches`, `dirty_users`. Migrations: `db/migrations/*_recommender_*.sql`. Every user column references `identity.users` `ON DELETE CASCADE` (ADR 0020, `*_recommender_user_keys.sql`), so tests write rows only for users with an account: the fixture `tests/fixtures/users.sql` creates accounts for `Uuid::from_u128(0..=499)`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): every 15 minutes; fits the first model, folds marked users in again (safety net) and refits on all ratings at most every `REFIT_EVERY` (1 h), only when ratings changed. The model and the twin index live in the service's memory (`src/service/engine.rs`); twin lists are computed per request
 - Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating), `UserBlocked` (hides the match)
@@ -53,7 +53,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `note_events_missed()` (the event
   channel dropped events), `RECOMPUTE_EVERY`.
 - `RatingsSource` has `all_ratings()` (for a refit), `ratings_of(users)` (for a fold-in; it
-  must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10).
+  must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10). `services/api` wires
+  `ProfileRatingsSource` (`src/adapters.rs`), which reads all three from `ProfileService`.
 - Implements `identity::RelationshipLookup`; wiring it into identity in `services/api/src/state.rs`
   waits for identity's access policy.
 - Movie Nights (for `screenings`, which checks the participants): `group_suggestions(participants,
