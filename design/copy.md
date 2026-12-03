@@ -56,7 +56,7 @@ This file lists every error and refusal message (checked against every frame on 
 | [M-ACCOUNT-02](mobile/auth.dc.html#M-ACCOUNT-02)                                                             | Error        | That username is taken.                                                                                                                                                                                                                                                                                                                                                                                                           |
 | [M-ACCOUNT-04](mobile/auth.dc.html#M-ACCOUNT-04) [W-ACCOUNT-01](web/auth-settings.dc.html#W-ACCOUNT-01)      | Info         | We'll e-mail you a link to set a password.                                                                                                                                                                                                                                                                                                                                                                                        |
 | [M-ACCOUNT-01](mobile/auth.dc.html#M-ACCOUNT-01) [W-ACCOUNT-01](web/auth-settings.dc.html#W-ACCOUNT-01)      | Disabled     | Disconnect Google: Set a password first, so you can still log in.                                                                                                                                                                                                                                                                                                                                                                 |
-| [M-ACCOUNT-01](mobile/auth.dc.html#M-ACCOUNT-01) [W-ACCOUNT-01](web/auth-settings.dc.html#W-ACCOUNT-01)      | Toast        | (Connected accounts) Not connected · Connect · **Connect Google** Enter your password, then choose the Google account to connect. · Continue with Google · Enter your password first. · Your password is incorrect. · Google connected. · Google disconnected. · That Google account is connected to another Solaris account. · Couldn't connect Google. Try again. · Google sign-in isn't available right now.                   |
+| [M-ACCOUNT-01](mobile/auth.dc.html#M-ACCOUNT-01) [W-ACCOUNT-01](web/auth-settings.dc.html#W-ACCOUNT-01)      | Toast        | (Connected accounts) Not connected · Connect (app) / Continue with Google (web), one step, no password (ADR 0027) · Google connected. · Google disconnected. · That Google account is connected to another Solaris account. · Couldn't connect Google. Try again. · Google sign-in isn't available right now.                                                                                                                     |
 | [M-ACCOUNT-01](mobile/auth.dc.html#M-ACCOUNT-01) [W-ACCOUNT-01](web/auth-settings.dc.html#W-ACCOUNT-01)      | Confirmation | **Log out of all devices?** You'll need to log in again everywhere, including here. · Cancel / Log out everywhere                                                                                                                                                                                                                                                                                                                 |
 | [W-ACCOUNT-03](web/auth-settings.dc.html#W-ACCOUNT-03)                                                       | Confirmation | **Remove this passkey?** You won't be able to sign in with it on {device}. · Cancel / Remove passkey                                                                                                                                                                                                                                                                                                                              |
 | [M-SETTINGS-01](mobile/notifications.dc.html#M-SETTINGS-01)                                                  | Confirmation | **Log out?** · Cancel / Log out                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -270,20 +270,21 @@ frames still show another one and should be aligned in the design project:
 | Notifications empty state: app prototype vs. W-NOTIF-02.all-caught-up | "Match requests, replies and reminders will appear here." / "Match requests, Movie Nights, events and release reminders will show up here." | one sentence for both, under **You're all caught up**            |
 | M-SAFETY-03, W-SAFETY-01 (unblock)                                    | … conversations and invitations won't come back.                                                                                            | … conversations and match requests won't come back.              |
 | W-ADMIN-08, W-ADMIN-03 (toasts)                                       | Undo                                                                                                                                        | no Undo (decisions are final; see `open-questions.md`)           |
-| E-01 to E-04 (footer)                                                 | `{{support_text}}`                                                                                                                          | nothing (no support line)                                        |
+| E-01 to E-05 (footer)                                                 | `{{support_text}}`                                                                                                                          | nothing (no support line)                                        |
 
 ## E-MAILS
 
-| ID                         | Subject                                   | Preheader                                                                          |
-| -------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------- |
-| [E-01](email/verify.html)  | Verify your Solaris e-mail                | Confirm your address to finish creating your account. The link works for 24 hours. |
-| [E-02](email/attempt.html) | Someone tried to sign up with your e-mail | Your account is safe. If it was you, you can log in or reset your password.        |
-| [E-03](email/reset.html)   | Reset your Solaris password               | Choose a new password. The link works for 30 minutes and only once.                |
-| [E-04](email/changed.html) | Your Solaris password was changed         | Changed on {{changed_at}}. Your other sessions were logged out.                    |
+| ID                               | Subject                                      | Preheader                                                                                               |
+| -------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| [E-01](email/verify.html)        | Verify your Solaris e-mail                   | Confirm your address to finish creating your account. The link works for 24 hours.                      |
+| [E-02](email/attempt.html)       | Someone tried to sign up with your e-mail    | Your account is safe. If it was you, you can log in or reset your password.                             |
+| [E-03](email/reset.html)         | Reset your Solaris password                  | Choose a new password. The link works for 30 minutes and only once.                                     |
+| [E-04](email/changed.html)       | Your Solaris password was changed            | Changed on {{changed_at}}. Your other sessions were logged out.                                         |
+| [E-05](email/google-linked.html) | Google was connected to your Solaris account | {{google_email}} can now log in to your account. If this wasn't you, disconnect it in Account settings. |
 
 Sender: **Solaris Team**, from the address in `MAIL_FROM`. There is no support line.
 
-Placeholders: `{{username}}`, `{{action_url}}`, `{{expires_in}}` ("24 hours" / "30 minutes"), `{{changed_at}}`, `{{login_url}}`, `{{reset_url}}`. `{{changed_at}}` is written in Europe/Istanbul time with the zone, for example "19 Nov 2026, 14:05 (Istanbul time, UTC+3)".
+Placeholders: `{{username}}`, `{{action_url}}`, `{{expires_in}}` ("24 hours" / "30 minutes"), `{{changed_at}}`, `{{login_url}}`, `{{reset_url}}`; E-05 also `{{google_email}}` (the connected Google address), `{{linked_at}}` and `{{account_url}}` (Account settings). `{{changed_at}}` and `{{linked_at}}` are written in Europe/Istanbul time with the zone, for example "19 Nov 2026, 14:05 (Istanbul time, UTC+3)".
 
 ### E-01 body (plain text, identical wording in HTML)
 
@@ -375,6 +376,37 @@ Reset your password now. This logs out every session, including the one that mad
 {{reset_url}}
 
 Then check that the e-mail address on your account is still yours.
+
+--
+You get this e-mail because of an action on your Solaris account. Solaris will never ask for your password by e-mail.
+
+Solaris · every profile is a small cinema
+```
+
+### E-05 body (plain text, identical wording in HTML)
+
+Sent after every new Google link: Connect in Account settings, or a Google sign-in that linked an existing account (auto-link). Not sent when an account is created with Google, when the same Google account is linked again, or when a link is refused (ADR 0027).
+
+```
+Google was connected
+
+Hi {{username}},
+
+The Google account {{google_email}} was connected to your Solaris account. It can now be used to log in.
+
+Connected on: {{linked_at}}
+
+If this was you, there's nothing else to do.
+
+If it wasn't you
+
+1. Disconnect Google in Account settings:
+{{account_url}}
+
+2. Then change your password there. This logs out every other session.
+
+If you can't log in any more, reset your password:
+{{reset_url}}
 
 --
 You get this e-mail because of an action on your Solaris account. Solaris will never ask for your password by e-mail.
