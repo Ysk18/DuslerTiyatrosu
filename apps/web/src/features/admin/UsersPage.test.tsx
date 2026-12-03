@@ -187,6 +187,22 @@ describe('the user list (W-ADMIN-02)', () => {
     expect(api.count('GET /api/admin/users?page=1&per_page=50')).toBe(1);
   });
 
+  test('a page past the end of the list offers the first page and keeps the pager', async () => {
+    fakeApi({
+      'GET /api/admin/users?page=50&per_page=25': json(userPage([], { page: 50, total: 60 })),
+      [LIST]: json(userPage([mert], { total: 60 })),
+    });
+    const router = openAsAdmin('/admin/users?page=50');
+
+    const empty = await screen.findByTestId('W-ADMIN-02.empty');
+    expect(within(empty).getByText('This page is past the end of the list')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Previous page' })).toBeEnabled();
+    await userEvent.click(within(empty).getByRole('button', { name: 'First page' }));
+
+    await screen.findByTestId('W-ADMIN-02.row-mertkaya');
+    expect(router.state.location.search).toBe('');
+  });
+
   test('drops address values the API would refuse instead of failing', async () => {
     const api = fakeApi({ [LIST]: json(userPage([mert])) });
 
