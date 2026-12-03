@@ -16,7 +16,8 @@ export const failure = (status: number, code: string, message: string) =>
 /**
  * A fake API for the moderation tests (ADR 0018). Keys are paths for `GET`
  * (`/api/moderation/queue`) or `METHOD path` for writes; values are JSON for `200` or a
- * `reply(...)`. Anything else answers `404 not_found`.
+ * `reply(...)`, or a promise of either for an answer that arrives late. Anything else answers
+ * `404 not_found`.
  */
 export function stubApi(answers: Record<string, unknown>) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -29,7 +30,8 @@ export function stubApi(answers: Record<string, unknown>) {
         { status: 404 },
       );
     }
-    const answer = answers[key];
+    // A promise answers when the test resolves it (an answer that arrives late).
+    const answer: unknown = await answers[key];
     if (answer && typeof answer === 'object' && 'status' in answer) {
       const { status, body } = answer as Reply;
       return body === undefined ? new Response(null, { status }) : Response.json(body, { status });
