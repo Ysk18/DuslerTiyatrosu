@@ -3,7 +3,10 @@
 use kernel::{AppError, Role};
 use sqlx::PgPool;
 
-use crate::{domain::parse_email, store::users};
+use crate::{
+    domain::parse_email,
+    store::{role_changes, users},
+};
 
 /// What `grant_admin` did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +43,16 @@ impl Operator {
             return Ok(GrantAdmin::AlreadyAdmin);
         }
         users::set_role_admin(&mut tx, user.id).await?;
+        // FR-04.5: the history shows the change with no Admin: the operator made it (§6.2).
+        role_changes::insert(
+            &mut tx,
+            user.id,
+            user.role(),
+            Role::Admin,
+            None,
+            time::OffsetDateTime::now_utc(),
+        )
+        .await?;
         tx.commit().await?;
         tracing::info!(user = %user.id, "Admin role granted by the operator");
         Ok(GrantAdmin::Granted)

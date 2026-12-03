@@ -311,3 +311,54 @@ pub(crate) async fn verified_id_by_username(
     .fetch_optional(conn)
     .await
 }
+
+/// A user row locked by [`lock_many_for_update`].
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(crate) struct LockedUser {
+    pub(crate) id: Uuid,
+    pub(crate) username: String,
+    role: String,
+    /// Unverified accounts do not exist for the policy and the admin tools.
+    pub(crate) verified: bool,
+}
+
+impl LockedUser {
+    pub(crate) fn role(&self) -> Role {
+        role_from_db(&self.role)
+    }
+}
+
+/// Locks the rows of `ids` (`FOR UPDATE`) in id order, so two transactions locking the same
+/// pair never deadlock, and returns those that exist. A role change locks the acting Admin's
+/// row with the target's and reads the Admin's role again under the lock.
+pub(crate) async fn lock_many_for_update(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+) -> Result<Vec<LockedUser>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, username::text AS username, role::text AS role,
+                email_verified_at IS NOT NULL AS verified
+           FROM identity.users WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+    )
+    .bind(ids)
+    .fetch_all(conn)
+    .await
+}
+
+/// Gives `id` the role `role`.
+pub(crate) async fn set_role(
+    conn: &mut PgConnection,
+    id: Uuid,
+    role: Role,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE identity.users SET role = $2::identity.role, updated_at = $3 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(super::role_changes::role_to_db(role))
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(())
+}

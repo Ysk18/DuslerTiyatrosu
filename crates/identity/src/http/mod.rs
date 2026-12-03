@@ -3,8 +3,11 @@
 
 use axum::Router;
 
+pub use admin::admin_router;
+
 use crate::IdentityService;
 
+pub(crate) mod admin;
 pub(crate) mod auth;
 pub(crate) mod blocks;
 pub(crate) mod privacy;
@@ -38,6 +41,7 @@ pub(crate) mod users;
         blocks::unblock,
         privacy::privacy,
         privacy::change_privacy,
+        admin::change_role,
     ),
     components(schemas(
         auth::RegisterRequest,
@@ -62,6 +66,7 @@ pub(crate) mod users;
         crate::PrivacySettings,
         crate::PrivacyChange,
         crate::PrivacyLevel,
+        admin::ChangeRoleRequest,
     ))
 )]
 pub struct ApiDoc;

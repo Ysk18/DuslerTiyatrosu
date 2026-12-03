@@ -1,0 +1,64 @@
+//! The admin panel's use cases (T-04, WBS-4.1; identity auth spec §25): role changes, direct
+//! suspensions, the user list, a user's history and the platform statistics. Every use case
+//! requires the Admin role first (FR-04.1). Verified accounts' own admin routes (FR-04.6) are
+//! `VerificationService`'s.
+
+mod roles;
+
+use kernel::{Actor, AppError, Role};
+use sqlx::PgPool;
+use time::OffsetDateTime;
+
+use crate::{
+    IdentityService, VerificationService,
+    rate_limit::{KeyedLimit, Quota},
+};
+
+pub use roles::RoleChange;
+
+/// Role changes per hour per Admin (SEC-ID-18), unchanged ones included.
+const ROLE_CHANGES_PER_HOUR: u32 = 30;
+
+/// Use cases of the admin panel. `services/api` builds it once (`AppState::admin`) from the
+/// identity and verification services; `admin_router` serves it.
+#[derive(Clone)]
+pub struct AdminService {
+    identity: IdentityService,
+    #[allow(
+        dead_code,
+        reason = "the user list shows the blue tick (admin-api --users)"
+    )]
+    verification: VerificationService,
+    role_limit: KeyedLimit,
+}
+
+impl AdminService {
+    pub fn new(identity: IdentityService, verification: VerificationService) -> Self {
+        Self {
+            identity,
+            verification,
+            role_limit: KeyedLimit::new(
+                "admin_role_changes_per_admin",
+                Quota::per_hour(ROLE_CHANGES_PER_HOUR),
+            ),
+        }
+    }
+
+    /// Forgets idle rate-limit keys; called by the hourly job.
+    pub fn retain_recent(&self) {
+        self.role_limit.retain_recent();
+    }
+
+    fn db(&self) -> &PgPool {
+        &self.identity.inner.db
+    }
+
+    fn now(&self) -> OffsetDateTime {
+        self.identity.now()
+    }
+}
+
+/// The first line of every admin use case (FR-04.1, SEC-04).
+fn require_admin(actor: &Actor) -> Result<(), AppError> {
+    actor.require(Role::Admin)
+}
