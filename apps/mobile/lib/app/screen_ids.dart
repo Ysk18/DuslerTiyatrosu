@@ -26,6 +26,7 @@ abstract final class ScreenIds {
   static const privacy = 'M-PRIVACY-01';
   static const privacyPreview = 'M-PRIVACY-02';
   static const blockSheet = 'M-SAFETY-01';
+  static const reportSheet = 'M-SAFETY-02';
   static const blockedUsers = 'M-SAFETY-03';
 
   static const all = [
@@ -54,6 +55,7 @@ abstract final class ScreenIds {
     privacy,
     privacyPreview,
     blockSheet,
+    reportSheet,
     blockedUsers,
   ];
 }
