@@ -193,7 +193,8 @@ void main() {
         at: Routes.blockedUsers,
       );
       expect(byId('$_id.empty'), findsOneWidget);
-      expect(find.text('No one blocked'), findsOneWidget);
+      // The same words as the web (W-SAFETY-01, #146).
+      expect(find.text("You haven't blocked anyone."), findsOneWidget);
       expect(
         find.text(
           'If someone bothers you, you can block them from their cinema or from a message.',
@@ -246,7 +247,9 @@ void main() {
       expect(find.text('@mertkareler'), findsOneWidget);
     });
 
-    testWidgets('a failed unblock keeps the row and says why', (tester) async {
+    testWidgets('a failed unblock keeps the row, worded as on the web', (
+      tester,
+    ) async {
       await signedIn(
         tester,
         safetyApi({
@@ -258,12 +261,7 @@ void main() {
       await tapId(tester, '$_id.row.${_mert['id']}.unblock');
       await tapId(tester, '$_id.unblock-confirm');
       expect(find.text('@mertkareler'), findsOneWidget);
-      expect(
-        find.text(
-          "Couldn't reach Solaris. Check your connection and try again.",
-        ),
-        findsOneWidget,
-      );
+      expect(find.text("Couldn't send. Try again."), findsOneWidget);
     });
 
     testWidgets('a failed load offers to try again', (tester) async {

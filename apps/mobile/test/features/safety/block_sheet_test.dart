@@ -135,7 +135,7 @@ void main() {
       expect(find.text('Block'), findsOneWidget);
     });
 
-    testWidgets('another failure keeps the sheet open with the message', (
+    testWidgets('another failure keeps the sheet open, worded as on the web', (
       tester,
     ) async {
       await signedIn(tester, safetyApi({'PUT $_path': offline}));
@@ -144,12 +144,7 @@ void main() {
       await tapId(tester, '$_id.block');
 
       expect(byId(_id), findsOneWidget);
-      expect(
-        find.text(
-          "Couldn't reach Solaris. Check your connection and try again.",
-        ),
-        findsOneWidget,
-      );
+      expect(find.text("Couldn't send. Try again."), findsOneWidget);
     });
   });
 
