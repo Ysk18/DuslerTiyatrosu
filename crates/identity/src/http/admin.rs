@@ -8,28 +8,115 @@
 //! the verification router uses at the same position.
 
 use axum::{
-    Router,
-    extract::{Path, State, rejection::PathRejection},
+    Json, Router,
+    extract::{
+        Path, Query, State,
+        rejection::{PathRejection, QueryRejection},
+    },
     http::StatusCode,
-    routing::{post, put},
+    routing::{get, post, put},
 };
 use kernel::{Actor, AppError, JsonBody, Role, UserId};
 use serde::Deserialize;
 use time::OffsetDateTime;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::{AdminService, UserRole};
+use crate::{
+    AdminService, AdminUserDetail, RegisteredSort, USERS_PER_PAGE, UserPage, UserQuery, UserRole,
+    UserStatus,
+};
 
 /// Routes of the admin panel. `services/api` mounts them under `/api`.
 pub fn admin_router(service: AdminService) -> Router {
     Router::new()
+        .route("/admin/users", get(users))
+        .route("/admin/users/{id}", get(user))
         .route("/admin/users/{id}/role", put(change_role))
         .route(
             "/admin/users/{id}/suspension",
             post(suspend).delete(lift_suspension),
         )
         .with_state(service)
+}
+
+/// The user list's query (W-ADMIN-02).
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct UsersQuery {
+    /// Part of a username or an e-mail address, any case; at most 254 characters.
+    q: Option<String>,
+    role: Option<UserRole>,
+    /// The blue tick.
+    verified: Option<bool>,
+    status: Option<UserStatus>,
+    /// By registration date; `newest` when left out.
+    sort: Option<RegisteredSort>,
+    /// 1 to 10 000; 1 when left out.
+    page: Option<u32>,
+    /// 1 to 100; 25 when left out.
+    per_page: Option<u32>,
+}
+
+/// Verified accounts page by page, with role, blue tick, suspension and registration date
+/// (FR-04.2). Search and filters combine.
+#[utoipa::path(
+    get,
+    path = "/api/admin/users",
+    tag = "admin",
+    security(("bearer" = [])),
+    params(UsersQuery),
+    responses(
+        (status = 200, description = "One page of users", body = UserPage),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: not an Admin"),
+        (status = 422, description = "`validation`: an unknown filter value, a page or page size out of range, or a search over 254 characters"),
+    )
+)]
+pub(crate) async fn users(
+    State(service): State<AdminService>,
+    actor: Actor,
+    query: Result<Query<UsersQuery>, QueryRejection>,
+) -> Result<Json<UserPage>, AppError> {
+    actor.require(Role::Admin)?;
+    let Query(query) = query.map_err(|_| {
+        AppError::Validation("the query has an unknown filter value or a malformed number".into())
+    })?;
+    let query = UserQuery {
+        q: query.q,
+        role: query.role,
+        verified: query.verified,
+        status: query.status,
+        sort: query.sort.unwrap_or_default(),
+        page: query.page.unwrap_or(1),
+        per_page: query.per_page.unwrap_or(USERS_PER_PAGE),
+    };
+    Ok(Json(service.users(&actor, query).await?))
+}
+
+/// One user's page: the account and the active suspension with who gave it (W-ADMIN-03). The
+/// history is `GET /api/admin/users/{id}/history`.
+#[utoipa::path(
+    get,
+    path = "/api/admin/users/{id}",
+    tag = "admin",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "User id")),
+    responses(
+        (status = 200, description = "The user", body = AdminUserDetail),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: not an Admin"),
+        (status = 404, description = "`not_found`: no such (verified) account"),
+    )
+)]
+pub(crate) async fn user(
+    State(service): State<AdminService>,
+    actor: Actor,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<AdminUserDetail>, AppError> {
+    actor.require(Role::Admin)?;
+    let user = user_id(id)?;
+    Ok(Json(service.user(&actor, user).await?))
 }
 
 /// The role to give.

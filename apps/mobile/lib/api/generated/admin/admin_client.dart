@@ -4,13 +4,118 @@ import 'dart:convert' as convert;
 
 import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 
+import 'models/admin_user_detail.dart' as models show AdminUserDetail;
 import 'models/change_role_request.dart' as models show ChangeRoleRequest;
+import 'models/registered_sort.dart' as models show RegisteredSort;
 import 'models/suspend_request.dart' as models show SuspendRequest;
+import 'models/user_page.dart' as models show UserPage;
+import 'models/user_role.dart' as models show UserRole;
+import 'models/user_status.dart' as models show UserStatus;
 
 class AdminClient {
   AdminClient(this._transport);
 
   final Dio _transport;
+
+  /// Verified accounts page by page, with role, blue tick, suspension and registration date
+  /// (FR-04.2). Search and filters combine.
+  Future<models.UserPage> users({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Part of a username or an e-mail address, any case; at most 254 characters.
+    String? q,
+    models.UserRole? role,
+
+    /// The blue tick.
+    bool? verified,
+    models.UserStatus? status,
+
+    /// By registration date; `newest` when left out.
+    models.RegisteredSort? sort,
+
+    /// 1 to 10 000; 1 when left out.
+    int? page,
+
+    /// 1 to 100; 25 when left out.
+    int? perPage,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/admin/users",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (q != null) "q": q,
+        if (role != null) "role": role.toJson(),
+        if (verified != null) "verified": verified,
+        if (status != null) "status": status.toJson(),
+        if (sort != null) "sort": sort.toJson(),
+        if (page != null) "page": page,
+        if (perPage != null) "per_page": perPage,
+      },
+      cancelToken: cancelToken,
+    );
+    return models.UserPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// One user's page: the account and the active suspension with who gave it (W-ADMIN-03). The
+  /// history is `GET /api/admin/users/{id}/history`.
+  Future<models.AdminUserDetail> user({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// User id
+    required String id,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/admin/users/" + Uri.encodeComponent(id),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.AdminUserDetail.fromJson(response.data as Map<String, Object?>);
+  }
 
   /// Gives another user a role (FR-04.3). It applies from their next request. Giving the role they
   /// already have changes nothing and is also `204`.

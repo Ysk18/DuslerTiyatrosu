@@ -9,6 +9,151 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/users": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Verified accounts page by page, with role, blue tick, suspension and registration date\n(FR-04.2). Search and filters combine.",
+        "operationId": "users",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of a username or an e-mail address, any case; at most 254 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UserRole"
+            }
+          },
+          {
+            "name": "verified",
+            "in": "query",
+            "description": "The blue tick.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UserStatus"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "By registration date; `newest` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RegisteredSort"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 10 000; 1 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "description": "1 to 100; 25 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "422": {
+            "description": "`validation`: an unknown filter value, a page or page size out of range, or a search over 254 characters"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "One user's page: the account and the active suspension with who gave it (W-ADMIN-03). The\nhistory is `GET /api/admin/users/{id}/history`.",
+        "operationId": "user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/users/{id}/role": {
       "put": {
         "tags": ["admin"],
@@ -2825,6 +2970,47 @@
           }
         }
       },
+      "ActiveSuspension": {
+        "type": "object",
+        "description": "The active suspension on the user page.",
+        "required": ["reason", "starts_at"],
+        "properties": {
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Decider",
+                "description": "`null` when no decider was recorded."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "`null`: until an Admin lifts it."
+          },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuspensionOrigin",
+                "description": "`null` for suspensions given before origins were recorded."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "AddFilmRequest": {
         "type": "object",
         "required": ["film_id"],
@@ -2832,6 +3018,65 @@
           "film_id": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "AdminUser": {
+        "type": "object",
+        "description": "One user in the admin panel.",
+        "required": ["id", "username", "email", "role", "verified", "registered_at"],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "registered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "role": {
+            "$ref": "#/components/schemas/UserRole"
+          },
+          "suspension": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuspensionSummary",
+                "description": "The active suspension; `null` when the user is active."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "username": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "The blue tick (T-03)."
+          }
+        }
+      },
+      "AdminUserDetail": {
+        "type": "object",
+        "description": "The user page's header (W-ADMIN-03); the history is a separate route.",
+        "required": ["user"],
+        "properties": {
+          "suspension": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActiveSuspension"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user": {
+            "$ref": "#/components/schemas/AdminUser"
           }
         }
       },
@@ -2976,6 +3221,37 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "Decider": {
+        "type": "object",
+        "description": "The Admin or Moderator who made a decision, as the admin panel shows them (FR-04.5).",
+        "required": ["name", "deleted"],
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "description": "Their account is deleted."
+          },
+          "id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` once their account is deleted."
+          },
+          "name": {
+            "type": "string",
+            "description": "The username they had at that moment, ready to show: \"<name> (deleted)\" once their\naccount is gone (ADR 0020)."
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRole",
+                "description": "Their role at that moment; `null` when it was not recorded (before admin-api)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -4147,6 +4423,11 @@
           }
         }
       },
+      "RegisteredSort": {
+        "type": "string",
+        "description": "Order by registration date.",
+        "enum": ["newest", "oldest"]
+      },
       "ReportReason": {
         "type": "string",
         "description": "Why a user reports something.",
@@ -4262,6 +4543,22 @@
         },
         "additionalProperties": false
       },
+      "SuspensionOrigin": {
+        "type": "string",
+        "description": "Where a suspension was given (W-ADMIN-03: \"from the moderation queue\").",
+        "enum": ["moderation_queue", "admin_panel"]
+      },
+      "SuspensionSummary": {
+        "type": "object",
+        "description": "A suspension as the list shows it.",
+        "properties": {
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When it ends by itself; `null`: until an Admin lifts it."
+          }
+        }
+      },
       "TokenResponse": {
         "type": "object",
         "description": "A login or refresh answer (spec §9.1).",
@@ -4344,10 +4641,44 @@
           }
         }
       },
+      "UserPage": {
+        "type": "object",
+        "description": "One page of users.",
+        "required": ["users", "total", "page", "per_page"],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Users matching the query on every page.",
+            "minimum": 0
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUser"
+            }
+          }
+        }
+      },
       "UserRole": {
         "type": "string",
         "description": "The role as clients see it (`Me.role`); also the role an Admin gives (`PUT\n/api/admin/users/{id}/role`).",
         "enum": ["user", "moderator", "admin"]
+      },
+      "UserStatus": {
+        "type": "string",
+        "description": "Account status filter.",
+        "enum": ["active", "suspended"]
       },
       "VerifyEmailRequest": {
         "type": "object",
