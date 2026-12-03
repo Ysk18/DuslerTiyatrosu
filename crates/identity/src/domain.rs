@@ -121,6 +121,29 @@ pub fn check_password(password: &str, email: &Email, username: &Username) -> Res
     }
 }
 
+/// A country of "Where to watch" (FR-05.10): one of [`SUPPORTED_COUNTRIES`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Country(String);
+
+impl Country {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The countries a user can choose (ISO 3166-1 alpha-2, sorted). A short list to start with
+/// (decided on #86); add a code here to offer another country.
+pub const SUPPORTED_COUNTRIES: [&str; 8] = ["DE", "ES", "FR", "GB", "IT", "NL", "TR", "US"];
+
+/// Trims and upper-cases, then requires one of [`SUPPORTED_COUNTRIES`].
+pub fn parse_country(raw: &str) -> Result<Country, AppError> {
+    let code = raw.trim().to_ascii_uppercase();
+    if !SUPPORTED_COUNTRIES.contains(&code.as_str()) {
+        return Err(invalid("choose one of the supported countries"));
+    }
+    Ok(Country(code))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,5 +277,34 @@ mod tests {
             &username("ada"),
         )
         .unwrap();
+    }
+
+    fn country(raw: &str) -> Country {
+        parse_country(raw).unwrap()
+    }
+
+    #[test]
+    fn country_is_trimmed_and_upper_cased() {
+        assert_eq!(country("DE").as_str(), "DE");
+        assert_eq!(country(" de ").as_str(), "DE");
+        assert_eq!(country("\tTr\n").as_str(), "TR");
+    }
+
+    #[test]
+    fn only_the_supported_countries_are_accepted() {
+        assert_eq!(
+            SUPPORTED_COUNTRIES,
+            ["DE", "ES", "FR", "GB", "IT", "NL", "TR", "US"]
+        );
+        for code in SUPPORTED_COUNTRIES {
+            assert_eq!(country(code).as_str(), code);
+        }
+        for raw in ["BR", "XX", "UK", "", "T", "TUR", "1A"] {
+            assert_eq!(
+                message(parse_country(raw).map(drop)),
+                "choose one of the supported countries",
+                "{raw:?}"
+            );
+        }
     }
 }

@@ -63,6 +63,24 @@ describe('requests', () => {
     expect(JSON.parse(String(init.body))).toEqual({ title: 'Rainy Sunday films' });
   });
 
+  test('a file is sent as it is with its own type, and an image comes back as a Blob', async () => {
+    const server = fakeApi({
+      'PUT /api/profiles/me/photo': json({ photo_version: 'v1' }),
+      'GET /api/profiles/ada/photo?v=v1': () =>
+        new Response('png-bytes', { headers: { 'Content-Type': 'image/png' } }),
+    });
+    const file = new Blob(['webp-bytes'], { type: 'image/webp' });
+
+    await api('/api/profiles/me/photo', { method: 'PUT', file });
+    const image = await api<Blob>('/api/profiles/ada/photo?v=v1', { answer: 'blob' });
+
+    const [{ init }] = server.calls('PUT /api/profiles/me/photo');
+    expect(new Headers(init.headers).get('Content-Type')).toBe('image/webp');
+    expect(init.body).toBe(file);
+    expect(image.type).toBe('image/png');
+    expect(await image.text()).toBe('png-bytes');
+  });
+
   test('a 204 answer gives undefined', async () => {
     fakeApi({ 'DELETE /api/lists/l1': () => new Response(null, { status: 204 }) });
 

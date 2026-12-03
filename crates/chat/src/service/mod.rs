@@ -1,6 +1,7 @@
 //! Use cases of the chat area. Design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`
 //! (and the room contract design for `ensure_member`, `members` and `post_card`).
 
+mod deletion;
 mod limits;
 mod members;
 mod messages;
@@ -8,6 +9,7 @@ mod people;
 mod rooms;
 mod sources;
 
+pub use deletion::AccountDeletion;
 pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};
 
