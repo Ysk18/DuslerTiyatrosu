@@ -122,21 +122,21 @@ Migrations are named `<UTC timestamp>_identity_<description>.sql` (see `db/CLAUD
 keys are UUIDv7 generated in Rust. All times are `timestamptz`. The session that creates each
 table is in the last column.
 
-| Table                   | Columns (main)                                                                                                                                                                                                                                                                                                | Created by        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `users`                 | `id uuid PK`, `email citext UNIQUE NOT NULL`, `username citext UNIQUE NOT NULL`, `password_hash text NULL` (null for Google-only accounts), `role identity.role NOT NULL DEFAULT 'user'`, `email_verified_at`, `created_at`, `updated_at`; `country text NOT NULL DEFAULT 'TR'` (`CHECK ~ '^[A-Z]{2}$'`, #75) | auth-core         |
-| `sessions`              | `id uuid PK` (= JWT `sid`, the refresh "family"), `user_id → users ON DELETE CASCADE`, `created_at`, `last_used_at`, `expires_at` (created + 90 d), `revoked_at NULL`, `revoked_reason text NULL`, `user_agent text NULL`                                                                                     | auth-core         |
-| `refresh_tokens`        | `id uuid PK`, `session_id → sessions ON DELETE CASCADE`, `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`, `replaced_by uuid NULL`                                                                                                                                                       | auth-core         |
-| `email_tokens`          | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `kind identity.email_token_kind` (`verify_email`, `reset_password`), `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`                                                                                                                 | auth-core         |
-| `suspensions`           | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `reason text`, `suspended_by → users ON DELETE SET NULL NULL`, `suspended_by_name text NULL`, `starts_at`, `ends_at NULL` (null = indefinite), `lifted_at NULL`, `lifted_by → users ON DELETE SET NULL NULL`, `lifted_by_name text NULL`                   | auth-core (table) |
-| `oauth_identities`      | `provider text`, `subject text`, `user_id → users ON DELETE CASCADE`, `email citext`, `created_at`; `PRIMARY KEY (provider, subject)`, `UNIQUE (user_id, provider)`                                                                                                                                           | auth-google       |
-| `passkeys`              | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `credential_id bytea UNIQUE`, `passkey jsonb` (webauthn-rs `Passkey`), `name text`, `created_at`, `last_used_at`                                                                                                                                           | auth-passkey      |
-| `webauthn_challenges`   | `id uuid PK`, `user_id NULL`, `kind text` (`register`/`login`), `state jsonb`, `expires_at` (5 min)                                                                                                                                                                                                           | auth-passkey      |
-| `privacy_settings`      | `user_id PK → users ON DELETE CASCADE`, one `identity.privacy_level` column per `Scope` (`profile`, `diary`, `reviews`, `lists`, `watchlist`, `stats`), default `public`; `use_ratings_for_twins boolean NOT NULL DEFAULT true` (FR-02.12)                                                                    | authz-policy      |
-| `blocks`                | `blocker`, `blocked` (both `→ users ON DELETE CASCADE`), `created_at`; `PRIMARY KEY (blocker, blocked)`, index on `blocked`                                                                                                                                                                                   | authz-policy      |
-| `role_changes`          | audit of role changes: `user_id → users ON DELETE CASCADE`, `old_role`, `new_role`, `changed_by → users ON DELETE SET NULL NULL` (null = the operator's `grant_admin`), `changed_by_name text NULL`, `changed_at`                                                                                             | admin-api         |
-| `verification_requests` | owned by T-03 (@Ysk18), designed there (#66). Its follow-up adds the FKs: `user_id` CASCADE; `decided_by` / `revoked_by` `SET NULL` with name snapshots                                                                                                                                                       | T-03              |
-| `reports`               | **not in identity**: `moderation.reports` (#40). Moderation's report snapshots keep the author's name and use `SET NULL` (section 6.1)                                                                                                                                                                        | moderation        |
+| Table                   | Columns (main)                                                                                                                                                                                                                                                                                                                          | Created by        |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `users`                 | `id uuid PK`, `email citext UNIQUE NOT NULL`, `username citext UNIQUE NOT NULL`, `password_hash text NULL` (null for Google-only accounts), `role identity.role NOT NULL DEFAULT 'user'`, `email_verified_at`, `created_at`, `updated_at`; `country text NOT NULL DEFAULT 'TR'` (`CHECK ~ '^[A-Z]{2}$'`, #75)                           | auth-core         |
+| `sessions`              | `id uuid PK` (= JWT `sid`, the refresh "family"), `user_id → users ON DELETE CASCADE`, `created_at`, `last_used_at`, `expires_at` (created + 90 d), `revoked_at NULL`, `revoked_reason text NULL`, `user_agent text NULL`                                                                                                               | auth-core         |
+| `refresh_tokens`        | `id uuid PK`, `session_id → sessions ON DELETE CASCADE`, `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`, `replaced_by uuid NULL`                                                                                                                                                                                 | auth-core         |
+| `email_tokens`          | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `kind identity.email_token_kind` (`verify_email`, `reset_password`), `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`                                                                                                                                           | auth-core         |
+| `suspensions`           | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `reason text`, `suspended_by → users ON DELETE SET NULL NULL`, `suspended_by_name text NULL`, `starts_at`, `ends_at NULL` (null = indefinite), `lifted_at NULL`, `lifted_by → users ON DELETE SET NULL NULL`, `lifted_by_name text NULL`                                             | auth-core (table) |
+| `oauth_identities`      | `provider text`, `subject text`, `user_id → users ON DELETE CASCADE`, `email citext`, `created_at`; `PRIMARY KEY (provider, subject)`, `UNIQUE (user_id, provider)`                                                                                                                                                                     | auth-google       |
+| `passkeys`              | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `credential_id bytea UNIQUE`, `passkey jsonb` (webauthn-rs `Passkey`), `name text`, `created_at`, `last_used_at`                                                                                                                                                                     | auth-passkey      |
+| `webauthn_challenges`   | `id uuid PK`, `user_id NULL`, `kind text` (`register`/`login`), `state jsonb`, `expires_at` (5 min)                                                                                                                                                                                                                                     | auth-passkey      |
+| `privacy_settings`      | `user_id PK → users ON DELETE CASCADE`, one `identity.privacy_level` column per `Scope` (`profile`, `diary`, `reviews`, `lists`, `watchlist`, `stats`), default `public`; `use_ratings_for_twins boolean NOT NULL DEFAULT true` (FR-02.12); partial index on `user_id` where the switch is off (`twin_opt_outs`); no row = all defaults | authz-policy      |
+| `blocks`                | `blocker`, `blocked` (both `→ users ON DELETE CASCADE`), `created_at`; `PRIMARY KEY (blocker, blocked)`, `CHECK (blocker <> blocked)`, index on `blocked`                                                                                                                                                                               | authz-policy      |
+| `role_changes`          | audit of role changes: `user_id → users ON DELETE CASCADE`, `old_role`, `new_role`, `changed_by → users ON DELETE SET NULL NULL` (null = the operator's `grant_admin`), `changed_by_name text NULL`, `changed_at`                                                                                                                       | admin-api         |
+| `verification_requests` | owned by T-03 (@Ysk18), designed there (#66). Its follow-up adds the FKs: `user_id` CASCADE; `decided_by` / `revoked_by` `SET NULL` with name snapshots                                                                                                                                                                                 | T-03              |
+| `reports`               | **not in identity**: `moderation.reports` (#40). Moderation's report snapshots keep the author's name and use `SET NULL` (section 6.1)                                                                                                                                                                                                  | moderation        |
 
 Types: `CREATE TYPE identity.role AS ENUM ('user', 'moderator', 'admin')`,
 `identity.email_token_kind AS ENUM ('verify_email', 'reset_password')`,
@@ -765,7 +765,7 @@ actor.require(Role::Moderator)?;                                          // rol
 
 Crates take `kernel::Actor`; they do not depend on identity for authentication.
 
-### 11.2 `AccessPolicy` (contract; real rules in authz-policy)
+### 11.2 `AccessPolicy` (final rules since authz-policy)
 
 ```rust
 // identity::AccessPolicy — cheap to clone; get it with identity_service.policy()
@@ -777,6 +777,9 @@ impl AccessPolicy {
     pub async fn ensure_can_view(&self, viewer: Option<&Actor>, owner: UserId, scope: Scope) -> Result<(), AppError>;
     /// Batch form for lists and feeds: the subset of `owners` that `viewer` may see.
     pub async fn visible_owners(&self, viewer: Option<&Actor>, owners: &[UserId], scope: Scope) -> Result<HashSet<UserId>, AppError>;
+    /// Moderation and admin tools only: staff see every existing user's content (NotFound for
+    /// an unknown user); anyone else gets exactly ensure_can_view (authz-policy, FR-02.4).
+    pub async fn ensure_can_view_in_tools(&self, viewer: &Actor, owner: UserId, scope: Scope) -> Result<(), AppError>;
     /// Blocked in either direction.
     pub async fn is_blocked(&self, a: UserId, b: UserId) -> Result<bool, AppError>;
     /// NotFound when blocked in either direction (DMs, invites, room joins).
@@ -804,27 +807,41 @@ impl AccessPolicy {
 - Turning the setting on again shows the user again after the next recomputation (FR-09.1).
 - auth-core ships the signature returning an empty set; authz-policy makes it real (section 19).
 
-**Rules (draft; authz-policy finalises them with the block × privacy × match × role table
-test, R-03):**
+**Rules (final, authz-policy; `crates/identity/tests/policy_table.rs` checks every owner × scope
+× viewer combination against an oracle, R-03):**
 
 1. A user always sees their own content.
-2. Moderators and admins see everything (moderation needs it).
-3. A block in either direction hides everything (`NotFound`).
-4. Content of a suspended user is hidden from everyone except staff.
+2. Staff (Moderator, Admin) see every existing user's content **only in the moderation and
+   admin tools** (the queue, moderation's content sources, admin screens), through
+   `ensure_can_view_in_tools`. Browsing the site they follow rules 3–5 like anyone (FR-02.4;
+   decision of 2026-12-03, replacing the draft "staff see everything").
+3. Content of a suspended user is hidden from everyone but the owner (staff: rule 2).
+4. A block in either direction hides everything (`NotFound`), whatever the level.
 5. Effective level = the stricter of the section's level and the `Profile` level. `public`:
-   everyone including anonymous; `matches_only`: the owner and users matched with them
-   (`RelationshipLookup::are_matched`, implemented by `recommender`); `private`: the owner only.
-6. Defaults: every section `public` _(designer's call: matching and discovery need data)_.
+   everyone including guests; `matches_only`: the owner and users mutually matched with them
+   (`RelationshipLookup`, recommender's `MatchLookup`); a guest is never matched; `private`:
+   the owner only.
+6. Defaults: every section `public`, "Use my ratings for film twins" on _(designer's call:
+   matching and discovery need data)_.
 
-**First version (auth-core):** all signatures exist. `is_suspended` is real (the `suspensions`
-table exists). There are no block or privacy tables yet, so `is_blocked` is `false`,
-`blocked_with` is empty and `ensure_can_view` / `visible_owners` treat every section as
-`public` (rules 1, 2 and 4 already apply). Teammates put the calls in the right places now;
-when authz-policy lands, behaviour tightens and their code does not change.
+`ensure_can_view` and `visible_owners` share one query (`store::policy::owner_facts`:
+suspension, block with the viewer, both levels) and one decision (`domain::access`), so the
+single and the batch form cannot disagree (`visible_owners_matches_ensure_can_view`). The match
+lookup is asked once per call, only for the `matches_only` owners
+(`RelationshipLookup::matched_among`); its error propagates (`500`), it never turns into
+"visible". Accepted residual (2026-12-03): a hidden owner (block, suspension, `private`) costs
+no lookup, a `matches_only` owner one; the timing difference is not practical to exploit.
+
+**Blocking never reveals a block:** `PUT /api/users/me/blocks/{user_id}` answers `204` for any
+verified account other than the caller, whatever it is to them, and stores the caller's own
+direction; only an unknown or unverified account is `404` (section 25).
 
 **Wiring `RelationshipLookup`** (authz-policy): `recommender` is built after `identity` in
-`state.rs`, so identity holds the lookup in a late-bound slot (`OnceLock`) that `state.rs` fills
-once `recommender` exists; until then `matches_only` behaves like `private` (fails closed).
+`state.rs`, so identity holds the lookup in a late-bound slot (`OnceLock`, shared by every clone
+of `IdentityService`) that `state.rs` fills with `identity.bind_relationships(Arc::new(
+recommender.match_lookup()))`. `MatchLookup` holds only the pool, so no reference cycle once
+recommender holds identity (#94). Until bound, `matches_only` behaves like `private` (fails
+closed). A second bind is ignored and logged.
 
 ### 11.3 WebSocket ticket
 
@@ -908,6 +925,10 @@ pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor
 pub fn link_token(mail: &Mail) -> String;                                         // text after "#token="
 pub async fn suspend(db: &PgPool, user: UserId);                                  // until authz/admin add the route
 pub async fn set_role(db: &PgPool, user: UserId, role: Role);
+pub async fn block(db: &PgPool, blocker: UserId, blocked: UserId);               // authz-policy
+pub async fn set_privacy(db: &PgPool, user: UserId, scope: Scope, level: PrivacyLevel);
+pub async fn opt_out_of_twins(db: &PgPool, user: UserId);
+pub struct Matches;   // RelationshipLookup: svc.bind_relationships(Arc::new(m.clone())); m.add(a, b)
 ```
 
 Other crates add `identity = { workspace = true, features = ["test-util"] }` under
@@ -1212,7 +1233,7 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
     `revoked_by_name` snapshots, and indexes.
   - Rate limit `apply` with `identity::KeyedLimit`.
 - Film twins (FR-02.12): build `skip` from `policy.blocked_with(me)` and
-  `policy.twin_opt_outs()`. Both are empty until authz-policy.
+  `policy.twin_opt_outs()`. Both are real since authz-policy (section 25).
 
 **@akifdundar (db, CI, deployment):**
 
@@ -1296,3 +1317,26 @@ branch `feat/identity-auth-web`):
 | Logout, logout-all and deletion go to `/` (with `flushSync`) before the session ends, and tell other tabs over `BroadcastChannel('solaris-session')`                                                | A protected page still on screen would redirect to Log in; the channel carries no token                                             |
 | `/stats#code=` redeems the hand-off code and opens `/u/{username}?tab=stats`; a used or expired code goes to `/login?next=/stats`                                                                   | The statistics live on the profile page (`?tab=stats`); there is no `/stats` page of its own                                        |
 | `next` passes `safeNext()` (same-site paths only, entry pages go home)                                                                                                                              | Open redirect (SEC-WEB-01)                                                                                                          |
+
+## 25. Blocks, privacy levels and suspensions (2026-12-03, authz-policy)
+
+Choices made in authz-policy from the requirements, section 11.2 and Emre's decisions of
+2026-12-03. Routes: `GET /api/users/me/blocks?page=`, `PUT` / `DELETE
+/api/users/me/blocks/{user_id}` (`204`), `GET` / `PATCH /api/users/me/privacy`.
+
+| Choice                                                                                                                                                                                                                                                                         | Why                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Blocking is idempotent: `PUT` answers `204` also when the block exists; `UserBlocked` is published only for a new block. `DELETE` is `204` also without a block                                                                                                                | Retries and double taps are harmless; the event is the only side effect and handlers stay idempotent                                                                                                                      |
+| Blocking yourself is `422`; only an unknown or unverified account is `404`. Any other account answers `204` and stores my own direction, whatever it is to me (it blocked me, is private or suspended); both directions stay independent and each unblock removes only its own | The route must never reveal a block (FR-02.5, FR-02.6; review of #145): a `404` for "blocked me" told the user they were blocked. Every existing target takes the same two statements, so neither answer nor cost differs |
+| A user I blocked stays in my blocked list while suspended, so I can unblock them                                                                                                                                                                                               | The list is the blocker's own data; hiding it would make a block impossible to undo                                                                                                                                       |
+| Unverified accounts do not exist for the policy (`NotFound`, left out of `visible_owners`, also in the tools)                                                                                                                                                                  | One answer to "does this user exist" for the policy and for blocking; unverified accounts have no content                                                                                                                 |
+| Moderation's sources check `ensure_can_view_in_tools`; they are called when a report is filed, so staff may report content hidden from them while browsing (also content of a user who blocked them)                                                                           | Decision 6 names reported-content snapshots a tool; the queue reads moderation's stored copy (Emre agreed, 2026-12-03)                                                                                                    |
+| Blocks are rate-limited to 30 per hour per user; privacy changes to 60 per hour                                                                                                                                                                                                | Blocking writes a row and fans out an event; neither is a hot path for a real user                                                                                                                                        |
+| The blocked list is 50 per page, newest first, pages 1–1000                                                                                                                                                                                                                    | Same paging rules as other identity lists; the page cap bounds `OFFSET`                                                                                                                                                   |
+| No privacy row means all defaults; `PATCH` upserts only the fields given; unknown fields and levels are `422`                                                                                                                                                                  | No back-fill migration; partial updates from the Privacy screen                                                                                                                                                           |
+| An unknown level read from the database counts as `private`                                                                                                                                                                                                                    | Fails closed if the enum ever grows before the code                                                                                                                                                                       |
+| Staff browse like anyone; `ensure_can_view_in_tools` is the only staff bypass, and profile's moderation sources use it                                                                                                                                                         | Emre's decision (FR-02.4): staff see hidden content only in the tools                                                                                                                                                     |
+| While a block exists, matches and pending match requests between the two are hidden and unusable (`NotFound`), not deleted; on unblock they come back as they were                                                                                                             | Emre's decision. **UC-02.3 A1** and **UC-09.1 E1** in the requirements are updated to match in #149. Recommender applies it once it holds identity (#94)                                                                  |
+| `suspend` is a service call only; Moderator: an end at most 30 days ahead is required; Admin: any end or none; the end lies in the future; staff targets and oneself `Forbidden`; an active suspension `Conflict`                                                              | FR-04.4, FR-15.7, Emre's review on #124; an Admin demotes a Moderator first; a second suspension would hide who decided the first                                                                                         |
+| The target's `users` row is locked first (`users::lock_for_update`, shared with account deletion)                                                                                                                                                                              | A promotion racing a suspension cannot end with a suspended Moderator; one lock order (user → sessions → tokens)                                                                                                          |
+| No session is deleted on suspension                                                                                                                                                                                                                                            | The resolver and refresh already answer `account_suspended`; realtime closes sockets on `UserSuspended`; lifting needs no new login                                                                                       |
