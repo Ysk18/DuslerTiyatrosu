@@ -273,20 +273,30 @@ pub(crate) async fn suspend(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Why an Admin lifts a suspension (W-ADMIN-06).
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LiftSuspensionRequest {
+    /// 1–1000 characters after surrounding spaces; shown in the user's history to staff only.
+    reason: String,
+}
+
 /// Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next
-/// request.
+/// request. The body carries the reason, which the user's history shows.
 #[utoipa::path(
     delete,
     path = "/api/admin/users/{id}/suspension",
     tag = "admin",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "User id")),
+    request_body = LiftSuspensionRequest,
     responses(
         (status = 204, description = "Lifted"),
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`forbidden`: not an Admin"),
         (status = 404, description = "`not_found`: no such (verified) account"),
         (status = 409, description = "`conflict`: not suspended (never, lifted, or ended by itself)"),
+        (status = 422, description = "`validation`: no body, or an empty or too long reason"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
 )]
@@ -294,10 +304,12 @@ pub(crate) async fn lift_suspension(
     State(service): State<AdminService>,
     actor: Actor,
     id: Result<Path<Uuid>, PathRejection>,
+    body: Result<JsonBody<LiftSuspensionRequest>, AppError>,
 ) -> Result<StatusCode, AppError> {
     actor.require(Role::Admin)?;
     let user = user_id(id)?;
-    service.lift_suspension(&actor, user).await?;
+    let JsonBody(body) = body?;
+    service.lift_suspension(&actor, user, &body.reason).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

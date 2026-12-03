@@ -74,18 +74,19 @@ pub(crate) async fn insert(
     Ok(())
 }
 
-/// Lifts the active suspension of `user` at `now`, recording who lifted it. `false` when the
-/// user has none (never suspended, lifted, or ended by itself).
+/// Lifts the active suspension of `user` at `now`, recording who lifted it and why. `false`
+/// when the user has none (never suspended, lifted, or ended by itself).
 pub(crate) async fn lift(
     conn: &mut PgConnection,
     user: Uuid,
     by: Uuid,
     by_name: &str,
+    reason: &str,
     now: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
     let lifted = sqlx::query(
         "UPDATE identity.suspensions
-            SET lifted_at = $2, lifted_by = $3, lifted_by_name = $4
+            SET lifted_at = $2, lifted_by = $3, lifted_by_name = $4, lift_reason = $5
           WHERE user_id = $1 AND lifted_at IS NULL AND starts_at <= $2
             AND (ends_at IS NULL OR ends_at > $2)",
     )
@@ -93,6 +94,7 @@ pub(crate) async fn lift(
     .bind(now)
     .bind(by)
     .bind(by_name)
+    .bind(reason)
     .execute(conn)
     .await?;
     Ok(lifted.rows_affected() > 0)

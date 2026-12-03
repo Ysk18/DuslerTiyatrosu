@@ -74,6 +74,7 @@ pub(crate) mod users;
         crate::PrivacyLevel,
         admin::ChangeRoleRequest,
         admin::SuspendRequest,
+        admin::LiftSuspensionRequest,
         crate::UserPage,
         crate::AdminUser,
         crate::AdminUserDetail,

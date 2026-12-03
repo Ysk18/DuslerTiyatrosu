@@ -27,7 +27,7 @@ pub enum HistoryKind {
     RoleChanged,
     /// `reason`, `ends_at` (`null`: until lifted) and `origin`.
     Suspended,
-    /// An Admin lifted the suspension before its end.
+    /// An Admin lifted the suspension before its end, with a `reason`.
     SuspensionLifted,
 }
 
@@ -42,7 +42,8 @@ pub struct HistoryEntry {
     pub by: Option<Decider>,
     pub old_role: Option<UserRole>,
     pub new_role: Option<UserRole>,
-    /// The suspension's reason, as the user saw it.
+    /// On a suspension, its reason as the user saw it; on a lift, the Admin's reason for
+    /// lifting (`null` for lifts before the reason was asked).
     pub reason: Option<String>,
     /// When the suspension ends by itself; `null` on a suspension: until lifted.
     #[serde(with = "time::serde::rfc3339::option")]

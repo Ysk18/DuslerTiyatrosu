@@ -20,7 +20,8 @@ class HistoryEntry {
     this.oldRole,
     this.origin,
 
-    /// The suspension's reason, as the user saw it.
+    /// On a suspension, its reason as the user saw it; on a lift, the Admin's reason for
+    /// lifting (`null` for lifts before the reason was asked).
     this.reason,
     this.additionalProperties = const {},
   });
@@ -76,7 +77,8 @@ class HistoryEntry {
 
   final SuspensionOrigin? origin;
 
-  /// The suspension's reason, as the user saw it.
+  /// On a suspension, its reason as the user saw it; on a lift, the Admin's reason for
+  /// lifting (`null` for lifts before the reason was asked).
   final String? reason;
 
   static const _knownKeys = <String>{

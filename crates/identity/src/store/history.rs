@@ -44,7 +44,7 @@ pub(crate) async fn of_user(
                 UNION ALL
                 SELECT id, 'suspension_lifted', lifted_at, lifted_by, lifted_by_name,
                        CASE WHEN lifted_by_name IS NULL THEN NULL ELSE 'admin' END,
-                       NULL, NULL, NULL, NULL, NULL
+                       NULL, NULL, lift_reason, NULL, NULL
                   FROM identity.suspensions WHERE user_id = $1 AND lifted_at IS NOT NULL
            ) entries
           ORDER BY at DESC, id DESC, kind DESC
