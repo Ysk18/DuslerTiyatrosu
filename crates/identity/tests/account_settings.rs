@@ -1,4 +1,5 @@
-//! Me, password change and username change (identity auth spec §6, §7.2; SEC-01, SEC-64).
+//! Me, password change, username change and country (identity auth spec §6, §7.2; SEC-01,
+//! SEC-64, SEC-ID-13; FR-05.10, #75).
 
 mod common;
 
@@ -192,4 +193,61 @@ async fn password_change_is_all_or_nothing(db: PgPool) {
     svc.login(login_input("ada@solaris.test", PASSWORD))
         .await
         .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_new_account_starts_in_turkey(db: PgPool) {
+    // Register takes no country (#75, UC-05.1): every account starts with TR.
+    let (svc, _, actor) = ada(&db).await;
+    assert_eq!(svc.me(&actor).await.unwrap().country, "TR");
+    let tokens = svc
+        .login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+    assert_eq!(tokens.user.country, "TR");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn country_change_is_returned_and_kept_after_a_new_login(db: PgPool) {
+    let (svc, _, actor) = ada(&db).await;
+
+    let me = svc.change_country(&actor, " de ").await.unwrap();
+
+    assert_eq!(me.country, "DE");
+    assert_eq!(svc.me(&actor).await.unwrap().country, "DE");
+    // FR-05.10: the choice holds after logging out and in again, on any device.
+    svc.logout_all(&actor).await.unwrap();
+    let tokens = svc
+        .login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+    assert_eq!(tokens.user.country, "DE");
+    let refreshed = svc.refresh(&tokens.refresh_token, ip(1)).await.unwrap();
+    assert_eq!(refreshed.user.country, "DE");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn invalid_country_is_validation_and_changes_nothing(db: PgPool) {
+    let (svc, _, actor) = ada(&db).await;
+    svc.change_country(&actor, "GB").await.unwrap();
+    for bad in ["BR", "XX", "gbr", ""] {
+        assert!(
+            matches!(
+                svc.change_country(&actor, bad).await,
+                Err(AppError::Validation(_))
+            ),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(svc.me(&actor).await.unwrap().country, "GB");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_country_can_be_changed_freely(db: PgPool) {
+    // No rate limit on the country (decided on #86).
+    let (svc, _, actor) = ada(&db).await;
+    for n in 0..40 {
+        let code = if n % 2 == 0 { "DE" } else { "FR" };
+        svc.change_country(&actor, code).await.unwrap();
+    }
 }

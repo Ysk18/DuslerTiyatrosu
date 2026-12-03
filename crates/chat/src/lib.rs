@@ -16,4 +16,4 @@ pub use domain::{
     Spoiler, TimelineItem,
 };
 pub use http::{ApiDoc, router};
-pub use service::{ChatService, MessageSource, RoomSource};
+pub use service::{AccountDeletion, ChatService, MessageSource, RoomSource};

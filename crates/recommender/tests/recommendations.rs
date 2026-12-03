@@ -61,7 +61,10 @@ fn service(db: PgPool, ratings: impl RatingsSource + 'static) -> RecommenderServ
         .with_popular(Arc::new(popular()))
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn for_you_lists_unwatched_films_in_predicted_order(db: PgPool) {
     let all = ratings();
     let service = service(db, all.clone());
@@ -92,7 +95,10 @@ async fn for_you_lists_unwatched_films_in_predicted_order(db: PgPool) {
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn a_film_rated_by_two_users_is_never_recommended(db: PgPool) {
     let service = service(db, ratings());
     service.recompute_twins().await.unwrap();
@@ -103,7 +109,10 @@ async fn a_film_rated_by_two_users_is_never_recommended(db: PgPool) {
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn too_few_ratings_get_popular_films_they_have_not_watched(db: PgPool) {
     let service = service(db, ratings());
     service.recompute_twins().await.unwrap();
@@ -116,7 +125,10 @@ async fn too_few_ratings_get_popular_films_they_have_not_watched(db: PgPool) {
     assert_eq!(list.films, expected);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn a_new_user_gets_popular_films(db: PgPool) {
     let service = service(db, ratings());
     service.recompute_twins().await.unwrap();
@@ -128,7 +140,10 @@ async fn a_new_user_gets_popular_films(db: PgPool) {
     assert_eq!(list.films, popular());
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn without_a_model_popular_films_are_returned(db: PgPool) {
     let all = ratings();
     let watched: HashSet<FilmId> = all[&user(0)].keys().copied().collect();
@@ -157,7 +172,10 @@ impl RatingsSource for Unavailable {
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn a_failed_ratings_read_falls_back_without_an_error(db: PgPool) {
     let service = service(db, Unavailable);
 
@@ -178,7 +196,10 @@ impl PopularFilms for NoCatalog {
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn a_failed_popular_list_is_an_error(db: PgPool) {
     let service = RecommenderService::new(db, EventBus::default(), Arc::new(ratings()))
         .with_popular(Arc::new(NoCatalog));
@@ -213,7 +234,10 @@ impl RatingsSource for WithDiary {
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn films_in_the_diary_are_not_recommended(db: PgPool) {
     // User 0 has not rated films 1 and 9 but logged film 1 in the diary.
     let source = WithDiary {
@@ -229,7 +253,10 @@ async fn films_in_the_diary_are_not_recommended(db: PgPool) {
     assert_eq!(list.films, vec![FilmId(9)]);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn also_liked_comes_from_the_users_who_liked_the_film(db: PgPool) {
     let all = ratings();
     let service = service(db, all.clone());
@@ -252,7 +279,10 @@ async fn also_liked_comes_from_the_users_who_liked_the_film(db: PgPool) {
     assert!(service.also_liked(FilmId(99)).await.unwrap().is_empty());
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn also_liked_lists_survive_a_restart(db: PgPool) {
     let all = ratings();
     let first = service(db.clone(), all.clone());
@@ -265,7 +295,10 @@ async fn also_liked_lists_survive_a_restart(db: PgPool) {
     assert_eq!(restarted.also_liked(FilmId(9)).await.unwrap(), before);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn also_liked_is_empty_without_a_model(db: PgPool) {
     let service = service(db, ratings());
 
@@ -306,7 +339,10 @@ fn expected_group(
     recommend::group_ranking(&space, &members, &skip, 10)
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn group_suggestions_rank_by_the_group_and_leave_out_watched_films(db: PgPool) {
     let all = with_group_users();
     let service = service(db, all.clone());
@@ -326,7 +362,10 @@ async fn group_suggestions_rank_by_the_group_and_leave_out_watched_films(db: PgP
     assert_eq!(rest, vec![14, 15, 16]);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn group_suggestions_leave_out_the_films_already_on_the_night(db: PgPool) {
     let all = with_group_users();
     let service = service(db, all.clone());
@@ -344,7 +383,10 @@ async fn group_suggestions_leave_out_the_films_already_on_the_night(db: PgPool) 
     assert_eq!(list.films.len(), 4);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn group_scores_agree_with_the_suggestion_order(db: PgPool) {
     let service = service(db, with_group_users());
     service.recompute_twins().await.unwrap();
@@ -364,7 +406,10 @@ async fn group_scores_agree_with_the_suggestion_order(db: PgPool) {
     assert!(scores.windows(2).all(|w| w[0].1 >= w[1].1));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn a_film_that_bores_one_participant_comes_after_the_others(db: PgPool) {
     let service = service(db, with_group_users());
     service.recompute_twins().await.unwrap();
@@ -380,7 +425,10 @@ async fn a_film_that_bores_one_participant_comes_after_the_others(db: PgPool) {
     assert!(!scores[1].1.passes_floor);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn participants_with_few_ratings_do_not_count_but_their_films_are_left_out(db: PgPool) {
     let all = with_group_users();
     let service = service(db, all.clone());
@@ -402,7 +450,10 @@ async fn participants_with_few_ratings_do_not_count_but_their_films_are_left_out
     assert_eq!(alone, together);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn a_group_nobody_can_be_scored_for_gets_popular_films(db: PgPool) {
     let service = service(db, with_group_users());
     service.recompute_twins().await.unwrap();
@@ -423,7 +474,10 @@ async fn a_group_nobody_can_be_scored_for_gets_popular_films(db: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
 async fn without_a_model_a_group_gets_popular_films_and_no_scores(db: PgPool) {
     let service = service(db, with_group_users());
     let group = [user(60), user(61)];

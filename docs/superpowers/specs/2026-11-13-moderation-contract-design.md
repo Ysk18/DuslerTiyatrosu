@@ -2,7 +2,8 @@
 
 - **Date:** 2026-11-13
 - **Author:** @itu-itis23-ciftcia22 (moderation owner)
-- **Plan:** T-15 (part of WBS-15.1), FR-02.8, FR-15.1–FR-15.8
+- **Plan:** T-15 (part of WBS-15.1), FR-02.8, FR-15.1–FR-15.8; FR-15.12 (section 11, added
+  2026-11-22)
 - **Reviewers:** @tahacali (chat, notification), @cigdemahmet27 (profile), @eemreyazc (architecture)
 
 ## 1. Why a contract first
@@ -17,6 +18,8 @@ it now. The real queue, reports table, word lists and jobs follow in the moderat
   neither can depend on the other.
 - **K2:** `screenings` depends on `moderation`.
 - **K5:** how moderation shows and removes content that lives in other schemas.
+- **K6:** how `chat` hands repeated spoiler marks to moderation (FR-15.12, section 11, added
+  2026-11-22 after #59).
 
 ## 2. Vocabulary
 
@@ -275,3 +278,78 @@ graph does not change. `screenings/CLAUDE.md` and `moderation/CLAUDE.md` list it
   moderator screens (WBS-15.2).
 - Whether a dedicated `content_blocked` error code is worth an ADR. Not unless a client needs to
   tell it apart from other validation errors.
+
+## 11. K6: spoiler marks from chat (FR-15.12)
+
+_Added 2026-11-22._ FR-15.12 (#59) is split between the two areas, as agreed on #59: `chat`
+stores the marks and counts them, moderation keeps the queue item and the evidence, and a
+platform Moderator decides. `chat` (layer 4) calls `ModerationService` directly, a downward call
+like `screen`.
+
+**Who does what**
+
+| Step                                                                   | Area                   |
+| ---------------------------------------------------------------------- | ---------------------- |
+| Store a mark and its removal (FR-11.17); who marked, when, which room  | `chat`                 |
+| Same room moderator on the same day counts once; 3 counted in 30 days  | `chat`                 |
+| Marks made before the user's last closed spoiler item no longer count  | `chat` asks moderation |
+| Open the queue item, or join the open one, with a copy of each message | moderation             |
+| Dismiss or suspend (FR-15.7); never automatic                          | Moderator              |
+
+```rust
+/// One counted spoiler mark of a user, as `chat` hands it over.
+pub struct SpoilerMark {
+    pub message: Uuid,
+    pub room: RoomId,
+    /// The message text when it was marked. `chat` keeps the text of deleted messages, so a
+    /// deleted message still arrives with its text.
+    pub text: String,
+    pub marked_by: UserId,
+    pub marked_at: OffsetDateTime,
+}
+
+impl ModerationService {
+    /// `author`'s counted spoiler marks (FR-15.12). `chat` calls it when the author reaches the
+    /// threshold, and again whenever the counted marks of an author with an open item change
+    /// (a new counted mark, or a mark removed).
+    ///
+    /// - Opens the author's queue item (`ContentKind::User`, id = the author), or joins the open
+    ///   one, as a report does (FR-15.5).
+    /// - `marks` is the whole current set: a mark not in it is dropped from the open item, so a
+    ///   repeated call is harmless and a failed call is repaired by the next one.
+    /// - Stores `text` and the author as given. It does not call `MessageSource::snapshot`,
+    ///   which answers `NotFound` for a deleted message, so deleting a marked message cannot
+    ///   erase the evidence.
+    /// - An empty set with an open item leaves the item open; the Moderator dismisses it.
+    pub async fn spoiler_marks(
+        &self,
+        author: UserId,
+        marks: Vec<SpoilerMark>,
+    ) -> Result<(), AppError>;
+
+    /// When the author's last item with spoiler marks was closed (dismissed or decided), or
+    /// `None`. Marks made before it no longer count (FR-15.12: "after a dismissed item, one new
+    /// mark creates no item"). An item closed for reports alone does not reset the count.
+    pub async fn spoiler_marks_closed_at(
+        &self,
+        author: UserId,
+    ) -> Result<Option<OffsetDateTime>, AppError>;
+}
+```
+
+**Why `chat` sends the text and the author** (@tahacali on #59): the author can delete a marked
+message before the third mark, and `MessageSource::snapshot` then answers `NotFound`. Chat keeps
+the text of deleted messages, so it can hand over what the room moderator saw.
+
+**Storage (moderation backend):** `moderation.spoiler_marks` (item, message, room, text,
+`marked_by` with `ON DELETE SET NULL` and a `marked_by_name` snapshot, `marked_at`), following
+the reports table (ADR 0020). The queue item shows the marks with who marked each message and
+when; the counts and the detail route grow a `spoiler_marks` list.
+
+**Order and failure:** `chat` commits the mark first and calls `spoiler_marks` after the commit.
+If the call fails, the mark is stored and the next call (the next mark or removal) sends the
+whole set again. The threshold (3 in 30 days, provisional) is a constant in `chat`'s
+`domain.rs`; moderation does not recount.
+
+**Not here:** private conversations have no room moderators, so no marks (FR-11.17); the
+notification to the author (T-12) is chat's.
