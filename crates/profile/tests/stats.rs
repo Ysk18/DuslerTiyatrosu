@@ -5,7 +5,10 @@
 mod common;
 
 use common::new_user;
-use identity::testing::suspend;
+use identity::{
+    PrivacyLevel, Scope,
+    testing::{block, set_privacy, suspend},
+};
 use kernel::{Actor, AppError, EventBus, FilmId, PersonId, Role, SessionId, UserId};
 use profile::{DirectorCount, EntryChange, GenreCount, LogFilm, ProfileService, YearStats};
 use sqlx::PgPool;
@@ -278,10 +281,11 @@ async fn an_unknown_username_is_not_found(db: PgPool) {
     ));
 }
 
-/// A suspended owner's statistics are hidden from visitors and anonymous viewers (FR-02.10),
-/// but not from themselves or a moderator.
+/// A suspended owner's statistics are hidden from visitors, anonymous viewers and staff browsing
+/// the site (FR-02.10; FR-02.4: staff see hidden content only in the moderation and admin
+/// tools), but not from themselves.
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn a_suspended_owner_is_not_found_except_by_themselves_and_staff(db: PgPool) {
+async fn a_suspended_owner_is_not_found_except_by_themselves(db: PgPool) {
     let service = setup(&db).await;
     let owner = new_user(&db).await;
     let visitor = new_user(&db).await;
@@ -301,33 +305,97 @@ async fn a_suspended_owner_is_not_found_except_by_themselves_and_staff(db: PgPoo
     );
 
     suspend(&db, owner).await;
-    for viewer in [None, Some(&visitor)] {
+    let moderator = actor(moderator, Role::Moderator);
+    for viewer in [None, Some(&visitor), Some(&moderator)] {
         assert!(matches!(
             service.visible_stats(viewer, &name, 2025).await,
             Err(AppError::NotFound)
         ));
     }
-    for viewer in [actor(owner, Role::User), actor(moderator, Role::Moderator)] {
+    let stats = service
+        .visible_stats(Some(&actor(owner, Role::User)), &name, 2025)
+        .await
+        .unwrap();
+    assert_eq!(stats.films, 3);
+}
+
+/// FR-02.3, FR-02.4: with the owner's statistics level `private`, a guest and a user get
+/// `NotFound`; with `matches only`, only a match sees them. The owner always does. A private
+/// profile hides public statistics too (the stricter level applies).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn private_statistics_are_not_found_for_visitors(db: PgPool) {
+    setup(&db).await; // the films
+    let (service, matches) = common::profile_service_with_matches(&db, EventBus::default());
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    seed_diary(&service, owner).await;
+    let visitor = actor(new_user(&db).await, Role::User);
+    let friend = actor(new_user(&db).await, Role::User);
+    let own = actor(owner, Role::User);
+    matches.add(owner, friend.id);
+
+    for (scope, level, sees) in [
+        (
+            Scope::Stats,
+            PrivacyLevel::Private,
+            [false, false, false, true],
+        ),
+        (
+            Scope::Stats,
+            PrivacyLevel::MatchesOnly,
+            [false, false, true, true],
+        ),
+        (Scope::Stats, PrivacyLevel::Public, [true, true, true, true]),
+        (
+            Scope::Profile,
+            PrivacyLevel::Private,
+            [false, false, false, true],
+        ),
+    ] {
+        set_privacy(&db, owner, scope, level).await;
+        for (viewer, sees) in [None, Some(&visitor), Some(&friend), Some(&own)]
+            .into_iter()
+            .zip(sees)
+        {
+            let result = service.visible_stats(viewer, &name, 2025).await;
+            if sees {
+                assert_eq!(result.unwrap().films, 3, "{scope:?} {level:?} {viewer:?}");
+            } else {
+                assert!(
+                    matches!(result, Err(AppError::NotFound)),
+                    "{scope:?} {level:?} {viewer:?}"
+                );
+            }
+        }
+    }
+}
+
+/// FR-02.6: while a block exists in either direction, `visible_stats` answers `NotFound`; after
+/// the unblock the statistics are back.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn statistics_are_not_found_across_a_block(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let other = new_user(&db).await;
+    let name = username(&db, owner).await;
+    seed_diary(&service, owner).await;
+
+    for (blocker, blocked) in [(owner, other), (other, owner)] {
+        block(&db, blocker, blocked).await;
+        assert!(matches!(
+            service
+                .visible_stats(Some(&actor(other, Role::User)), &name, 2025)
+                .await,
+            Err(AppError::NotFound)
+        ));
+        sqlx::query("DELETE FROM identity.blocks")
+            .execute(&db)
+            .await
+            .unwrap();
         let stats = service
-            .visible_stats(Some(&viewer), &name, 2025)
+            .visible_stats(Some(&actor(other, Role::User)), &name, 2025)
             .await
             .unwrap();
         assert_eq!(stats.films, 3);
     }
-}
-
-#[test]
-#[ignore = "needs identity's AccessPolicy (authz-policy): no privacy levels are stored yet"]
-fn private_statistics_are_not_found_for_visitors() {
-    // FR-02.3, FR-02.4: with the owner's statistics level `private`, a guest and a user get
-    // `NotFound`; with `matches only`, only a match sees them. The owner always does.
-    // `visible_stats` already asks `ensure_can_view(.., Scope::Stats)`, so no profile change.
-    todo!()
-}
-
-#[test]
-#[ignore = "needs identity's AccessPolicy (authz-policy): blocks are not stored yet"]
-fn statistics_are_not_found_across_a_block() {
-    // FR-02.6: while a block exists in either direction, `visible_stats` answers `NotFound`.
-    todo!()
 }
