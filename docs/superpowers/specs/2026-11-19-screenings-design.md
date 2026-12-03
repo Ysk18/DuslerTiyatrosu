@@ -277,6 +277,10 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   step once (NFR-33). The job takes `now` as a parameter, so tests use a fixed clock. A night
   that is behind takes every due step in one run; a night whose step fails is logged and tried
   again the next minute without holding up the others. One run looks at 500 nights at most.
+  Known limit (#90 review): a night whose step keeps failing stays at the front of the due list
+  (`ORDER BY least(voting_deadline, starts_at)`), so 500 or more such nights would keep the
+  rest waiting. Each failure is logged; at our scale this is accepted, and the fix, if it is
+  ever needed, is to skip a night for a while after it failed.
   Steps 2–4 are built (`run_due`, `jobs::every_minute`); steps 1 and 5 send notifications and
   come with them (J2).
 
