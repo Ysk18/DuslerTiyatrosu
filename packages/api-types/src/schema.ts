@@ -24,6 +24,31 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/users/{id}/suspension': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Suspends another user directly (FR-04.4): from their next request they are refused with
+     *     `account_suspended`, their live connections close, and their profile and content are hidden
+     *     from everyone but staff (FR-02.10). Moderators suspend from the moderation queue instead.
+     */
+    post: operations['suspend'];
+    /**
+     * Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next
+     *     request.
+     */
+    delete: operations['lift_suspension'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/account': {
     parameters: {
       query?: never;
@@ -1655,6 +1680,17 @@ export interface components {
       /** Format: int32 */
       page: number;
     };
+    /** @description A suspension given from the admin panel. */
+    SuspendRequest: {
+      /**
+       * Format: date-time
+       * @description When it ends by itself, in the future (RFC 3339). Required: `null` means until an Admin
+       *     lifts it, so leaving the field out cannot suspend someone forever by mistake.
+       */
+      ends_at: string | null;
+      /** @description 1–1000 characters after surrounding spaces; the user sees it on the suspended screen. */
+      reason: string;
+    };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
       access_token: string;
@@ -1827,6 +1863,129 @@ export interface operations {
       };
       /** @description `validation`: unknown role or malformed body */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  suspend: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SuspendRequest'];
+      };
+    };
+    responses: {
+      /** @description Suspended */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, oneself, or a Moderator or Admin (demote them first) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already suspended */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: empty or too long reason, an end in the past, or a malformed body */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  lift_suspension: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lifted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: not suspended (never, lifted, or ended by itself) */
+      409: {
         headers: {
           [name: string]: unknown;
         };

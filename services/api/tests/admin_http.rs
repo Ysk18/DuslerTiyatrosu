@@ -21,7 +21,11 @@ use utoipa::openapi::path::HttpMethod;
 const PASSWORD: &str = "correct horse battery staple";
 
 /// The admin routes of this crate, so the role matrix cannot pass by finding none.
-const ADMIN_ROUTES: &[(&str, &str)] = &[("PUT", "/api/admin/users/{id}/role")];
+const ADMIN_ROUTES: &[(&str, &str)] = &[
+    ("PUT", "/api/admin/users/{id}/role"),
+    ("POST", "/api/admin/users/{id}/suspension"),
+    ("DELETE", "/api/admin/users/{id}/suspension"),
+];
 
 /// The app and a way to make logged-in users.
 struct Fixture {
@@ -246,4 +250,58 @@ async fn role_changes_over_http(db: PgPool) {
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(body["error"]["code"], "not_found");
     }
+}
+
+/// FR-04.4 acceptance: a suspended user is refused from the next request; lifting restores
+/// access; a past end, an empty reason and a second suspension are refused.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn suspend_and_lift_over_http(db: PgPool) {
+    let fx = Fixture::new(db);
+    let (_, admin) = fx.user("boss", Role::Admin).await;
+    let (ada, token) = fx.user("ada", Role::User).await;
+    let uri = format!("/api/admin/users/{}/suspension", ada.0);
+    let suspend = |body: Value| request(Method::POST, &uri, Some(&admin), Some(body));
+    let lift = || request(Method::DELETE, &uri, Some(&admin), None);
+    let me = || request(Method::GET, "/api/auth/me", Some(&token), None);
+
+    for bad in [
+        json!({ "reason": "Spam.", "ends_at": "2020-01-01T00:00:00Z" }),
+        json!({ "reason": "  " }),
+        json!({ "ends_at": null }),
+    ] {
+        let (status, body) = fx.send(suspend(bad)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "validation");
+    }
+    assert_eq!(fx.send(me()).await.0, StatusCode::OK);
+
+    let (status, _) = fx
+        .send(suspend(json!({ "reason": "Spam.", "ends_at": null })))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, body) = fx.send(me()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"]["code"], "account_suspended");
+    let (status, body) = fx
+        .send(suspend(
+            json!({ "reason": "Again.", "ends_at": "2999-01-01T00:00:00Z" }),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["code"], "conflict");
+
+    assert_eq!(fx.send(lift()).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(fx.send(me()).await.0, StatusCode::OK);
+    let (status, body) = fx.send(lift()).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["code"], "conflict");
+
+    // With an end date in the future.
+    let (status, _) = fx
+        .send(suspend(
+            json!({ "reason": "Spam.", "ends_at": "2999-01-01T00:00:00Z" }),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(fx.send(me()).await.0, StatusCode::FORBIDDEN);
 }

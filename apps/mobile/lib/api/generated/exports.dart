@@ -2,6 +2,7 @@
 
 export 'admin/admin_client.dart';
 export 'admin/models/change_role_request.dart';
+export 'admin/models/suspend_request.dart';
 export 'admin/models/user_role.dart';
 export 'auth/auth_client.dart';
 export 'auth/models/change_password_request.dart';

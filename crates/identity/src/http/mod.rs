@@ -42,6 +42,8 @@ pub(crate) mod users;
         privacy::privacy,
         privacy::change_privacy,
         admin::change_role,
+        admin::suspend,
+        admin::lift_suspension,
     ),
     components(schemas(
         auth::RegisterRequest,
@@ -67,6 +69,7 @@ pub(crate) mod users;
         crate::PrivacyChange,
         crate::PrivacyLevel,
         admin::ChangeRoleRequest,
+        admin::SuspendRequest,
     ))
 )]
 pub struct ApiDoc;
