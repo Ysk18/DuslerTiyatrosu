@@ -336,6 +336,117 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/film-events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Creates a Film Event in a public or private room (FR-14.1). The creator is the first one
+     *     going.
+     */
+    post: operations['create_event'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/film-events/tickets': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The caller's ticket cards, soonest first (FR-14.4). */
+    get: operations['tickets'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/film-events/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One Film Event (FR-14.2, FR-14.7). */
+    get: operations['film_event'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Changes a Film Event before it starts (FR-14.6). The edit form is sent whole: a link left
+     *     out is removed.
+     */
+    patch: operations['change_event'];
+    trace?: never;
+  };
+  '/api/film-events/{id}/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancels a Film Event before it starts (FR-14.6). */
+    post: operations['cancel_event'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/film-events/{id}/participation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** "Going" until the start (FR-14.3). Joining twice changes nothing. */
+    put: operations['join_event'];
+    post?: never;
+    /** "Not going" until the start; drops the ticket mark (FR-14.3). */
+    delete: operations['leave_event'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/film-events/{id}/ticket': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** "I have a ticket" (FR-14.4). */
+    put: operations['mark_ticket'];
+    post?: never;
+    /** Undoes "I have a ticket" (FR-14.4). */
+    delete: operations['unmark_ticket'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/films': {
     parameters: {
       query?: never;
@@ -541,6 +652,119 @@ export interface paths {
     /** One queue item with its reports, reporters and flags. Moderators and Admins only. */
     get: operations['queue_item'];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/movie-nights': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Plans a Movie Night in a room or a private conversation (FR-13.1, FR-13.2). The creator is
+     *     the first participant; group suggestions are added.
+     */
+    post: operations['create_night'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/movie-nights/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One Movie Night with its candidates; the caller's own votes only (V2). */
+    get: operations['movie_night'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Moves a Movie Night (FR-13.10): the creator or a room moderator. The voting deadline moves
+     *     only while voting is open.
+     */
+    patch: operations['change_night_time'];
+    trace?: never;
+  };
+  '/api/movie-nights/{id}/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancels a Movie Night that is not live or over (FR-13.10). */
+    post: operations['cancel_night'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/movie-nights/{id}/candidates': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Adds a catalogue film to a Movie Night (FR-13.4): participants, while voting is open. */
+    post: operations['add_candidate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/movie-nights/{id}/participation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Joins a Movie Night while voting is open (FR-13.3). Joining twice changes nothing. */
+    put: operations['join_night'];
+    post?: never;
+    /**
+     * Leaves a Movie Night while voting is open, with one's votes (FR-13.3). The last one leaving
+     *     cancels it.
+     */
+    delete: operations['leave_night'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/movie-nights/{id}/votes/{film}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Votes "yes" or "no" on a candidate (FR-13.5). The same vote again changes nothing. */
+    put: operations['vote'];
     post?: never;
     delete?: never;
     options?: never;
@@ -884,6 +1108,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/rooms/{room}/film-events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The room's Film Events, latest date first (FR-14.2). */
+    get: operations['room_events'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/movie-nights': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The room's Movie Nights, newest first. */
+    get: operations['room_nights'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/users/me/country': {
     parameters: {
       query?: never;
@@ -964,6 +1222,30 @@ export interface components {
     AlsoLikedFilms: {
       films: number[];
     };
+    /** @description One candidate film. Votes stay private: only the caller's own vote is shown (V2). */
+    Candidate: {
+      /**
+       * Format: uuid
+       * @description Who added it; `None` for a suggestion, a deleted account, or a user the caller may not
+       *     see (A2).
+       */
+      added_by?: string | null;
+      added_by_name?: string | null;
+      /** Format: int64 */
+      film: number;
+      my_vote?: boolean | null;
+      source: components['schemas']['CandidateSource'];
+    };
+    /** @description A film to add to a Movie Night (C2). */
+    CandidateInput: {
+      /** Format: int64 */
+      film: number;
+    };
+    /**
+     * @description Where a candidate came from (C1): the group suggestions or a participant.
+     * @enum {string}
+     */
+    CandidateSource: 'suggested' | 'added';
     CastMemberDto: {
       character?: string | null;
       /** Format: int64 */
@@ -1053,6 +1335,11 @@ export interface components {
       watched_on: string;
     };
     /**
+     * @description Why a Film Event was cancelled.
+     * @enum {string}
+     */
+    EventCancelReason: 'creator' | 'room_moderator' | 'room_closed' | 'moderation';
+    /**
      * @description Why popular films were returned instead of a personal list (D8).
      * @enum {string}
      */
@@ -1089,6 +1376,55 @@ export interface components {
        *     "Where to watch" (FR-05.11).
        */
       platforms: components['schemas']['PlatformDto'][];
+    };
+    /**
+     * @description A Film Event as its card shows it (FR-14.2). Upcoming, today, started and past come from
+     *     `starts_at` (E6). Film title and poster come from the catalogue.
+     */
+    FilmEvent: {
+      cancelled?: components['schemas']['EventCancelReason'] | null;
+      /** @description Shown as "changed" on the card and the ticket card (FR-14.6). */
+      changed: boolean;
+      /**
+       * Format: uuid
+       * @description `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
+       */
+      created_by?: string | null;
+      created_by_name: string;
+      festival_url?: string | null;
+      /** Format: int64 */
+      film: number;
+      /**
+       * @description Who is going, in the order they joined, without users blocked with the caller or
+       *     suspended (FR-14.7).
+       */
+      going: string[];
+      /**
+       * Format: int64
+       * @description Everyone going, the same number for every viewer (A2).
+       */
+      going_count: number;
+      /** Format: uuid */
+      id: string;
+      me: components['schemas']['MyAttendance'];
+      note?: string | null;
+      /** Format: uuid */
+      room: string;
+      /** Format: date-time */
+      starts_at: string;
+      ticket_url?: string | null;
+      venue_address: string;
+      venue_name: string;
+    };
+    /** @description The edit form of a Film Event (E4, FR-14.6): every editable field, sent whole. */
+    FilmEventChange: {
+      festival_url?: string | null;
+      note?: string | null;
+      /** Format: date-time */
+      starts_at: string;
+      ticket_url?: string | null;
+      venue_address: string;
+      venue_name: string;
     };
     FilmInfoDto: {
       directors: components['schemas']['DirectorDto'][];
@@ -1294,12 +1630,107 @@ export interface components {
       /** Format: int32 */
       viewings: number;
     };
+    /** @description A Movie Night as its card and detail screen show it (D1). */
+    MovieNight: {
+      cancelled?: components['schemas']['NightCancelReason'] | null;
+      /** @description Added first first (FR-13.7). */
+      candidates: components['schemas']['Candidate'][];
+      /**
+       * Format: uuid
+       * @description `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
+       */
+      created_by?: string | null;
+      created_by_name: string;
+      /** Format: date-time */
+      ends_at?: string | null;
+      /**
+       * Format: int64
+       * @description Participants who voted on every candidate: "6 of 7 voted" (V2).
+       */
+      finished_voters: number;
+      /** Format: uuid */
+      id: string;
+      me: components['schemas']['MyNightPart'];
+      /**
+       * Format: int64
+       * @description Everyone taking part, the same number for every viewer (A2).
+       */
+      participant_count: number;
+      /**
+       * @description Participants in the order they joined, without users blocked with the caller or
+       *     suspended (FR-13.11).
+       */
+      participants: string[];
+      /** Format: uuid */
+      room: string;
+      /** Format: date-time */
+      starts_at: string;
+      state: components['schemas']['NightState'];
+      /** @description The card's "time changed" flag (FR-13.10). */
+      time_changed: boolean;
+      title?: string | null;
+      /** Format: date-time */
+      voting_deadline: string;
+      /** Format: int64 */
+      winner?: number | null;
+    };
+    /** @description The caller's own part in an event. */
+    MyAttendance: {
+      going: boolean;
+      has_ticket: boolean;
+    };
+    /** @description The caller's own part in a night. */
+    MyNightPart: {
+      participant: boolean;
+    };
+    /** @description A new Film Event (E1, FR-14.1). Times carry their UTC offset (NFR-34). */
+    NewFilmEvent: {
+      festival_url?: string | null;
+      /** Format: int64 */
+      film: number;
+      note?: string | null;
+      /** Format: uuid */
+      room: string;
+      /** Format: date-time */
+      starts_at: string;
+      ticket_url?: string | null;
+      venue_address: string;
+      venue_name: string;
+    };
+    /** @description A new Movie Night (N1, N2, FR-13.1). Times carry their UTC offset (NFR-34). */
+    NewMovieNight: {
+      /** Format: uuid */
+      room: string;
+      /** Format: date-time */
+      starts_at: string;
+      title?: string | null;
+      /** Format: date-time */
+      voting_deadline: string;
+    };
     /** @description A report of a user or a content item. */
     NewReport: {
       /** @description Optional, at most 500 characters. */
       comment?: string | null;
       reason: components['schemas']['ReportReason'];
       target: components['schemas']['ContentRef'];
+    };
+    /**
+     * @description Why a Movie Night was cancelled.
+     * @enum {string}
+     */
+    NightCancelReason:
+      'creator' | 'room_moderator' | 'no_participants' | 'no_film' | 'room_closed' | 'moderation';
+    /**
+     * @description The stored state of a Movie Night (section 4 of the design).
+     * @enum {string}
+     */
+    NightState: 'voting' | 'awaiting_pick' | 'scheduled' | 'live' | 'ended' | 'cancelled';
+    /** @description A new start, and a new voting deadline while voting is open (N6, FR-13.10). */
+    NightTimeChange: {
+      /** Format: date-time */
+      starts_at: string;
+      /** Format: date-time */
+      voting_deadline?: string | null;
     };
     PersonCardDto: {
       /** Format: int64 */
@@ -1562,6 +1993,10 @@ export interface components {
     VerifyEmailRequest: {
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
+    };
+    /** @description A vote on one candidate (V1). */
+    VoteInput: {
+      yes: boolean;
     };
     WatchlistPageDto: {
       /** @description Most recently added first. */
@@ -2457,6 +2892,396 @@ export interface operations {
       };
     };
   };
+  create_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewFilmEvent'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEvent'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such room for the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: date, venue, note, link, film or a private conversation */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  tickets: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Events the caller has a ticket for */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEvent'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  film_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The event */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEvent'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FilmEventChange'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEvent'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the creator or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: started or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: date, venue, note or link */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  cancel_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cancelled */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEvent'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the creator or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: started or already cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  join_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Going */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: started or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  leave_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Not going */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: started or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  mark_ticket: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Marked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not going */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unmark_ticket: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unmarked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not going */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   search_films: {
     parameters: {
       query?: {
@@ -3083,6 +3908,407 @@ export interface operations {
       };
       /** @description `not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  create_night: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewMovieNight'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MovieNight'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such room for the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: times (N1) or title */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  movie_night: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The night */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MovieNight'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_night_time: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NightTimeChange'];
+      };
+    };
+    responses: {
+      /** @description Moved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MovieNight'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the creator or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: live, ended or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: times (N1, N6) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  cancel_night: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cancelled */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MovieNight'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the creator or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: live, ended or already cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  add_candidate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CandidateInput'];
+      };
+    };
+    responses: {
+      /** @description Added */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a participant */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: voting closed or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: already a candidate, 10 candidates, or not in the catalogue */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  join_night: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Taking part */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: voting closed or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  leave_night: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Not taking part */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: voting closed or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  vote: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+        /** @description Candidate film id */
+        film: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VoteInput'];
+      };
+    };
+    responses: {
+      /** @description Voted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a participant */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: voting closed or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not a candidate */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -3932,6 +5158,80 @@ export interface operations {
       };
       /** @description `rate_limited`: more than 20 reports in an hour, with `Retry-After` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  room_events: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Chat room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The events */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEvent'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such room for the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  room_nights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Chat room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The nights */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MovieNight'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such room for the caller */
+      404: {
         headers: {
           [name: string]: unknown;
         };

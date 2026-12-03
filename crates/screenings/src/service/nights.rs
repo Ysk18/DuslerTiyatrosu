@@ -143,6 +143,7 @@ impl ScreeningsService {
         actor: &Actor,
         input: NewMovieNight,
     ) -> Result<MovieNight, AppError> {
+        self.count_write(actor)?;
         let membership = self.member(actor, input.room).await?;
         let now = self.now();
         let title = domain::clean_title(input.title.as_deref())?;
@@ -218,6 +219,7 @@ impl ScreeningsService {
 
     /// N3: a room member joins while voting is open. Joining twice changes nothing.
     pub async fn join_night(&self, actor: &Actor, id: MovieNightId) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_night(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_voting(&mut tx, id).await?;
@@ -230,6 +232,7 @@ impl ScreeningsService {
     /// N3, N4: a participant leaves while voting is open, taking their votes. When the last one
     /// leaves, the night is cancelled. Leaving twice changes nothing.
     pub async fn leave_night(&self, actor: &Actor, id: MovieNightId) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_night(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_voting(&mut tx, id).await?;
@@ -257,6 +260,7 @@ impl ScreeningsService {
         id: MovieNightId,
         film: FilmId,
     ) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_night(actor, id).await?;
         let name = self.username(actor).await?;
         let mut tx = self.db.begin().await?;
@@ -297,6 +301,7 @@ impl ScreeningsService {
         film: FilmId,
         yes: bool,
     ) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_night(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_voting(&mut tx, id).await?;
@@ -323,6 +328,7 @@ impl ScreeningsService {
         id: MovieNightId,
         change: NightTimeChange,
     ) -> Result<MovieNight, AppError> {
+        self.count_write(actor)?;
         let (row, membership) = self.visible_night(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
@@ -351,6 +357,7 @@ impl ScreeningsService {
         actor: &Actor,
         id: MovieNightId,
     ) -> Result<MovieNight, AppError> {
+        self.count_write(actor)?;
         let (row, membership) = self.visible_night(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
