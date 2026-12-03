@@ -112,27 +112,38 @@ async fn blocking_yourself_is_422_and_an_unknown_user_404(db: PgPool) {
     assert_eq!(body["error"]["code"], "not_found");
 }
 
-/// A blocked user who looks for the blocker finds nothing, and the answer is the one for a user
-/// who never existed (FR-02.5).
+/// FR-02.5, FR-02.6: blocking a user who blocked me answers exactly what blocking anyone else
+/// answers (`204`, no body), so the route never reveals a block; both directions are stored.
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_blocker_does_not_exist_for_the_blocked_user(db: PgPool) {
+async fn blocking_the_blocker_looks_like_blocking_anyone(db: PgPool) {
     let baran = testing::user(&db).await;
+    let cem = testing::user(&db).await;
     let (app, token, ada) = app_with_ada(db.clone()).await;
     testing::block(&db, baran, ada).await;
 
-    let blocked = send(
+    let blocked_me = send(
         &app,
         "PUT",
         &format!("/api/users/me/blocks/{}", baran.0),
         &token,
     )
     .await;
-    let ghost = send(
+    let anyone = send(
         &app,
         "PUT",
-        &format!("/api/users/me/blocks/{}", Uuid::now_v7()),
+        &format!("/api/users/me/blocks/{}", cem.0),
         &token,
     )
     .await;
-    assert_eq!(blocked, ghost);
+    assert_eq!(blocked_me, (StatusCode::NO_CONTENT, Value::Null));
+    assert_eq!(blocked_me, anyone);
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identity.blocks WHERE (blocker, blocked) IN (($1, $2), ($2, $1))",
+    )
+    .bind(ada.0)
+    .bind(baran.0)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(rows, 2);
 }
