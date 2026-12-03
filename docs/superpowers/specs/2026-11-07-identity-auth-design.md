@@ -1294,8 +1294,9 @@ Choices made from #75, the review of #78 and ADR 0020 (ADR 0023 records the seco
 ## 28. Request limits, the browser policy and the hand-off fix (2026-12-03, authz-hardening)
 
 Choices of the `authz-hardening` session (ADR 0028; `docs/security.md` SEC-OPS-06, SEC-OPS-09,
-SEC-OPS-10, SEC-ID-05, SEC-ID-25). Sections 24–27 belong to open PRs (#143, #145, #146, #151);
-whichever PR merges later renumbers.
+SEC-OPS-10, SEC-ID-05, SEC-ID-25). Section numbers are fixed since 2026-12-03: §24 auth-web
+and §25 authz-policy are on `develop`; §26 authz-web (#146), §27 auth-google (#151), §29
+admin-api (#148) and §30 admin-web (#150) stay as they are when they merge.
 
 | Choice                                                                                                                                                                          | Why                                                                                                                                                                                                                  |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
