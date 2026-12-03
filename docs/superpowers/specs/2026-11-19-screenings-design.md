@@ -239,7 +239,10 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
 - **A2. Blocks and suspension.** Participant lists, "added by" names and the "going" list leave
   out users in `policy.blocked_with(viewer)` and suspended users. The counts (`7 participants`,
   `6 of 7 voted`) count everyone, so they stay the same for every viewer. Suspended users are
-  also left out of the group passed to the recommender.
+  also left out of the group passed to the recommender. The creator is the exception: the
+  card always names them (`created_by`, `created_by_name`), also to a viewer they are blocked
+  with, because the creator is who can change, cancel or pick for the night or event (N6, N7,
+  V5, E4), and a member needs to know whose plan it is (#89 review).
 - **A3. Room events.** On `RoomMemberLeft` and `RoomMemberRemoved` the user leaves the room's
   nights that are not live or over, and its upcoming events (with their ticket marks). Before
   the voting deadline this is a normal leave (N3, N4); after it, only the participant list
