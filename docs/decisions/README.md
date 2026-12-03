@@ -29,6 +29,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0022](0022-json-body-extractor.md)         | Request bodies use `kernel::JsonBody` (rejections in the error contract)     | Accepted                                           |
 | [0023](0023-account-deletion-steps.md)      | Account deletion runs other areas' steps in its transaction (chat ownership) | Accepted                                           |
 | [0024](0024-acceptance-tests.md)            | Acceptance tests with Cucumber, Selenium and Appium in `tests/acceptance/`   | Proposed                                           |
+| [0026](0026-admin-statistics-port.md)       | Admin statistics through an identity port that each area implements          | Proposed                                           |
 
 ## Writing a new record
 
