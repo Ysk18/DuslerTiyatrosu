@@ -112,14 +112,18 @@ assets/fonts/          bundled fonts with their OFL licenses
   wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
   see Welcome, log in, create account and recovery only.
 
-## Privacy and safety (T-02; identity spec §11.2, §24)
+## Privacy and safety (T-02; identity spec §11.2 and "Blocks, privacy levels and suspensions")
 
 - Screens: `features/privacy/` (M-PRIVACY-01 Privacy settings, M-PRIVACY-02 Profile preview;
   the rules the app explains are pure functions in `privacy_rules.dart`) and `features/safety/`
   (M-SAFETY-03 Blocked users). Both open from the settings hub's PRIVACY AND SAFETY rows.
 - Privacy changes save one field per `PATCH /api/users/me/privacy`, one after another, so an
-  earlier answer never undoes a later change; a failed change returns its control to the saved
-  level and "Try again" resends it.
+  earlier answer never undoes a later change, and keep saving after the user leaves the screen. A
+  failed change returns its control to the saved level and "Try again" resends it (a toast once
+  the screen is closed); the controls lock while a `429` counts down.
+- The safety sheets open with `enableDrag: false`: a swipe closes a bottom sheet past `PopScope`,
+  so a block or report on its way would look cancelled. Blocked users rows are keyed by user id
+  (`M-SAFETY-03.row.<id>`), since usernames like `_abc` make no valid test id.
 - **Report and Block on other owners' screens (FR-02.11):** never build your own. Put
   `SafetyMenuButton(id: '<screen ID>.<element>.more', target: ReportTarget.review(...), onBlocked: …)`
   in the ⋯ of a cinema, review, list, conversation, room, Movie Night or Film Event, or call

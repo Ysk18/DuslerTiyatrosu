@@ -21,6 +21,13 @@ and #145).
   the Privacy form is a `SingleChildScrollView` so every row exists.
 - **Open sheets from the button's context, not the popup menu's.** `PopupMenuButton.onSelected`
   runs after the menu route is gone; its `itemBuilder` context is unmounted by then.
+- **A swipe closes a bottom sheet past `PopScope`.** `showModalBottomSheet` pops on a drag
+  without asking `PopScope`, so a busy sheet needs `enableDrag: false`.
+- **Offset pages shift after a delete.** The blocked list is paged by offset; after an unblock
+  the next user moved up a page. The list asks for the page of the first row it does not hold
+  (`rows ~/ 50 + 1`) and drops duplicates.
+- **A screen's own queue must outlive the screen.** The Privacy queue stopped at `!mounted`, so
+  a change made just before leaving was never sent. Only `setState` needs `mounted`.
 - **`dart format lib` rewrites `lib/api/generated/`** (again): format with the command in
   `apps/mobile/CLAUDE.md` only.
 
