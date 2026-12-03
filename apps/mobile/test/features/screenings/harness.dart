@@ -48,12 +48,14 @@ ResponseBody Function() noContent() =>
 ResponseBody Function() refused(int status, String code, String message) =>
     () => apiError(status, code, message);
 
-/// Shows the screenings screen at [location] over [api], at the fixed time [now].
+/// Shows the screenings screen at [location] over [api], at the fixed time [now]. `/` shows
+/// [home] (a widget that other screens embed, such as the ticket cards).
 Future<void> pumpAt(
   WidgetTester tester,
   String location,
   FakeApi api, {
   required DateTime now,
+  Widget home = const SizedBox(),
 }) async {
   screeningsClock = () => now;
   addTearDown(() => screeningsClock = DateTime.now);
@@ -62,7 +64,10 @@ Future<void> pumpAt(
   final router = GoRouter(
     initialLocation: location,
     routes: [
-      GoRoute(path: '/', builder: (context, state) => const SizedBox()),
+      GoRoute(
+        path: '/',
+        builder: (context, state) => Scaffold(body: ListView(children: [home])),
+      ),
       ...screeningsRoutes(),
     ],
   );
