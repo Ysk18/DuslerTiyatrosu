@@ -7,6 +7,7 @@ import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 import 'models/admin_user_detail.dart' as models show AdminUserDetail;
 import 'models/change_role_request.dart' as models show ChangeRoleRequest;
 import 'models/history_page.dart' as models show HistoryPage;
+import 'models/platform_statistics.dart' as models show PlatformStatistics;
 import 'models/registered_sort.dart' as models show RegisteredSort;
 import 'models/suspend_request.dart' as models show SuspendRequest;
 import 'models/user_page.dart' as models show UserPage;
@@ -17,6 +18,40 @@ class AdminClient {
   AdminClient(this._transport);
 
   final Dio _transport;
+
+  /// The platform's counts (FR-04.7, W-ADMIN-01): users, logged films, reviews, rooms, Movie
+  /// Nights, Film Events and reports, each from the area that owns the records.
+  Future<models.PlatformStatistics> statistics({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/admin/statistics",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.PlatformStatistics.fromJson(response.data as Map<String, Object?>);
+  }
 
   /// Verified accounts page by page, with role, blue tick, suspension and registration date
   /// (FR-04.2). Search and filters combine.
