@@ -3,6 +3,7 @@ import AccountPage from './AccountPage.tsx';
 import CheckInboxPage from './CheckInboxPage.tsx';
 import ForgotPasswordPage from './ForgotPasswordPage.tsx';
 import LoginPage from './LoginPage.tsx';
+import PrivacyPage from './PrivacyPage.tsx';
 import RegionPage from './RegionPage.tsx';
 import RegisterPage from './RegisterPage.tsx';
 import RequireLogin from './RequireLogin.tsx';
@@ -36,6 +37,7 @@ export const identityRoutes: RouteObject[] = [
     children: [
       { index: true, element: <Navigate to="account" replace /> },
       { path: 'account', element: <AccountPage /> },
+      { path: 'privacy', element: <PrivacyPage /> },
       { path: 'region', element: <RegionPage /> },
     ],
   },
