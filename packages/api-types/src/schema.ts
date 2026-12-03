@@ -1132,7 +1132,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** The room's Movie Nights, newest first. */
+    /** One page of the room's Movie Nights, newest first, 20 a page. */
     get: operations['room_nights'];
     put?: never;
     post?: never;
@@ -1508,6 +1508,14 @@ export interface components {
       venue_address: string;
       venue_name: string;
     };
+    /** @description One page of a room's Film Events, latest date first (FR-14.2). */
+    FilmEventPage: {
+      /** @description Whether the next page has events. */
+      has_more: boolean;
+      items: components['schemas']['FilmEvent'][];
+      /** Format: int32 */
+      page: number;
+    };
     FilmInfoDto: {
       directors: components['schemas']['DirectorDto'][];
       genres: string[];
@@ -1755,6 +1763,14 @@ export interface components {
       voting_deadline: string;
       /** Format: int64 */
       winner?: number | null;
+    };
+    /** @description One page of a room's Movie Nights, newest first (FR-13.11). */
+    MovieNightPage: {
+      /** @description Whether the next page has nights. */
+      has_more: boolean;
+      items: components['schemas']['MovieNight'][];
+      /** Format: int32 */
+      page: number;
     };
     /** @description The caller's own part in an event. */
     MyAttendance: {
@@ -5284,7 +5300,10 @@ export interface operations {
   };
   room_events: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description 1 to 1000; 1 when left out. 20 a page. */
+        page?: number;
+      };
       header?: never;
       path: {
         /** @description Chat room id */
@@ -5300,7 +5319,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['FilmEvent'][];
+          'application/json': components['schemas']['FilmEventPage'];
         };
       };
       /** @description `unauthorized` */
@@ -5317,11 +5336,21 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `validation`: a page outside 1 to 1000 */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   room_nights: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description 1 to 1000; 1 when left out. 20 a page. */
+        page?: number;
+      };
       header?: never;
       path: {
         /** @description Chat room id */
@@ -5337,7 +5366,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['MovieNight'][];
+          'application/json': components['schemas']['MovieNightPage'];
         };
       };
       /** @description `unauthorized` */
@@ -5349,6 +5378,13 @@ export interface operations {
       };
       /** @description `not_found`: no such room for the caller */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a page outside 1 to 1000 */
+      422: {
         headers: {
           [name: string]: unknown;
         };

@@ -6,19 +6,22 @@
 
 use axum::{
     Json, Router,
-    extract::{Path, State, rejection::PathRejection},
+    extract::{
+        Path, Query, State,
+        rejection::{PathRejection, QueryRejection},
+    },
     http::StatusCode,
     routing::{get, post, put},
 };
 use kernel::{Actor, AppError, FilmEventId, FilmId, JsonBody, MovieNightId, RoomId};
 use serde::Deserialize;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    Candidate, CandidateSource, EventCancelReason, FilmEvent, FilmEventChange, MovieNight,
-    MyAttendance, MyNightPart, NewFilmEvent, NewMovieNight, NightCancelReason, NightState,
-    NightTimeChange, ScreeningsService,
+    Candidate, CandidateSource, EventCancelReason, FilmEvent, FilmEventChange, FilmEventPage,
+    MovieNight, MovieNightPage, MyAttendance, MyNightPart, NewFilmEvent, NewMovieNight,
+    NightCancelReason, NightState, NightTimeChange, ScreeningsService, domain::PAGE_HINT,
 };
 
 /// OpenAPI description of the screenings routes. List every handler under `paths(...)` and every
@@ -50,6 +53,7 @@ use crate::{
         NewMovieNight,
         NightTimeChange,
         MovieNight,
+        MovieNightPage,
         Candidate,
         CandidateSource,
         NightState,
@@ -60,6 +64,7 @@ use crate::{
         NewFilmEvent,
         FilmEventChange,
         FilmEvent,
+        FilmEventPage,
         EventCancelReason,
         MyAttendance,
     ))
@@ -117,6 +122,23 @@ fn id(path: IdPath) -> Result<Uuid, AppError> {
     path.map(|Path(id)| id).map_err(|_| AppError::NotFound)
 }
 
+/// `?page=` of a room's list (SEC-SCR-05).
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct PageQuery {
+    /// 1 to 1000; 1 when left out. 20 a page.
+    page: Option<u32>,
+}
+
+type PageParam = Result<Query<PageQuery>, QueryRejection>;
+
+/// A query that does not parse is `422`, with a fixed text that never quotes it.
+fn page(query: PageParam) -> Result<u32, AppError> {
+    query
+        .map(|Query(query)| query.page.unwrap_or(1))
+        .map_err(|_| AppError::Validation(PAGE_HINT.into()))
+}
+
 // Movie Nights
 
 /// Plans a Movie Night in a room or a private conversation (FR-13.1, FR-13.2). The creator is
@@ -165,16 +187,18 @@ pub(crate) async fn movie_night(
     Ok(Json(service.movie_night(&actor, id).await?))
 }
 
-/// The room's Movie Nights, newest first.
+/// One page of the room's Movie Nights, newest first, 20 a page.
 #[utoipa::path(
     get,
     path = "/api/rooms/{room}/movie-nights",
     tag = "screenings",
     security(("bearer" = [])),
-    params(("room" = Uuid, Path, description = "Chat room id")),
+    params(("room" = Uuid, Path, description = "Chat room id"), PageQuery),
     responses(
-        (status = 200, description = "The nights", body = [MovieNight]),
+        (status = 200, description = "The nights", body = MovieNightPage),
         (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: no such room for the caller"),
+        (status = 422, description = "`validation`: a page outside 1 to 1000"),
         (status = 404, description = "`not_found`: no such room for the caller"),
     )
 )]
@@ -182,9 +206,10 @@ pub(crate) async fn room_nights(
     State(service): State<ScreeningsService>,
     actor: Actor,
     path: IdPath,
-) -> Result<Json<Vec<MovieNight>>, AppError> {
+    query: PageParam,
+) -> Result<Json<MovieNightPage>, AppError> {
     let room = RoomId(id(path)?);
-    Ok(Json(service.room_nights(&actor, room).await?))
+    Ok(Json(service.room_nights(&actor, room, page(query)?).await?))
 }
 
 /// Moves a Movie Night (FR-13.10): the creator or a room moderator. The voting deadline moves
@@ -419,10 +444,12 @@ pub(crate) async fn film_event(
     path = "/api/rooms/{room}/film-events",
     tag = "screenings",
     security(("bearer" = [])),
-    params(("room" = Uuid, Path, description = "Chat room id")),
+    params(("room" = Uuid, Path, description = "Chat room id"), PageQuery),
     responses(
-        (status = 200, description = "The events", body = [FilmEvent]),
+        (status = 200, description = "The events", body = FilmEventPage),
         (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: no such room for the caller"),
+        (status = 422, description = "`validation`: a page outside 1 to 1000"),
         (status = 404, description = "`not_found`: no such room for the caller"),
     )
 )]
@@ -430,9 +457,10 @@ pub(crate) async fn room_events(
     State(service): State<ScreeningsService>,
     actor: Actor,
     path: IdPath,
-) -> Result<Json<Vec<FilmEvent>>, AppError> {
+    query: PageParam,
+) -> Result<Json<FilmEventPage>, AppError> {
     let room = RoomId(id(path)?);
-    Ok(Json(service.room_events(&actor, room).await?))
+    Ok(Json(service.room_events(&actor, room, page(query)?).await?))
 }
 
 /// Changes a Film Event before it starts (FR-14.6). The edit form is sent whole: a link left
