@@ -80,18 +80,36 @@ void main() {
     });
 
     testWidgets('loads the next page while there is more', (tester) async {
+      // Pages hold 50 users (identity spec §24); the list asks for page 2 at its end.
+      final first = [
+        _mert,
+        for (var i = 1; i < 50; i++)
+          blocked(
+            'user$i',
+            '0193a5d2-0000-7000-8000-${i.toString().padLeft(12, '0')}',
+            '2026-11-01T10:00:00Z',
+          ),
+      ];
       final app = await signedIn(
         tester,
         safetyApi({
           'GET $_list': (request) => request.queryParameters['page'] == 2
               ? json(200, page([_spoiler], number: 2))
-              : json(200, page([_mert], more: true)),
+              : json(200, page(first, more: true)),
         }),
         at: Routes.blockedUsers,
       );
       expect(find.text('@mertkareler'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('@spoilerking'),
+        500,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.text('@spoilerking'), findsOneWidget);
-      expect(sent(app, 'GET', _list), hasLength(2));
+      expect(sent(app, 'GET', _list).map((r) => r.queryParameters['page']), [
+        1,
+        2,
+      ]);
     });
 
     testWidgets(
