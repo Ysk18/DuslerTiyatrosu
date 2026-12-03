@@ -41,7 +41,10 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   Diary entries carry `review`; visitors get it only with `Scope::Reviews`.
 - `ProfileService::review_source()` → `ReviewSource` (`snapshot`, `remove`): moderation's K5 for
   reviews, adapted in `services/api` (`ProfileReviewSource`). It holds no `ProfileService`, so
-  registering it with moderation forms no cycle.
+  registering it with moderation forms no cycle. The three sources' `snapshot` checks
+  `ensure_can_view_in_tools` (a staff tool): staff get any review, list or profile, others
+  only what they may browse (authz-policy). Every browsing read uses `ensure_can_view` /
+  `visible_owners`, where staff have no bypass (FR-02.4).
 - `ProfileService::lobby(viewer, username)`, `visible_diary(viewer, username, year, month, page)`,
   `visible_watchlist(viewer, username, page)`: visiting (FR-07.8, FR-08.5), privacy checked with
   `Scope::Profile` / `Diary` / `Watchlist`; `NotFound` for unknown and hidden alike; pages of 30,
