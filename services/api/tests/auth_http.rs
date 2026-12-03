@@ -629,3 +629,37 @@ async fn reset_attempts_answer_429_with_retry_after(db: PgPool) {
     let retry: u64 = headers["retry-after"].to_str().unwrap().parse().unwrap();
     assert!((1..=60).contains(&retry), "{retry}");
 }
+
+/// CSRF on the staff tools (SEC-ID-25): staff routes, like every route but refresh and logout,
+/// read only the `Authorization` header, which a foreign page cannot set. A moderator's refresh
+/// cookie, which the browser would attach to a forged request, authenticates nothing there.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_refresh_cookie_alone_does_not_reach_a_staff_route(db: PgPool) {
+    let app = TestApp::new(db.clone());
+    let moderator = testing::register_and_verify(
+        &app.state.identity,
+        &app.mailer,
+        "ada@solaris.test",
+        "ada",
+        PASSWORD,
+    )
+    .await;
+    testing::set_role(&db, moderator, kernel::Role::Moderator).await;
+    let (tokens, cookie) = app.web_login().await;
+
+    let queue = |auth: Option<(&'static str, String)>| {
+        let mut request = Request::get("/api/moderation/queue")
+            .header("origin", "https://evil.example")
+            .header(header::COOKIE, cookie.clone());
+        if let Some((name, value)) = auth {
+            request = request.header(name, value);
+        }
+        request.body(Body::empty()).unwrap()
+    };
+    let (status, _, body) = app.send(queue(None)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    // The same moderator with the bearer token reaches it, so the 401 is about the cookie.
+    let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+    let (status, _, body) = app.send(queue(Some(("authorization", bearer)))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
