@@ -12,6 +12,8 @@ use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+const LIFT_REASON: &str = "Appeal accepted";
+
 fn actor(id: UserId, role: Role) -> Actor {
     Actor {
         id,
@@ -71,7 +73,7 @@ async fn history_lists_role_changes_and_suspensions_with_who_and_when(db: PgPool
         .unwrap();
     clock.advance(60);
     let lifted = now(&clock);
-    svc.lift_suspension(&admin, ada).await.unwrap();
+    svc.lift_suspension(&admin, ada, LIFT_REASON).await.unwrap();
 
     let page = svc.history(&admin, ada, 1).await.unwrap();
     assert_eq!((page.page, page.page_size), (1, 50));
@@ -104,7 +106,9 @@ async fn history_lists_role_changes_and_suspensions_with_who_and_when(db: PgPool
         (entries[3].old_role, entries[3].new_role),
         (Some(UserRole::User), Some(UserRole::Moderator))
     );
-    assert_eq!(entries[0].reason, None);
+    // A lift carries the Admin's reason (W-ADMIN-03 "Reason: Appeal accepted").
+    assert_eq!(entries[0].reason.as_deref(), Some(LIFT_REASON));
+    assert_eq!(entries[0].ends_at, None);
     assert_eq!(entries[3].reason, None);
 }
 
