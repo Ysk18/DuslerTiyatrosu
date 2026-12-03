@@ -18,6 +18,9 @@ export default function Layout() {
             Solaris
           </Link>
           {/* Feature owners add their top-level links here as their pages land. */}
+          <Link to="/rooms" className="text-neutral-300 hover:text-neutral-100">
+            Rooms
+          </Link>
           <SearchBox />
           <AccountMenu />
         </nav>
