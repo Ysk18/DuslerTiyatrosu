@@ -2,6 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
+import { ApiError } from '../../api/errors.ts';
 import { endSession, logOut, setUser, useCurrentUser } from '../../api/session.ts';
 import { callWithFreshToken } from './bearer.ts';
 import {
@@ -10,6 +11,8 @@ import {
   PasswordDialog,
   UsernameDialog,
 } from './AccountDialogs.tsx';
+import GoogleButton from './GoogleButton.tsx';
+import { googleClientId } from './google.ts';
 import { leaveForHome } from './leave.ts';
 import { copy } from './rules.ts';
 import { buttonStyles } from './styles.ts';
@@ -19,8 +22,8 @@ type Me = Schemas['Me'];
 type Open = 'username' | 'password' | 'log-out-everywhere' | 'delete' | null;
 
 /**
- * W-ACCOUNT-01 · Account (Settings): e-mail (read-only), username, password, sessions and
- * account deletion. Passkeys and Google (W-ACCOUNT-03, the Google rows) are not shown yet.
+ * W-ACCOUNT-01 · Account (Settings): e-mail (read-only), username, password, the connected Google
+ * account, sessions and account deletion. Passkeys (W-ACCOUNT-03) are not shown yet.
  */
 export default function AccountPage() {
   const me = useCurrentUser();
@@ -28,8 +31,10 @@ export default function AccountPage() {
   const [open, setOpen] = useState<Open>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [settingPassword, setSettingPassword] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const clearToast = useCallback(() => setToast(null), []);
   const adminHelpId = useId();
+  const googleHelpId = useId();
 
   // The session's copy may be older than a change made in another tab or device.
   useEffect(() => {
@@ -61,6 +66,43 @@ export default function AccountPage() {
       setSettingPassword(false);
     }
   }
+
+  /** Links or unlinks Google, then shows the account as the server has it now. */
+  async function changeGoogle(request: () => Promise<unknown>, done: string) {
+    if (googleBusy) return;
+    setGoogleBusy(true);
+    try {
+      await request();
+      await callWithFreshToken<Me>('/api/auth/me')
+        .then(setUser)
+        .catch(() => {
+          // The change is made; the page shows it after the next reload.
+        });
+      setToast(done);
+    } catch (failure) {
+      setToast(googleFailure(failure));
+    } finally {
+      setGoogleBusy(false);
+    }
+  }
+
+  const connectGoogle = (credential: string) =>
+    void changeGoogle(
+      () =>
+        callWithFreshToken('/api/auth/google/link', {
+          method: 'POST',
+          body: { id_token: credential },
+        }),
+      'Google connected.',
+    );
+
+  const disconnectGoogle = () => {
+    if (!me.has_password) return;
+    void changeGoogle(
+      () => callWithFreshToken('/api/auth/google/link', { method: 'DELETE' }),
+      'Google disconnected.',
+    );
+  };
 
   async function leave() {
     await leaveForHome(navigate);
@@ -134,6 +176,50 @@ export default function AccountPage() {
           />
         )}
       </Group>
+
+      {(me.google_linked || googleClientId()) && (
+        <Group title="CONNECTED ACCOUNTS">
+          {me.google_linked ? (
+            <Row
+              testId="W-ACCOUNT-01.google"
+              label="Google"
+              value={`Connected · ${me.google_email ?? ''}`}
+              help={
+                me.has_password ? undefined : (
+                  <span id={googleHelpId}>
+                    Set a password first, so you can still log in after disconnecting Google.
+                  </span>
+                )
+              }
+              action={
+                <button
+                  type="button"
+                  data-testid="W-ACCOUNT-01.disconnect-google"
+                  aria-disabled={!me.has_password || googleBusy}
+                  aria-describedby={me.has_password ? undefined : googleHelpId}
+                  onClick={disconnectGoogle}
+                  className={buttonStyles.small}
+                >
+                  Disconnect
+                </button>
+              }
+            />
+          ) : (
+            <Row
+              testId="W-ACCOUNT-01.google"
+              label="Google"
+              value="Not connected"
+              action={
+                <GoogleButton
+                  testId="W-ACCOUNT-01.connect-google"
+                  text="continue_with"
+                  onCredential={connectGoogle}
+                />
+              }
+            />
+          )}
+        </Group>
+      )}
 
       <Group title="SESSIONS">
         <Row
@@ -211,6 +297,7 @@ export default function AccountPage() {
       )}
       {open === 'log-out-everywhere' && (
         <LogOutEverywhereDialog
+          me={me}
           onClose={close}
           onDone={async () => {
             await leaveForHome(navigate);
@@ -245,12 +332,14 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function Row({
+  testId,
   label,
   value,
   help,
   action,
   danger = false,
 }: {
+  testId?: string;
   label: string;
   value?: ReactNode;
   help?: ReactNode;
@@ -258,7 +347,7 @@ function Row({
   danger?: boolean;
 }) {
   return (
-    <li className="flex flex-col gap-2 px-4 py-3">
+    <li data-testid={testId} className="flex flex-col gap-2 px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
           <span className={`font-medium ${danger ? 'text-orange-300' : ''}`}>{label}</span>
@@ -269,4 +358,21 @@ function Row({
       {help && <p className="text-xs text-neutral-400">{help}</p>}
     </li>
   );
+}
+
+/** What to say when connecting or disconnecting Google did not work. */
+function googleFailure(failure: unknown): string {
+  if (!(failure instanceof ApiError)) return copy.failed;
+  if (failure.code === 'conflict') {
+    return /password/i.test(failure.message)
+      ? 'Set a password first, so you can still log in after disconnecting Google.'
+      : 'That Google account is connected to another Solaris account.';
+  }
+  if (failure.code === 'validation') return "Couldn't connect Google. Try again.";
+  if (failure.code === 'not_found') return "Google sign-in isn't available right now.";
+  if (failure.code === 'rate_limited') {
+    const minutes = Math.max(1, Math.ceil((failure.retryAfterSeconds ?? 60) / 60));
+    return `Too many attempts. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;
+  }
+  return failure.status === 0 ? copy.noConnection : copy.failed;
 }

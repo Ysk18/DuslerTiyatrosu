@@ -10,6 +10,7 @@ import ResetPasswordPage from './ResetPasswordPage.tsx';
 import SettingsLayout from './SettingsLayout.tsx';
 import StatsHandoffPage from './StatsHandoffPage.tsx';
 import VerifyEmailPage from './VerifyEmailPage.tsx';
+import WelcomePage from './WelcomePage.tsx';
 
 /**
  * Pages of the identity area (T-01). The first five paths are the ones the e-mails link to
@@ -23,6 +24,15 @@ export const identityRoutes: RouteObject[] = [
   { path: 'reset-password', element: <ResetPasswordPage /> },
   { path: 'register/check-inbox', element: <CheckInboxPage kind="verify" /> },
   { path: 'forgot-password/sent', element: <CheckInboxPage kind="reset" /> },
+  {
+    // W-AUTH-06: after a first Google sign-up (Log in and Create account send the user here).
+    path: 'welcome/username',
+    element: (
+      <RequireLogin>
+        <WelcomePage />
+      </RequireLogin>
+    ),
+  },
   // The app opens the statistics here with a hand-off code (FR-01.20, spec section 8.6).
   { path: 'stats', element: <StatsHandoffPage /> },
   {
