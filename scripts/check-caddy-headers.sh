@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # Checks the security headers of the production Caddyfile without a browser (SEC-OPS-04,
 # SEC-OPS-06): runs Caddy's image with infra/caddy/Caddyfile and SITE_ADDRESS=:80, asks it for
-# the web app and for the API docs page, and checks the answers' headers. Needs Docker and curl.
+# the web app and for the API docs page, and checks the answers' headers. Needs Docker and
+# openssl. No bind mount and no published port: the files are copied into the container and the
+# requests are made inside it, so it also works in the dev container, whose Docker is the host's.
 #
 #   scripts/check-caddy-headers.sh                 # serves a one-line page
 #   scripts/check-caddy-headers.sh apps/web/dist   # serves the built web app and also checks
 #                                                  # that its HTML has no inline script or style
 #
-# CADDY_IMAGE (default caddy:2-alpine, as infra/docker/web.Dockerfile) and CADDY_CHECK_PORT
-# (default 56549, outside the ports Windows reserves) can be overridden.
+# CADDY_IMAGE (default caddy:2-alpine, as infra/docker/web.Dockerfile) can be overridden.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dist="${1:-}"
 image="${CADDY_IMAGE:-caddy:2-alpine}"
-port="${CADDY_CHECK_PORT:-56549}"
 container="solaris-caddy-check-$$"
 work="$(mktemp -d)"
 cleanup() {
@@ -54,23 +54,34 @@ else
 fi
 
 # --- Run Caddy with the production Caddyfile. -------------------------------------------------
-docker run -d --name "$container" -e SITE_ADDRESS=:80 -p "127.0.0.1:$port:80" \
-  -v "$root/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$srv:/srv:ro" \
-  "$image" >/dev/null
-base="http://127.0.0.1:$port"
+docker create --name "$container" -e SITE_ADDRESS=:80 "$image" >/dev/null
+docker cp "$root/infra/caddy/Caddyfile" "$container:/etc/caddy/Caddyfile" >/dev/null
+docker cp "$srv/." "$container:/srv" >/dev/null
+docker start "$container" >/dev/null
+# The response headers of path $1, asked inside the container with the image's curl (also for
+# an error status).
+headers_of() {
+  docker exec "$container" curl -sS -D - -o /dev/null "http://localhost$1" | tr -d '\r'
+}
 for _ in $(seq 1 30); do
-  curl -fsS -o /dev/null "$base/" 2>/dev/null && break
+  docker exec "$container" curl -fsS -o /dev/null http://localhost/ 2>/dev/null && break
   sleep 1
 done
-curl -fsS -o /dev/null "$base/" || {
+docker exec "$container" curl -fsS -o /dev/null http://localhost/ || {
   docker logs "$container" >&2
-  echo "Caddy did not answer on $base" >&2
+  echo "Caddy did not answer" >&2
   exit 2
 }
 
-# The value of header $2 in the header dump $1 (case-insensitive name, CR removed).
+# The value of header $2 in the header dump $1 (case-insensitive name).
 header() {
-  { grep -i "^$2:" <<<"$1" || true; } | head -n 1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'
+  { grep -i "^$2:" <<<"$1" || true; } | head -n 1 | cut -d: -f2- | sed 's/^ *//'
+}
+# A browser enforces every Content-Security-Policy it gets, so each answer must have one only.
+one_policy() { # header dump, label
+  local count
+  count="$({ grep -ci '^content-security-policy:' <<<"$1" || true; })"
+  [ "$count" = 1 ] || fail "$2: $count Content-Security-Policy headers (expected 1)"
 }
 # The sources of directive $2 in policy $1, one per line ("" when the directive is missing).
 directive() {
@@ -99,8 +110,9 @@ refuse_sources() { # policy, label, directive, sources...
 }
 
 # --- The web app. -----------------------------------------------------------------------------
-app="$(curl -fsS -D - -o /dev/null "$base/")"
-host="127.0.0.1:$port"
+app="$(headers_of /)"
+host="localhost"
+one_policy "$app" "web app"
 csp="$(header "$app" Content-Security-Policy)"
 if [ -z "$csp" ]; then
   fail "web app: no Content-Security-Policy"
@@ -129,7 +141,8 @@ fi
 
 # --- The API docs page (Swagger UI from unpkg and one inline script, served by the API). ------
 # No API runs here, so Caddy answers 502; the headers are what is checked.
-docs="$(curl -sS -D - -o /dev/null "$base/api/docs")"
+docs="$(headers_of /api/docs)"
+one_policy "$docs" "API docs"
 docs_csp="$(header "$docs" Content-Security-Policy)"
 inline="$(sed -n 's|^ *<script>\(.*\)</script>$|\1|p' "$root/services/api/src/openapi.rs")"
 [ -n "$inline" ] || fail "no inline script found in services/api/src/openapi.rs"
