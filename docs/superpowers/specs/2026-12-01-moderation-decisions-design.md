@@ -86,12 +86,10 @@ CREATE TABLE moderation.decisions (
                                                    'sexual_content', 'spoiler', 'other')),
     details          text        CHECK (char_length(details) BETWEEN 1 AND 500),
     suspended_until  timestamptz,           -- set when the decision suspended the author
-    suspension_id    uuid,                  -- identity's row; no FK across areas
     decided_by       uuid        REFERENCES identity.users (id) ON DELETE SET NULL,
     decided_by_name  text        NOT NULL,
     decided_at       timestamptz NOT NULL DEFAULT clock_timestamp(),
     CHECK (action = 'dismiss' OR reason IS NOT NULL),
-    CHECK ((suspended_until IS NULL) = (suspension_id IS NULL)),
     CHECK (suspended_until IS NULL OR reason IS NOT NULL)
 );
 CREATE INDEX decisions_by_decider ON moderation.decisions (decided_by) WHERE decided_by IS NOT NULL;
@@ -104,32 +102,30 @@ closed_at IS NULL` runs in the same transaction as the insert. Zero rows means D
 - **A user's history** goes through the item's `author_id` (indexed since the queue). A content
   item's history goes through `(kind, target_id)`.
 
-## 4. Identity: suspending from the queue (needs @eemreyazc)
+## 4. Identity: suspending from the queue
 
 Identity owns `identity.suspensions` (moderation never writes it, `crates/moderation/CLAUDE.md`).
-`develop` has no suspend use case yet, only `identity::testing::suspend`. Proposed public method,
-which the admin panel (FR-04.4) can share:
+`IdentityService::suspend(by, user, reason, ends_at)` came with #145: a Moderator gives an end
+at most 30 days ahead, only an Admin may go further or leave it open; staff and oneself are
+`Forbidden`; an active suspension is a `Conflict`; `UserSuspended` is published after its
+commit. It returns `()`, so the decision keeps only `suspended_until`, the end it asked for
+(the `suspension_id` column of the first draft was dropped; #124 review, @eemreyazc).
 
-```rust
-/// Suspends `user` until `ends_at` (`None`: indefinite) for `reason` (FR-02.10, FR-04.4, FR-15.7).
-/// - `Forbidden`: `by` is not staff; a Moderator suspends at most 30 days and never staff.
-/// - `NotFound`: no such user. `Validation`: `ends_at` in the past, an empty or too long reason.
-/// Publishes `UserSuspended` after commit (closes the user's WebSocket, FR-02.10).
-pub async fn suspend(
-    &self,
-    by: &Actor,
-    user: UserId,
-    reason: &str,
-    ends_at: Option<OffsetDateTime>,
-) -> Result<SuspensionId, AppError>;
-```
+`decide` with `suspend_days` (1–30, D3):
 
-- **The 30-day cap and the "never staff" rule live in identity.** Every caller then follows
-  them, not only the queue. SEC-04 already lists suspensions as identity's.
-- **`SuspensionId`** is a plain `Uuid` newtype in identity. It is not a kernel id, because no
-  other area refers to it.
-- **If Emre prefers to build it in his admin PR,** this part waits for it and the suspend
-  option ships as an `#[ignore]` test naming FR-15.7.
+1. The author must still have an account (`Validation` otherwise). The end is
+   `now + suspend_days`.
+2. In the decision's transaction the item is locked and closed first, so of two moderators
+   deciding at once only one goes on (D1, SEC-MOD-02).
+3. Identity suspends, with `removal_notice(reason, details)` as the reason. Identity's
+   transaction is its own. A refusal drops ours, so the item stays open and nothing was
+   removed: `Forbidden` (staff, oneself) and a gone author answer `Validation`, an active
+   suspension `Conflict`, each saying "Decide without a suspension."
+4. Then the removal, if any (idempotent), and the decision row; then our commit.
+
+If the removal or our commit fails after identity committed, the suspension stays without a
+decision; a retry answers `Conflict` ("already suspended") and the moderator decides without
+one. That is rare (a database error) and leaves identity's own record of who suspended and why.
 
 ## 5. Notices (with @tahacali)
 
