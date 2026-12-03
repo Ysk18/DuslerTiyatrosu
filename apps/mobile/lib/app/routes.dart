@@ -30,6 +30,9 @@ abstract final class Routes {
   static const privacy = '/settings/privacy';
   static const privacyPreview = '/settings/privacy/preview';
 
+  /// M-SAFETY-03.
+  static const blockedUsers = '/settings/blocked';
+
   /// The film page of a TMDB film id (M-FILM-01).
   static const film = '/film/:id';
   static String filmOf(int id) => '/film/$id';

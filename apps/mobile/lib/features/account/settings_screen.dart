@@ -16,7 +16,8 @@ import 'account_parts.dart';
 const _id = ScreenIds.settings;
 
 /// M-SETTINGS-01 Settings hub (FR-01.11), opened from the Profile tab's settings icon. This first
-/// version has the rows identity owns: Account, Region, Privacy and Log out (with "Log out?").
+/// version has the rows identity owns: Account, Region, Privacy, Blocked users and Log out (with
+/// "Log out?").
 /// Verified account and About are added by their owners.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -129,6 +130,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                   trailing: chevron,
                   onTap: () => _open(Routes.privacy),
+                ),
+                SettingsRow(
+                  id: '$_id.blocked-users',
+                  icon: Icons.block,
+                  label: 'Blocked users',
+                  trailing: chevron,
+                  onTap: () => context.push(Routes.blockedUsers),
                 ),
                 const Divider(),
                 SettingsRow(
