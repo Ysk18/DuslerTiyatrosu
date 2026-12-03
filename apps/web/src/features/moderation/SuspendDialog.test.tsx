@@ -112,3 +112,28 @@ test('an author who deleted their account cannot be suspended', async () => {
   expect(await screen.findByTestId('W-MOD-01.suspend-author')).toBeDisabled();
   expect(screen.getByText('The author deleted their account.')).toBeInTheDocument();
 });
+
+test('W-MOD-03: an author already suspended is told in the dialog, not as a closed item', async () => {
+  const user = userEvent.setup();
+  const reported = item('i1');
+  stubApi({
+    [QUEUE]: page([reported]),
+    [`${QUEUE}/i1`]: detail(reported),
+    [`POST ${QUEUE}/i1/decision`]: failure(
+      409,
+      'conflict',
+      'This user is already suspended. Decide without a suspension.',
+    ),
+  });
+
+  open();
+  await user.click(await screen.findByTestId('W-MOD-01.open-i1'));
+  await user.click(await screen.findByTestId('W-MOD-01.suspend-author'));
+  const dialog = await screen.findByRole('dialog', { name: 'Suspend @ada?' });
+  await user.click(within(dialog).getByRole('radio', { name: 'Spam' }));
+  await user.type(within(dialog).getByTestId('W-MOD-03.details'), 'Ticket spam.');
+  await user.click(within(dialog).getByTestId('W-MOD-03.confirm'));
+
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('already suspended');
+  expect(screen.queryByTestId('W-MOD-01.already-closed')).not.toBeInTheDocument();
+});
