@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use kernel::AppError;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -526,6 +527,178 @@ pub(crate) fn distinct_in_order<T: PartialEq>(items: impl IntoIterator<Item = T>
     seen
 }
 
+/// What a decision does with a queue item (FR-15.6, design D2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionAction {
+    /// The content stays.
+    Dismiss,
+    /// The content is hidden from everyone except staff.
+    Remove,
+}
+
+impl DecisionAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Dismiss => "dismiss",
+            Self::Remove => "remove",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Dismiss, Self::Remove]
+            .into_iter()
+            .find(|action| action.as_str() == name)
+    }
+}
+
+/// The reason as the author reads it in the removal notice (FR-12.2): the reason's label,
+/// then the moderator's details, e.g. "Spam. Ticket spam.".
+pub fn removal_notice(reason: ReportReason, details: Option<&str>) -> String {
+    let label = match reason {
+        ReportReason::Spam => "Spam",
+        ReportReason::Harassment => "Harassment",
+        ReportReason::HateSpeech => "Hate speech",
+        ReportReason::SexualContent => "Sexual content",
+        ReportReason::Spoiler => "Spoiler",
+        ReportReason::Other => "Breaks the community rules",
+    };
+    match details {
+        Some(details) => format!("{label}. {details}"),
+        None => format!("{label}."),
+    }
+}
+
+/// Longest explanation for the author, in characters (D3).
+pub const DECISION_DETAILS_MAX: usize = 500;
+/// Longest suspension a Moderator gives from the queue, in days (FR-15.7).
+pub const QUEUE_SUSPENSION_MAX_DAYS: u16 = 30;
+
+/// A staff member's decision on a queue item (`POST /api/moderation/queue/{id}/decision`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct DecisionInput {
+    pub action: DecisionAction,
+    /// Required to remove or to suspend; the author sees it.
+    pub reason: Option<ReportReason>,
+    /// Optional explanation for the author, at most 500 characters.
+    pub details: Option<String>,
+    /// Also suspends the author for this many days (1–30, FR-15.7).
+    pub suspend_days: Option<u16>,
+}
+
+/// D3: the decision's own rules, before anything is stored. Returns the trimmed details.
+pub fn check_decision(input: &DecisionInput) -> Result<Option<String>, AppError> {
+    let needs_reason = input.action == DecisionAction::Remove || input.suspend_days.is_some();
+    if needs_reason && input.reason.is_none() {
+        return Err(AppError::Validation(
+            "Choose a reason. The author sees it.".into(),
+        ));
+    }
+    if let Some(days) = input.suspend_days
+        && !(1..=QUEUE_SUSPENSION_MAX_DAYS).contains(&days)
+    {
+        return Err(AppError::Validation(
+            "A suspension from the queue lasts 1 to 30 days.".into(),
+        ));
+    }
+    let details = input
+        .details
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    if details.is_some_and(|text| text.chars().count() > DECISION_DETAILS_MAX) {
+        return Err(AppError::Validation(
+            "The details can be at most 500 characters.".into(),
+        ));
+    }
+    Ok(details.map(str::to_owned))
+}
+
+/// A recorded decision (FR-15.8). Staff see it; the author sees the reason with the notice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Decision {
+    pub id: Uuid,
+    pub item_id: Uuid,
+    pub action: DecisionAction,
+    pub reason: Option<ReportReason>,
+    pub details: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub suspended_until: Option<OffsetDateTime>,
+    /// `null` after the staff member's account was deleted; the name stays (ADR 0020).
+    pub decided_by: Option<Uuid>,
+    pub decided_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub decided_at: OffsetDateTime,
+}
+
+/// Decisions, items and reports per history page (FR-15.8).
+pub const HISTORY_PAGE: usize = 50;
+
+/// `before` is the `next` of the page before; without it, the newest page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HistoryQuery {
+    pub before: Option<Uuid>,
+}
+
+/// A decision with the content it was about, as staff read it in a user's history (W-MOD-04).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct HistoryEntry {
+    pub decision: Decision,
+    pub target: ContentRef,
+    /// The author's name when the item was opened; it outlives the account (ADR 0020).
+    pub author_name: String,
+    /// The content as it was when staff decided.
+    pub text: String,
+}
+
+/// One page of a user's history, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct DecisionPage {
+    pub decisions: Vec<HistoryEntry>,
+    /// Pass as `before` for the next (older) page; `null` on the last page.
+    pub next: Option<Uuid>,
+}
+
+/// One queue item of a content item, open or closed, with its decision (W-MOD-05).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ItemHistory {
+    pub item: QueueItem,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub closed_at: Option<OffsetDateTime>,
+    /// `null` while the item is open.
+    pub decision: Option<Decision>,
+}
+
+/// Where a report stands for its reporter (FR-15.8): never the decision itself (D7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportStatus {
+    Open,
+    Reviewed,
+}
+
+/// One of the caller's own reports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct MyReport {
+    pub id: Uuid,
+    pub target: ContentRef,
+    pub reason: ReportReason,
+    /// The content as the reporter saw it.
+    pub text: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    pub status: ReportStatus,
+}
+
+/// One page of the caller's reports, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct MyReportPage {
+    pub reports: Vec<MyReport>,
+    /// Pass as `before` for the next (older) page; `null` on the last page.
+    pub next: Option<Uuid>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -832,5 +1005,53 @@ mod tests {
     fn distinct_keeps_the_first_arrival_order() {
         assert_eq!(distinct_in_order([3, 1, 3, 2, 1]), [3, 1, 2]);
         assert!(distinct_in_order(Vec::<u8>::new()).is_empty());
+    }
+
+    fn decision(action: DecisionAction, reason: Option<ReportReason>) -> DecisionInput {
+        DecisionInput {
+            action,
+            reason,
+            details: None,
+            suspend_days: None,
+        }
+    }
+
+    #[test]
+    fn a_dismissal_needs_nothing_and_a_removal_needs_a_reason() {
+        assert_eq!(
+            check_decision(&decision(DecisionAction::Dismiss, None)).unwrap(),
+            None
+        );
+        assert!(check_decision(&decision(DecisionAction::Remove, None)).is_err());
+        assert!(
+            check_decision(&decision(DecisionAction::Remove, Some(ReportReason::Spam))).is_ok()
+        );
+    }
+
+    #[test]
+    fn a_suspension_needs_a_reason_and_1_to_30_days() {
+        let with = |days, reason| DecisionInput {
+            suspend_days: Some(days),
+            ..decision(DecisionAction::Dismiss, reason)
+        };
+        assert!(check_decision(&with(7, None)).is_err());
+        assert!(check_decision(&with(0, Some(ReportReason::Spam))).is_err());
+        assert!(check_decision(&with(31, Some(ReportReason::Spam))).is_err());
+        assert!(check_decision(&with(30, Some(ReportReason::Spam))).is_ok());
+    }
+
+    #[test]
+    fn details_are_trimmed_empty_is_none_and_501_characters_are_refused() {
+        let with = |details: &str| DecisionInput {
+            details: Some(details.into()),
+            ..decision(DecisionAction::Remove, Some(ReportReason::Spam))
+        };
+        assert_eq!(
+            check_decision(&with("  Spam.  ")).unwrap(),
+            Some("Spam.".into())
+        );
+        assert_eq!(check_decision(&with("   ")).unwrap(), None);
+        assert!(check_decision(&with(&"ç".repeat(500))).is_ok());
+        assert!(check_decision(&with(&"ç".repeat(501))).is_err());
     }
 }

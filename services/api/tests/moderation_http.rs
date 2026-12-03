@@ -251,6 +251,142 @@ async fn too_many_reports_answer_429(db: PgPool) {
     assert_eq!(body["error"]["code"], "rate_limited");
 }
 
+/// POSTs `body` (raw text, so a test can send a malformed one) with `token`.
+async fn post_raw(
+    app: &TestApp,
+    uri: &str,
+    token: Option<&str>,
+    body: &str,
+) -> (StatusCode, Value) {
+    let mut request = Request::post(uri).header(header::CONTENT_TYPE, "application/json");
+    if let Some(token) = token {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    app.send(request.body(Body::from(body.to_owned())).unwrap())
+        .await
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_decision_closes_the_item_once_and_only_staff_decide(db: PgPool) {
+    // FR-15.6, FR-15.10; design D1, D7.
+    let app = TestApp::new(db);
+    let (ada, _) = app.user("ada", Role::User).await;
+    let (_, bob) = app.user("bob", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+    let (_, admin) = app.user("burak", Role::Admin).await;
+    let message = app.message_by(ada);
+    app.report(&bob, spam(message)).await;
+    let (_, page) = app.get("/api/moderation/queue", Some(&moderator)).await;
+    let uri = format!(
+        "/api/moderation/queue/{}/decision",
+        page["items"][0]["id"].as_str().unwrap()
+    );
+    let remove = r#"{"action": "remove", "reason": "spam", "details": "Ticket spam."}"#;
+
+    let (status, body) = post_raw(&app, &uri, None, remove).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    // The role is checked before the body is read (SEC-04).
+    let (status, body) = post_raw(&app, &uri, Some(&bob), "{not json").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, body) = post_raw(&app, &uri, Some(&moderator), r#"{"action": "remove"}"#).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    let (status, decision) = post_raw(&app, &uri, Some(&moderator), remove).await;
+    assert_eq!(status, StatusCode::OK, "{decision}");
+    assert_eq!(decision["action"], "remove");
+    assert_eq!(decision["reason"], "spam");
+    assert_eq!(decision["details"], "Ticket spam.");
+    assert_eq!(decision["decided_by_name"], "deniz");
+
+    let (status, body) = post_raw(&app, &uri, Some(&admin), r#"{"action": "dismiss"}"#).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "conflict");
+    let (_, page) = app.get("/api/moderation/queue", Some(&moderator)).await;
+    assert_eq!(page["items"], json!([]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_history_routes_follow_the_role_matrix(db: PgPool) {
+    // FR-15.8, FR-15.10; design section 6.
+    let app = TestApp::new(db);
+    let (ada, user) = app.user("ada", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+    let (_, admin) = app.user("burak", Role::Admin).await;
+    let message = app.message_by(ada);
+    let user_history = format!("/api/moderation/users/{}/decisions", ada.0);
+    let content_history = format!("/api/moderation/content/message/{message}/history");
+
+    for (token, expected) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some(&user), StatusCode::FORBIDDEN),
+        (Some(&moderator), StatusCode::OK),
+        (Some(&admin), StatusCode::OK),
+    ] {
+        let token = token.map(String::as_str);
+        for uri in [&user_history, &content_history] {
+            let (status, body) = app.get(uri, token).await;
+            assert_eq!(status, expected, "{uri} as {token:?}: {body}");
+        }
+    }
+
+    let unknown_user = format!("/api/moderation/users/{}/decisions", Uuid::now_v7());
+    let (status, body) = app.get(&unknown_user, Some(&moderator)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let unknown_kind = format!("/api/moderation/content/poem/{message}/history");
+    let (status, body) = app.get(&unknown_kind, Some(&moderator)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "validation");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn histories_show_the_decision_and_the_reporter_only_reviewed(db: PgPool) {
+    // D7: staff see the decision; the reporter sees "reviewed" and nothing else.
+    let app = TestApp::new(db);
+    let (ada, _) = app.user("ada", Role::User).await;
+    let (_, bob) = app.user("bob", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+    let message = app.message_by(ada);
+    app.report(&bob, spam(message)).await;
+    let (_, page) = app.get("/api/moderation/queue", Some(&moderator)).await;
+    let uri = format!(
+        "/api/moderation/queue/{}/decision",
+        page["items"][0]["id"].as_str().unwrap()
+    );
+    let remove = r#"{"action": "remove", "reason": "spam", "details": "Ticket spam."}"#;
+    let (status, body) = post_raw(&app, &uri, Some(&moderator), remove).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, page) = app
+        .get(
+            &format!("/api/moderation/users/{}/decisions", ada.0),
+            Some(&moderator),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["decisions"][0]["decision"]["action"], "remove");
+    assert_eq!(page["decisions"][0]["target"]["id"], json!(message));
+    assert_eq!(page["next"], Value::Null);
+
+    let (status, history) = app
+        .get(
+            &format!("/api/moderation/content/message/{message}/history"),
+            Some(&moderator),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{history}");
+    assert_eq!(history[0]["decision"]["decided_by_name"], "deniz");
+
+    let (status, mine) = app.get("/api/reports/mine", Some(&bob)).await;
+    assert_eq!(status, StatusCode::OK, "{mine}");
+    assert_eq!(mine["reports"][0]["status"], "reviewed");
+    let text = mine.to_string();
+    for hidden in ["deniz", "Ticket spam", "remove"] {
+        assert!(!text.contains(hidden), "{hidden} leaked: {text}");
+    }
+    let (status, _) = app.get("/api/reports/mine", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
 /// FR-02.8 for a user (`ContentKind::User`, K5): the report reaches the queue with the
 /// profile's texts instead of failing with `Internal`; reporting oneself or an unknown user is
 /// refused.
