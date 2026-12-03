@@ -208,3 +208,13 @@ pub async fn remove_room(db: &PgPool, room: Uuid) -> sqlx::Result<bool> {
     .await?;
     Ok(done.rows_affected() == 1)
 }
+
+/// The admin statistics' rooms (FR-04.7, ADR 0026): public and private rooms moderation has
+/// not removed; private conversations are not rooms.
+pub async fn count_rooms(db: &PgPool) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM chat.rooms WHERE kind <> 'direct' AND removed_at IS NULL",
+    )
+    .fetch_one(db)
+    .await
+}
