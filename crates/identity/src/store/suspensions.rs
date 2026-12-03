@@ -20,6 +20,33 @@ pub(crate) async fn is_active(
     .await
 }
 
+/// Records a suspension of `user` starting at `starts_at`; `ends_at` `None` is indefinite.
+pub(crate) async fn insert(
+    conn: &mut PgConnection,
+    user: Uuid,
+    reason: &str,
+    by: Uuid,
+    by_name: Option<&str>,
+    starts_at: OffsetDateTime,
+    ends_at: Option<OffsetDateTime>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO identity.suspensions
+                (id, user_id, reason, suspended_by, suspended_by_name, starts_at, ends_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(user)
+    .bind(reason)
+    .bind(by)
+    .bind(by_name)
+    .bind(starts_at)
+    .bind(ends_at)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Every user with an active suspension now, each once. The table holds one row per moderator
 /// action, so this is small; it serves aggregates that leave suspended users out (FR-08.7).
 pub(crate) async fn active_users(
