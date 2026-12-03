@@ -18,6 +18,25 @@ async fn role(db: &PgPool, email: &str) -> String {
         .unwrap()
 }
 
+type AuditRow = (String, String, Option<uuid::Uuid>, Option<String>);
+
+/// The `role_changes` rows of the account, oldest first.
+async fn audit(db: &PgPool, email: &str) -> Vec<AuditRow> {
+    sqlx::query_as(
+        "SELECT c.old_role::text, c.new_role::text, c.changed_by, c.changed_by_name
+           FROM identity.role_changes c JOIN identity.users u ON u.id = c.user_id
+          WHERE u.email = $1 ORDER BY c.changed_at, c.id",
+    )
+    .bind(email)
+    .fetch_all(db)
+    .await
+    .unwrap()
+}
+
+fn operator_row() -> AuditRow {
+    ("user".into(), "admin".into(), None, None)
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn grants_admin_to_a_verified_account(db: PgPool) {
     let (svc, mailer) = test_service(db.clone());
@@ -28,6 +47,8 @@ async fn grants_admin_to_a_verified_account(db: PgPool) {
         .unwrap();
     assert_eq!(outcome, GrantAdmin::Granted);
     assert_eq!(role(&db, "ada@solaris.test").await, "admin");
+    // FR-04.5: the change is in the user's history, with no Admin: the operator made it.
+    assert_eq!(audit(&db, "ada@solaris.test").await, vec![operator_row()]);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -41,6 +62,7 @@ async fn second_run_changes_nothing(db: PgPool) {
         GrantAdmin::AlreadyAdmin
     );
     assert_eq!(role(&db, "ada@solaris.test").await, "admin");
+    assert_eq!(audit(&db, "ada@solaris.test").await, vec![operator_row()]);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -57,6 +79,7 @@ async fn unknown_or_unverified_email_is_refused(db: PgPool) {
         Err(AppError::Validation(_))
     ));
     assert_eq!(role(&db, "pending@solaris.test").await, "user");
+    assert!(audit(&db, "pending@solaris.test").await.is_empty());
     assert!(matches!(
         operator.grant_admin("not an email").await,
         Err(AppError::Validation(_))
