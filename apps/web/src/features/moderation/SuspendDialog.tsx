@@ -26,8 +26,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * W-MOD-03: suspend the author of a queue item (FR-15.7, decisions design section 4). The
  * content is removed with the same decision, and identity suspends the author for 1, 7 or 30
- * days with the reason as its text. `onConflict` gets the server's message when the item was
- * closed meanwhile or the author is already suspended; any other refusal stays in the dialog.
+ * days with the reason as its text. `onConflict` gets the server's message when another
+ * moderator closed the item meanwhile; any other refusal, "already suspended" included, stays in
+ * the dialog.
  */
 export default function SuspendDialog({
   item,
@@ -80,7 +81,13 @@ export default function SuspendDialog({
       });
       onSuspended(decision);
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 409) {
+      // Of the two conflicts, only a closed item leaves the dialog; "already suspended" stays
+      // here, so the moderator can cancel and decide without a suspension.
+      if (
+        failure instanceof ApiError &&
+        failure.status === 409 &&
+        failure.message.startsWith('Already closed')
+      ) {
         onConflict(failure.message);
         return;
       }
