@@ -80,3 +80,40 @@ fn debug_output_hides_the_secret() {
         "SMTP_URL may hold a password: {debug}"
     );
 }
+
+#[test]
+fn request_limits_default_and_read_from_the_environment() {
+    let defaults = Config::from_vars(vars(&[])).unwrap().request_limits;
+    assert_eq!(defaults.per_ip_per_minute, 1200);
+    assert_eq!(defaults.max_json_body_bytes, 64 * 1024);
+    assert_eq!(defaults.timeout, std::time::Duration::from_secs(30));
+    // An empty value (`KEY=` in an .env file) means "not set".
+    let empty = Config::from_vars(vars(&[("API_RATE_LIMIT_PER_MINUTE", Some(" "))])).unwrap();
+    assert_eq!(empty.request_limits.per_ip_per_minute, 1200);
+
+    let config = Config::from_vars(vars(&[
+        ("API_RATE_LIMIT_PER_MINUTE", Some("2400")),
+        ("API_MAX_JSON_BODY_BYTES", Some("131072")),
+        ("API_REQUEST_TIMEOUT_SECS", Some("10")),
+    ]))
+    .unwrap();
+    assert_eq!(config.request_limits.per_ip_per_minute, 2400);
+    assert_eq!(config.request_limits.max_json_body_bytes, 131_072);
+    assert_eq!(
+        config.request_limits.timeout,
+        std::time::Duration::from_secs(10)
+    );
+}
+
+#[test]
+fn invalid_request_limits_refuse_to_start() {
+    for key in [
+        "API_RATE_LIMIT_PER_MINUTE",
+        "API_MAX_JSON_BODY_BYTES",
+        "API_REQUEST_TIMEOUT_SECS",
+    ] {
+        for value in ["0", "-1", "many", "1.5"] {
+            assert!(error(&[(key, Some(value))]).contains(key), "{key}={value:?}");
+        }
+    }
+}
