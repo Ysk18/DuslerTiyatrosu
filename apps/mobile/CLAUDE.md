@@ -117,8 +117,9 @@ assets/fonts/          bundled fonts with their OFL licenses
   still needs an Android OAuth client (package + SHA-1) in its console. iOS reads `GIDClientID`,
   `GIDServerClientID` and the reversed client id URL scheme from `ios/Runner/Info.plist`.
   `SessionController.signInWithGoogle` stores the tokens; after a first sign-in
-  (`choosingUsername`) the router holds M-AUTH-06 (`Routes.chooseUsername`). M-ACCOUNT-01 has
-  CONNECTED ACCOUNTS; a Google-only account confirms deletion with Google. The ID token is never
+  (`choosingUsername`, dropped by every other session change) the router holds M-AUTH-06
+  (`Routes.chooseUsername`). M-ACCOUNT-01 has CONNECTED ACCOUNTS (Connect opens
+  `ConnectGoogleSheet`: the password, then Google); a Google-only account confirms deletion with Google. The ID token is never
   logged or stored. Passkeys and deep links wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
   see Welcome, log in, create account and recovery only.
 

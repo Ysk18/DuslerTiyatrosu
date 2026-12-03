@@ -68,7 +68,8 @@ admin and moderation screens (web only).
   `env.public.json`). `GoogleButton` (C-GOOGLE-BUTTON) loads Google Identity Services on demand
   and draws Google's own button; it shows nothing without a client id or when the script cannot
   load. Its `onCredential` gets an ID token for `POST /api/auth/google` (`useGoogleSignIn`),
-  `/api/auth/google/link` or the deletion confirmation (`google_id_token`). There is no
+  `/api/auth/google/link` (with the password, in `ConnectGoogleDialog`) or the deletion
+  confirmation (`google_id_token`). There is no
   "cancelled" state on the web: GIS does not report a closed window. A first Google sign-in
   opens W-AUTH-06 (`/welcome/username`). Tests use `fakeGoogle()` from
   `features/identity/testing.ts`. A Content-Security-Policy must allow `accounts.google.com/gsi/`
