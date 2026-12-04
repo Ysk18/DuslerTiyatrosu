@@ -86,7 +86,7 @@ export function signOutLocally() {
   update({ status: 'anonymous' }, null);
 }
 
-/** Shows the suspended screen: the server said the account is suspended (FR-04.7). */
+/** Shows the suspended screen: the server said the account is suspended. */
 export function markSuspended() {
   update({ status: 'suspended' }, null);
 }
