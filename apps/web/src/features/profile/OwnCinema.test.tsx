@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
@@ -38,6 +38,36 @@ test('only the owner gets the actions of their cinema', async () => {
   expect(await screen.findByText('Dune')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Log a film' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
+});
+
+test('UC-08.1 A2: a film logged before is pre-selected as a rewatch, and the owner can undo it', async () => {
+  const fetchMock = stubApi({
+    '/api/auth/me': me('deniz'),
+    '/api/profiles/deniz': lobby,
+    '/api/profiles/deniz/shelves?page=1&sort=watched': emptyShelf,
+    '/api/films?q=Dune': {
+      films: [{ ...DUNE, original_title: 'Dune', genres: ['Science Fiction'] }],
+      page: 1,
+      has_more: false,
+    },
+    '/api/profiles/me/films/438631': { rating: 4, on_watchlist: false, logged: true },
+    'POST /api/diary': reply(201, { id: 'new' }),
+  });
+  const user = userEvent.setup();
+  open('/u/deniz');
+
+  await user.click(await screen.findByRole('button', { name: 'Log a film' }));
+  const dialog = screen.getByRole('dialog', { name: 'Log a film' });
+  expect(within(dialog).getByLabelText('Rewatch')).not.toBeChecked();
+  await user.type(within(dialog).getByLabelText('Film'), 'Dune');
+  await user.click(await within(dialog).findByRole('button', { name: 'Dune · 2021' }));
+
+  await waitFor(() => expect(within(dialog).getByLabelText('Rewatch')).toBeChecked());
+  await user.click(within(dialog).getByLabelText('Rewatch'));
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent('Logged.');
+  expect(sentBody(fetchMock, 'POST /api/diary')).toMatchObject({ film_id: 438631, rewatch: false });
 });
 
 test('W-DIARY-01: the owner finds a film and logs it with a rating', async () => {
