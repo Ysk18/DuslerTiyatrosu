@@ -4,12 +4,26 @@ abstract final class Routes {
   static const welcome = '/welcome';
   static const logIn = '/login';
   static const createAccount = '/register';
+
+  /// M-AUTH-07; the e-mail typed on Log in comes as `extra` (a `String`).
+  static const forgotPassword = '/login/forgot';
+
+  /// M-AUTH-03; the e-mail comes as `extra` (a `CheckInbox`), never in the path.
+  static const checkInbox = '/inbox';
   static const suspended = '/suspended';
   static const home = '/home';
   static const search = '/search';
   static const rooms = '/rooms';
   static const profile = '/profile';
   static const notifications = '/notifications';
+
+  /// Settings (M-SETTINGS-01) and its screens, above the tabs.
+  static const settings = '/settings';
+  static const account = '/settings/account';
+  static const changeUsername = '/settings/account/username';
+  static const changePassword = '/settings/account/password';
+  static const setPassword = '/settings/account/set-password';
+  static const region = '/settings/region';
 
   /// Anyone's cinema (T-07); the signed-in user's own is also [profile].
   static String cinema(String username) =>
@@ -36,5 +50,11 @@ abstract final class Routes {
   static String personOf(int id) => '/person/$id';
 
   /// Reachable without a session.
-  static const public = {welcome, logIn, createAccount};
+  static const public = {
+    welcome,
+    logIn,
+    createAccount,
+    forgotPassword,
+    checkInbox,
+  };
 }

@@ -106,6 +106,10 @@ jobs:
       - run: yarn typecheck
       - run: yarn workspace @solaris/web test
       - run: yarn workspace @solaris/web build
+      # The production Caddyfile's headers (CSP, COOP, ...) against the built app, without a
+      # browser: runs Caddy's image (SEC-OPS-04, SEC-OPS-06).
+      - name: Caddy security headers
+        run: scripts/check-caddy-headers.sh apps/web/dist
 
   mobile:
     name: Mobile (format, analyze, test)
