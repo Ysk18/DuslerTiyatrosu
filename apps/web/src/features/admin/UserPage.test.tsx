@@ -167,6 +167,20 @@ describe('the user page (W-ADMIN-03)', () => {
     expect(within(history).queryByRole('button', { name: 'Show older' })).not.toBeInTheDocument();
   });
 
+  test('the history and each kind of entry carry the test ids the acceptance tests use', async () => {
+    fakeApi({ [detailPath]: json(suspendedDetail()), [historyPath()]: json(page(MERT_HISTORY)) });
+
+    openAsAdmin(`/admin/users/${mert.id}`);
+
+    const history = await screen.findByTestId('W-ADMIN-03.history');
+    expect(history).toBe(await screen.findByRole('region', { name: 'History' }));
+    const items = within(history).getAllByRole('listitem');
+    expect(items[0]).toHaveAttribute('data-testid', 'W-ADMIN-03.history.suspended');
+    expect(items[1]).toHaveAttribute('data-testid', 'W-ADMIN-03.history.suspension-lifted');
+    expect(items[3]).toHaveAttribute('data-testid', 'W-ADMIN-03.history.role-changed');
+    expect(items[5]).toHaveAttribute('data-testid', 'W-ADMIN-03.history.account-created');
+  });
+
   test('a full page of history offers Show older, which adds the next page', async () => {
     const full = Array.from({ length: 50 }, (_, i) =>
       entry({
