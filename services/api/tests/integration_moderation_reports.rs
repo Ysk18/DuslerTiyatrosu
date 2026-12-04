@@ -1,0 +1,187 @@
+//! F2: profile content reaches moderation (WBS-17.3; plan `docs/testing/integration-tests.md`).
+//! Reviews, lists and profile texts written over HTTP are reported over HTTP and reach the staff
+//! queue with their text; content the reporter cannot see cannot be reported; texts the filter
+//! refuses are never stored.
+
+mod common;
+
+use axum::http::StatusCode;
+use common::{TestApp, User, expect, expect_error};
+use kernel::Role;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+const DUNE: i64 = 438_631;
+
+async fn app(db: PgPool) -> TestApp {
+    let app = TestApp::new(db);
+    app.films(&[(DUNE, "Dune")]).await;
+    app
+}
+
+async fn report(
+    app: &TestApp,
+    reporter: &User,
+    kind: &str,
+    id: &str,
+    reason: &str,
+) -> (StatusCode, Value) {
+    app.post(
+        "/api/reports",
+        reporter.bearer(),
+        json!({"target": {"kind": kind, "id": id}, "reason": reason}),
+    )
+    .await
+}
+
+/// The open queue items of `kind`, as a moderator reads them.
+async fn queue(app: &TestApp, moderator: &User, kind: &str) -> Vec<Value> {
+    let page = app
+        .get(
+            &format!("/api/moderation/queue?kind={kind}"),
+            moderator.bearer(),
+        )
+        .await;
+    expect(&page, StatusCode::OK);
+    page.1["items"].as_array().unwrap().clone()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reviews_lists_and_profiles_reported_over_http_reach_the_queue_with_their_text(db: PgPool) {
+    let app = app(db).await;
+    let ada = app.user("ada").await;
+    let bob = app.user("bob").await;
+    let deniz = app.user_with_role("deniz", Role::Moderator).await;
+
+    let review = app
+        .review(&ada, DUNE, "The sandworm scene ends it all.")
+        .await;
+    let list = app.list(&ada, "Desert films", &[DUNE]).await;
+    let about = app
+        .put(
+            "/api/profiles/me/about",
+            ada.bearer(),
+            Some(json!({"display_name": "Ada L.", "bio": "Sci-fi only."})),
+        )
+        .await;
+    expect(&about, StatusCode::OK);
+
+    for (kind, id, reason) in [
+        ("review", review.as_str(), "spoiler"),
+        ("list", list.as_str(), "spam"),
+        ("user", &ada.id.to_string(), "harassment"),
+    ] {
+        let answer = report(&app, &bob, kind, id, reason).await;
+        expect(&answer, StatusCode::NO_CONTENT);
+    }
+
+    let reviews = queue(&app, &deniz, "review").await;
+    assert_eq!(reviews.len(), 1, "{reviews:?}");
+    assert_eq!(
+        reviews[0]["target"],
+        json!({"kind": "review", "id": review})
+    );
+    assert_eq!(reviews[0]["text"], "The sandworm scene ends it all.");
+    assert_eq!(reviews[0]["author_id"], ada.id.to_string());
+    assert_eq!(reviews[0]["author_name"], "ada");
+    assert_eq!(reviews[0]["report_reasons"], json!(["spoiler"]));
+
+    let lists = queue(&app, &deniz, "list").await;
+    assert_eq!(lists.len(), 1, "{lists:?}");
+    assert!(
+        lists[0]["text"].as_str().unwrap().contains("Desert films"),
+        "{lists:?}"
+    );
+
+    let users = queue(&app, &deniz, "user").await;
+    assert_eq!(users.len(), 1, "{users:?}");
+    let text = users[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("Ada L.") && text.contains("Sci-fi only."),
+        "{text}"
+    );
+
+    // The reporter, an ordinary user, cannot read the queue.
+    let refused = app.get("/api/moderation/queue", bob.bearer()).await;
+    assert_eq!(refused.0, StatusCode::FORBIDDEN, "{}", refused.1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn content_the_reporter_cannot_see_is_not_found_and_reaches_no_queue(db: PgPool) {
+    let app = app(db).await;
+    let ada = app.user("ada").await;
+    let bob = app.user("bob").await;
+    let deniz = app.user_with_role("deniz", Role::Moderator).await;
+    let review = app.review(&ada, DUNE, "Quiet and huge.").await;
+    let list = app.list(&ada, "Desert films", &[DUNE]).await;
+
+    // Ids that do not exist.
+    let unknown = Uuid::now_v7().to_string();
+    for kind in ["review", "list", "user"] {
+        let answer = report(&app, &bob, kind, &unknown, "spam").await;
+        expect_error(&answer, StatusCode::NOT_FOUND, "not_found");
+    }
+
+    // A private review.
+    let private = app
+        .patch(
+            "/api/users/me/privacy",
+            ada.bearer(),
+            json!({"reviews": "private"}),
+        )
+        .await;
+    expect(&private, StatusCode::OK);
+    let answer = report(&app, &bob, "review", &review, "spoiler").await;
+    expect_error(&answer, StatusCode::NOT_FOUND, "not_found");
+
+    // Everything of a user who blocked the reporter.
+    app.block(&ada, &bob).await;
+    for (kind, id) in [("list", list.as_str()), ("user", &ada.id.to_string())] {
+        let answer = report(&app, &bob, kind, id, "spam").await;
+        expect_error(&answer, StatusCode::NOT_FOUND, "not_found");
+    }
+
+    for kind in ["review", "list", "user"] {
+        assert!(queue(&app, &deniz, kind).await.is_empty(), "{kind}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn texts_the_filter_refuses_are_422_and_store_nothing(db: PgPool) {
+    let app = app(db).await;
+    let ada = app.user("ada").await;
+    let bob = app.user("bob").await;
+    // The moderation filter refuses links that are not https (FR-15.1).
+    let refused = "join http://site.example";
+
+    let entry = app.log_film(&ada, DUNE, None).await;
+    let review = app
+        .put(
+            &format!("/api/diary/{entry}/review"),
+            ada.bearer(),
+            Some(json!({"text": refused})),
+        )
+        .await;
+    expect_error(&review, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    let list = app
+        .post("/api/lists", ada.bearer(), json!({"title": refused}))
+        .await;
+    expect_error(&list, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    let about = app
+        .put(
+            "/api/profiles/me/about",
+            ada.bearer(),
+            Some(json!({"display_name": "Ada", "bio": refused})),
+        )
+        .await;
+    expect_error(&about, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+
+    assert!(app.reviewers(DUNE, bob.bearer()).await.is_empty());
+    let lists = app.get("/api/profiles/ada/lists", bob.bearer()).await;
+    expect(&lists, StatusCode::OK);
+    assert_eq!(lists.1["lists"], json!([]), "{}", lists.1);
+    let lobby = app.get("/api/profiles/ada", bob.bearer()).await;
+    expect(&lobby, StatusCode::OK);
+    assert_eq!(lobby.1["bio"], Value::Null, "{}", lobby.1);
+}
