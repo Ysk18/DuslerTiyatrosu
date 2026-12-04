@@ -12,7 +12,8 @@ import 'exports.dart'
         ProfileClient,
         RecommendationsClient,
         SystemClient,
-        UsersClient;
+        UsersClient,
+        VerificationClient;
 
 export 'exports.dart';
 
@@ -37,4 +38,5 @@ final class SolarisApi {
   late final clients.RecommendationsClient recommendations = clients.RecommendationsClient(_client);
   late final clients.SystemClient system = clients.SystemClient(_client);
   late final clients.UsersClient users = clients.UsersClient(_client);
+  late final clients.VerificationClient verification = clients.VerificationClient(_client);
 }
