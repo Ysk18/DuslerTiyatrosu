@@ -163,15 +163,19 @@ pub(crate) async fn login(
     headers: HeaderMap,
     JsonBody(body): JsonBody<LoginRequest>,
 ) -> Result<Response, AppError> {
+    let transport = Transport::of(&headers);
     let tokens = service
-        .login(LoginInput {
-            email: body.email,
-            password: body.password,
-            user_agent: user_agent(&headers),
-            ip,
-        })
+        .login_from(
+            transport.into(),
+            LoginInput {
+                email: body.email,
+                password: body.password,
+                user_agent: user_agent(&headers),
+                ip,
+            },
+        )
         .await?;
-    Ok(token_response(tokens, Transport::of(&headers)))
+    Ok(token_response(tokens, transport))
 }
 
 /// Rotates the refresh token: the web sends the cookie and no body (with `Origin`), the app
@@ -274,6 +278,7 @@ pub(crate) async fn ws_ticket(
     responses(
         (status = 200, description = "Code", body = WebHandoff),
         (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: only a session the app made (`X-Client: mobile` at login) issues codes"),
         (status = 403, description = "`account_suspended`"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
@@ -282,7 +287,7 @@ pub(crate) async fn web_handoff(
     State(service): State<IdentityService>,
     actor: Actor,
 ) -> Result<Json<WebHandoff>, AppError> {
-    Ok(Json(service.issue_web_handoff(&actor)?))
+    Ok(Json(service.issue_web_handoff(&actor).await?))
 }
 
 #[derive(Deserialize, ToSchema)]

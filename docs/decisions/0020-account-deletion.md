@@ -1,6 +1,6 @@
 # 0020. Deleting an account removes the user row at once
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0023](0023-account-deletion-steps.md) (steps of other areas)
 - **Date:** 2026-11-19
 - **Deciders:** @eemreyazc (identity owner), on PR #57; requirement FR-01.19 / UC-01.6 (#67)
 - **Design:** identity auth spec, section 6.1

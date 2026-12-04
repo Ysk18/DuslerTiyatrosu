@@ -122,21 +122,21 @@ Migrations are named `<UTC timestamp>_identity_<description>.sql` (see `db/CLAUD
 keys are UUIDv7 generated in Rust. All times are `timestamptz`. The session that creates each
 table is in the last column.
 
-| Table                   | Columns (main)                                                                                                                                                                                                                                                                              | Created by        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `users`                 | `id uuid PK`, `email citext UNIQUE NOT NULL`, `username citext UNIQUE NOT NULL`, `password_hash text NULL` (null for Google-only accounts), `role identity.role NOT NULL DEFAULT 'user'`, `email_verified_at`, `created_at`, `updated_at`                                                   | auth-core         |
-| `sessions`              | `id uuid PK` (= JWT `sid`, the refresh "family"), `user_id → users ON DELETE CASCADE`, `created_at`, `last_used_at`, `expires_at` (created + 90 d), `revoked_at NULL`, `revoked_reason text NULL`, `user_agent text NULL`                                                                   | auth-core         |
-| `refresh_tokens`        | `id uuid PK`, `session_id → sessions ON DELETE CASCADE`, `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`, `replaced_by uuid NULL`                                                                                                                                     | auth-core         |
-| `email_tokens`          | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `kind identity.email_token_kind` (`verify_email`, `reset_password`), `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`                                                                                               | auth-core         |
-| `suspensions`           | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `reason text`, `suspended_by → users ON DELETE SET NULL NULL`, `suspended_by_name text NULL`, `starts_at`, `ends_at NULL` (null = indefinite), `lifted_at NULL`, `lifted_by → users ON DELETE SET NULL NULL`, `lifted_by_name text NULL` | auth-core (table) |
-| `oauth_identities`      | `provider text`, `subject text`, `user_id → users ON DELETE CASCADE`, `email citext`, `created_at`; `PRIMARY KEY (provider, subject)`, `UNIQUE (user_id, provider)`                                                                                                                         | auth-google       |
-| `passkeys`              | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `credential_id bytea UNIQUE`, `passkey jsonb` (webauthn-rs `Passkey`), `name text`, `created_at`, `last_used_at`                                                                                                                         | auth-passkey      |
-| `webauthn_challenges`   | `id uuid PK`, `user_id NULL`, `kind text` (`register`/`login`), `state jsonb`, `expires_at` (5 min)                                                                                                                                                                                         | auth-passkey      |
-| `privacy_settings`      | `user_id PK → users ON DELETE CASCADE`, one `identity.privacy_level` column per `Scope` (`profile`, `diary`, `reviews`, `lists`, `watchlist`, `stats`), default `public`; `use_ratings_for_twins boolean NOT NULL DEFAULT true` (FR-02.12)                                                  | authz-policy      |
-| `blocks`                | `blocker`, `blocked` (both `→ users ON DELETE CASCADE`), `created_at`; `PRIMARY KEY (blocker, blocked)`, index on `blocked`                                                                                                                                                                 | authz-policy      |
-| `role_changes`          | audit of role changes: `user_id → users ON DELETE CASCADE`, `old_role`, `new_role`, `changed_by → users ON DELETE SET NULL NULL` (null = the operator's `grant_admin`), `changed_by_name text NULL`, `changed_at`                                                                           | admin-api         |
-| `verification_requests` | owned by T-03 (@Ysk18), designed there (#66). Its follow-up adds the FKs: `user_id` CASCADE; `decided_by` / `revoked_by` `SET NULL` with name snapshots                                                                                                                                     | T-03              |
-| `reports`               | **not in identity**: `moderation.reports` (#40). Moderation's report snapshots keep the author's name and use `SET NULL` (section 6.1)                                                                                                                                                      | moderation        |
+| Table                   | Columns (main)                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Created by        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| `users`                 | `id uuid PK`, `email citext UNIQUE NOT NULL`, `username citext UNIQUE NOT NULL`, `password_hash text NULL` (null for Google-only accounts), `role identity.role NOT NULL DEFAULT 'user'`, `email_verified_at`, `created_at`, `updated_at`; `country text NOT NULL DEFAULT 'TR'` (`CHECK ~ '^[A-Z]{2}$'`, #75)                                                                                                                                                                  | auth-core         |
+| `sessions`              | `id uuid PK` (= JWT `sid`, the refresh "family"), `user_id → users ON DELETE CASCADE`, `created_at`, `last_used_at`, `expires_at` (created + 90 d), `revoked_at NULL`, `revoked_reason text NULL`, `user_agent text NULL`                                                                                                                                                                                                                                                      | auth-core         |
+| `refresh_tokens`        | `id uuid PK`, `session_id → sessions ON DELETE CASCADE`, `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`, `replaced_by uuid NULL`                                                                                                                                                                                                                                                                                                                        | auth-core         |
+| `email_tokens`          | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `kind identity.email_token_kind` (`verify_email`, `reset_password`), `token_hash bytea UNIQUE`, `created_at`, `expires_at`, `used_at NULL`                                                                                                                                                                                                                                                                                  | auth-core         |
+| `suspensions`           | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `reason text`, `suspended_by → users ON DELETE SET NULL NULL`, `suspended_by_name text NULL`, `starts_at`, `ends_at NULL` (null = indefinite), `lifted_at NULL`, `lifted_by → users ON DELETE SET NULL NULL`, `lifted_by_name text NULL`; admin-api adds `origin` (`moderation_queue` / `admin_panel`) and `suspended_by_role` (both `NULL` on older rows), and `lift_reason` (`NULL` on lifts before it, only with a lift) | auth-core (table) |
+| `oauth_identities`      | `provider text`, `subject text`, `user_id → users ON DELETE CASCADE`, `email citext`, `created_at`; `PRIMARY KEY (provider, subject)`, `UNIQUE (user_id, provider)`                                                                                                                                                                                                                                                                                                            | auth-google       |
+| `passkeys`              | `id uuid PK`, `user_id → users ON DELETE CASCADE`, `credential_id bytea UNIQUE`, `passkey jsonb` (webauthn-rs `Passkey`), `name text`, `created_at`, `last_used_at`                                                                                                                                                                                                                                                                                                            | auth-passkey      |
+| `webauthn_challenges`   | `id uuid PK`, `user_id NULL`, `kind text` (`register`/`login`), `state jsonb`, `expires_at` (5 min)                                                                                                                                                                                                                                                                                                                                                                            | auth-passkey      |
+| `privacy_settings`      | `user_id PK → users ON DELETE CASCADE`, one `identity.privacy_level` column per `Scope` (`profile`, `diary`, `reviews`, `lists`, `watchlist`, `stats`), default `public`; `use_ratings_for_twins boolean NOT NULL DEFAULT true` (FR-02.12); partial index on `user_id` where the switch is off (`twin_opt_outs`); no row = all defaults                                                                                                                                        | authz-policy      |
+| `blocks`                | `blocker`, `blocked` (both `→ users ON DELETE CASCADE`), `created_at`; `PRIMARY KEY (blocker, blocked)`, `CHECK (blocker <> blocked)`, index on `blocked`                                                                                                                                                                                                                                                                                                                      | authz-policy      |
+| `role_changes`          | audit of role changes: `user_id → users ON DELETE CASCADE`, `old_role`, `new_role`, `changed_by → users ON DELETE SET NULL NULL` (null = the operator's `grant_admin`), `changed_by_name text NULL`, `changed_at`; `CHECK (old_role <> new_role)`, index `(user_id, changed_at DESC)`                                                                                                                                                                                          | admin-api         |
+| `verification_requests` | owned by T-03 (@Ysk18), designed there (#66). Its follow-up adds the FKs: `user_id` CASCADE; `decided_by` / `revoked_by` `SET NULL` with name snapshots                                                                                                                                                                                                                                                                                                                        | T-03              |
+| `reports`               | **not in identity**: `moderation.reports` (#40). Moderation's report snapshots keep the author's name and use `SET NULL` (section 6.1)                                                                                                                                                                                                                                                                                                                                         | moderation        |
 
 Types: `CREATE TYPE identity.role AS ENUM ('user', 'moderator', 'admin')`,
 `identity.email_token_kind AS ENUM ('verify_email', 'reset_password')`,
@@ -176,6 +176,16 @@ rejected: `admin`, `administrator`, `api`, `auth`, `me`, `mod`, `moderator`, `ro
 `solaris`, `support`, `system`, `www` (list in `domain.rs`). Changing it is allowed at any time
 (rate limited); the old name is free immediately and is not redirected. Other areas must never
 store usernames as references.
+
+**Country** (FR-05.10, issue #75): the country of "Where to watch", stored on the account as
+an ISO 3166-1 alpha-2 code, `TR` for every new account. It is set **only in the settings**
+(`PATCH /api/users/me/country`); register and Google sign-up take no country. The input is
+trimmed and upper-cased, then must be one of a short list to start with (`SUPPORTED_COUNTRIES`
+in `domain.rs`: DE, ES, FR, GB, IT, NL, TR, US; decided on #86); anything else is
+`422 validation`. Adding a country is one line there. `Me.country` carries it to
+both clients, which pass it to `GET /api/films/{id}?country=` (catalog film API spec §2.3,
+§4); catalog never calls identity. Guests have no country: their client sends `TR`
+(UC-05.1 A4). Changing it is not rate limited (#86).
 
 **Password** (D3): length 10–128 (characters), then `zxcvbn::zxcvbn(password, &[email,
 username])` must score at least `Score::Three`. A rejection is `AppError::Validation` whose
@@ -241,13 +251,21 @@ username?: string }` → `204`, and the refresh cookie is cleared.
        adjusted then.
      - Why not `401`: the request itself is authenticated (valid Bearer token); only the typed
        confirmation is wrong, which is a validation error _(designer's call)_. (Password change
-       keeps `401` for a wrong current password, as designed; the web client never refreshes or
-       retries `/api/auth/*`, so neither answer logs the user out.)
+       keeps `401` for a wrong current password, as designed; `api()` never refreshes or
+       retries `/api/auth/*`, so neither answer logs the user out. The web's Bearer auth calls
+       refresh a token that expires within a minute first; only logout-all and deletion also
+       refresh once on `401`, never password change: section 24.)
 - **Transaction:**
-  - Read the user's live session ids.
+  - Lock the user row (`FOR UPDATE`) and read the user's live session ids.
+  - Run every registered **deletion step** of another area (ADR 0023) on the same connection,
+    in registration order. A step still sees all of the user's rows; its writes commit or roll
+    back with the deletion.
   - Delete the row with `DELETE FROM identity.users WHERE id = $1 AND role <> 'admin'`, so a
     promotion that races the request cannot delete an Admin. Zero rows → re-read and answer
     `409`.
+  - A step's error rolls everything back: `500 internal`, logged as `account deletion step
+failed` with the step's name only; the account and its sessions stay, and the user can try
+    again.
 - **Effects of the delete:**
   - `ON DELETE CASCADE` removes the user's sessions, tokens, suspensions and settings, and their
     data in every other area (each area's FKs to `identity.users`, `db/CLAUDE.md`).
@@ -256,12 +274,17 @@ username?: string }` → `204`, and the refresh cookie is cleared.
     They show "<name> (deleted)".
   - The e-mail address and username are free at once.
 - **After commit:** publish `SessionsRevoked { user, sessions }`. The hub closes the sockets.
+  Then run the steps' `AfterCommit` work (their frames and events), in registration order.
   Open ws tickets and hand-off codes die, because redemption re-checks the session (sections
   11.3, 8.6). Log `account deleted` with the user id only.
-- **Other areas:** nothing to call and no event to handle. One exception is the owner of a chat
-  room (FR-11.7). `chat.rooms.owner_id` must not cascade a room that still has members away; chat
-  decides how (for example `SET NULL` plus "the longest member becomes owner"). Open item for
-  @tahacali, section 20.
+- **Other areas (ADR 0023):** most areas need nothing: foreign keys cascade the user's own
+  data and keep name snapshots for records about others. A rule that a key cannot express is
+  an **`AccountDeletionStep`**: a trait in identity, implemented by the higher area, registered
+  in `services/api/src/state.rs` with `IdentityService::with_deletion_step`. Today only chat
+  has one: it hands over the rooms the user owned as when the owner leaves (FR-11.7), closes
+  the rooms where the user is the last member, and closes the user's private 1:1
+  conversations, which then disappear for the other side. Screenings needs none (its design,
+  A4). The hourly clean-up of unverified accounts runs no steps: such accounts never logged in.
 - **Tests** (`crates/identity/tests/delete_account.rs`):
   - `delete_removes_the_user_and_frees_email_and_username`
   - `delete_publishes_sessions_revoked_and_refresh_fails`
@@ -271,6 +294,12 @@ username?: string }` → `204`, and the refresh cookie is cleared.
   - `sixth_attempt_in_15_minutes_is_rate_limited`
   - `delete_cascades_to_sessions_tokens_and_suspensions`
   - `suspension_by_a_deleted_admin_keeps_the_name` (`SET NULL` + snapshot)
+  - Deletion steps (ADR 0023): `a_step_runs_before_the_row_goes_and_sees_the_user`,
+    `a_failing_step_deletes_nothing_answers_500_and_logs_nothing_personal`,
+    `a_failing_step_rolls_back_the_writes_of_earlier_steps`,
+    `after_commit_work_runs_only_once_the_deletion_committed`,
+    `steps_do_not_run_when_the_deletion_is_refused`; chat's step:
+    `crates/chat/tests/account_deletion.rs`
 
 ### 6.2 First Admin (FR-04.9; ADR 0021)
 
@@ -549,11 +578,13 @@ sequenceDiagram
   the app's refresh family.
 - **Where the code travels:** only in the URL fragment and a POST body. It never reaches server
   or proxy logs or the `Referer`. It is never logged (SEC-ID-05).
-- **Known vulnerability (review of auth-core, recorded for the final security review):** any
-  session can issue a code, so a stolen 15-minute web access token (XSS) can be turned into a new
-  90-day web session; the `Origin` check stops CSRF only, not a script outside a browser. Options
-  for later: issue codes only from mobile sessions, or cap the new session at the issuing one's
-  end.
+- **Only the app's sessions issue codes** (fixes the known vulnerability of the auth-core
+  review, SEC-ID-05; authz-hardening, section 28). Before, any session could issue a code, so a
+  stolen 15-minute web access token (XSS) could become a new 90-day web session; the `Origin`
+  check stops CSRF only, not a script outside a browser. Now every session records its client
+  (`sessions.client`), and a session that is not `mobile` gets `404 not_found`, the answer of
+  a missing route, before the limit counts. The browser's own session (from a redeemed code)
+  is `web`.
 - **Redeem route:**
   - It is for the web only. It answers the web transport (cookie, no `refresh_token` in the
     body) and requires `Origin` = `PUBLIC_BASE_URL`, like a cookie refresh, so a foreign page
@@ -584,7 +615,7 @@ TokenResponse { access_token: string, token_type: "Bearer", expires_in: 900,
                 user: Me }
 Me            { id: uuid, email: string, username: string, role: "user"|"moderator"|"admin",
                 has_password: bool, google_linked: bool, passkey_count: int,
-                created_at: datetime }
+                created_at: datetime, country: string }   // country: ISO 3166-1 alpha-2, "TR" by default
 WsTicket      { ticket: string, expires_in: 30 }
 WebHandoff    { code: string, expires_in: 60 }
 DeleteAccountRequest { password?: string, username?: string }
@@ -604,30 +635,42 @@ Confirmed with the web shell (#46, Q4/Q5):
 
 ### 9.2 Routes
 
-| Route                                              | Auth                        | Request                            | Success                        | Errors                                                          | Session       |
-| -------------------------------------------------- | --------------------------- | ---------------------------------- | ------------------------------ | --------------------------------------------------------------- | ------------- |
-| `POST /auth/register`                              | —                           | `{email, username, password}`      | `202`                          | `409` username taken, `422`, `429`                              | auth-core     |
-| `POST /auth/verify-email`                          | —                           | `{token}`                          | `204`                          | `422` invalid/expired                                           | auth-core     |
-| `POST /auth/verify-email/resend`                   | —                           | `{email}`                          | `202` always                   | `422` malformed e-mail                                          | auth-core     |
-| `POST /auth/login`                                 | —                           | `{email, password}`                | `200 TokenResponse` (+ cookie) | `401`, `403 email_not_verified`, `403 account_suspended`, `429` | auth-core     |
-| `POST /auth/refresh`                               | cookie or `{refresh_token}` | —                                  | `200 TokenResponse` (+ cookie) | `401`, `403 account_suspended`, `429`                           | auth-core     |
-| `POST /auth/logout`                                | cookie or `{refresh_token}` | —                                  | `204` (clears cookie)          | —                                                               | auth-core     |
-| `POST /auth/logout-all`                            | Bearer                      | —                                  | `204`                          | `401`                                                           | auth-core     |
-| `GET /auth/me`                                     | Bearer                      | —                                  | `200 Me`                       | `401`, `403 account_suspended`                                  | auth-core     |
-| `POST /auth/password/change`                       | Bearer                      | `{current_password, new_password}` | `204`                          | `401` wrong current password, `422`, `429`                      | auth-core     |
-| `PATCH /users/me/username`                         | Bearer                      | `{username}`                       | `200 Me`                       | `409`, `422`, `429`                                             | auth-core     |
-| `POST /auth/ws-ticket`                             | Bearer                      | —                                  | `200 WsTicket`                 | `401`, `403`, `429`                                             | auth-core     |
-| `DELETE /auth/account`                             | Bearer                      | `DeleteAccountRequest`             | `204` (clears cookie)          | `401`, `409` Admin, `422` wrong confirmation, `429`             | auth-core     |
-| `POST /auth/web-handoff`                           | Bearer                      | —                                  | `200 WebHandoff`               | `401`, `403`, `429`                                             | auth-core     |
-| `POST /auth/web-handoff/redeem`                    | — (Origin checked)          | `{code}`                           | `200 TokenResponse` + cookie   | `401` unknown/used/expired, `403 account_suspended`, `429`      | auth-core     |
-| `POST /auth/password/forgot`                       | —                           | `{email}`                          | `202` always                   | `422` malformed e-mail                                          | auth-recovery |
-| `POST /auth/password/reset`                        | —                           | `{token, new_password}`            | `204`                          | `422`, `429`                                                    | auth-recovery |
-| `POST /auth/google`                                | —                           | `{id_token}`                       | `200 TokenResponse + created`  | `401` invalid token, `403`, `404` when Google is not configured | auth-google   |
-| `POST /auth/google/link`                           | Bearer                      | `{id_token}`                       | `204`                          | `401`, `409` Google account linked elsewhere                    | auth-google   |
-| `DELETE /auth/google/link`                         | Bearer                      | —                                  | `204`                          | `409` no password set                                           | auth-google   |
-| `POST /auth/passkeys/register/start` / `…/finish`  | Bearer                      | — / credential                     | options / `201`                | `401`, `422`                                                    | auth-passkey  |
-| `POST /auth/passkeys/login/start` / `…/finish`     | —                           | — / assertion                      | options / `200 TokenResponse`  | `401`, `403`, `429`                                             | auth-passkey  |
-| `GET /auth/passkeys`, `DELETE /auth/passkeys/{id}` | Bearer                      | —                                  | list / `204`                   | `401`, `404`                                                    | auth-passkey  |
+| Route                                              | Auth                        | Request                                      | Success                        | Errors                                                                       | Session           |
+| -------------------------------------------------- | --------------------------- | -------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------- | ----------------- |
+| `POST /auth/register`                              | —                           | `{email, username, password}`                | `202`                          | `409` username taken, `422`, `429`                                           | auth-core         |
+| `POST /auth/verify-email`                          | —                           | `{token}`                                    | `204`                          | `422` invalid/expired                                                        | auth-core         |
+| `POST /auth/verify-email/resend`                   | —                           | `{email}`                                    | `202` always                   | `422` malformed e-mail                                                       | auth-core         |
+| `POST /auth/login`                                 | —                           | `{email, password}`                          | `200 TokenResponse` (+ cookie) | `401`, `403 email_not_verified`, `403 account_suspended`, `429`              | auth-core         |
+| `POST /auth/refresh`                               | cookie or `{refresh_token}` | —                                            | `200 TokenResponse` (+ cookie) | `401`, `403 account_suspended`, `429`                                        | auth-core         |
+| `POST /auth/logout`                                | cookie or `{refresh_token}` | —                                            | `204` (clears cookie)          | —                                                                            | auth-core         |
+| `POST /auth/logout-all`                            | Bearer                      | —                                            | `204`                          | `401`                                                                        | auth-core         |
+| `GET /auth/me`                                     | Bearer                      | —                                            | `200 Me`                       | `401`, `403 account_suspended`                                               | auth-core         |
+| `POST /auth/password/change`                       | Bearer                      | `{current_password, new_password}`           | `204`                          | `401` wrong current password, `422`, `429`                                   | auth-core         |
+| `PATCH /users/me/username`                         | Bearer                      | `{username}`                                 | `200 Me`                       | `409`, `422`, `429`                                                          | auth-core         |
+| `PATCH /users/me/country`                          | Bearer                      | `{country}`                                  | `200 Me`                       | `422`, `429`                                                                 | identity-requests |
+| `POST /auth/ws-ticket`                             | Bearer                      | —                                            | `200 WsTicket`                 | `401`, `403`, `429`                                                          | auth-core         |
+| `DELETE /auth/account`                             | Bearer                      | `DeleteAccountRequest`                       | `204` (clears cookie)          | `401`, `409` Admin, `422` wrong confirmation, `429`                          | auth-core         |
+| `POST /auth/web-handoff`                           | Bearer                      | —                                            | `200 WebHandoff`               | `401`, `403`, `429`                                                          | auth-core         |
+| `POST /auth/web-handoff/redeem`                    | — (Origin checked)          | `{code}`                                     | `200 TokenResponse` + cookie   | `401` unknown/used/expired, `403 account_suspended`, `429`                   | auth-core         |
+| `POST /auth/password/forgot`                       | —                           | `{email}`                                    | `202` always                   | `422` malformed e-mail                                                       | auth-recovery     |
+| `POST /auth/password/reset`                        | —                           | `{token, new_password}`                      | `204`                          | `422`, `429`                                                                 | auth-recovery     |
+| `POST /auth/google`                                | —                           | `{id_token}`                                 | `200 TokenResponse + created`  | `401` invalid token, `403`, `404` when Google is not configured              | auth-google       |
+| `POST /auth/google/link`                           | Bearer                      | `{id_token}`                                 | `204`                          | `401`, `409` Google account linked elsewhere                                 | auth-google       |
+| `DELETE /auth/google/link`                         | Bearer                      | —                                            | `204`                          | `409` no password set                                                        | auth-google       |
+| `POST /auth/passkeys/register/start` / `…/finish`  | Bearer                      | — / credential                               | options / `201`                | `401`, `422`                                                                 | auth-passkey      |
+| `POST /auth/passkeys/login/start` / `…/finish`     | —                           | — / assertion                                | options / `200 TokenResponse`  | `401`, `403`, `429`                                                          | auth-passkey      |
+| `GET /auth/passkeys`, `DELETE /auth/passkeys/{id}` | Bearer                      | —                                            | list / `204`                   | `401`, `404`                                                                 | auth-passkey      |
+| `GET /admin/users`                                 | Bearer, Admin               | `?q&role&verified&status&sort&page&per_page` | `200 UserPage`                 | `401`, `403`, `422`                                                          | admin-api         |
+| `GET /admin/users/{id}`                            | Bearer, Admin               | —                                            | `200 AdminUserDetail`          | `401`, `403`, `404`                                                          | admin-api         |
+| `PUT /admin/users/{id}/role`                       | Bearer, Admin               | `{role}`                                     | `204`                          | `401`, `403` own role, `404`, `409` staff for a suspended user, `422`, `429` | admin-api         |
+| `POST /admin/users/{id}/suspension`                | Bearer, Admin               | `{reason, ends_at}` (`null`: until lifted)   | `204`                          | `401`, `403` oneself or staff, `404`, `409` already, `422`, `429`            | admin-api         |
+| `DELETE /admin/users/{id}/suspension`              | Bearer, Admin               | `{reason}`                                   | `204`                          | `401`, `403`, `404`, `409` not suspended, `422`, `429`                       | admin-api         |
+| `GET /admin/users/{id}/history`                    | Bearer, Admin               | `?page`                                      | `200 HistoryPage`              | `401`, `403`, `404`, `422`                                                   | admin-api         |
+| `GET /admin/statistics`                            | Bearer, Admin               | —                                            | `200 PlatformStatistics`       | `401`, `403`, `500` a count failed                                           | admin-api         |
+
+Every `/admin/*` route checks the Admin role before it reads the path, the query or the body,
+so a guest gets `401` and anyone else `403` whatever they send (section 29). The verification
+admin routes (`/admin/verification/*`, `/admin/users/{id}/revoke-verification`) are T-03's.
 
 Malformed e-mails get `422` even on the "always 202" routes: that reveals nothing about
 accounts. A malformed body (missing field, invalid JSON, no `Content-Type`) is `422 validation`
@@ -735,7 +778,7 @@ actor.require(Role::Moderator)?;                                          // rol
 
 Crates take `kernel::Actor`; they do not depend on identity for authentication.
 
-### 11.2 `AccessPolicy` (contract; real rules in authz-policy)
+### 11.2 `AccessPolicy` (final rules since authz-policy)
 
 ```rust
 // identity::AccessPolicy — cheap to clone; get it with identity_service.policy()
@@ -747,6 +790,9 @@ impl AccessPolicy {
     pub async fn ensure_can_view(&self, viewer: Option<&Actor>, owner: UserId, scope: Scope) -> Result<(), AppError>;
     /// Batch form for lists and feeds: the subset of `owners` that `viewer` may see.
     pub async fn visible_owners(&self, viewer: Option<&Actor>, owners: &[UserId], scope: Scope) -> Result<HashSet<UserId>, AppError>;
+    /// Moderation and admin tools only: staff see every existing user's content (NotFound for
+    /// an unknown user); anyone else gets exactly ensure_can_view (authz-policy, FR-02.4).
+    pub async fn ensure_can_view_in_tools(&self, viewer: &Actor, owner: UserId, scope: Scope) -> Result<(), AppError>;
     /// Blocked in either direction.
     pub async fn is_blocked(&self, a: UserId, b: UserId) -> Result<bool, AppError>;
     /// NotFound when blocked in either direction (DMs, invites, room joins).
@@ -774,27 +820,41 @@ impl AccessPolicy {
 - Turning the setting on again shows the user again after the next recomputation (FR-09.1).
 - auth-core ships the signature returning an empty set; authz-policy makes it real (section 19).
 
-**Rules (draft; authz-policy finalises them with the block × privacy × match × role table
-test, R-03):**
+**Rules (final, authz-policy; `crates/identity/tests/policy_table.rs` checks every owner × scope
+× viewer combination against an oracle, R-03):**
 
 1. A user always sees their own content.
-2. Moderators and admins see everything (moderation needs it).
-3. A block in either direction hides everything (`NotFound`).
-4. Content of a suspended user is hidden from everyone except staff.
+2. Staff (Moderator, Admin) see every existing user's content **only in the moderation and
+   admin tools** (the queue, moderation's content sources, admin screens), through
+   `ensure_can_view_in_tools`. Browsing the site they follow rules 3–5 like anyone (FR-02.4;
+   decision of 2026-12-03, replacing the draft "staff see everything").
+3. Content of a suspended user is hidden from everyone but the owner (staff: rule 2).
+4. A block in either direction hides everything (`NotFound`), whatever the level.
 5. Effective level = the stricter of the section's level and the `Profile` level. `public`:
-   everyone including anonymous; `matches_only`: the owner and users matched with them
-   (`RelationshipLookup::are_matched`, implemented by `recommender`); `private`: the owner only.
-6. Defaults: every section `public` _(designer's call: matching and discovery need data)_.
+   everyone including guests; `matches_only`: the owner and users mutually matched with them
+   (`RelationshipLookup`, recommender's `MatchLookup`); a guest is never matched; `private`:
+   the owner only.
+6. Defaults: every section `public`, "Use my ratings for film twins" on _(designer's call:
+   matching and discovery need data)_.
 
-**First version (auth-core):** all signatures exist. `is_suspended` is real (the `suspensions`
-table exists). There are no block or privacy tables yet, so `is_blocked` is `false`,
-`blocked_with` is empty and `ensure_can_view` / `visible_owners` treat every section as
-`public` (rules 1, 2 and 4 already apply). Teammates put the calls in the right places now;
-when authz-policy lands, behaviour tightens and their code does not change.
+`ensure_can_view` and `visible_owners` share one query (`store::policy::owner_facts`:
+suspension, block with the viewer, both levels) and one decision (`domain::access`), so the
+single and the batch form cannot disagree (`visible_owners_matches_ensure_can_view`). The match
+lookup is asked once per call, only for the `matches_only` owners
+(`RelationshipLookup::matched_among`); its error propagates (`500`), it never turns into
+"visible". Accepted residual (2026-12-03): a hidden owner (block, suspension, `private`) costs
+no lookup, a `matches_only` owner one; the timing difference is not practical to exploit.
+
+**Blocking never reveals a block:** `PUT /api/users/me/blocks/{user_id}` answers `204` for any
+verified account other than the caller, whatever it is to them, and stores the caller's own
+direction; only an unknown or unverified account is `404` (section 25).
 
 **Wiring `RelationshipLookup`** (authz-policy): `recommender` is built after `identity` in
-`state.rs`, so identity holds the lookup in a late-bound slot (`OnceLock`) that `state.rs` fills
-once `recommender` exists; until then `matches_only` behaves like `private` (fails closed).
+`state.rs`, so identity holds the lookup in a late-bound slot (`OnceLock`, shared by every clone
+of `IdentityService`) that `state.rs` fills with `identity.bind_relationships(Arc::new(
+recommender.match_lookup()))`. `MatchLookup` holds only the pool, so no reference cycle once
+recommender holds identity (#94). Until bound, `matches_only` behaves like `private` (fails
+closed). A second bind is ignored and logged.
 
 ### 11.3 WebSocket ticket
 
@@ -878,6 +938,10 @@ pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor
 pub fn link_token(mail: &Mail) -> String;                                         // text after "#token="
 pub async fn suspend(db: &PgPool, user: UserId);                                  // until authz/admin add the route
 pub async fn set_role(db: &PgPool, user: UserId, role: Role);
+pub async fn block(db: &PgPool, blocker: UserId, blocked: UserId);               // authz-policy
+pub async fn set_privacy(db: &PgPool, user: UserId, scope: Scope, level: PrivacyLevel);
+pub async fn opt_out_of_twins(db: &PgPool, user: UserId);
+pub struct Matches;   // RelationshipLookup: svc.bind_relationships(Arc::new(m.clone())); m.add(a, b)
 ```
 
 Other crates add `identity = { workspace = true, features = ["test-util"] }` under
@@ -907,6 +971,11 @@ cannot grow memory. The hourly job calls `retain_recent()` to drop idle keys.
 | password change                | user          | 5 / 15 minutes                                                                                                                                            |
 | username change                | user          | 5 / day                                                                                                                                                   |
 | account deletion               | user          | 5 attempts / 15 minutes (#67)                                                                                                                             |
+
+**Limits for every request** (authz-hardening, section 28, ADR 0028): on top of the rules above,
+`services/api` gives every client IP a budget of 1200 requests a minute for all of `/api` and the
+`/ws` upgrade (IPv6 per /64), limits request bodies to 64 KiB (`413`) and ends a request after 30 s
+(`503`). The per-route rules stay as they are.
 
 **Client IP:** Caddy sets `header_up X-Real-IP {remote_host}` on `/api/*` and `/ws`, which
 overwrites any value the client sent. The API reads `X-Real-IP` only when the TCP peer
@@ -981,14 +1050,17 @@ No default values in code. Missing or invalid → the API refuses to start with 
 Development values live in `.devcontainer/compose.yaml`, labelled dev-only; production values
 live in GitHub Actions secrets and the server environment.
 
-| Variable            | Required | Dev value                                 | Notes                                                                                                                       |
-| ------------------- | -------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `JWT_SECRET`        | yes      | a dev-only constant in compose            | **Secret.** At least 32 bytes; shorter → refuse to start.                                                                   |
-| `PUBLIC_BASE_URL`   | yes      | `http://localhost:8080`                   | Links in mails, `Origin` check, WebAuthn RP ID and origin.                                                                  |
-| `SMTP_URL`          | yes      | `smtp://mailpit:1025`                     | **Secret** in production (contains the password).                                                                           |
-| `MAIL_FROM`         | yes      | `no-reply@solaris.test`                   | A bare address; the display name "Solaris Team" is added by the code (#56 Q16). The project Gmail address until the domain. |
-| `GOOGLE_CLIENT_IDS` | no       | added by auth-google                      | Comma-separated web/iOS/Android client ids (not secret). Unset → Google sign-in disabled (`404`) with a startup warning.    |
-| `TRUSTED_PROXIES`   | no       | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | CIDRs whose `X-Real-IP` is trusted. Unset → trust none. Production: `127.0.0.1/32`.                                         |
+| Variable                    | Required | Dev value                                 | Notes                                                                                                                                       |
+| --------------------------- | -------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_SECRET`                | yes      | a dev-only constant in compose            | **Secret.** At least 32 bytes; shorter → refuse to start.                                                                                   |
+| `PUBLIC_BASE_URL`           | yes      | `http://localhost:8080`                   | Links in mails, `Origin` check, WebAuthn RP ID and origin.                                                                                  |
+| `SMTP_URL`                  | yes      | `smtp://mailpit:1025`                     | **Secret** in production (contains the password).                                                                                           |
+| `MAIL_FROM`                 | yes      | `no-reply@solaris.test`                   | A bare address; the display name "Solaris Team" is added by the code (#56 Q16). The project Gmail address until the domain.                 |
+| `GOOGLE_CLIENT_IDS`         | no       | added by auth-google                      | Comma-separated web/iOS/Android client ids (not secret). Unset → Google sign-in disabled (`404`) with a startup warning.                    |
+| `TRUSTED_PROXIES`           | no       | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | CIDRs whose `X-Real-IP` is trusted. Unset → trust none. Production: the compose network, `172.30.0.0/24` (Caddy runs in its own container). |
+| `API_RATE_LIMIT_PER_MINUTE` | no       | unset (1200)                              | Requests a minute per client IP, `/api` and `/ws` together (section 28).                                                                    |
+| `API_MAX_BODY_BYTES`        | no       | unset (65536)                             | Largest request body; a route's own limit wins (section 28).                                                                                |
+| `API_REQUEST_TIMEOUT_SECS`  | no       | unset (30)                                | Longest time one request may take (section 28).                                                                                             |
 
 `AppState::new(db)` becomes `AppState::new(db, &config)` (services/api). Tests build the state
 with a test config (random secret, `MemoryMailer`).
@@ -1021,9 +1093,10 @@ through `yarn db:reset`; deployment never loads `db/seed`.
 1. _(Closed by #40: reports live in `moderation` (`moderation.reports`, `POST /api/reports`).
    identity offers only `AccessPolicy` and suspension; moderation's report snapshots keep the
    author's name with `SET NULL` (section 6.1).)_
-2. **Admin statistics.** identity (layer 1) cannot see messages, ratings or films. Options: (a)
-   the admin statistics route lives in `services/api` and calls each service; (b) each crate
-   implements an `identity::StatsSource` trait wired in `state.rs`. Decided in admin-api.
+2. _(Closed by admin-api, ADR 0026: option (b). Each owning crate implements
+   `identity::StatsSource` with a pool-only struct, registered in `state.rs` with
+   `AdminService::with_stats_source`; `GET /api/admin/statistics` stays in identity's admin
+   router. Section 29.)_
 3. _(Closed by #56 Q18/Q25 and FR-02.3: six sections, `Scope::Watchlist` added.)_
 
 ## 17. Security notes
@@ -1083,14 +1156,14 @@ reaches `develop` without its limits.
 **Not in the implementation plan of this spec** (separate sessions, each with its own plan, all
 owned by @eemreyazc unless noted):
 
-| Session              | Builds                                                                                                                                                                                                                                                                              |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auth-web`           | login, register, verify-email, forgot/reset-password (`/login`, `/forgot-password`, `/reset-password`, `/verify-email`) and account settings pages incl. **Delete account**; the `/stats#code=` exchange on the web; the web refresh logic itself is in @cigdemahmet27's API client |
-| `auth-mobile`        | the same screens in Flutter after the Flutter shell, incl. Delete account and opening `/stats` with a hand-off code                                                                                                                                                                 |
-| `authz-policy`       | T-02: blocks, privacy settings (six sections incl. `Watchlist`), **"Use my ratings for film twins"** (`twin_opt_outs`, FR-02.12), real `AccessPolicy` rules and the table test, `RelationshipLookup` wiring                                                                         |
-| `authz-hardening`    | the rest of T-02 (formerly `authz-reports-hardening`; reports moved to moderation, #40): suspension API that moderation calls, global limits, security headers, dependency scanning with @akifdundar                                                                                |
-| `admin-api`          | T-04: role changes with the `role_changes` audit (incl. the operator rows of `grant_admin`), suspensions, statistics                                                                                                                                                                |
-| realtime (@tahacali) | `/ws` route: redeem the ticket, `Hub::connect`, then `ensure_session_active` (section 8.4); `SessionsRevoked` / `UserSuspended` wiring                                                                                                                                              |
+| Session              | Builds                                                                                                                                                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auth-web`           | login, register, verify-email, forgot/reset-password (`/login`, `/forgot-password`, `/reset-password`, `/verify-email`) and account settings pages incl. **Delete account**; the `/stats#code=` exchange on the web; the web refresh logic itself is in @cigdemahmet27's API client        |
+| `auth-mobile`        | the same screens in Flutter after the Flutter shell, incl. Delete account and opening `/stats` with a hand-off code                                                                                                                                                                        |
+| `authz-policy`       | T-02: blocks, privacy settings (six sections incl. `Watchlist`), **"Use my ratings for film twins"** (`twin_opt_outs`, FR-02.12), real `AccessPolicy` rules and the table test, `RelationshipLookup` wiring                                                                                |
+| `authz-hardening`    | the rest of T-02 (formerly `authz-reports-hardening`; reports moved to moderation, #40): global limits, security headers (CSP, COOP), the SEC-ID-05 fix, dependency scanning with @akifdundar, the register for the final review (section 28). The suspension API came with `authz-policy` |
+| `admin-api`          | T-04: role changes with the `role_changes` audit (incl. the operator rows of `grant_admin`), suspensions, statistics                                                                                                                                                                       |
+| realtime (@tahacali) | `/ws` route: redeem the ticket, `Hub::connect`, then `ensure_session_active` (section 8.4); `SessionsRevoked` / `UserSuspended` wiring                                                                                                                                                     |
 
 Details and order: [`../plans/2026-11-07-identity-auth.md`](../plans/2026-11-07-identity-auth.md).
 
@@ -1114,7 +1187,10 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
   - Give every user column `REFERENCES identity.users(id)` with an index (`db/CLAUDE.md`).
   - Use `ON DELETE CASCADE` for the user's own data.
   - Use `ON DELETE SET NULL` plus a `<column>_name` snapshot for records about other people.
-  - There is no deletion event to handle.
+  - There is no deletion event to handle. If a rule cannot be a foreign key (chat's room
+    ownership), implement `identity::AccountDeletionStep` and register it in
+    `services/api/src/state.rs` (ADR 0023): it runs inside the deletion's transaction, before
+    the `users` row goes, and returns its frames and events as `AfterCommit` work.
 - **Rate limits** in your area: use `identity::KeyedLimit` and `ClientIp` (section 11.5).
 - **`Actor` gained `session`.** auth-core fixes the literal `Actor { .. }` constructions in tests
   already on `develop`. In new tests, use `identity::testing::log_in`.
@@ -1158,8 +1234,8 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
   after `Hub::connect`, call `state.identity.ensure_session_active(&actor)` and drop the
   connection on error** (the race of section 8.4; you wire `/ws` after #58).
 - `chat.messages.author_id`: `REFERENCES identity.users(id) ON DELETE CASCADE` plus an index (#57).
-- Room ownership on deletion (FR-11.7) is chat's: `rooms.owner_id` must not cascade a room
-  with members away (section 6.1).
+- Room ownership on deletion (FR-11.7) is chat's deletion step (`chat::AccountDeletion`,
+  ADR 0023, section 6.1): it reuses `leave_room`'s hand-over and closes 1:1 conversations.
 - Listen to `UserSuspended { user }` (close all of the user's sockets) and
   `SessionsRevoked { user, sessions }` (close the sockets opened from those sessions; remember
   `actor.session` per socket).
@@ -1179,7 +1255,7 @@ Scope::…)` (or `visible_owners` for lists). For DMs, invites and room joins ca
     `revoked_by_name` snapshots, and indexes.
   - Rate limit `apply` with `identity::KeyedLimit`.
 - Film twins (FR-02.12): build `skip` from `policy.blocked_with(me)` and
-  `policy.twin_opt_outs()`. Both are empty until authz-policy.
+  `policy.twin_opt_outs()`. Both are real since authz-policy (section 25).
 
 **@akifdundar (db, CI, deployment):**
 
@@ -1236,3 +1312,132 @@ Choices the auth-recovery session made from this spec without a new decision (no
 Residual risks: anyone can spend an address's 3 forgot mails per hour (inherent to a per-e-mail
 limit, as for resend); two forgot requests in the same instant can leave two live links until
 one is used, which then uses up the other.
+
+## 23. Country setting and deletion steps (2026-11-25, identity-requests)
+
+Choices made from #75, the review of #78 and ADR 0020 (ADR 0023 records the second):
+
+| Choice                                                                                                                                 | Why                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `PATCH /api/users/me/country` answers `200 Me`, like the username route                                                                | Clients replace their copy of `Me` in one step                                                             |
+| A short list of countries (DE, ES, FR, GB, IT, NL, TR, US), no rate limit                                                              | Decided on #86: enough to try "Where to watch"; one line in `domain.rs` adds a country                     |
+| `AccountDeletionStep::before_delete(&mut PgConnection, UserId) -> Result<AfterCommit, AppError>`, registered with `with_deletion_step` | The step must share the deletion's transaction; it returns work for after the commit instead of publishing |
+| `AfterCommit` is a lazy future, awaited after `SessionsRevoked`, in registration order                                                 | Frames and events need no database; a future also allows async work later                                  |
+| A step's error is logged with the step's name only, and answers `500`                                                                  | The error may carry personal data; the user can try again                                                  |
+| Steps run after the row lock, the Admin check and the confirmation; the clean-up job of unverified accounts runs none                  | A refused deletion must not touch other areas; unverified accounts never logged in                         |
+
+## 24. Web client notes (2026-12-03, auth-web)
+
+Choices made in the web login and account screens (`apps/web/src/features/identity/`, task
+branch `feat/identity-auth-web`):
+
+| Choice                                                                                                                                                                                              | Why                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| The session (`src/api/session.ts`) keeps `Me` from the `TokenResponse`; `unknown` until the startup refresh answers, `anonymous` with `ended: other-tab \| elsewhere`, `authenticated`, `suspended` | Header, settings and Log in banners read one source; protected pages wait instead of sending to Log in                              |
+| Bearer calls under `/api/auth/` go through `callWithFreshToken`: refresh first when the token expires within a minute; on `401`, refresh once and send again, except password change                | `api()` skips refresh there (a wrong password is a `401`); a retried password change would use two of its five attempts             |
+| A refresh answer that arrives after a login or logout is dropped; Log in and the hand-off redeem wait for the startup refresh                                                                       | Otherwise a late `401` logs the new session out, or a late success signs a logged-out user back in (and may replace the new cookie) |
+| Logout, logout-all and deletion go to `/` (with `flushSync`) before the session ends, and tell other tabs over `BroadcastChannel('solaris-session')`                                                | A protected page still on screen would redirect to Log in; the channel carries no token                                             |
+| `/stats#code=` redeems the hand-off code and opens `/u/{username}?tab=stats`; a used or expired code goes to `/login?next=/stats`                                                                   | The statistics live on the profile page (`?tab=stats`); there is no `/stats` page of its own                                        |
+| `next` passes `safeNext()` (same-site paths only, entry pages go home)                                                                                                                              | Open redirect (SEC-WEB-01)                                                                                                          |
+
+## 25. Blocks, privacy levels and suspensions (2026-12-03, authz-policy)
+
+Choices made in authz-policy from the requirements, section 11.2 and Emre's decisions of
+2026-12-03. Routes: `GET /api/users/me/blocks?page=`, `PUT` / `DELETE
+/api/users/me/blocks/{user_id}` (`204`), `GET` / `PATCH /api/users/me/privacy`.
+
+| Choice                                                                                                                                                                                                                                                                         | Why                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Blocking is idempotent: `PUT` answers `204` also when the block exists; `UserBlocked` is published only for a new block. `DELETE` is `204` also without a block                                                                                                                | Retries and double taps are harmless; the event is the only side effect and handlers stay idempotent                                                                                                                      |
+| Blocking yourself is `422`; only an unknown or unverified account is `404`. Any other account answers `204` and stores my own direction, whatever it is to me (it blocked me, is private or suspended); both directions stay independent and each unblock removes only its own | The route must never reveal a block (FR-02.5, FR-02.6; review of #145): a `404` for "blocked me" told the user they were blocked. Every existing target takes the same two statements, so neither answer nor cost differs |
+| A user I blocked stays in my blocked list while suspended, so I can unblock them                                                                                                                                                                                               | The list is the blocker's own data; hiding it would make a block impossible to undo                                                                                                                                       |
+| Unverified accounts do not exist for the policy (`NotFound`, left out of `visible_owners`, also in the tools)                                                                                                                                                                  | One answer to "does this user exist" for the policy and for blocking; unverified accounts have no content                                                                                                                 |
+| Moderation's sources check `ensure_can_view_in_tools`; they are called when a report is filed, so staff may report content hidden from them while browsing (also content of a user who blocked them)                                                                           | Decision 6 names reported-content snapshots a tool; the queue reads moderation's stored copy (Emre agreed, 2026-12-03)                                                                                                    |
+| Blocks are rate-limited to 30 per hour per user; privacy changes to 60 per hour                                                                                                                                                                                                | Blocking writes a row and fans out an event; neither is a hot path for a real user                                                                                                                                        |
+| The blocked list is 50 per page, newest first, pages 1–1000                                                                                                                                                                                                                    | Same paging rules as other identity lists; the page cap bounds `OFFSET`                                                                                                                                                   |
+| No privacy row means all defaults; `PATCH` upserts only the fields given; unknown fields and levels are `422`                                                                                                                                                                  | No back-fill migration; partial updates from the Privacy screen                                                                                                                                                           |
+| An unknown level read from the database counts as `private`                                                                                                                                                                                                                    | Fails closed if the enum ever grows before the code                                                                                                                                                                       |
+| Staff browse like anyone; `ensure_can_view_in_tools` is the only staff bypass, and profile's moderation sources use it                                                                                                                                                         | Emre's decision (FR-02.4): staff see hidden content only in the tools                                                                                                                                                     |
+| While a block exists, matches and pending match requests between the two are hidden and unusable (`NotFound`), not deleted; on unblock they come back as they were                                                                                                             | Emre's decision. **UC-02.3 A1** and **UC-09.1 E1** in the requirements are updated to match in #149. Recommender applies it once it holds identity (#94)                                                                  |
+| `suspend` is a service call only; Moderator: an end at most 30 days ahead is required; Admin: any end or none; the end lies in the future; staff targets and oneself `Forbidden`; an active suspension `Conflict`                                                              | FR-04.4, FR-15.7, Emre's review on #124; an Admin demotes a Moderator first; a second suspension would hide who decided the first                                                                                         |
+| The target's `users` row is locked first (`users::lock_for_update`, shared with account deletion)                                                                                                                                                                              | A promotion racing a suspension cannot end with a suspended Moderator; one lock order (user → sessions → tokens)                                                                                                          |
+| No session is deleted on suspension                                                                                                                                                                                                                                            | The resolver and refresh already answer `account_suspended`; realtime closes sockets on `UserSuspended`; lifting needs no new login                                                                                       |
+
+## 26. Web privacy and safety screens (2026-12-03, authz-web)
+
+Choices made in the web Privacy, Blocked users, Block and Report screens
+(`apps/web/src/features/identity/`, task branch `feat/identity-authz-web`, stacked on #143 and
+#145):
+
+| Choice                                                                                                                                                                                                               | Why                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A privacy change is saved at once with only the changed field; a change made while another is saved, or while a `429` asks to wait, is not sent; the controls stay enabled; the levels shown are the server's answer | `PATCH` is partial; one save at a time cannot be answered out of order; a disabled focused radio would lose the keyboard focus                                           |
+| A failed save shows the previous level again, with "Try again" that sends the same change (`Try again in m:ss` after a `429`)                                                                                        | The copy promises "Your previous levels are kept."                                                                                                                       |
+| A section stricter-limited by the profile keeps its own choice, with every level open and undimmed, and "Limited by profile: {level}"                                                                                | The choice applies again once the profile opens up, so a section can be set first and nothing is briefly more open than wanted (Emre, 2026-12-03; the app does the same) |
+| The unblock confirmation leaves out the design's "Earlier matches, conversations and match requests won't come back."                                                                                                | Decision 6 (section 25): matches and requests are hidden by a block and come back                                                                                        |
+| The block dialog has one text for every page; the design's conversation variant ("This conversation will be removed for both of you.") is not used                                                                   | Decision 6: nothing is deleted by a block                                                                                                                                |
+| Every dialog gives the focus back to the page's button that opened it, also after report → thanks → block; when an action button disappears (`404`) the focus moves to Cancel; after an unblock to the page heading  | Keyboard and screen-reader users keep their place                                                                                                                        |
+| "Also block @name" after a report opens the block confirmation instead of blocking at once                                                                                                                           | The user sees what blocking does before it happens                                                                                                                       |
+| "Also block" is offered only when the page passes the author's user id (`blockable`); review and list answers carry a username only                                                                                  | `PUT /api/users/me/blocks/{user_id}` takes an id                                                                                                                         |
+| `404` from block or report shows "This content is no longer available." (report adds "It may have been removed already, so there's nothing left to report.") and drops the action; `422` shows the server's reason   | One answer for unknown, removed and hidden targets (SEC-WEB-05)                                                                                                          |
+| Blocked users: dates as "3 Nov 2026" with fixed month names; Load more reads the page holding the first user not shown (rows shown ÷ 50), each user once                                                             | `Intl` writes "Sept"; the server pages by offset, so an unblock moves later users up a page                                                                              |
+| Report and block buttons only for a signed-in user, never on their own content                                                                                                                                       | Both routes need login; reporting one's own content is `422`                                                                                                             |
+| Not built: "Preview my cinema as" (W-PRIVACY-01), the phone settings list → detail (`.settings-phone-list`)                                                                                                          | No preview route; the settings layout shows the sections above the page on phones                                                                                        |
+
+## 28. Request limits, the browser policy and the hand-off fix (2026-12-03, authz-hardening)
+
+Choices of the `authz-hardening` session (ADR 0028; `docs/security.md` SEC-OPS-06, SEC-OPS-09,
+SEC-OPS-10, SEC-ID-05, SEC-ID-25). Section numbers are fixed since 2026-12-03: §24 auth-web
+and §25 authz-policy are on `develop`; §26 authz-web (#146), §27 auth-google (#151), §29
+admin-api (#148) and §30 admin-web (#150) stay as they are when they merge.
+
+| Choice                                                                                                                                                                          | Why                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One middleware in `services/api/src/limits.rs` around `/api` and `/ws`, using identity's `KeyedLimit` and `ClientIp`                                                            | One limiter for the whole API (ADR 0021); every route, including later ones, is covered without code in its crate                                                                                                    |
+| 1200 requests a minute per client IP, `/api` and the `/ws` upgrade together                                                                                                     | A page load fires several calls, a page of reviews loads each author's photo, and a classroom may share one address (campus NAT, the demo); a script from one address is still throttled                             |
+| IPv6 clients counted per /64; IPv4-mapped addresses as IPv4                                                                                                                     | One host usually owns a whole /64; single addresses would give it endless budgets                                                                                                                                    |
+| `TrustedProxies` added outside the middleware, so it reaches `/ws`                                                                                                              | `/ws` is outside the `/api` router: with the extension on `/api` only, every socket would count as Caddy's address                                                                                                   |
+| Idle addresses forgotten every minute (not hourly)                                                                                                                              | A flood from many addresses would otherwise stay in memory for an hour                                                                                                                                               |
+| Request bodies up to 64 KiB, `413 payload_too_large`; JSON is read through a limit when no `Content-Length` is sent                                                             | The longest text is a 5000-character review; a chunked body must not get around the limit                                                                                                                            |
+| Other bodies (refresh, logout) get the same cap through `DefaultBodyLimit`; a route's own wins; an extractor's plain-text `413` is answered in the error contract               | The photo upload (5 MB) sets its own; the review of this branch found refresh and logout reading 2 MB of any type                                                                                                    |
+| 30 s per request, body included, `503 timeout`                                                                                                                                  | Stops slow uploads and stuck handlers; a dropped handler is the same as a client that went away (transactions roll back). `/ws` answers its upgrade at once                                                          |
+| `payload_too_large` and `timeout` built in `limits.rs`, in the error contract                                                                                                   | `AppError` has neither, and the kernel is closed (ADR 0016)                                                                                                                                                          |
+| Unknown `/api` paths answer `404 not_found` in the error contract                                                                                                               | Clients always get the contract; a refused hand-off looks exactly like a missing route                                                                                                                               |
+| Hand-off codes only from `mobile` sessions; the client is stored on the session (`identity.sessions.client`, `web` by default)                                                  | The preferred fix of SEC-ID-05. Capping the new web session's lifetime would still turn a stolen token into a fresh session. Sessions from before the column count as `web` (fails closed; nothing is in production) |
+| A refused issue is `NotFound` before the limit counts                                                                                                                           | The limit is per user: a stolen web token's tries must not use up the app's 10 codes; the answer stays the same however often it asks                                                                                |
+| `LoginInput` unchanged; `login()` makes a web session, `login_from(client, input)` records the client                                                                           | The open PRs that build `LoginInput` keep compiling; `start_session` takes the client, so a new sign-in path (Google, #151) must choose one                                                                          |
+| CSP: `'self'`, Google Identity Services (`/gsi/client`, `/gsi/` frames and requests, `/gsi/style`), `https://image.tmdb.org`, `blob:`, `wss://{hostport}`; no `'unsafe-inline'` | The built app has no inline script or style, and Motion and React use the CSSOM. Profile photos come from the API. Older Safari does not count `wss:` as `'self'`                                                    |
+| `/api/docs` gets its own CSP with the inline script's `sha256`                                                                                                                  | Swagger UI needs unpkg and one inline script; the check script recomputes the hash from `openapi.rs`                                                                                                                 |
+| `Cross-Origin-Opener-Policy: same-origin-allow-popups`                                                                                                                          | Google's sign-in popup must answer the page (#151)                                                                                                                                                                   |
+| No CSP in `Caddyfile.dev`                                                                                                                                                       | Vite's hot reload injects inline scripts                                                                                                                                                                             |
+| The CSP check runs Caddy's image in CI, no browser                                                                                                                              | It catches a missing header, an unsafe source and a stale docs hash; a browser check on staging stays a manual step                                                                                                  |
+| OSV-Scanner (Google's action) on `pubspec.lock`; any finding fails                                                                                                              | No account or key; Dart dev tools are not separated reliably, so all packages must be clean                                                                                                                          |
+
+## 29. Admin API (2026-12-03, admin-api)
+
+T-04, WBS-4.1; FR-04.1–FR-04.5, FR-04.7, FR-04.9; UC-04.1, UC-04.2, UC-04.4. Routes in section
+9.2. The use cases are `identity::AdminService` (holds `IdentityService` and
+`VerificationService`), served by `identity::admin_router`, built in `services/api/src/state.rs`
+as `AppState::admin`. FR-04.6 (verification decisions) stays with T-03's routes (#114).
+
+| Choice                                                                                                                                                                                                                                | Why                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `actor.require(Role::Admin)` is the first line of every handler and use case; path, query and body arrive as `Result`s and are read after it                                                                                          | FR-04.1, SEC-04: a non-Admin learns nothing from a `422`; the role matrix test walks every `/api/admin` operation of the contract                                                                           |
+| A user is the path parameter `{id}`                                                                                                                                                                                                   | #114 mounts `/admin/users/{id}/revoke-verification` on the same router tree; axum refuses two parameter names at one position                                                                               |
+| Own role: `403` (not `422`)                                                                                                                                                                                                           | Same answer as suspending oneself and approving one's own application; it is a permission, not a malformed request                                                                                          |
+| The same role again: `204` and no `role_changes` row                                                                                                                                                                                  | Idempotent like the block routes; the history shows only real changes (`CHECK (old_role <> new_role)`)                                                                                                      |
+| A role change, a suspension and a lift lock the decider's and the target's rows in id order and read the decider's role again under the lock                                                                                          | Two Admins demoting each other at once would otherwise leave none; id order avoids a deadlock between the two transactions                                                                                  |
+| A staff role for a user with an active suspension is `409`; the operator's `grant_admin` refuses a suspended account too                                                                                                              | `suspend` never makes a suspended Moderator (§25); promotion must not either. Lift first                                                                                                                    |
+| 30 role changes and 60 suspensions or lifts per hour per Admin, refused ones included                                                                                                                                                 | FR-02.9 asks every write to be limited; an Admin changes a few roles a day                                                                                                                                  |
+| `IdentityService::suspend` stays the moderation queue's door; `AdminService::suspend` shares its rules. Each suspension records `origin` and the decider's role                                                                       | The history shows "by Deniz · Moderator · from the moderation queue" (W-ADMIN-03); no change to #124's call                                                                                                 |
+| The admin panel has no Moderator powers: suspend and lift are Admin-only; Moderators suspend from the queue (≤ 30 days)                                                                                                               | FR-04.4 gives Moderators only FR-15.7's suspension                                                                                                                                                          |
+| Lifting: `DELETE …/suspension`, `204`; `409` when there is no active suspension (never, lifted, or ended by itself). No event                                                                                                         | A stale page learns the suspension already ended; every request reads the suspension, and the kernel has no lift event (ADR 0016)                                                                           |
+| Lifting needs a reason (`{reason}`, the suspend reason's rule: 1–1000 characters after surrounding spaces, `422`, checked before `409`); stored as `suspensions.lift_reason` and returned as the lift entry's `reason` in the history | Emre's decision (2026-12-03, admin-web): W-ADMIN-03 shows "Reason: Appeal accepted" under a lift. Required, like the suspend reason, so every lift is explained. `DELETE` keeps the route; the body is JSON |
+| No route changes a suspension's end or reason                                                                                                                                                                                         | FR-04.4 and UC-04.2 ask only for suspend and lift; lift and suspend again covers a change and keeps both in the history                                                                                     |
+| `ends_at` is required in the suspend body; `null` means until lifted                                                                                                                                                                  | Leaving the field out by mistake cannot suspend someone forever                                                                                                                                             |
+| Unverified accounts are `404` for every admin route (also suspend, now for moderation too) and are not listed or counted                                                                                                              | One answer to "does this user exist" with the policy (§25)                                                                                                                                                  |
+| Search: trimmed, 1–254 characters, case-insensitive **contains** on username or e-mail, `\`, `%`, `_` escaped; blank = no search. Filters `role`, `verified`, `status` (`active`/`suspended`), sort by registration date              | FR-04.2 acceptance ("part of a username"); W-ADMIN-02's filters and sort. No trigram index yet: the list is admin-only and small; add one if it grows                                                       |
+| Pages 1–10 000 of 1–100 users (25 by default) with a `total`; history 50 a page, pages 1–1000                                                                                                                                         | W-ADMIN-02 offers 25/50/100 and "1–25 of 12,486"; the caps bound `OFFSET`                                                                                                                                   |
+| The blue tick of a listed user comes from `VerificationService::is_verified`; the `verified` filter uses the same V1 rule in SQL                                                                                                      | One page, one call; `the_verified_filter_agrees_with_verification` pins the two together                                                                                                                    |
+| History: role changes, suspensions and lifts in one list, newest first; a decider reads "<name> (deleted)" once gone; a role change without a decider is the operator. Account creation is `registered_at`, not an entry              | FR-04.5, ADR 0020. Verification decisions are T-03's data (left for #114's follow-up)                                                                                                                       |
+| Statistics: `identity::StatsSource`, implemented by each owning crate with a pool-only struct (ADR 0026). Missing, doubled or failing counts are `500`, never partial numbers                                                         | §16 question 2; UC-04.4 E1                                                                                                                                                                                  |

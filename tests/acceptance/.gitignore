@@ -1,0 +1,23 @@
+# Build output
+target/
+
+# Machine-specific configuration (copy config/local.properties.example)
+config/local.properties
+
+# App binaries under test
+apps/*
+!apps/.gitkeep
+
+# Test output
+screenshots/
+logs/
+*.log
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.DS_Store

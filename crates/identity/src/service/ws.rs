@@ -10,9 +10,12 @@ use utoipa::ToSchema;
 
 use super::{
     IdentityService,
-    sessions::{IssuedTokens, SessionProof},
+    sessions::{IssuedTokens, SessionClient, SessionProof},
 };
-use crate::{rate_limit::Rule, store::users};
+use crate::{
+    rate_limit::Rule,
+    store::{sessions, users},
+};
 
 const WS_TICKET_SECS: i64 = 30;
 const HANDOFF_SECS: i64 = 60;
@@ -76,8 +79,17 @@ impl IdentityService {
         self.inner.ws_tickets.sweep(now) + self.inner.handoff_codes.sweep(now)
     }
 
-    /// A single-use code with which the browser gets its own session (FR-01.20).
-    pub fn issue_web_handoff(&self, actor: &Actor) -> Result<WebHandoff, AppError> {
+    /// A single-use code with which the browser gets its own session (FR-01.20). Only a session
+    /// the app made can issue one (SEC-ID-05): any other gets `NotFound`, before the limit counts
+    /// anything, so a stolen web access token cannot be turned into a new web session. (The
+    /// route is public in the API contract; the protection is the refusal, not hiding it.)
+    pub async fn issue_web_handoff(&self, actor: &Actor) -> Result<WebHandoff, AppError> {
+        let mut conn = self.inner.db.acquire().await?;
+        let client = sessions::client_of(&mut conn, actor.session.0).await?;
+        drop(conn);
+        if client.as_deref() != Some(SessionClient::Mobile.as_str()) {
+            return Err(AppError::NotFound);
+        }
         self.inner
             .limits
             .check(Rule::WebHandoffPerUser, &actor.id.to_string())?;
@@ -115,10 +127,12 @@ impl IdentityService {
             .ok_or(AppError::Unauthorized)?;
         drop(conn);
         // Re-checked under the user row lock, so a reset or logout-all racing this redeem cannot
-        // leave the new web session alive.
+        // leave the new web session alive. The browser's session is a web one: it cannot issue
+        // codes itself.
         self.start_session(
             &user,
             user_agent,
+            SessionClient::Web,
             SessionProof::IssuingSession(actor.session),
         )
         .await

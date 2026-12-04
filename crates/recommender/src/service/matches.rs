@@ -7,8 +7,7 @@
 //! (FR-09.6) and suspended users are left out of every list; users who opted out of film twins
 //! (FR-02.12) are left out of twin lists, twin details and new requests only, and keep their
 //! existing requests and matches (decision of 2026-11-29). Naming a hidden user is `NotFound`,
-//! never `Forbidden`. The rules come from identity's `AccessPolicy`
-//! (permissive for blocks and the opt-out until authz-policy) when the service has
+//! never `Forbidden`. The rules come from identity's `AccessPolicy` when the service has
 //! [`RecommenderService::with_people`]; without it (engine-only crate tests) nothing is hidden.
 
 use std::collections::{HashMap, HashSet};
@@ -16,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use async_trait::async_trait;
 use identity::{RelationshipLookup, Scope};
 use kernel::{Actor, AppError, DomainEvent, UserId};
+use sqlx::PgPool;
 
 use super::RecommenderService;
 use crate::domain::relation::{Relation, relation};
@@ -255,5 +255,53 @@ impl RecommenderService {
 impl RelationshipLookup for RecommenderService {
     async fn are_matched(&self, a: UserId, b: UserId) -> Result<bool, AppError> {
         RecommenderService::are_matched(self, a, b).await
+    }
+
+    async fn matched_among(
+        &self,
+        user: UserId,
+        others: &[UserId],
+    ) -> Result<HashSet<UserId>, AppError> {
+        self.match_lookup().matched_among(user, others).await
+    }
+}
+
+/// The match lookup identity's `matches_only` privacy level uses (spec §11.2), bound in
+/// `services/api/src/state.rs` with `IdentityService::bind_relationships`. It holds only the
+/// pool: identity keeps it for the app's lifetime, so holding the service (which will hold
+/// identity, #94) would make a reference cycle (`services/api/tests/state_drop.rs`).
+#[derive(Clone)]
+pub struct MatchLookup {
+    db: PgPool,
+}
+
+impl RecommenderService {
+    /// The lookup for `IdentityService::bind_relationships`.
+    pub fn match_lookup(&self) -> MatchLookup {
+        MatchLookup {
+            db: self.db.clone(),
+        }
+    }
+}
+
+#[async_trait]
+impl RelationshipLookup for MatchLookup {
+    async fn are_matched(&self, a: UserId, b: UserId) -> Result<bool, AppError> {
+        Ok(store::are_matched(&self.db, a, b).await?)
+    }
+
+    /// One query for every user of a list (`AccessPolicy::visible_owners`).
+    async fn matched_among(
+        &self,
+        user: UserId,
+        others: &[UserId],
+    ) -> Result<HashSet<UserId>, AppError> {
+        if others.is_empty() {
+            return Ok(HashSet::new());
+        }
+        Ok(store::matched_among(&self.db, user, others)
+            .await?
+            .into_iter()
+            .collect())
     }
 }

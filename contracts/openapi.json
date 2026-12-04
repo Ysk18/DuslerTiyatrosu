@@ -9,6 +9,650 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/statistics": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "The platform's counts (FR-04.7, W-ADMIN-01): users, logged films, reviews, rooms, Movie\nNights, Film Events and reports, each from the area that owns the records.",
+        "operationId": "statistics",
+        "responses": {
+          "200": {
+            "description": "The counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformStatistics"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "500": {
+            "description": "`internal`: a count could not be read; no partial numbers"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Verified accounts page by page, with role, blue tick, suspension and registration date\n(FR-04.2). Search and filters combine.",
+        "operationId": "users",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of a username or an e-mail address, any case; at most 254 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UserRole"
+            }
+          },
+          {
+            "name": "verified",
+            "in": "query",
+            "description": "The blue tick.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UserStatus"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "By registration date; `newest` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RegisteredSort"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 10 000; 1 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "description": "1 to 100; 25 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "422": {
+            "description": "`validation`: an unknown filter value, a page or page size out of range, or a search over 254 characters"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "One user's page: the account and the active suspension with who gave it (W-ADMIN-03). The\nhistory is `GET /api/admin/users/{id}/history`.",
+        "operationId": "user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}/history": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "The user's role changes, suspensions and lifts with who decided and when, newest first, 50 a\npage (FR-04.5).",
+        "operationId": "history",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "422": {
+            "description": "`validation`: page out of range"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}/revoke-verification": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Removes a user's blue tick; they may apply again (FR-03.5, UC-03.2). Admins only.",
+        "operationId": "revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or not verified"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}/role": {
+      "put": {
+        "tags": ["admin"],
+        "summary": "Gives another user a role (FR-04.3). It applies from their next request. Giving the role they\nalready have changes nothing and is also `204`.",
+        "operationId": "change_role",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The user has the role"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, or the Admin's own role"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "409": {
+            "description": "`conflict`: a staff role for a suspended user"
+          },
+          "422": {
+            "description": "`validation`: unknown role or malformed body"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}/suspension": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Suspends another user directly (FR-04.4): from their next request they are refused with\n`account_suspended`, their live connections close, and their profile and content are hidden\nfrom everyone but staff (FR-02.10). Moderators suspend from the moderation queue instead.",
+        "operationId": "suspend",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Suspended"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, oneself, or a Moderator or Admin (demote them first)"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "409": {
+            "description": "`conflict`: already suspended"
+          },
+          "422": {
+            "description": "`validation`: empty or too long reason, an end in the past, or a malformed body"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["admin"],
+        "summary": "Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next\nrequest. The body carries the reason, which the user's history shows.",
+        "operationId": "lift_suspension",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftSuspensionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Lifted"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "409": {
+            "description": "`conflict`: not suspended (never, lifted, or ended by itself)"
+          },
+          "422": {
+            "description": "`validation`: no body, or an empty or too long reason"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications": {
+      "get": {
+        "tags": ["verification"],
+        "summary": "Pending applications, oldest first, 50 per page (FR-04.6). Admins only.",
+        "operationId": "pending",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page number, from 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingApplications"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "422": {
+            "description": "`validation`: `page` is not a number"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications/{id}": {
+      "get": {
+        "tags": ["verification"],
+        "summary": "One application, whatever its status. Admins only.",
+        "operationId": "application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Application id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The application",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications/{id}/approve": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Approves a pending application: the applicant gets the blue tick (FR-03.3). Admins only.",
+        "operationId": "approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Application id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, or the admin's own application"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: already decided (names the admin and the time), or the applicant is already verified"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications/{id}/reject": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Rejects a pending application; the applicant may apply again (FR-03.3). Admins only.",
+        "operationId": "reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Application id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, or the admin's own application"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: already decided"
+          },
+          "422": {
+            "description": "`validation`: reason over 500 characters"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/auth/account": {
       "delete": {
         "tags": ["auth"],
@@ -419,6 +1063,9 @@
           "403": {
             "description": "`account_suspended`"
           },
+          "404": {
+            "description": "`not_found`: only a session the app made (`X-Client: mobile` at login) issues codes"
+          },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
           }
@@ -817,6 +1464,57 @@
         }
       }
     },
+    "/api/films/{film_id}/reviews": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The film page's Solaris rating and reviews (FR-08.7), newest first. Reviews of hidden,\nblocked or suspended authors and removed reviews are left out. Login is optional.",
+        "operationId": "film_reviews",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB film id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 items per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The average and one page of reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmReviewsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: the film is not in the catalogue"
+          },
+          "422": {
+            "description": "`validation`: bad page"
+          }
+        }
+      }
+    },
     "/api/films/{id}": {
       "get": {
         "tags": ["catalog"],
@@ -976,7 +1674,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -1702,6 +2400,49 @@
         }
       }
     },
+    "/api/profiles/me/about": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Sets the caller's display name and bio (FR-07.3), replacing both. They pass the content\nfilter first; a refusal stores nothing and keeps the previous texts.",
+        "operationId": "set_about",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AboutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the texts as the lobby shows them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AboutDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: an empty or too long display name, a too long bio, special characters, or a text the content filter blocks"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/profiles/me/favorites": {
       "put": {
         "tags": ["profile"],
@@ -1774,6 +2515,70 @@
           },
           "404": {
             "description": "`not_found`: not a film id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/profiles/me/photo": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Sets the caller's profile photo (FR-07.4), replacing an older one. The body is the image\nitself, at most 5 MB; its type is judged by its bytes, not by `Content-Type`. Metadata\n(EXIF, GPS position, comments) is removed before it is stored.",
+        "operationId": "set_photo",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoSaved"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: over 5 MB, not a JPEG, PNG or WebP, animated, or more than 4096 pixels on a side"
+          },
+          "429": {
+            "description": "`rate_limited`: too many writes, or more than 10 photos in an hour"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Removes the caller's profile photo; the lobby shows the default image. Harmless without one.",
+        "operationId": "remove_photo",
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "429": {
+            "description": "`rate_limited`"
           }
         },
         "security": [
@@ -1908,7 +2713,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -1936,6 +2741,64 @@
           },
           "422": {
             "description": "`validation`: bad page"
+          }
+        }
+      }
+    },
+    "/api/profiles/{username}/photo": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The profile photo of a cinema, with the lobby's privacy rule. Login is optional; apps send\ntheir token (fetch the image with the API client, not a bare `<img src>`), so a match sees a\nmatches-only profile's photo.",
+        "operationId": "photo",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The lobby's `photo_version`; only makes the URL change with the photo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image; `Cache-Control: private, no-cache` with the version as `ETag`",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoFile"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoFile"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoFile"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` names the current version; sent only after the privacy check"
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, the profile is hidden, or no photo"
           }
         }
       }
@@ -2009,6 +2872,55 @@
         }
       }
     },
+    "/api/profiles/{username}/stats": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The yearly statistics of a cinema (FR-08.8). They have their own privacy level (FR-02.3), so\nthe owner can share the page (SC-08.1). Login is optional.",
+        "operationId": "stats",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "The year, 1–9999 (required). A year without viewings answers zeros.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The statistics of the year",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearStatsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the statistics are hidden"
+          },
+          "422": {
+            "description": "`validation`: no year, or a year outside 1–9999"
+          }
+        }
+      }
+    },
     "/api/profiles/{username}/watchlist": {
       "get": {
         "tags": ["profile"],
@@ -2027,7 +2939,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -2297,6 +3209,231 @@
         ]
       }
     },
+    "/api/users/me/blocks": {
+      "get": {
+        "tags": ["users"],
+        "summary": "The users the caller blocked, newest first, 50 a page.",
+        "operationId": "blocked_users",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of blocked users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: page out of range"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/users/me/blocks/{user_id}": {
+      "put": {
+        "tags": ["users"],
+        "summary": "Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send\neach other messages or match requests. The blocked user is not told. Blocking twice is fine.\nAny existing account can be blocked, also one that blocked the caller, so the answer never\nreveals a block; the two directions are independent.",
+        "operationId": "block",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user to block",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Blocked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "422": {
+            "description": "`validation`: the caller's own id"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["users"],
+        "summary": "Removes the caller's block of a user; the normal privacy rules apply again. Unblocking a user\nwho is not blocked is fine.",
+        "operationId": "unblock",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user to unblock",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not blocked by the caller any more"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: the id is not a UUID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/users/me/country": {
+      "patch": {
+        "tags": ["users"],
+        "summary": "Changes the country of \"Where to watch\" (FR-05.10). Every account starts with `TR`.",
+        "operationId": "change_country",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCountryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: not a supported country"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/users/me/privacy": {
+      "get": {
+        "tags": ["users"],
+        "summary": "The caller's privacy levels and \"Use my ratings for film twins\"; a new account has every\nlevel `public` and the switch on.",
+        "operationId": "privacy",
+        "responses": {
+          "200": {
+            "description": "The current settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["users"],
+        "summary": "Changes the fields given and answers all settings. The stricter of a section's level and the\nprofile's level applies everywhere from the next request.",
+        "operationId": "change_privacy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivacyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: an unknown level or field"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/users/me/username": {
       "patch": {
         "tags": ["users"],
@@ -2334,6 +3471,79 @@
           },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/verification/applications": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Sends a verification application (FR-03.1, UC-03.1).",
+        "operationId": "apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Stored as pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyApplication"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "409": {
+            "description": "`conflict`: already verified, or an application is pending"
+          },
+          "422": {
+            "description": "`validation`: a field is invalid; the message names it"
+          },
+          "429": {
+            "description": "`rate_limited`: more than 3 applications in a day, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/verification/me": {
+      "get": {
+        "tags": ["verification"],
+        "summary": "The caller's latest application and its status (FR-03.2).",
+        "operationId": "my_status",
+        "responses": {
+          "200": {
+            "description": "The latest application, or `null`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyVerification"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
           }
         },
         "security": [
@@ -2420,6 +3630,39 @@
   },
   "components": {
     "schemas": {
+      "AboutDto": {
+        "type": "object",
+        "required": ["display_name"],
+        "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "`null`: no bio."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "As stored: without surrounding spaces."
+          }
+        }
+      },
+      "AboutRequest": {
+        "type": "object",
+        "required": ["display_name"],
+        "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "At most 300 characters, line breaks allowed; `null` or blank removes the bio."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "1–50 characters on one line, after surrounding spaces are removed."
+          }
+        }
+      },
+      "AccountType": {
+        "type": "string",
+        "description": "What kind of account applies for the blue tick (FR-03.1).",
+        "enum": ["film_club", "independent_cinema", "festival", "critic"]
+      },
       "ActedFilmDto": {
         "type": "object",
         "required": ["film"],
@@ -2432,6 +3675,47 @@
           }
         }
       },
+      "ActiveSuspension": {
+        "type": "object",
+        "description": "The active suspension on the user page.",
+        "required": ["reason", "starts_at"],
+        "properties": {
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Decider",
+                "description": "`null` when no decider was recorded."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "`null`: until an Admin lifts it."
+          },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuspensionOrigin",
+                "description": "`null` for suspensions given before origins were recorded."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "AddFilmRequest": {
         "type": "object",
         "required": ["film_id"],
@@ -2439,6 +3723,65 @@
           "film_id": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "AdminUser": {
+        "type": "object",
+        "description": "One user in the admin panel.",
+        "required": ["id", "username", "email", "role", "verified", "registered_at"],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "registered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "role": {
+            "$ref": "#/components/schemas/UserRole"
+          },
+          "suspension": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuspensionSummary",
+                "description": "The active suspension; `null` when the user is active."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "username": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "The blue tick (T-03)."
+          }
+        }
+      },
+      "AdminUserDetail": {
+        "type": "object",
+        "description": "The user page's header (W-ADMIN-03); the history is a separate route.",
+        "required": ["user"],
+        "properties": {
+          "suspension": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActiveSuspension"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user": {
+            "$ref": "#/components/schemas/AdminUser"
           }
         }
       },
@@ -2453,6 +3796,116 @@
               "type": "integer",
               "format": "int64"
             }
+          }
+        }
+      },
+      "Application": {
+        "type": "object",
+        "description": "A verification application with its current status.",
+        "required": ["id", "user", "account_type", "description", "link", "status", "created_at"],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When an admin approved or rejected it."
+          },
+          "decided_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The admin who approved or rejected it. Shown to admins only: `my_status` leaves it out,\nso an applicant does not learn which admin decided."
+          },
+          "decided_by_name": {
+            "type": ["string", "null"],
+            "description": "The deciding admin's username at decision time. It stays when that admin's account is\ndeleted (`decided_by` becomes `None`), so the screen can show \"<name> (deleted)\".\nAdmins only, like `decided_by`."
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ApplicationId"
+          },
+          "link": {
+            "type": "string"
+          },
+          "rejection_reason": {
+            "type": ["string", "null"],
+            "description": "The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/VerificationStatus"
+          },
+          "user": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ApplicationForm": {
+        "type": "object",
+        "description": "A verification application as the user sends it (FR-03.1).",
+        "required": ["account_type", "description", "link"],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "description": {
+            "type": "string",
+            "description": "Who the account is and why it should be verified; 20–1000 characters."
+          },
+          "link": {
+            "type": "string",
+            "description": "A page that supports the application (website, festival page, published reviews)."
+          }
+        }
+      },
+      "ApplicationId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Id of one verification application."
+      },
+      "BlockedPage": {
+        "type": "object",
+        "description": "One page of the caller's blocked users, newest block first.",
+        "required": ["items", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedUser"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "BlockedUser": {
+        "type": "object",
+        "description": "A user the caller blocked.",
+        "required": ["id", "username", "blocked_at"],
+        "properties": {
+          "blocked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
           }
         }
       },
@@ -2475,6 +3928,17 @@
           }
         }
       },
+      "ChangeCountryRequest": {
+        "type": "object",
+        "required": ["country"],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.",
+            "example": "DE"
+          }
+        }
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "required": ["current_password", "new_password"],
@@ -2486,6 +3950,17 @@
             "type": "string"
           }
         }
+      },
+      "ChangeRoleRequest": {
+        "type": "object",
+        "description": "The role to give.",
+        "required": ["role"],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/UserRole"
+          }
+        },
+        "additionalProperties": false
       },
       "ChangeUsernameRequest": {
         "type": "object",
@@ -2522,6 +3997,37 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "Decider": {
+        "type": "object",
+        "description": "The Admin or Moderator who made a decision, as the admin panel shows them (FR-04.5).",
+        "required": ["name", "deleted"],
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "description": "Their account is deleted."
+          },
+          "id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` once their account is deleted."
+          },
+          "name": {
+            "type": "string",
+            "description": "The username they had at that moment, ready to show: \"<name> (deleted)\" once their\naccount is gone (ADR 0020)."
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRole",
+                "description": "Their role at that moment; `null` when it was not recorded (before admin-api)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -2592,6 +4098,25 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "DirectorCountDto": {
+        "type": "object",
+        "required": ["id", "name", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Catalog's person id (`GET /api/people/{id}`)."
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -2804,6 +4329,72 @@
           }
         }
       },
+      "FilmReviewDto": {
+        "type": "object",
+        "description": "A review on the film page. With `spoiler`, show the text only after the reader chooses to.",
+        "required": ["id", "username", "text", "spoiler"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The rating given in that log, in stars; `null` when not rated, or when the caller may\nnot see the author's diary."
+          },
+          "rewatch": {
+            "type": ["boolean", "null"],
+            "description": "Whether that log is a rewatch; `null` when the caller may not see the author's diary."
+          },
+          "spoiler": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string",
+            "description": "The author; their cinema is `GET /api/profiles/{username}`."
+          },
+          "watched_on": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "The viewing the review belongs to; `null` when the caller may not see the author's\ndiary (the date is diary data). The author always gets it."
+          }
+        }
+      },
+      "FilmReviewsDto": {
+        "type": "object",
+        "required": ["rating_count", "reviews", "page", "has_more"],
+        "properties": {
+          "average_rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "Average of the current ratings, in stars with two decimals; `null` without ratings.\nEvery rating counts, whatever the rater's privacy levels, also a single one, except the\nratings of suspended users."
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "rating_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The ratings in the average."
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmReviewDto"
+            },
+            "description": "Newest first; only reviews the caller may see."
+          }
+        }
+      },
       "FilmStateDto": {
         "type": "object",
         "required": ["on_watchlist"],
@@ -2823,6 +4414,20 @@
         "required": ["email"],
         "properties": {
           "email": {
+            "type": "string"
+          }
+        }
+      },
+      "GenreCountDto": {
+        "type": "object",
+        "required": ["name", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
             "type": "string"
           }
         }
@@ -2855,6 +4460,111 @@
       "HealthStatus": {
         "type": "string",
         "enum": ["ok", "unavailable"]
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "description": "One entry of a user's history. The fields a kind does not have are `null`.",
+        "required": ["kind", "at"],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Decider",
+                "description": "Who decided; `null` on a role change is the operator's `grant_admin` on the server\n(FR-04.9), and on a suspension one written without a decider."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the suspension ends by itself; `null` on a suspension: until lifted."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/HistoryKind"
+          },
+          "new_role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "old_role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuspensionOrigin",
+                "description": "Where the suspension was given; `null` for suspensions before admin-api."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": ["string", "null"],
+            "description": "On a suspension, its reason as the user saw it; on a lift, the Admin's reason for\nlifting (`null` for lifts before the reason was asked)."
+          }
+        }
+      },
+      "HistoryKind": {
+        "type": "string",
+        "description": "What happened.",
+        "enum": ["role_changed", "suspended", "suspension_lifted"]
+      },
+      "HistoryPage": {
+        "type": "object",
+        "description": "One page of a user's history, newest first.",
+        "required": ["entries", "page", "page_size"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "LiftSuspensionRequest": {
+        "type": "object",
+        "description": "Why an Admin lifts a suspension (W-ADMIN-06).",
+        "required": ["reason"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "1–1000 characters after surrounding spaces; shown in the user's history to staff only."
+          }
+        },
+        "additionalProperties": false
       },
       "ListDto": {
         "type": "object",
@@ -2971,12 +4681,24 @@
         "type": "object",
         "required": ["username", "favorites"],
         "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "`null`: no bio. May hold line breaks."
+          },
+          "display_name": {
+            "type": ["string", "null"],
+            "description": "`null` until the owner sets one: show the username alone."
+          },
           "favorites": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ProfileFilmCard"
             },
             "description": "At most four, in the owner's order."
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "`null`: no photo, show the default image. Otherwise the photo is at\n`GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new\nphoto, so the URL can be cached."
           },
           "username": {
             "type": "string"
@@ -3103,9 +4825,15 @@
           "has_password",
           "google_linked",
           "passkey_count",
-          "created_at"
+          "created_at",
+          "country"
         ],
         "properties": {
+          "country": {
+            "type": "string",
+            "description": "The country of \"Where to watch\": an ISO 3166-1 alpha-2 code, `TR` for a new account\n(FR-05.10). Clients pass it to `GET /api/films/{id}?country=`.",
+            "example": "TR"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -3138,6 +4866,75 @@
           }
         }
       },
+      "MonthCountDto": {
+        "type": "object",
+        "description": "Viewings in one month.",
+        "required": ["month", "viewings"],
+        "properties": {
+          "month": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1–12.",
+            "minimum": 0
+          },
+          "viewings": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "MyApplication": {
+        "type": "object",
+        "description": "The applicant's own application. Without the applicant's id and the deciding admin: which\nadmin decided is for admins only.",
+        "required": ["id", "account_type", "description", "link", "status", "created_at"],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When an admin approved or rejected it."
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ApplicationId"
+          },
+          "link": {
+            "type": "string"
+          },
+          "rejection_reason": {
+            "type": ["string", "null"],
+            "description": "The admin's optional note on a rejection (FR-03.2)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/VerificationStatus"
+          }
+        }
+      },
+      "MyVerification": {
+        "type": "object",
+        "description": "The caller's latest application, `null` if they never applied.",
+        "properties": {
+          "application": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MyApplication"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "NewMatchRequest": {
         "type": "object",
         "description": "Body of `POST /api/matches/requests`.",
@@ -3163,6 +4960,25 @@
           },
           "target": {
             "$ref": "#/components/schemas/ContentRef"
+          }
+        }
+      },
+      "PendingApplications": {
+        "type": "object",
+        "description": "One page of pending applications, oldest first.",
+        "required": ["applications", "page_size"],
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Application"
+            }
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Applications per page; a shorter page is the last one.",
+            "minimum": 0
           }
         }
       },
@@ -3228,6 +5044,20 @@
           }
         }
       },
+      "PhotoFile": {
+        "type": "string",
+        "format": "binary"
+      },
+      "PhotoSaved": {
+        "type": "object",
+        "required": ["photo_version"],
+        "properties": {
+          "photo_version": {
+            "type": "string",
+            "description": "The lobby's new `photo_version`."
+          }
+        }
+      },
       "PlatformDto": {
         "type": "object",
         "required": ["key", "name", "search_url"],
@@ -3242,6 +5072,177 @@
           "search_url": {
             "type": "string",
             "description": "The platform's website on a search for the film (FR-05.8); the mobile app opens the\nplatform's app on it where it can (FR-05.9)."
+          }
+        }
+      },
+      "PlatformStatistics": {
+        "type": "object",
+        "description": "The admin home's counts (W-ADMIN-01). Every count is of records that exist now.",
+        "required": [
+          "users",
+          "logged_films",
+          "reviews",
+          "rooms",
+          "movie_nights",
+          "film_events",
+          "reports"
+        ],
+        "properties": {
+          "film_events": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Film Events moderation has not removed, cancelled and past ones included.",
+            "minimum": 0
+          },
+          "logged_films": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Diary entries (every log of a film, rewatches included).",
+            "minimum": 0
+          },
+          "movie_nights": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Movie Nights moderation has not removed, cancelled and ended ones included.",
+            "minimum": 0
+          },
+          "reports": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Users' reports, open and reviewed.",
+            "minimum": 0
+          },
+          "reviews": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reviews moderation has not removed.",
+            "minimum": 0
+          },
+          "rooms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open public and private rooms, not closed by their last member or by moderation (not\nprivate conversations).",
+            "minimum": 0
+          },
+          "users": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Verified accounts, any role, suspended ones included.",
+            "minimum": 0
+          }
+        }
+      },
+      "PrivacyChange": {
+        "type": "object",
+        "description": "A change of privacy settings: only the fields given change.",
+        "properties": {
+          "diary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lists": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviews": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stats": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "use_ratings_for_twins": {
+            "type": ["boolean", "null"]
+          },
+          "watchlist": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PrivacyLevel": {
+        "type": "string",
+        "description": "Who may see a section: everyone (guests included), the owner and their mutual matches, or\nthe owner only. Ordered from the most open to the strictest, so `max` is the stricter.",
+        "enum": ["public", "matches_only", "private"]
+      },
+      "PrivacySettings": {
+        "type": "object",
+        "description": "Who may see the profile and each of its sections, and whether the user's ratings make them\nvisible to others as a film twin. The stricter of a section's level and `profile` applies.",
+        "required": [
+          "profile",
+          "diary",
+          "reviews",
+          "lists",
+          "watchlist",
+          "stats",
+          "use_ratings_for_twins"
+        ],
+        "properties": {
+          "diary": {
+            "$ref": "#/components/schemas/PrivacyLevel"
+          },
+          "lists": {
+            "$ref": "#/components/schemas/PrivacyLevel"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/PrivacyLevel",
+            "description": "The whole profile (the lobby)."
+          },
+          "reviews": {
+            "$ref": "#/components/schemas/PrivacyLevel"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/PrivacyLevel",
+            "description": "The yearly statistics."
+          },
+          "use_ratings_for_twins": {
+            "type": "boolean",
+            "description": "\"Use my ratings for film twins\" (FR-02.12). Off: the user is missing from other users'\ntwin lists, match suggestions and shared favorites, and still gets their own."
+          },
+          "watchlist": {
+            "$ref": "#/components/schemas/PrivacyLevel"
           }
         }
       },
@@ -3436,6 +5437,23 @@
           }
         }
       },
+      "RatingCountDto": {
+        "type": "object",
+        "description": "Films of the year with one current rating.",
+        "required": ["stars", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "stars": {
+            "type": "number",
+            "format": "float",
+            "description": "0.5–5."
+          }
+        }
+      },
       "Reason": {
         "type": "string",
         "description": "Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,\n`flagged_word`, `insecure_link`, `blocked_domain`.",
@@ -3506,6 +5524,20 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "RegisteredSort": {
+        "type": "string",
+        "description": "Order by registration date.",
+        "enum": ["newest", "oldest"]
+      },
+      "RejectRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": ["string", "null"],
+            "description": "Optional note the applicant sees; at most 500 characters."
           }
         }
       },
@@ -3623,6 +5655,39 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "SuspendRequest": {
+        "type": "object",
+        "description": "A suspension given from the admin panel.",
+        "required": ["reason", "ends_at"],
+        "properties": {
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When it ends by itself, in the future (RFC 3339). Required: `null` means until an Admin\nlifts it, so leaving the field out cannot suspend someone forever by mistake."
+          },
+          "reason": {
+            "type": "string",
+            "description": "1–1000 characters after surrounding spaces; the user sees it on the suspended screen."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SuspensionOrigin": {
+        "type": "string",
+        "description": "Where a suspension was given (W-ADMIN-03: \"from the moderation queue\").",
+        "enum": ["moderation_queue", "admin_panel"]
+      },
+      "SuspensionSummary": {
+        "type": "object",
+        "description": "A suspension as the list shows it.",
+        "properties": {
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When it ends by itself; `null`: until an Admin lifts it."
           }
         }
       },
@@ -3833,10 +5898,49 @@
           }
         }
       },
+      "UserPage": {
+        "type": "object",
+        "description": "One page of users.",
+        "required": ["users", "total", "page", "per_page"],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Users matching the query on every page.",
+            "minimum": 0
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUser"
+            }
+          }
+        }
+      },
       "UserRole": {
         "type": "string",
-        "description": "The role as clients see it (`Me.role`).",
+        "description": "The role as clients see it (`Me.role`); also the role an Admin gives (`PUT\n/api/admin/users/{id}/role`).",
         "enum": ["user", "moderator", "admin"]
+      },
+      "UserStatus": {
+        "type": "string",
+        "description": "Account status filter.",
+        "enum": ["active", "suspended"]
+      },
+      "VerificationStatus": {
+        "type": "string",
+        "description": "The status of an application as the applicant and the admin see it (FR-03.2, V6).",
+        "enum": ["pending", "approved", "rejected", "revoked"]
       },
       "VerifyEmailRequest": {
         "type": "object",
@@ -3894,6 +5998,85 @@
           },
           "ticket": {
             "type": "string"
+          }
+        }
+      },
+      "YearStatsDto": {
+        "type": "object",
+        "description": "The statistics of one year (FR-08.8). Every figure follows the watch date.",
+        "required": [
+          "year",
+          "films",
+          "viewings",
+          "minutes_watched",
+          "viewings_without_runtime",
+          "per_month",
+          "ratings",
+          "unrated_films",
+          "genres",
+          "directors"
+        ],
+        "properties": {
+          "directors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectorCountDto"
+            },
+            "description": "At most 10, most films first."
+          },
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Different films watched; a rewatch does not add a film.",
+            "minimum": 0
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GenreCountDto"
+            },
+            "description": "At most 10, most films first."
+          },
+          "minutes_watched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Runtime of every viewing in minutes (divide by 60 for hours)."
+          },
+          "per_month": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthCountDto"
+            },
+            "description": "Twelve months, January first, each with its viewings."
+          },
+          "ratings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RatingCountDto"
+            },
+            "description": "Ten half-star steps from 0.5 to 5, each with the films of the year that have that\ncurrent rating."
+          },
+          "unrated_films": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Films of the year without a current rating.",
+            "minimum": 0
+          },
+          "viewings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Diary entries, rewatches included.",
+            "minimum": 0
+          },
+          "viewings_without_runtime": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Viewings of films without a known runtime: when not 0, `minutes_watched` is a lower bound.",
+            "minimum": 0
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       }
