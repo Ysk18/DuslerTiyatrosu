@@ -18,7 +18,8 @@ race tests park requests on a held row lock and poll `pg_stat_activity` (`tests/
 - **Used by:** every area crate except `catalog`
 - **Design:** `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (read it before changing auth);
   ADRs 0013 (auth and sessions), 0014 (e-mail), 0015 (rate limiting), 0016 (closed kernel),
-  0020 (account deletion), 0021 (first Admin, web hand-off code, privacy additions, shared limiter)
+  0020 (account deletion), 0021 (first Admin, web hand-off code, privacy additions, shared limiter),
+  0022 (`JsonBody`), 0023 (account deletion steps of other areas)
 - **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google, auth-passkey);
   auth-recovery: `docs/superpowers/plans/2026-11-19-identity-auth-recovery.md`
 
@@ -37,7 +38,8 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
   (auth-passkey); `privacy_settings` (six sections + `use_ratings_for_twins`), `blocks`
   (authz-policy); `role_changes` (admin-api); `verification_requests` (T-03). Reports are
   `moderation.reports` (#40). Migrations: `db/migrations/*_identity_*.sql`. Seed:
-  `db/seed/010_identity_users.sql` (fixed demo ids).
+  `db/seed/010_identity_users.sql` (fixed demo ids). `users.country` (ISO 3166-1 alpha-2,
+  `TR` by default; #75).
 - Routes: `/api/auth/*` (incl. `DELETE /api/auth/account`, `/api/auth/web-handoff`),
   `/api/users/*`, `/api/admin/*`, `/api/verification/*` (list in the spec, section 9)
 - Binary: `services/api` `grant_admin` (first Admin, FR-04.9) calls `identity::Operator`
@@ -59,9 +61,28 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   handlers `security(("bearer" = []))`; `services/api/tests/protected_routes.rs` checks them.
 - `IdentityService::policy() -> AccessPolicy`: `ensure_can_view(viewer, owner, Scope)`,
   `visible_owners(viewer, owners, Scope)`, `is_blocked(a, b)`, `ensure_not_blocked(a, b)`,
-  `blocked_with(user)`, `is_suspended(user)`, `twin_opt_outs()` (FR-02.12). `Scope` has six
-  sections (`Watchlist` included). Suspension is real; blocks, privacy levels and the opt-out
-  are permissive until authz-policy makes them real.
+  `blocked_with(user)`, `is_suspended(user)`, `suspended_now()` (every suspended user, for
+  aggregates such as a film's average, FR-08.7), `twin_opt_outs()` (FR-02.12), and
+  `ensure_can_view_in_tools(viewer, owner, Scope)` for the moderation and admin tools only.
+  `Scope` has six sections (`Watchlist` included). All rules are real since authz-policy
+  (spec §11.2, checked by `tests/policy_table.rs`): the owner sees their own; a suspended
+  owner, a block either way and the stricter of section and profile level hide (`NotFound`);
+  **staff follow the same rules when browsing** and see everything only through
+  `ensure_can_view_in_tools` (FR-02.4). Never call `ensure_can_view_in_tools` on a browsing
+  route. One deliberate exception: moderation's sources take their snapshot when a report is
+  filed, so staff may report content hidden from them while browsing (decision 6 counts these
+  snapshots as a tool). Unverified accounts are `NotFound` for the policy, as for blocking.
+- Blocks and privacy (authz-policy): `block(actor, user)`, `unblock`,
+  `blocked_users(actor, page)`; `privacy(actor)`, `change_privacy(actor, PrivacyChange)`.
+  Routes `GET /api/users/me/blocks`, `PUT`/`DELETE /api/users/me/blocks/{user_id}`,
+  `GET`/`PATCH /api/users/me/privacy` (spec §25). Blocking never reveals a block: `204` for any
+  verified account but oneself (also one that blocked the caller), `404` only for an unknown
+  or unverified one; the two directions are independent rows.
+- `IdentityService::suspend(by, user, reason, ends_at)` (FR-02.10, FR-04.4, FR-15.7):
+  service only; moderation (#124) and admin-api add the routes. Moderator: an end at most 30
+  days ahead; Admin: any end or none; staff targets and oneself `Forbidden`; already
+  suspended `Conflict`. Locks the user row first; publishes `UserSuspended`; deletes no
+  session (the next request answers `account_suspended`).
 - `IdentityService::redeem_ws_ticket(&str) -> Result<Actor, AppError>` for the `/ws` handshake
   and `ensure_session_active(&Actor)`, which `/ws` calls right after `Hub::connect` (spec §8.4).
   `sweep_ws_tickets()` is called by the hourly job.
@@ -76,10 +97,30 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `services/api` binary `grant_admin`; never reachable from a route).
 - `identity::testing` (feature `test-util`): `test_service`, `service_with_mailer`,
   `test_config`, `register_and_verify`, `log_in` (an `Actor` with a real session), `link_token`,
-  `subscribe` (domain events), `FixedClock`, `suspend(db, user)`, `set_role(db, user, role)`. Add
+  `subscribe` (domain events), `FixedClock`, `suspend(db, user)`, `set_role(db, user, role)`,
+  `block(db, blocker, blocked)`, `set_privacy(db, user, Scope, PrivacyLevel)`,
+  `opt_out_of_twins(db, user)`, `Matches` (a `RelationshipLookup`: bind it with
+  `svc.bind_relationships(Arc::new(matches.clone()))`, then `matches.add(a, b)`),
+  `user(db)` (a verified account without a password, for other areas' foreign keys; no tokens). Add
   `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
-- `RelationshipLookup` trait (already defined): implemented by `recommender`, late-bound into
-  identity in `services/api/src/state.rs` (authz-policy).
+- `RelationshipLookup` trait (`are_matched`, `matched_among`): `recommender::MatchLookup`
+  (pool only, no cycle) is bound in `services/api/src/state.rs` with
+  `IdentityService::bind_relationships` (once; every clone sees it). Unbound, `matches_only`
+  behaves like `private` (fails closed).
+- `Me.country` (FR-05.10, #75): ISO 3166-1 alpha-2, `TR` for every new account, also in
+  `TokenResponse.user`. Changed only with `PATCH /api/users/me/country` (`{ "country": "DE" }`
+  → `200 Me`; `422` for anything but `SUPPORTED_COUNTRIES` in `domain.rs`: DE, ES, FR, GB, IT, NL, TR, US; no rate limit). Register and Google
+  sign-up take no country. Clients pass it to catalog (`GET /api/films/{id}?country=`);
+  catalog never asks identity.
+- `AccountDeletionStep` + `AfterCommit` (ADR 0023): an area whose rule a foreign key cannot
+  express (chat's room hand-over) implements the trait and is registered in
+  `services/api/src/state.rs` with `IdentityService::with_deletion_step(Arc::new(step))`.
+  `before_delete(conn, user)` runs inside the deletion's transaction, after the user row lock
+  and the confirmation, before the `users` row goes; it writes only its own schema and returns
+  frames and events as `AfterCommit::new(async move { … })` (or `AfterCommit::nothing()`),
+  which runs only after the commit. An error rolls the whole deletion back (`500`; only the
+  step's name is logged). A step must not hold `IdentityService` (reference cycle). Test it
+  with `test_service(db).0.with_deletion_step(...)`.
 - `VerificationService` (T-03, `src/verification/`, design
   `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`): `apply`, `my_status`,
   and for admins `pending`, `application`, `approve`, `reject`, `revoke`; `is_verified(&[UserId])`
@@ -134,7 +175,8 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 - E-mail verification is mandatory before login; there is no bypass flag in any environment.
 - Account deletion deletes the `users` row (ADR 0020). Every FK to `users` is `ON DELETE CASCADE`
   and indexed, except columns recording what a user did to someone else (`*_by`): those are
-  `SET NULL` with a `*_by_name` snapshot. An Admin cannot delete their account.
+  `SET NULL` with a `*_by_name` snapshot. An Admin cannot delete their account. Registered
+  deletion steps of other areas run in the same transaction, before the delete (ADR 0023).
 - No route grants Admin except an Admin's role change; the first Admin comes from `grant_admin`.
 - Every session revocation publishes `SessionsRevoked { user, sessions }` after commit.
 - Every path that turns a credential into an `Actor` or new tokens (resolver, refresh, ws ticket,

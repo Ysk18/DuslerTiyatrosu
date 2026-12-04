@@ -4,6 +4,7 @@ pub mod jobs;
 pub mod openapi;
 pub mod routes;
 mod state;
+mod ws;
 
 pub use routes::{HealthResponse, HealthStatus};
 pub use state::AppState;
@@ -19,8 +20,10 @@ use tower_http::trace::TraceLayer;
 /// Migrations from `db/migrations`, embedded at compile time.
 pub static MIGRATOR: Migrator = sqlx::migrate!("../../db/migrations");
 
-/// The whole HTTP API: system routes plus the routes of every area crate, under `/api`.
+/// The whole HTTP API: system routes plus the routes of every area crate, under `/api`, and
+/// the WebSocket at `/ws`.
 pub fn app(state: AppState) -> Router {
+    let live = ws::router(state.clone());
     // `identity::ClientIp` trusts `X-Real-IP` only from these proxies (ADR 0015).
     let trusted_proxies = TrustedProxies::new(state.identity.config().trusted_proxies.clone());
     // Handlers that take `kernel::Actor` resolve the bearer token through identity (ADR 0013).
@@ -40,7 +43,7 @@ pub fn app(state: AppState) -> Router {
         .layer(Extension(trusted_proxies))
         .layer(Extension(resolver));
 
-    Router::new().nest("/api", api).layer(
+    Router::new().nest("/api", api).merge(live).layer(
         // Log the path, never the query string: `/ws?ticket=…` carries a ticket (SEC-80).
         TraceLayer::new_for_http().make_span_with(|request: &Request<Body>| {
             tracing::info_span!(

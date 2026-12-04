@@ -1,27 +1,33 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use kernel::EventBus;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use crate::{
+    AccountDeletionStep, RelationshipLookup,
     config::{Clock, IdentityConfig, SystemClock},
     mail::{Mail, Mailer, recipient_domain},
     rate_limit::RateLimiter,
 };
 
 pub(crate) mod accounts;
+mod blocks;
 mod codes;
 mod delete;
 mod lookup;
+mod privacy;
 mod recovery;
 pub(crate) mod resolver;
 pub(crate) mod sessions;
 mod settings;
+mod suspend;
 mod ws;
 
 pub use accounts::RegisterInput;
+pub use blocks::{BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser};
 pub use delete::DeleteAccountInput;
+pub use privacy::{PrivacyChange, PrivacySettings};
 pub use sessions::{IssuedTokens, LoginInput, Me, UserRole};
 pub use ws::{WebHandoff, WsTicket};
 
@@ -40,7 +46,17 @@ pub(crate) struct Inner {
     pub(crate) limits: RateLimiter,
     pub(crate) ws_tickets: codes::SingleUseCodes,
     pub(crate) handoff_codes: codes::SingleUseCodes,
+    /// Other areas' parts of account deletion, in registration order (ADR 0023). Shared by
+    /// every clone of the service, so a step registered later reaches them all.
+    pub(crate) deletion_steps: Arc<RwLock<Vec<Arc<dyn AccountDeletionStep>>>>,
+    /// recommender's matches for the `matches_only` level, bound once at startup
+    /// ([`IdentityService::bind_relationships`]); shared by every clone. Empty: `matches_only`
+    /// behaves like `private`.
+    pub(crate) relationships: Relationships,
 }
+
+/// The late-bound match lookup (identity auth spec §11.2).
+pub(crate) type Relationships = Arc<OnceLock<Arc<dyn RelationshipLookup>>>;
 
 impl IdentityService {
     pub fn new(
@@ -60,13 +76,55 @@ impl IdentityService {
                 limits: RateLimiter::new(),
                 ws_tickets: codes::SingleUseCodes::default(),
                 handoff_codes: codes::SingleUseCodes::default(),
+                deletion_steps: Arc::default(),
+                relationships: Arc::default(),
             }),
         }
     }
 
     /// Replaces the clock (tests: `testing::FixedClock`).
     pub fn with_clock(self, clock: Arc<dyn Clock>) -> Self {
-        let inner = Arc::try_unwrap(self.inner).unwrap_or_else(|shared| Inner {
+        self.map_inner(|inner| inner.clock = clock)
+    }
+
+    /// Registers another area's part of account deletion (ADR 0023). Steps run in the order
+    /// they are registered, inside the deletion's transaction. Called once at startup in
+    /// `services/api/src/state.rs`; every clone of the service, also one made earlier, runs
+    /// the step. A step must not hold this service (or a service holding it): the reference
+    /// cycle would keep the state alive (`services/api/tests/state_drop.rs`).
+    pub fn with_deletion_step(self, step: Arc<dyn AccountDeletionStep>) -> Self {
+        self.inner
+            .deletion_steps
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(step);
+        self
+    }
+
+    /// Binds recommender's match lookup for the `matches_only` privacy level (spec §11.2).
+    /// `services/api/src/state.rs` calls it once, after recommender is built; every clone of the
+    /// service, also one made earlier, uses it. A second call is ignored (and logged). The
+    /// lookup must not hold this service (or one holding it): the reference cycle would keep
+    /// the state alive (`services/api/tests/state_drop.rs`).
+    pub fn bind_relationships(&self, lookup: Arc<dyn RelationshipLookup>) {
+        if self.inner.relationships.set(lookup).is_err() {
+            tracing::warn!("identity: the relationship lookup is already bound; ignored");
+        }
+    }
+
+    /// The registered deletion steps, copied so no lock is held across an `await`.
+    pub(crate) fn deletion_steps(&self) -> Vec<Arc<dyn AccountDeletionStep>> {
+        self.inner
+            .deletion_steps
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Changes the configuration of a service under construction. A service already cloned
+    /// gets a new `Inner` that shares the limiter, codes and deletion steps.
+    fn map_inner(self, change: impl FnOnce(&mut Inner)) -> Self {
+        let mut inner = Arc::try_unwrap(self.inner).unwrap_or_else(|shared| Inner {
             db: shared.db.clone(),
             config: shared.config.clone(),
             mailer: shared.mailer.clone(),
@@ -75,9 +133,12 @@ impl IdentityService {
             limits: shared.limits.clone(),
             ws_tickets: shared.ws_tickets.clone(),
             handoff_codes: shared.handoff_codes.clone(),
+            deletion_steps: shared.deletion_steps.clone(),
+            relationships: shared.relationships.clone(),
         });
+        change(&mut inner);
         Self {
-            inner: Arc::new(Inner { clock, ..inner }),
+            inner: Arc::new(inner),
         }
     }
 
@@ -102,7 +163,11 @@ impl IdentityService {
 
     /// Block, privacy and suspension rules for other areas (spec §11.2).
     pub fn policy(&self) -> crate::AccessPolicy {
-        crate::AccessPolicy::new(self.inner.db.clone(), self.inner.clock.clone())
+        crate::AccessPolicy::new(
+            self.inner.db.clone(),
+            self.inner.clock.clone(),
+            self.inner.relationships.clone(),
+        )
     }
 
     /// The configuration the service was built with.

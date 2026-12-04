@@ -6,6 +6,8 @@ use axum::Router;
 use crate::IdentityService;
 
 pub(crate) mod auth;
+pub(crate) mod blocks;
+pub(crate) mod privacy;
 pub(crate) mod transport;
 pub(crate) mod users;
 pub(crate) mod verification;
@@ -30,6 +32,7 @@ pub(crate) mod verification;
         users::me,
         users::change_password,
         users::change_username,
+        users::change_country,
         users::delete_account,
         verification::apply,
         verification::my_status,
@@ -38,6 +41,11 @@ pub(crate) mod verification;
         verification::approve,
         verification::reject,
         verification::revoke,
+        blocks::blocked_users,
+        blocks::block,
+        blocks::unblock,
+        privacy::privacy,
+        privacy::change_privacy,
     ),
     components(schemas(
         auth::RegisterRequest,
@@ -53,6 +61,7 @@ pub(crate) mod verification;
         transport::TokenResponse,
         users::ChangePasswordRequest,
         users::ChangeUsernameRequest,
+        users::ChangeCountryRequest,
         users::DeleteAccountRequest,
         crate::Me,
         crate::UserRole,
@@ -65,6 +74,11 @@ pub(crate) mod verification;
         verification::MyVerification,
         verification::PendingApplications,
         verification::RejectRequest,
+        crate::BlockedPage,
+        crate::BlockedUser,
+        crate::PrivacySettings,
+        crate::PrivacyChange,
+        crate::PrivacyLevel,
     ))
 )]
 pub struct ApiDoc;
@@ -74,5 +88,7 @@ pub fn router(service: IdentityService) -> Router {
     Router::new()
         .merge(auth::router())
         .merge(users::router())
+        .merge(blocks::router())
+        .merge(privacy::router())
         .with_state(service)
 }
