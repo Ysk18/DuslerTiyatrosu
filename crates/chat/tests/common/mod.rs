@@ -29,7 +29,7 @@ pub struct Harness {
     pub moderation: ModerationService,
     /// Where matches come from: private conversations open only between matched users.
     pub recommender: RecommenderService,
-    identity: identity::IdentityService,
+    pub identity: identity::IdentityService,
     mailer: std::sync::Arc<identity::mail::MemoryMailer>,
 }
 
