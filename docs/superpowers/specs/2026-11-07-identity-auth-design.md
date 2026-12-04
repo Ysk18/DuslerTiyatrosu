@@ -1039,17 +1039,17 @@ No default values in code. Missing or invalid → the API refuses to start with 
 Development values live in `.devcontainer/compose.yaml`, labelled dev-only; production values
 live in GitHub Actions secrets and the server environment.
 
-| Variable                    | Required | Dev value                                 | Notes                                                                                                                       |
-| --------------------------- | -------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `JWT_SECRET`                | yes      | a dev-only constant in compose            | **Secret.** At least 32 bytes; shorter → refuse to start.                                                                   |
-| `PUBLIC_BASE_URL`           | yes      | `http://localhost:8080`                   | Links in mails, `Origin` check, WebAuthn RP ID and origin.                                                                  |
-| `SMTP_URL`                  | yes      | `smtp://mailpit:1025`                     | **Secret** in production (contains the password).                                                                           |
-| `MAIL_FROM`                 | yes      | `no-reply@solaris.test`                   | A bare address; the display name "Solaris Team" is added by the code (#56 Q16). The project Gmail address until the domain. |
-| `GOOGLE_CLIENT_IDS`         | no       | added by auth-google                      | Comma-separated web/iOS/Android client ids (not secret). Unset → Google sign-in disabled (`404`) with a startup warning.    |
-| `TRUSTED_PROXIES`           | no       | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | CIDRs whose `X-Real-IP` is trusted. Unset → trust none. Production: `127.0.0.1/32`.                                         |
-| `API_RATE_LIMIT_PER_MINUTE` | no       | unset (1200)                              | Requests a minute per client IP, `/api` and `/ws` together (section 28).                                                    |
-| `API_MAX_BODY_BYTES`        | no       | unset (65536)                             | Largest request body; a route's own limit wins (section 28).                                                                |
-| `API_REQUEST_TIMEOUT_SECS`  | no       | unset (30)                                | Longest time one request may take (section 28).                                                                             |
+| Variable                    | Required | Dev value                                 | Notes                                                                                                                                       |
+| --------------------------- | -------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_SECRET`                | yes      | a dev-only constant in compose            | **Secret.** At least 32 bytes; shorter → refuse to start.                                                                                   |
+| `PUBLIC_BASE_URL`           | yes      | `http://localhost:8080`                   | Links in mails, `Origin` check, WebAuthn RP ID and origin.                                                                                  |
+| `SMTP_URL`                  | yes      | `smtp://mailpit:1025`                     | **Secret** in production (contains the password).                                                                                           |
+| `MAIL_FROM`                 | yes      | `no-reply@solaris.test`                   | A bare address; the display name "Solaris Team" is added by the code (#56 Q16). The project Gmail address until the domain.                 |
+| `GOOGLE_CLIENT_IDS`         | no       | added by auth-google                      | Comma-separated web/iOS/Android client ids (not secret). Unset → Google sign-in disabled (`404`) with a startup warning.                    |
+| `TRUSTED_PROXIES`           | no       | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | CIDRs whose `X-Real-IP` is trusted. Unset → trust none. Production: the compose network, `172.30.0.0/24` (Caddy runs in its own container). |
+| `API_RATE_LIMIT_PER_MINUTE` | no       | unset (1200)                              | Requests a minute per client IP, `/api` and `/ws` together (section 28).                                                                    |
+| `API_MAX_BODY_BYTES`        | no       | unset (65536)                             | Largest request body; a route's own limit wins (section 28).                                                                                |
+| `API_REQUEST_TIMEOUT_SECS`  | no       | unset (30)                                | Longest time one request may take (section 28).                                                                                             |
 
 `AppState::new(db)` becomes `AppState::new(db, &config)` (services/api). Tests build the state
 with a test config (random secret, `MemoryMailer`).
