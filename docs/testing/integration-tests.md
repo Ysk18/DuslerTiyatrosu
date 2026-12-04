@@ -1,170 +1,314 @@
 # Cross-feature integration tests (WBS-17.3)
 
-Owner: @cigdemahmet27 (quality owner). Plan text (WBS-17.3): _cross-feature integration tests
-written from the API contracts before the features are merged, run on staging as features land,
-and a final regression on all three platforms on 2026-12-10 and 2026-12-11._
+Owner: @cigdemahmet27 (quality owner). This page describes `develop` at `b69f03d` (2026-12-04)
+plus the tests of PR #162.
 
-This page lists the flows that cross two or more areas, which tests already cover each one, the
-gaps, and how the final regression runs. It describes `develop` at `b69f03d` (2026-12-04); the
-flows of features still in review are listed under [Flows still to land](#flows-still-to-land).
+## Read this first
 
-## What counts as an integration test here
+- **What this is.** An _integration test_ here checks that two or more areas (crates) agree with
+  each other, through the HTTP API exactly as a client calls it. Example: "after Ada blocks Bob,
+  every profile route of Ada answers `404` to Bob".
+- **What it is not.** _Unit tests_ check one area's rules alone and stay with their owner
+  (`crates/<area>/tests`). _E2E / acceptance tests_ click through the real web and mobile apps
+  (Cucumber suite, `@smoke` scenarios); they run in the final regression below.
+- **Why it exists.** Project Plan, WBS-17.3: _"cross-feature integration tests written from the
+  API contracts before the features are merged, run on staging as features land, and a final
+  regression on all three platforms on 2026-12-10 and 2026-12-11."_
+- **What you must do.** Find your row in [Who checks what](#who-checks-what), read the sections
+  it names, and answer its questions as review comments on PR #162
+  ([how](#how-to-request-changes-to-this-plan)).
+- **Deadline: 2026-12-08**, two days before the feature freeze on 2026-12-10. Anything not
+  raised by then is taken as agreed.
 
-- A flow crosses at least two areas (crates), or an area and the event bus.
-- It is driven **through the HTTP contract** (`contracts/openapi.json`): requests and answers are
-  checked as a client sees them, never through a crate's internals. Setup may use test helpers
-  (`identity::testing`) and insert catalogue rows, as the other API tests do.
-- File: `services/api/tests/integration_<flow>.rs`, one file per flow, `#[sqlx::test(migrator =
-"api::MIGRATOR")]` (a fresh database per test), shared helpers in `services/api/tests/common/`.
-- Unit and use-case tests stay with their owners (`crates/<area>/tests`); this suite does not
-  repeat them, it checks that the areas agree with each other.
-- A test that finds a real bug stays in the suite as `#[ignore = "bug: <what>"]` and the bug is
-  reported to the area owner; the ignore is removed in the fix PR.
+## Who checks what
 
-## Flows on `develop`
+Rows follow the Owners table of the repo `CLAUDE.md`. Every row answers the same three yes/no
+questions for its flows:
 
-Legend: **covered** = an existing test checks the flow end to end; **partial** = each side is
-tested, but not the two together over HTTP; **gap** = nothing checks it; **added** = covered by
-the `services/api/tests/integration_*.rs` tests of this task.
+- **Q-a:** Is the expected result right for your area?
+- **Q-b:** Is a case missing (a rule of your area that another area could break)?
+- **Q-c:** Are your name, time and platform in the
+  [regression schedule](#final-regression-2026-12-10-and-2026-12-11) right?
+
+| Teammate              | Areas                                           | Read                                                                                                                                         | Also check                                                                                       |
+| --------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| @eemreyazc            | `identity` (+ admin)                            | F3, F4, F5; #148 admin row in [Flows still to land](#flows-still-to-land); `integration_account_deletion.rs`, `integration_block_privacy.rs` | Is the admin flow (suspend over HTTP, role change → queue access) the right first test for #148? |
+| @Ysk18                | `recommender`, verified accounts; Product Owner | F1; #94 matches row; `integration_ratings_recommender.rs`                                                                                    | Product-owner read of the whole page: do F1–F7 cover the flows a user would notice?              |
+| @tahacali             | `chat`, `notification`, `realtime`              | F7 (notification side), F5 (socket close); #100 and #105 rows                                                                                | Are the chat and notification flows to land the right ones?                                      |
+| @akifdundar           | `catalog`, `db/`, CI/CD, deployment             | F6, F7; [Running](#running); `integration_catalog_references.rs`                                                                             | Can staging (#133) run these flows after each deploy? Does the CI Rust job need any change?      |
+| @itu-itis23-ciftcia22 | `moderation`, `screenings`, Flutter shell       | F2; #124 and #80 rows; `integration_moderation_reports.rs`; Day 1 11:00 Android row                                                          | Is the Android run (emulator, debug APK, Appium) possible on your machine on 12-10?              |
+| @cigdemahmet27        | `profile`; quality owner                        | Every flow (all touch profile except F7's notification side); the whole regression                                                           | Answers every comment; keeps this page true.                                                     |
+
+## The flows
+
+Words used below:
+
+- **Event bus** (`kernel::EventBus`): in-process messages an area sends _after_ a change is
+  saved (for example `RatingLogged`); other areas react to them.
+- **Adapter / port**: a small piece in `services/api/src/adapters.rs` that lets one area call
+  another of the same layer (ADR 0017).
+- **`404` for hidden things**: a blocked, private or suspended resource answers `404 Not Found`,
+  never `403`, so nobody learns that it exists.
+- **Status words**: **covered** = an earlier test checks it end to end; **partial** = each side
+  is tested, but not both together over HTTP; **added** = one of the 11 tests of PR #162;
+  **gap / later** = nothing checks it yet (usually waiting for a PR).
+
+```mermaid
+flowchart LR
+  identity["identity<br/>(AccessPolicy, accounts)"]
+  profile["profile<br/>(ratings, diary, reviews, lists)"]
+  catalog["catalog<br/>(films, Coming Soon)"]
+  recommender
+  moderation
+  notification
+  chat
+  realtime["realtime (/ws)"]
+  profile -- "F1 RatingLogged + RatingSource" --> recommender
+  profile -- "F2 TextScreen, reports" --> moderation
+  identity -- "F3 account deletion" --> profile
+  identity -- "F3" --> recommender
+  identity -- "F3" --> moderation
+  identity -- "F4 block / privacy 404" --> profile
+  identity -- "F5 suspension" --> profile
+  identity -- "F5 close socket 4003" --> realtime
+  profile -- "F6 film_id must exist" --> catalog
+  catalog -. "F7 ReleaseUpcoming (needs #105)" .-> notification
+  identity -. "to land: #100" .-> chat
+```
+
+All 11 added tests are in `services/api/tests/`. Run one file with
+`cargo test -p api --test <file name without .rs>`.
 
 ### F1. Ratings and diary feed the recommender
 
-Profile publishes `RatingLogged` (rating, diary entry with stars, their removal); `jobs.rs`
-forwards it to the recommender, which reads ratings back through the `RatingSource` adapter and
-serves `for-you` and `also-liked`.
-
-| Check                                                                                                                   | Existing test                                                                                  | State   |
-| ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------- |
-| Recommender reads profile ratings and watched films through the adapter                                                 | `services/api/tests/adapters.rs::the_recommender_reads_ratings_and_watched_films_from_profile` | covered |
-| `RatingLogged` marks the user's model dirty                                                                             | `crates/recommender/src/jobs.rs` (unit tests)                                                  | covered |
-| `for-you` without a model answers popular films                                                                         | `recommendations_http.rs::for_you_without_a_model_answers_popular_films`                       | covered |
-| A rating or diary entry over HTTP publishes `RatingLogged` on the shared bus                                            | `integration_ratings_recommender.rs::ratings_and_diary_logs_over_http_publish_rating_logged`   | added   |
-| Ratings logged over HTTP, after a refit, drive `also-liked` and `for-you` (films already rated or watched are left out) | `integration_ratings_recommender.rs::the_recommender_learns_from_ratings_logged_over_http`     | added   |
-| Removing a rating over HTTP is seen by the recommender (too few ratings → popular films)                                | `integration_ratings_recommender.rs::the_recommender_learns_from_ratings_logged_over_http`     | added   |
-
-Added in `integration_ratings_recommender.rs`.
+- **Trigger:** a user rates a film, logs it in the diary with stars, or removes a rating.
+- **Areas:** profile → event bus → recommender (reads ratings back through the `RatingSource`
+  adapter).
+- **Expected:**
+  - each of these HTTP calls publishes one `RatingLogged` (user, film) on the bus;
+  - after a refit (the recommender rebuilds its model), `also-liked` and `for-you` follow the
+    ratings, and leave out films the user already rated or watched;
+  - after a rating is removed and the user has too few ratings, `for-you` falls back to popular
+    films.
+- **Tests:**
+  - added: `integration_ratings_recommender.rs::ratings_and_diary_logs_over_http_publish_rating_logged`,
+    `::the_recommender_learns_from_ratings_logged_over_http`
+  - covered: `adapters.rs::the_recommender_reads_ratings_and_watched_films_from_profile`;
+    `recommendations_http.rs::for_you_without_a_model_answers_popular_films`;
+    `crates/recommender/src/jobs.rs` unit tests (`RatingLogged` marks the model dirty)
+- **Status:** covered + added. No gap.
+- **Owner to confirm:** @Ysk18
 
 ### F2. Profile content reaches moderation
 
-Profile texts (about, review, list) pass `profile::TextScreen` (the moderation filter) before they
-are stored; `POST /api/reports` on a review, list or user puts a snapshot from profile's
-`ContentSource` into the queue; staff read it.
-
-| Check                                                                                                    | Existing test                                                                                                      | State   |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------- |
-| Profile texts go through the moderation filter                                                           | `adapters.rs::profile_texts_go_through_the_moderation_screen`; profile crate tests                                 | covered |
-| Chat and profile register their sources with moderation                                                  | `moderation_sources.rs`                                                                                            | covered |
-| A reported user reaches the queue with their profile                                                     | `moderation_http.rs::a_reported_user_reaches_the_queue_with_their_profile`                                         | covered |
-| Moderation reads and removes reviews, lists, profiles through profile                                    | `adapters.rs::moderation_reads_and_removes_*` (adapter level, no HTTP)                                             | partial |
-| A review, list and profile written over HTTP, reported over HTTP, show their text in the staff queue     | `integration_moderation_reports.rs::reviews_lists_and_profiles_reported_over_http_reach_the_queue_with_their_text` | added   |
-| A report on content the reporter cannot see (private review, blocker's list) is `404` and stores nothing | `integration_moderation_reports.rs::content_the_reporter_cannot_see_is_not_found_and_reaches_no_queue`             | added   |
-| A report on a review or list that does not exist is `404`                                                | `integration_moderation_reports.rs::content_the_reporter_cannot_see_is_not_found_and_reaches_no_queue`             | added   |
-| A review, bio or list title the filter refuses is `422` over HTTP and stores nothing                     | `integration_moderation_reports.rs::texts_the_filter_refuses_are_422_and_store_nothing`                            | added   |
-| Staff remove a reported review → gone from the film page and the diary; `ContentRemoved`                 | needs the decision routes (#124)                                                                                   | later   |
-
-Added in `integration_moderation_reports.rs`.
+- **Trigger:** a user writes a review, list or bio; another user reports it with
+  `POST /api/reports`.
+- **Areas:** profile → moderation (texts pass `profile::TextScreen`, the moderation filter,
+  before they are saved; reports take a snapshot through profile's `ContentSource`).
+- **Expected:**
+  - a reported review, list and profile reach the staff queue with their text;
+  - reporting content the reporter cannot see (a private review, the blocker's list or account)
+    or content that does not exist is `404` and stores nothing;
+  - a review, bio or list title the filter refuses is `422` and stores nothing.
+- **Tests:**
+  - added: `integration_moderation_reports.rs::reviews_lists_and_profiles_reported_over_http_reach_the_queue_with_their_text`,
+    `::content_the_reporter_cannot_see_is_not_found_and_reaches_no_queue`,
+    `::texts_the_filter_refuses_are_422_and_store_nothing`
+  - covered: `adapters.rs::profile_texts_go_through_the_moderation_screen`;
+    `moderation_sources.rs`; `moderation_http.rs::a_reported_user_reaches_the_queue_with_their_profile`
+  - partial: `adapters.rs::moderation_reads_and_removes_*` (adapter level, no HTTP)
+- **Status:** added. **Later:** staff remove a reported review → gone from the film page and the
+  diary, `ContentRemoved` published (needs #124).
+- **Owner to confirm:** @itu-itis23-ciftcia22
 
 ### F3. Account deletion reaches every area's data
 
-`DELETE /api/auth/account` deletes `identity.users`; every area table that belongs to a user
-references it `ON DELETE CASCADE` (profile, recommender, chat members, screenings attendance,
-identity blocks and privacy), except moderation (`author_id`, `reporter_id` → `SET NULL`) and
-chat rooms (handover step, ADR 0023).
-
-| Check                                                                                                                                       | Existing test                                                                   | State   |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------- |
-| Identity rows, sessions, tokens, suspensions; username and e-mail freed                                                                     | `crates/identity/tests/delete_account.rs`                                       | covered |
-| The deletion step hands an owned room over (HTTP)                                                                                           | `account_deletion.rs`; `crates/chat/tests/account_deletion.rs`                  | covered |
-| A deleted user's ratings, diary, reviews, lists, photo, about, favourites are gone; the film page average and reviews drop them             | `integration_account_deletion.rs::a_deleted_account_leaves_no_data_in_any_area` | added   |
-| A new account with the freed username shows an empty cinema, not the old one                                                                | `integration_account_deletion.rs` (same test)                                   | added   |
-| No `uuid` column of any area schema still holds the deleted id (blocks, privacy, sessions, ratings, …)                                      | `integration_account_deletion.rs` (same test)                                   | added   |
-| Queue items about a deleted author keep the name and snapshot as evidence (moderation design, ADR 0020, SEC-ID-04), with `author_id` `null` | `integration_account_deletion.rs` (same test)                                   | added   |
-
-Added in `integration_account_deletion.rs`.
+- **Trigger:** `DELETE /api/auth/account`.
+- **Areas:** identity → every area. Each user-owned table references `identity.users`
+  `ON DELETE CASCADE` (the row goes when the user goes), except moderation (`author_id`,
+  `reporter_id` become `NULL`) and chat rooms (handed over first, ADR 0023).
+- **Expected:**
+  - ratings, diary, reviews, lists, photo, about and favourites are gone; the film page average
+    and reviews no longer count them;
+  - a new account with the freed username shows an empty cinema;
+  - no `uuid` column in any area schema still holds the deleted id;
+  - queue items about the deleted author keep the name and snapshot as evidence, with
+    `author_id` `null` (ADR 0020, SEC-ID-04; see Q1).
+- **Tests:**
+  - added: `integration_account_deletion.rs::a_deleted_account_leaves_no_data_in_any_area`
+  - covered: `crates/identity/tests/delete_account.rs` (identity rows, sessions, tokens,
+    suspensions; username and e-mail freed); `account_deletion.rs` and
+    `crates/chat/tests/account_deletion.rs` (room handover)
+- **Status:** covered + added. **Later:** Google-only account deletion (#151).
+- **Owner to confirm:** @eemreyazc
 
 ### F4. Blocking and privacy hide content as `404` in every area
 
-`AccessPolicy` (#145) is the one check: `ensure_can_view`, `visible_owners` and `blocked_with`.
-Hidden things answer `404`, never `403`.
-
-| Check                                                                                                                                         | Existing test                                                                                          | State   |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------- |
-| Block routes, self-block `422`, unknown user `404`                                                                                            | `blocks_http.rs`                                                                                       | covered |
-| Privacy routes                                                                                                                                | `privacy_http.rs`                                                                                      | covered |
-| A hidden cinema is `404` for visitors                                                                                                         | `profile_http.rs::a_hidden_cinema_is_not_found_for_visitors`                                           | covered |
-| Stats across a block; a blocked user's film reviews                                                                                           | `crates/profile/tests/stats.rs`, `film_reviews.rs` (no HTTP)                                           | partial |
-| `matches_only` sections for a match                                                                                                           | `match_privacy.rs`                                                                                     | covered |
-| Pending match requests and matches end with a block                                                                                           | `crates/recommender/tests/identity_pending.rs`                                                         | covered |
-| After a block, **both** users get `404` on every profile route of the other (profile, diary, watchlist, shelves, lists, a list, stats, photo) | `integration_block_privacy.rs::a_block_hides_each_cinema_and_review_from_the_other_until_unblocked`    | added   |
-| After a block, neither sees the other's review on a film page; unblocking restores everything                                                 | `integration_block_privacy.rs` (same test)                                                             | added   |
-| A section set to `private` is `404` for a visitor while the rest of the cinema answers `200`; the owner still sees it                         | `integration_block_privacy.rs::a_private_section_is_not_found_for_others_while_the_cinema_stays_open`  | added   |
-| A blocked user cannot report the blocker's list or account (`404`)                                                                            | `integration_moderation_reports.rs::content_the_reporter_cannot_see_is_not_found_and_reaches_no_queue` | added   |
-
-Added in `integration_block_privacy.rs`.
+- **Trigger:** `PUT /api/users/me/blocks/{id}`, `PATCH /api/users/me/privacy`.
+- **Areas:** identity (`AccessPolicy`, #145: `ensure_can_view`, `visible_owners`,
+  `blocked_with`) → profile, moderation.
+- **Expected:**
+  - after a block, **both** users get `404` on every profile route of the other (profile, diary,
+    watchlist, shelves, lists, a list, stats, photo) and neither sees the other's review on a
+    film page; a guest and the owners still see everything; unblocking restores it all;
+  - a section set to `private` is `404` for a visitor and a guest while the rest of the cinema
+    answers `200`; the owner still sees it; the rating still counts in the film's average;
+  - a blocked user cannot report the blocker's list or account (`404`).
+- **Tests:**
+  - added: `integration_block_privacy.rs::a_block_hides_each_cinema_and_review_from_the_other_until_unblocked`,
+    `::a_private_section_is_not_found_for_others_while_the_cinema_stays_open`;
+    `integration_moderation_reports.rs::content_the_reporter_cannot_see_is_not_found_and_reaches_no_queue`
+  - covered: `blocks_http.rs` (self-block `422`, unknown user `404`); `privacy_http.rs`;
+    `profile_http.rs::a_hidden_cinema_is_not_found_for_visitors`; `match_privacy.rs`
+    (`matches_only` sections); `crates/recommender/tests/identity_pending.rs` (a block ends
+    pending requests and matches)
+  - partial: `crates/profile/tests/stats.rs`, `film_reviews.rs` (no HTTP)
+- **Status:** covered + added.
+- **Owner to confirm:** @eemreyazc (and @cigdemahmet27 for the profile side)
 
 ### F5. Suspension hides the user everywhere
 
-| Check                                                                           | Existing test                                                                        | State   |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------- |
-| The next request of a suspended user is `403`                                   | `suspension_http.rs`                                                                 | covered |
-| Sockets of a suspended user close with `4003`                                   | `ws.rs`                                                                              | covered |
-| A suspended author's review is missing from the film page                       | `profile_http.rs::a_suspended_authors_review_is_missing_from_the_film_page`          | covered |
-| A suspended user's cinema is `404`, their review and rating leave the film page | `integration_block_privacy.rs::a_suspended_users_cinema_review_and_rating_disappear` | added   |
-
-Added in `integration_block_privacy.rs` (one test).
+- **Trigger:** staff suspend a user (today through a test helper; over HTTP once #148 lands).
+- **Areas:** identity → profile, realtime.
+- **Expected:**
+  - the suspended user's own next request is `403`; their sockets close with code `4003`;
+  - their cinema is `404` for others; their review leaves the film page and their rating leaves
+    the average.
+- **Tests:**
+  - added: `integration_block_privacy.rs::a_suspended_users_cinema_review_and_rating_disappear`
+  - covered: `suspension_http.rs`; `ws.rs`;
+    `profile_http.rs::a_suspended_authors_review_is_missing_from_the_film_page`
+- **Status:** covered + added.
+- **Owner to confirm:** @eemreyazc (socket side: @tahacali)
 
 ### F6. Profile refers to catalogue films
 
-Ratings, watchlist, diary, lists and favourites take a `film_id` that must exist in
-`catalog.films` (FK); the film page (`/api/films/{id}`, catalog) and its reviews
-(`/api/films/{film_id}/reviews`, profile) are served by two areas.
-
-| Check                                                                                                                                                            | Existing test                                                                                                   | State   |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------- |
-| Profile film keys and catalogue rows                                                                                                                             | `crates/profile/tests/film_keys.rs`, `favorite_film_keys.rs`                                                    | covered |
-| A film page shows the average and the reviews                                                                                                                    | `profile_http.rs::a_film_page_shows_the_average_and_the_reviews`                                                | covered |
-| Rating, watchlisting, logging, listing or favouriting a film not in the catalogue is `404` over HTTP and stores nothing                                          | `integration_catalog_references.rs::a_film_outside_the_catalogue_is_not_found_everywhere_and_nothing_is_stored` | added   |
-| `/api/films/{id}` and its reviews are `404` for an unknown film; `GET /api/profiles/me/films/{film_id}` answers an empty state (its `404` is for a malformed id) | `integration_catalog_references.rs` (same test)                                                                 | added   |
-
-Added in `integration_catalog_references.rs`.
+- **Trigger:** rate, watchlist, log, list or favourite a `film_id`.
+- **Areas:** profile → catalog (`catalog.films` foreign key). The film page
+  (`/api/films/{id}`) is catalog's; its reviews (`/api/films/{film_id}/reviews`) are profile's.
+- **Expected:**
+  - any of these writes with a film not in the catalogue is `404` and stores nothing (not even
+    the valid film of a refused favourites list);
+  - `/api/films/{id}` and its reviews are `404` for an unknown film;
+  - `GET /api/profiles/me/films/{film_id}` answers an empty state for an unknown film (its `404`
+    is only for a malformed id).
+- **Tests:**
+  - added: `integration_catalog_references.rs::a_film_outside_the_catalogue_is_not_found_everywhere_and_nothing_is_stored`
+  - covered: `crates/profile/tests/film_keys.rs`, `favorite_film_keys.rs`;
+    `profile_http.rs::a_film_page_shows_the_average_and_the_reviews`
+- **Status:** covered + added.
+- **Owner to confirm:** @akifdundar
 
 ### F7. Coming Soon and release events
 
-Catalog's daily job publishes `ReleaseUpcoming` on the shared bus; the notification area will turn
-it into reminders for users who watchlisted the film (#105).
-
-| Check                                                                                           | Existing test                                                                                          | State   |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------- |
-| Reminders are published on the shared bus                                                       | `catalog_events.rs`                                                                                    | covered |
-| Each film is announced once a day; moved dates                                                  | `crates/catalog/tests/release_reminders.rs`                                                            | covered |
-| The upcoming list answers without a token                                                       | `catalog_http.rs::the_upcoming_list_answers_without_a_token`                                           | covered |
-| A film from the upcoming list can be watchlisted over HTTP, and its release day reaches the bus | `integration_catalog_references.rs::a_coming_soon_film_is_watchlisted_and_its_release_reaches_the_bus` | added   |
-| A watchlisted upcoming film produces a notification on its release day                          | needs #105                                                                                             | later   |
-
-Added in `integration_catalog_references.rs`.
+- **Trigger:** a film is on the upcoming list; catalog's daily job runs on its release day.
+- **Areas:** catalog → profile (watchlist) → event bus → notification (#105, not merged).
+- **Expected:**
+  - a film from `/api/releases/upcoming` (no token needed) can be watchlisted over HTTP;
+  - on its release day `ReleaseUpcoming` reaches the bus, once per film per day;
+  - _later:_ users who watchlisted it get a reminder.
+- **Tests:**
+  - added: `integration_catalog_references.rs::a_coming_soon_film_is_watchlisted_and_its_release_reaches_the_bus`
+  - covered: `catalog_events.rs`; `crates/catalog/tests/release_reminders.rs` (once a day, moved
+    dates); `catalog_http.rs::the_upcoming_list_answers_without_a_token`
+- **Status:** added. **Gap:** the reminder itself (needs #105).
+- **Owner to confirm:** @akifdundar (notification side: @tahacali)
 
 ## Flows still to land
 
-Written from each PR's contract as soon as its routes are in the PR, run when it merges:
+**Who writes the test:** the quality owner (@cigdemahmet27) drafts each test from the PR's
+contract while the PR is open and commits it **within 1 day of the PR's merge**. The PR's owner
+reviews that test. Owners finishing features before the freeze do not write these tests; they
+only answer the questions above.
 
-| PR                        | Flow to add                                                                                               |
-| ------------------------- | --------------------------------------------------------------------------------------------------------- |
-| #124 moderation decisions | Remove a reported review / list / about → hidden in profile, `ContentRemoved` published; dismiss keeps it |
-| #100 chat routes          | Block → DM and room member lists `404`; report a message; account deletion → room handover over HTTP      |
-| #80 screenings            | Movie Night film must exist in catalog; blocked user hidden from going list; room left → events `404`     |
-| #105 notification         | `ReleaseUpcoming` → watchlist reminder; match request / approval; `ContentRemoved` → author notice        |
-| #94 recommender matches   | Match request to a hidden or blocked user is `404` and not announced; approval → `matches_only` sections  |
-| #148 admin API            | Suspend over HTTP → F5 checks; role change → queue access                                                 |
-| #151 Google sign-in       | Google-only account deletion → F3                                                                         |
+| Flow               | Open PR | Owner                 | What the test will check                                                                                         |
+| ------------------ | ------- | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Moderation removal | #124    | @itu-itis23-ciftcia22 | Removing a reported review / list / about hides it in profile and publishes `ContentRemoved`; dismiss keeps it   |
+| Chat               | #100    | @tahacali             | Block → DM and room member lists `404`; report a message; account deletion → room handover over HTTP             |
+| Screenings         | #80     | @itu-itis23-ciftcia22 | Movie Night film must exist in catalog; blocked user hidden from the going list; room left → its events `404`    |
+| Notifications      | #105    | @tahacali             | `ReleaseUpcoming` → watchlist reminder; match request / approval notices; `ContentRemoved` → notice to author    |
+| Matches            | #94     | @Ysk18                | Match request to a hidden or blocked user is `404` and not announced; approval → `matches_only` sections visible |
+| Admin              | #148    | @eemreyazc            | Suspend over HTTP → the F5 checks; role change → moderation queue access                                         |
+| Google sign-in     | #151    | @eemreyazc            | Deleting a Google-only account → the F3 checks                                                                   |
+
+## How to add a test for your flow
+
+1. **File:** `services/api/tests/integration_<flow>.rs`, one file per flow, starting with
+   `mod common;`.
+2. **Fresh database:** mark each test `#[sqlx::test(migrator = "api::MIGRATOR")]`; it gets its
+   own empty database with all migrations.
+3. **Helpers** (`services/api/tests/common/mod.rs`):
+
+   | Helper                                                            | Does                                                                         |
+   | ----------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+   | `TestApp::new(db)`                                                | Builds the whole app on the test database                                    |
+   | `app.films(&[(id, title)])`                                       | Inserts catalogue films (as the TMDB import would)                           |
+   | `app.user(name)` / `app.user_with_role(name, role)`               | Registers, verifies and logs in an account; returns `User` (id, name, token) |
+   | `app.log_in(email)`                                               | A new access token                                                           |
+   | `app.get` / `put` / `post` / `patch` / `delete`                   | One HTTP call (`uri`, `bearer`, body); returns `(StatusCode, JSON body)`     |
+   | `app.put_bytes(uri, bearer, bytes)`                               | Raw upload (a photo)                                                         |
+   | `app.rate`, `log_film`, `review`, `list`, `block`, `unblock`      | One flow step each (rate, diary entry, review, list with films, block)       |
+   | `app.reviewers(film, viewer)`                                     | Usernames whose reviews `viewer` sees on the film page                       |
+   | `expect(&answer, status)` / `expect_error(&answer, status, code)` | Assert the status (and the error code), printing the body when it differs    |
+   | `ids(&value)`                                                     | Film ids of a JSON array                                                     |
+
+4. **Skeleton** (shortened from `integration_block_privacy.rs`):
+
+   ```rust
+   mod common;
+
+   use axum::http::StatusCode;
+   use common::{TestApp, expect, expect_error};
+   use serde_json::json;
+   use sqlx::PgPool;
+
+   const DUNE: i64 = 438_631;
+
+   #[sqlx::test(migrator = "api::MIGRATOR")]
+   async fn a_private_diary_is_not_found_for_others(db: PgPool) {
+       let app = TestApp::new(db);
+       app.films(&[(DUNE, "Dune")]).await;
+       let ada = app.user("ada").await;
+       let bob = app.user("bob").await;
+       app.log_film(&ada, DUNE, Some(4.0)).await;
+
+       let changed = app
+           .patch("/api/users/me/privacy", ada.bearer(), json!({"diary": "private"}))
+           .await;
+       expect(&changed, StatusCode::OK);
+
+       let hidden = app.get("/api/profiles/ada/diary", bob.bearer()).await;
+       expect_error(&hidden, StatusCode::NOT_FOUND, "not_found");
+       let own = app.get("/api/profiles/ada/diary", ada.bearer()).await;
+       expect(&own, StatusCode::OK);
+   }
+   ```
+
+5. **Run one file** (in the dev container): `cargo test -p api --test integration_<flow>`. All
+   of them run in `cargo test`, so CI runs them too.
+6. **Rules:**
+   - The flow's steps are HTTP calls only. Setup (accounts, catalogue rows, a suspension, or a
+     job the server would run on a timer) may use the helpers and test functions, as the
+     existing tests do.
+   - No change to production code in a test PR.
+   - A test that finds a real bug stays in the suite as `#[ignore = "bug: <what>"]`, and the bug
+     becomes a GitHub issue for the area owner; the fix PR removes the `ignore`.
+
+## How to request changes to this plan
+
+1. Open PR #162 → **Files changed** → this file, and comment on the line you disagree with (or
+   use **Review → Request changes** for something that must change).
+2. The quality owner answers every comment and updates this page in the same PR.
+3. Anything not raised by **2026-12-08** is taken as agreed.
 
 ## Running
 
 - **Local and CI:** `cargo test -p api --test 'integration_*'` (part of `cargo test`; no extra
   setup). The CI Rust job runs them with everything else.
-- **Staging, as features land:** staging has no server yet (#133). Once it runs, after each deploy
-  of `develop` the quality owner runs the acceptance `@smoke` scenarios against it (web) and a
-  short manual pass of the flows above with two test accounts. Until then, `develop` in the dev
-  container (`yarn db:reset && yarn dev`) stands in for staging.
+- **Staging, as features land:** staging has no server yet (#133). Once it runs, after each
+  deploy of `develop` the quality owner runs the acceptance `@smoke` scenarios against it (web)
+  and a short manual pass of the flows above with two test accounts. Until then, `develop` in
+  the dev container (`yarn db:reset && yarn dev`) stands in for staging.
 
 ## Final regression (2026-12-10 and 2026-12-11)
 
@@ -194,6 +338,25 @@ the affected part.
 
 Exit criteria (D-05): every automated check green, every acceptance scenario passes or has a
 written reason on each platform, no open blocker.
+
+### Prepare before 2026-12-10
+
+Accounts come from the demo seed (`yarn db:reset`, local databases only; the shared password is
+in `db/seed/README.md`): `ada` and `baran` as the two users, `moderator` and `admin` for staff
+steps, `demo01`–`demo24` for matching and recommendations.
+
+| Who                    | Prepare                                                                                                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every owner            | Dev container up to date; `yarn db:reset && yarn dev` works; a short written list of the steps of your flows (from the blocks above) for web and Android                        |
+| @itu-itis23-ciftcia22  | Android emulator with Appium; a debug APK built once from `develop` (the emulator reaches the dev proxy at `http://10.0.2.2:8080`); one dry run of the Android acceptance suite |
+| @akifdundar            | The CI Rust job green on `develop`; staging (#133) running if possible, otherwise say so by 12-08 so the dev container stays the stand-in                                       |
+| @tahacali              | Two browser sessions (or web + Android) for the realtime steps: chat and notifications need two users online                                                                    |
+| Team member with a Mac | macOS with Xcode and an iOS simulator, Flutter installed, the app built once on the simulator (`http://localhost:8080`); answer Q2 by 12-08                                     |
+| Quality owner          | The tag, the seed, the acceptance suite on web, the Test Report template, the `regression` issue label                                                                          |
+
+**Where results go:** every failure is a GitHub issue labelled `regression` (platform, steps,
+expected vs actual, severity), assigned to the area owner. Passes, failures and the iOS outcome
+go into the Test Report (D-05).
 
 ## Open questions
 
