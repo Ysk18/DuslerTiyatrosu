@@ -1414,12 +1414,13 @@
           {
             "name": "page",
             "in": "query",
-            "description": "The page, from 0; 20 notifications each.",
+            "description": "1 to 1000, default 1; 20 notifications per page.",
             "required": false,
             "schema": {
               "type": "integer",
               "format": "int32",
-              "minimum": 0
+              "maximum": 1000,
+              "minimum": 1
             }
           },
           {
@@ -1447,7 +1448,7 @@
             "description": "`unauthorized`"
           },
           "422": {
-            "description": "`validation`: `page` is not a number from 0, or `unread` not `true` or `false`"
+            "description": "`validation`: `page` is not a number from 1 to 1000, or `unread` not `true` or `false`"
           }
         },
         "security": [
@@ -3668,13 +3669,23 @@
       "NotificationPage": {
         "type": "object",
         "description": "One page of the list with the unread counter (FR-12.4).",
-        "required": ["items", "unread"],
+        "required": ["items", "page", "has_more", "unread"],
         "properties": {
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether a later page has more notifications."
+          },
           "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NotificationView"
             }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "description": "This page's number, from 1.",
+            "minimum": 0
           },
           "unread": {
             "type": "integer",

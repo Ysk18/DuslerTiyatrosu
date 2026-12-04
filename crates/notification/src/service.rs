@@ -16,6 +16,9 @@ use crate::domain::{
 };
 use crate::store::{self, NewRow, Row};
 
+/// The answer to a page outside 1 to [`domain::MAX_PAGE`].
+pub(crate) const PAGE_RULE: &str = "`page` is a whole number from 1 to 1000.";
+
 /// Use cases of the notification area. Other crates reach notification data only through this
 /// type; notifications are created only from domain events (`handle_event`).
 #[derive(Clone)]
@@ -178,8 +181,8 @@ impl NotificationService {
         }
     }
 
-    /// One page of `actor`'s notifications, newest first, with the unread counter (FR-12.4).
-    /// Notifications caused by a user blocked with `actor` are left out (FR-12.5).
+    /// Page `page` (from 1) of `actor`'s notifications, newest first, with the unread counter
+    /// (FR-12.4). Notifications caused by a user blocked with `actor` are left out (FR-12.5).
     pub async fn list(&self, actor: &Actor, page: u32) -> Result<NotificationPage, AppError> {
         self.page(actor, page, false).await
     }
@@ -199,12 +202,21 @@ impl NotificationService {
         page: u32,
         unread_only: bool,
     ) -> Result<NotificationPage, AppError> {
+        if !domain::valid_page(page) {
+            return Err(AppError::Validation(PAGE_RULE.into()));
+        }
         let hidden = self.hidden(actor.id).await?;
-        let offset = i64::from(page) * PAGE;
-        let rows = store::page(&self.db, actor.id.0, &hidden, unread_only, PAGE, offset).await?;
+        let offset = i64::from(page - 1) * PAGE;
+        // One more than a page tells whether another page follows.
+        let mut rows =
+            store::page(&self.db, actor.id.0, &hidden, unread_only, PAGE + 1, offset).await?;
+        let has_more = rows.len() > PAGE as usize;
+        rows.truncate(PAGE as usize);
         let unread = store::unread(&self.db, actor.id.0, &hidden).await?;
         Ok(NotificationPage {
             items: self.views(rows).await?,
+            page,
+            has_more,
             unread,
         })
     }

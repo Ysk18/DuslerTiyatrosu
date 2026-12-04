@@ -116,11 +116,14 @@ async fn the_list_shows_every_field_and_the_unread_counter(db: PgPool) {
     assert_eq!(item["read"], false);
     assert!(item["time"].as_str().unwrap().ends_with('Z'));
     assert!(item["id"].is_string());
+    assert_eq!(body["page"], 1);
+    assert_eq!(body["has_more"], false);
 
     let (_, second) = app
-        .call("GET", "/api/notifications?page=1", &bob_token)
+        .call("GET", "/api/notifications?page=2", &bob_token)
         .await;
     assert_eq!(second["items"], json!([]));
+    assert_eq!(second["page"], 2);
     let (_, count) = app
         .call("GET", "/api/notifications/unread", &bob_token)
         .await;
@@ -139,6 +142,18 @@ async fn a_wrong_page_is_a_validation_error(db: PgPool) {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["error"]["code"], "validation");
     assert!(!body["error"]["message"].as_str().unwrap().contains("first"));
+
+    // Pages start at 1, like every other list of the API.
+    for page in ["0", "1001"] {
+        let (status, body) = app
+            .call("GET", &format!("/api/notifications?page={page}"), &token)
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "page {page}");
+        assert_eq!(
+            body["error"]["message"],
+            "`page` is a whole number from 1 to 1000."
+        );
+    }
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -193,7 +208,7 @@ async fn the_unread_filter_leaves_out_read_notifications(db: PgPool) {
     .await;
 
     let (status, body) = app
-        .call("GET", "/api/notifications?unread=true&page=0", &bob_token)
+        .call("GET", "/api/notifications?unread=true&page=1", &bob_token)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["items"].as_array().unwrap().len(), 1);

@@ -5,15 +5,22 @@ import 'notification_view.dart';
 /// One page of the list with the unread counter (FR-12.4).
 class NotificationPage {
   const NotificationPage({
+    /// Whether a later page has more notifications.
+    required this.hasMore,
     required this.items,
+
+    /// This page's number, from 1.
+    required this.page,
     required this.unread,
     this.additionalProperties = const {},
   });
 
   factory NotificationPage.fromJson(Map<String, Object?> json) => NotificationPage(
+    hasMore: json["has_more"] as bool,
     items: (json["items"] as List<Object?>)
         .map((item) => NotificationView.fromJson(item as Map<String, Object?>))
         .toList(),
+    page: json["page"] as int,
     unread: json["unread"] as int,
     additionalProperties: {
       for (final entry in json.entries)
@@ -21,18 +28,26 @@ class NotificationPage {
     },
   );
 
+  /// Whether a later page has more notifications.
+  final bool hasMore;
+
   final List<NotificationView> items;
+
+  /// This page's number, from 1.
+  final int page;
 
   final int unread;
 
-  static const _knownKeys = <String>{"items", "unread"};
+  static const _knownKeys = <String>{"has_more", "items", "page", "unread"};
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    "has_more": this.hasMore,
     "items": this.items.map((item) => item.toJson()).toList(),
+    "page": this.page,
     "unread": this.unread,
   };
 }
