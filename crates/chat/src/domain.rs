@@ -101,6 +101,14 @@ pub struct Membership {
     pub role: RoomRole,
 }
 
+/// What "Message" opened (FR-11.12): the caller's membership of the private conversation, and
+/// whether this call created it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenedConversation {
+    pub membership: Membership,
+    pub created: bool,
+}
+
 /// A card in the room timeline (FR-11.15). `screenings` owns what the card shows; chat keeps
 /// only its place in the timeline. In JSON: `{"type": "movie_night", "id": "…"}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -334,13 +342,6 @@ pub(crate) fn next_owner(members: &[(Uuid, RoomRole)]) -> Option<Uuid> {
 }
 
 /// The two users of a direct room in the stored order (`user_low < user_high`).
-#[cfg_attr(
-    not(feature = "test-util"),
-    allow(
-        dead_code,
-        reason = "used by open_conversation (FR-11.12) once #44 is merged"
-    )
-)]
 pub(crate) fn conversation_pair(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
     if a < b { (a, b) } else { (b, a) }
 }

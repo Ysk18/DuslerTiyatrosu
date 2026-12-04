@@ -50,20 +50,8 @@ impl AppState {
         let realtime = Hub::new();
         let moderation = ModerationService::new(db.clone(), identity.clone());
         let verification = VerificationService::new(db.clone());
-        let chat = ChatService::new(
-            db.clone(),
-            events.clone(),
-            moderation.clone(),
-            realtime.clone(),
-            identity.clone(),
-            verification.clone(),
-        );
-        // Moderation reads and removes chat content through these (moderation contract K5).
-        moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
-        moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
-        // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
-        // private conversations close (ADR 0023, FR-11.7).
-        let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
+        // Built before chat, which asks recommender about matches. Profile's identity clone
+        // still runs chat's deletion step registered below: every clone shares the steps.
         let profile = ProfileService::new(
             db.clone(),
             events.clone(),
@@ -71,6 +59,30 @@ impl AppState {
             catalog.clone(),
             Arc::new(ModerationTextScreen::new(moderation.clone())),
         );
+        // Ratings and watched films come from profile (recommender D10).
+        let recommender = RecommenderService::new(
+            db.clone(),
+            events.clone(),
+            Arc::new(ProfileRatingsSource::new(profile.clone())),
+        )
+        // Popular films for the fallback of every recommendation list (FR-10.4).
+        .with_popular(Arc::new(catalog.clone()));
+        // Chat asks recommender whether two users are matched (FR-11.12).
+        let chat = ChatService::new(
+            db.clone(),
+            events.clone(),
+            moderation.clone(),
+            realtime.clone(),
+            identity.clone(),
+            verification.clone(),
+            recommender.clone(),
+        );
+        // Moderation reads and removes chat content through these (moderation contract K5).
+        moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
+        moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
+        // private conversations close (ADR 0023, FR-11.7).
+        let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
         // Profiles, reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no
         // cycle. A photo store set later with `with_photo_store` must be set before this.
         moderation.set_source(

@@ -56,7 +56,7 @@ would need two versions. Instead a conversation is a room of kind `Direct`:
 - one direct room per pair of users (`chat.conversations` maps the pair to its room);
 - opened only between users with an approved match (`recommender::are_matched`, FR-09.5);
 - hidden from both users while a block exists in either direction (FR-11.12, through
-  `identity`, once its access policy is on `develop`).
+  `identity`; `ensure_member` answers `NotFound` for it while the block lasts).
 
 So `screenings` keeps one `room: RoomId` column for nights and events in rooms and in
 conversations alike. Film Events in conversations stay a design question (design PR #56,

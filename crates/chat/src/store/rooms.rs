@@ -166,13 +166,21 @@ pub struct MyRoomRow {
 
 /// The open rooms of `user`, the most recently active first, with their unread counters
 /// (design D7): the other members' visible items after the read mark, or after joining.
-pub async fn my_rooms(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<MyRoomRow>> {
+/// `hidden_authors`' messages are not counted as unread, and a private conversation with one of
+/// `blocked` is left out (FR-11.9, FR-11.12).
+pub async fn my_rooms(
+    db: &PgPool,
+    user: Uuid,
+    hidden_authors: &[Uuid],
+    blocked: &[Uuid],
+) -> sqlx::Result<Vec<MyRoomRow>> {
     sqlx::query_as(
         "SELECT r.id, r.kind, r.name, other.user_id AS other, m.role,
                 (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id) AS members,
                 (SELECT count(*) FROM chat.messages g
                   WHERE g.room_id = r.id
                     AND COALESCE(g.author_id, g.card_author_id) IS DISTINCT FROM m.user_id
+                    AND (g.author_id IS NULL OR g.author_id <> ALL($2))
                     AND g.deleted_at IS NULL AND g.removed_at IS NULL
                     AND g.created_at > COALESCE(rm.last_read_at, m.joined_at)) AS unread
            FROM chat.members m
@@ -181,11 +189,14 @@ pub async fn my_rooms(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<MyRoomRow>> {
            LEFT JOIN chat.members other
                   ON r.kind = 'direct' AND other.room_id = r.id AND other.user_id <> m.user_id
           WHERE m.user_id = $1 AND r.closed_at IS NULL
+            AND (other.user_id IS NULL OR other.user_id <> ALL($3))
           ORDER BY (SELECT max(g.created_at) FROM chat.messages g WHERE g.room_id = r.id)
                    DESC NULLS LAST,
                    m.joined_at DESC, r.id",
     )
     .bind(user)
+    .bind(hidden_authors)
+    .bind(blocked)
     .fetch_all(db)
     .await
 }

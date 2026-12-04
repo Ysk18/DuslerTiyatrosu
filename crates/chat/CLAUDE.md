@@ -61,11 +61,12 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. They
   hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
   log 2026-11-22).
-- `ChatService::new(db, events, moderation, hub, identity, verification)`;
+- `ChatService::new(db, events, moderation, hub, identity, verification, recommender)`;
   `chat::testing::service(db)` builds one for other crates' tests.
+- `open_conversation(actor, other)` (FR-11.12, design D16): `POST /api/conversations`; the
+  pair's private conversation, created on first use, only between matches.
 
-Planned: `open_conversation(actor, other)` (FR-11.12), the spoiler mark (FR-11.17, moderation
-contract K6), `/ws`.
+Planned: the spoiler mark (FR-11.17, moderation contract K6), `/ws`.
 
 ## Rules for this area
 
@@ -82,8 +83,11 @@ contract K6), `/ws`.
   `422` through `http::params` (D14).
 - Membership changes lock the room row first (`store::lock_room`), so the member limit and the
   ownership transfer cannot race.
-- Rules that wait for identity are ignored tests in `tests/identity_pending.rs`: turn each on
-  when its identity part lands.
+- Blocks and suspensions (FR-02.6, FR-02.10, FR-11.9, FR-11.12, FR-11.13): every history and
+  unread counter leaves out `hidden_authors(actor)`; `ensure_member` answers `NotFound` for a
+  private conversation while its two members are blocked with each other; a new message is
+  pushed with `push_except`, skipping the members blocked with its author. Tests:
+  `tests/blocks.rs`.
 - The room contract is used by `screenings` (critical path R-07): changing it needs the screenings owner's review.
 
 ## Using identity
