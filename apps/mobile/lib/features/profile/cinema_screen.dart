@@ -7,6 +7,7 @@ import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
 import '../system/not_found_screen.dart';
+import 'about_editor.dart';
 import 'cinema_tabs.dart';
 import 'favorites_screen.dart';
 import 'photo_editor.dart';
@@ -138,12 +139,8 @@ class _CinemaViewState extends State<CinemaView> {
   }
 
   Widget _cinema(BuildContext context, String id, LobbyDto lobby) {
-    final text = Theme.of(context).textTheme;
     final username = lobby.username;
-    final name = TestId(
-      '$id.name',
-      child: Text('$username’s cinema', style: text.headlineSmall),
-    );
+    final title = _title(context, id, lobby);
     return ListView(
       padding: const EdgeInsets.all(SolarisSpacing.s4),
       children: [
@@ -152,7 +149,7 @@ class _CinemaViewState extends State<CinemaView> {
             id: id,
             username: username,
             version: lobby.photoVersion,
-            title: name,
+            title: title,
             onChanged: _load,
           )
         else
@@ -164,9 +161,10 @@ class _CinemaViewState extends State<CinemaView> {
                 version: lobby.photoVersion,
               ),
               const SizedBox(width: SolarisSpacing.s4),
-              Expanded(child: name),
+              Expanded(child: title),
             ],
           ),
+        ..._bio(context, id, lobby),
         const SizedBox(height: SolarisSpacing.s6),
         Wrap(
           spacing: SolarisSpacing.s3,
@@ -199,6 +197,99 @@ class _CinemaViewState extends State<CinemaView> {
         _panel(id, username),
       ],
     );
+  }
+
+  /// The display name (the username when none is set), then the @username (FR-07.3).
+  Widget _title(BuildContext context, String id, LobbyDto lobby) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Flexible(
+              child: Semantics(
+                header: true,
+                child: TestId(
+                  '$id.name',
+                  child: Text(
+                    lobby.displayName ?? lobby.username,
+                    style: text.headlineSmall,
+                  ),
+                ),
+              ),
+            ),
+            if (_own)
+              TestId(
+                '$id.edit-about',
+                child: IconButton(
+                  tooltip: 'Edit name and bio',
+                  onPressed: () => _editAbout(lobby),
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+              ),
+          ],
+        ),
+        Row(
+          children: [
+            Flexible(
+              child: TestId(
+                '$id.username',
+                child: Text(
+                  '@${lobby.username}',
+                  style: text.bodyMedium?.copyWith(
+                    color: context.palette.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+            // The blue tick right after the @username (FR-03.4).
+            if (lobby.verified) ...[
+              const SizedBox(width: SolarisSpacing.s1),
+              TestId(
+                '$id.verified',
+                child: Icon(
+                  Icons.verified,
+                  size: 18,
+                  color: context.palette.verifiedTick,
+                  semanticLabel: 'Verified account',
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// The bio under the photo; the owner without one is invited to write it.
+  List<Widget> _bio(BuildContext context, String id, LobbyDto lobby) {
+    final bio = lobby.bio;
+    if (bio == null && !_own) return const [];
+    return [
+      const SizedBox(height: SolarisSpacing.s3),
+      TestId(
+        '$id.bio',
+        child: Text(
+          bio ?? 'Add a line about your taste',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: bio == null ? context.palette.textTertiary : null,
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Future<void> _editAbout(LobbyDto lobby) async {
+    final saved = await editAbout(
+      context,
+      name: lobby.displayName ?? lobby.username,
+      bio: lobby.bio,
+    );
+    if (!saved || !mounted) return;
+    showToast(context, 'Name and bio saved');
+    await _load();
   }
 
   Future<void> _editFavorites(LobbyDto lobby) async {
