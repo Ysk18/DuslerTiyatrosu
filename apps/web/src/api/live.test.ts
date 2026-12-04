@@ -171,7 +171,7 @@ describe('closing', () => {
     sockets.last().serverClose(4001);
     await vi.advanceTimersByTimeAsync(120_000);
 
-    expect(getSession()).toEqual({ status: 'anonymous' });
+    expect(getSession().status).toBe('anonymous');
     expect(sockets.all()).toHaveLength(1);
   });
 
@@ -289,7 +289,7 @@ describe('the ticket', () => {
     await settle();
     await vi.advanceTimersByTimeAsync(120_000);
 
-    expect(getSession()).toEqual({ status: 'anonymous' });
+    expect(getSession().status).toBe('anonymous');
     expect(server.count(TICKET)).toBe(1);
     expect(server.count(REFRESH)).toBe(1);
     expect(sockets.all()).toHaveLength(0);

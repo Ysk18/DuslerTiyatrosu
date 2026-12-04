@@ -1,23 +1,19 @@
 import type { Schemas } from '@solaris/api-types';
 import { useEffect, useRef } from 'react';
-import { api } from './client.ts';
+import { callWithFreshToken } from '../features/identity/bearer.ts';
 import { ApiError } from './errors.ts';
-import {
-  getSession,
-  markSuspended,
-  onSessionChange,
-  refreshSession,
-  signOutLocally,
-} from './session.ts';
+import { getSession, markSuspended, onSessionChange, signOutLocally } from './session.ts';
 
 /**
  * The app's one live connection (`/ws`, WBS-16.6): every screen that wants live updates listens
  * here, never opens its own WebSocket. The rules come from `crates/realtime/CLAUDE.md`.
  *
  * - It is open while the user is signed in and at least one screen listens. It asks for a
- *   ticket (`POST /api/auth/ws-ticket`) and connects with `/ws?ticket=…`. `api()` never
- *   refreshes for `/api/auth/` routes, so a `401` here refreshes the session once and asks
- *   again; a refresh that fails for good signs the user out.
+ *   ticket (`POST /api/auth/ws-ticket`) and connects with `/ws?ticket=…`. The ticket route is
+ *   under `/api/auth/`, which `api()` never refreshes, so it goes through `callWithFreshToken()`:
+ *   an expired access token (a tab left idle, a reconnect after a deploy) is refreshed once and
+ *   the ticket asked again. A refresh that fails for good signs the user out (or shows the
+ *   suspension); a temporary one (offline, `429`) waits as below.
  * - Delivery is best effort: every time it opens, the screens are asked to `resync` (reload
  *   over REST what they show), since frames may have been missed while it was closed.
  * - Close codes: `4001` the session ended (sign out), `4003` suspended (the suspended screen),
@@ -110,7 +106,9 @@ async function connect() {
   phase = 'connecting';
   let ticket: string;
   try {
-    ticket = await requestTicket(() => run === generation);
+    ticket = (
+      await callWithFreshToken<Schemas['WsTicket']>('/api/auth/ws-ticket', { method: 'POST' })
+    ).ticket;
   } catch (error) {
     if (run !== generation) return;
     if (error instanceof ApiError && error.code === 'account_suspended') {
@@ -145,25 +143,6 @@ async function connect() {
     socket = null;
     closed(event.code);
   };
-}
-
-/**
- * `POST /api/auth/ws-ticket`. It is under `/api/auth/`, so `api()` does not refresh on `401`:
- * an expired access token (a tab left idle, a reconnect after a deploy) is refreshed here, once,
- * and the ticket asked again. A refresh that fails for good has already signed the user out (or
- * shown the suspension), and the session change stops the connection; a temporary one (offline,
- * `429`) is thrown, so the usual wait follows.
- */
-async function requestTicket(current: () => boolean): Promise<string> {
-  const ask = () => api<Schemas['WsTicket']>('/api/auth/ws-ticket', { method: 'POST' });
-  try {
-    return (await ask()).ticket;
-  } catch (error) {
-    if (!(error instanceof ApiError && error.status === 401) || !current()) throw error;
-    const refreshFailure = await refreshSession();
-    if (refreshFailure) throw refreshFailure;
-    return (await ask()).ticket;
-  }
 }
 
 /** Calls every listening screen; one that throws is reported and does not stop the others. */
