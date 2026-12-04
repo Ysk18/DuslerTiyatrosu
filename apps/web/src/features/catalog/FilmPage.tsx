@@ -34,7 +34,7 @@ function Film({ page }: { page: FilmPageDto }) {
   const backdrop = tmdbImage(details?.backdrop_path, 'w1280');
 
   return (
-    <article className="pb-12">
+    <article data-testid="W-FILM-01" className="pb-12">
       <header className="relative -mx-4 overflow-hidden">
         {backdrop && (
           <img
@@ -47,7 +47,10 @@ function Film({ page }: { page: FilmPageDto }) {
         <div className="relative flex flex-col gap-6 px-4 pt-16 pb-6 sm:flex-row sm:items-end">
           <Poster film={film} />
           <div className="space-y-2">
-            <h1 className="text-4xl font-black tracking-tight uppercase sm:text-6xl">
+            <h1
+              data-testid="W-FILM-01.title"
+              className="text-4xl font-black tracking-tight uppercase sm:text-6xl"
+            >
               {film.title}
             </h1>
             {film.directors.length > 0 && (
@@ -58,6 +61,7 @@ function Film({ page }: { page: FilmPageDto }) {
                     {index > 0 && ', '}
                     <Link
                       to={`/person/${director.id}`}
+                      data-testid={`W-FILM-01.director.${director.id}`}
                       className="font-semibold text-rose-400 underline underline-offset-4 hover:text-rose-300"
                     >
                       {director.name}
@@ -76,7 +80,10 @@ function Film({ page }: { page: FilmPageDto }) {
           {details ? (
             <>
               {details.overview && (
-                <p className="max-w-prose text-lg leading-relaxed text-neutral-200">
+                <p
+                  data-testid="W-FILM-01.overview"
+                  className="max-w-prose text-lg leading-relaxed text-neutral-200"
+                >
                   {details.overview}
                 </p>
               )}
@@ -91,7 +98,7 @@ function Film({ page }: { page: FilmPageDto }) {
         <aside className="space-y-6">{details && <WhereToWatch details={details} />}</aside>
       </div>
 
-      <TmdbAttribution />
+      <TmdbAttribution screenId="W-FILM-01" />
     </article>
   );
 }
@@ -124,6 +131,7 @@ function Facts({ film }: { film: FilmInfo }) {
   }
   return (
     <ul
+      data-testid="W-FILM-01.facts"
       aria-label="Film facts"
       className="flex flex-wrap gap-x-10 gap-y-4 rounded-lg border border-neutral-800 bg-neutral-900 px-4 py-3"
     >
@@ -151,7 +159,11 @@ function Cast({ cast }: { cast: FilmDetails['cast'] }) {
           const photo = tmdbImage(member.profile_path, 'w185');
           return (
             <li key={member.id} className="w-28 shrink-0">
-              <Link to={`/person/${member.id}`} className="group block space-y-1">
+              <Link
+                to={`/person/${member.id}`}
+                data-testid={`W-FILM-01.cast.${member.id}`}
+                className="group block space-y-1"
+              >
                 {photo ? (
                   <img
                     src={photo}
@@ -193,6 +205,7 @@ function WhereToWatch({ details }: { details: FilmDetails }) {
   if (details.platforms.length === 0) return null;
   return (
     <section
+      data-testid="W-FILM-01.where-to-watch"
       aria-labelledby="where-heading"
       className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900 p-4"
     >
@@ -207,6 +220,7 @@ function WhereToWatch({ details }: { details: FilmDetails }) {
           <li key={platform.key}>
             <a
               href={platform.search_url}
+              data-testid={`W-FILM-01.platform.${platform.key.replaceAll('_', '-')}`}
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`${platform.name}, search opens in a new tab`}
