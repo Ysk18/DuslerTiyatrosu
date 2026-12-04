@@ -5,6 +5,7 @@ import 'package:dio/dio.dart' as transport;
 import 'exports.dart'
     as clients
     show
+        AdminClient,
         AuthClient,
         CatalogClient,
         ModerationClient,
@@ -29,6 +30,7 @@ final class SolarisApi {
   SolarisApi(this._client);
   final transport.Dio _client;
 
+  late final clients.AdminClient admin = clients.AdminClient(_client);
   late final clients.AuthClient auth = clients.AuthClient(_client);
   late final clients.CatalogClient catalog = clients.CatalogClient(_client);
   late final clients.ModerationClient moderation = clients.ModerationClient(_client);

@@ -9,7 +9,10 @@ need `tracing-test`'s `no-env-filter` feature; `FixedClock` does not follow the 
 `now()`, so advance it past SQL fixtures. Found in auth-recovery: take the `users` row lock first
 in any transaction that also touches the user's sessions or tokens (`users::lock`,
 `lock_against_delete`, `lock_for_delete`), or it can deadlock with account deletion's cascade;
-race tests park requests on a held row lock and poll `pg_stat_activity` (`tests/common`).
+race tests park requests on a held row lock and poll `pg_stat_activity` (`tests/common`). Found in admin-api: a
+role change locks the acting Admin's row with the target's (`users::lock_many_for_update`, id order,
+no deadlock) and reads the Admin's role again under the lock; the admin path parameter of a user
+is `{id}`, the name #114's verification routes use at the same position (axum refuses two names).
 
 - **Plan:** T-01 Authentication, T-02 Authorization & Security, T-03 Verified Accounts, T-04 Admin Panel (API)
 - **Owner:** @eemreyazc; `src/verification/` (T-03) is owned by @Ysk18
@@ -80,9 +83,10 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   or unverified one; the two directions are independent rows.
 - `IdentityService::suspend(by, user, reason, ends_at)` (FR-02.10, FR-04.4, FR-15.7):
   service only; moderation (#124) and admin-api add the routes. Moderator: an end at most 30
-  days ahead; Admin: any end or none; staff targets and oneself `Forbidden`; already
-  suspended `Conflict`. Locks the user row first; publishes `UserSuspended`; deletes no
-  session (the next request answers `account_suspended`).
+  days ahead; Admin: any end or none; staff targets and oneself `Forbidden`; an unknown or
+  unverified target `NotFound` (as for the policy); already suspended `Conflict`. Locks the
+  user row first; publishes `UserSuspended`; deletes no session (the next request answers
+  `account_suspended`).
 - `IdentityService::redeem_ws_ticket(&str) -> Result<Actor, AppError>` for the `/ws` handshake
   and `ensure_session_active(&Actor)`, which `/ws` calls right after `Hub::connect` (spec §8.4).
   `sweep_ws_tickets()` is called by the hourly job.
@@ -122,6 +126,17 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   which runs only after the commit. An error rolls the whole deletion back (`500`; only the
   step's name is logged). A step must not hold `IdentityService` (reference cycle). Test it
   with `test_service(db).0.with_deletion_step(...)`.
+- `AdminService` (admin-api, T-04; spec §29): `new(identity, verification)`, built in
+  `state.rs` as `AppState::admin` and served by `admin_router` (`/api/admin/users`, `…/{id}`,
+  `…/{id}/role`, `…/{id}/suspension`, `…/{id}/history`, `/api/admin/statistics`). Use cases:
+  `users(actor, UserQuery)`, `user`, `change_role` (→ `RoleChange`), `suspend`,
+  `lift_suspension(actor, user, reason)` (reason required, stored as `lift_reason`), `history(actor, user, page)`, `statistics`; Admin only, `retain_recent`
+  from the hourly job. `IdentityService::suspend` stays the moderation queue's door
+  (`origin = moderation_queue`); the panel records `admin_panel`.
+- `StatsSource` + `PlatformCount` (ADR 0026): each area that owns a count of the admin
+  statistics implements it with a pool-only struct (`profile::ProfileCounts`,
+  `chat::ChatCounts`, `screenings::ScreeningsCounts`, `moderation::ModerationCounts`), registered
+  with `AdminService::with_stats_source`. A count with no source or two sources is a `500`.
 - `VerificationService` (T-03, `src/verification/`, design
   `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`): `apply`, `my_status`,
   and for admins `pending`, `application`, `approve`, `reject`, `revoke`; `is_verified(&[UserId])`

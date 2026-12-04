@@ -901,3 +901,14 @@ pub async fn clear_profile(db: &PgPool, user: UserId) -> Result<Option<String>, 
     tx.commit().await?;
     Ok(photo)
 }
+
+/// The admin statistics' counts (FR-04.7, ADR 0026): diary entries, and reviews moderation has
+/// not removed.
+pub async fn platform_counts(db: &PgPool) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM profile.diary_entries),
+                (SELECT count(*) FROM profile.reviews WHERE removed_at IS NULL)",
+    )
+    .fetch_one(db)
+    .await
+}
