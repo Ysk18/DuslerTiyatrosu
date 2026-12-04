@@ -41,6 +41,11 @@ describe('statistics (W-ADMIN-01)', () => {
       expect(card).toHaveTextContent(value);
     }
     expect(within(page).getByText('Updated just now')).toBeInTheDocument();
+    expect(
+      within(page).getByText(
+        "Suspended users' content is counted; content removed by moderation is not.",
+      ),
+    ).toBeVisible();
     const users = within(page).getByRole('link', { name: /Users.*Search by username or e-mail/ });
     expect(users).toHaveAttribute('href', '/admin/users');
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
