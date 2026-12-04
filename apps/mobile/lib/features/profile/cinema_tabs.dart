@@ -13,17 +13,6 @@ import '../../theme/tokens.g.dart';
 import 'owner_sheets.dart';
 import 'profile_parts.dart';
 
-/// What every tab of a cinema gets.
-abstract class CinemaTab extends StatelessWidget {
-  const CinemaTab({super.key, required this.screen, required this.username});
-
-  /// The screen's test id (M-PROFILE-01 visited, M-PROFILE-02 own).
-  final String screen;
-  final String username;
-
-  String get privateText => '$username keeps this section private.';
-}
-
 const _sorts = {
   'watched': 'Last watched',
   'rating': 'Rating',
@@ -130,28 +119,70 @@ class _ShelvesTabState extends State<ShelvesTab> {
   }
 }
 
-/// The diary, newest first (FR-08.5), with the reviews (FR-08.3). Read-only here: the
-/// owner's diary actions live in the diary feature.
-class DiaryTab extends CinemaTab {
-  const DiaryTab({super.key, required super.screen, required super.username});
+/// The diary, newest first (FR-08.5), with the reviews (FR-08.3). Read-only here: "Open diary"
+/// leads to the diary screen (M-DIARY-04) with the year and month filter and, for the owner, the
+/// log, edit, review and delete actions. The tab is read again when the diary closes.
+class DiaryTab extends StatefulWidget {
+  const DiaryTab({super.key, required this.screen, required this.username});
+
+  final String screen;
+  final String username;
+
+  @override
+  State<DiaryTab> createState() => _DiaryTabState();
+}
+
+class _DiaryTabState extends State<DiaryTab> {
+  /// Bumped after the diary screen closes, so the entries are read again.
+  var _version = 0;
+
+  Future<void> _openDiary() async {
+    await context.push(
+      Uri(
+        path: Routes.diary,
+        queryParameters: {'user': widget.username},
+      ).toString(),
+    );
+    if (mounted) setState(() => _version += 1);
+  }
 
   @override
   Widget build(BuildContext context) {
     final api = AppScope.of(context).api.profile;
-    return PagedSection<DiaryEntryDto>(
-      screen: screen,
-      hiddenText: privateText,
-      fetch: (page) async {
-        final answer = await api.diary(username: username, page: page);
-        return PageOf(answer.entries, hasMore: answer.hasMore);
-      },
-      empty: const EmptyState(title: 'No diary entries yet'),
-      builder: (context, items) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final entry in items) _DiaryRow(screen: screen, entry: entry),
-        ],
-      ),
+    final screen = widget.screen;
+    final username = widget.username;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TestId(
+            '$screen.open-diary',
+            child: TextButton.icon(
+              onPressed: _openDiary,
+              icon: const Icon(Icons.menu_book_outlined),
+              label: const Text('Open diary'),
+            ),
+          ),
+        ),
+        PagedSection<DiaryEntryDto>(
+          key: ValueKey(_version),
+          screen: screen,
+          hiddenText: '$username keeps this section private.',
+          fetch: (page) async {
+            final answer = await api.diary(username: username, page: page);
+            return PageOf(answer.entries, hasMore: answer.hasMore);
+          },
+          empty: const EmptyState(title: 'No diary entries yet'),
+          builder: (context, items) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final entry in items)
+                _DiaryRow(screen: screen, entry: entry),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -237,20 +268,53 @@ class _DiaryRow extends StatelessWidget {
   }
 }
 
-/// The watchlist: films the owner wants to watch, most recently added first (FR-07.5).
-class WatchlistTab extends CinemaTab {
+/// The watchlist: films the owner wants to watch, most recently added first (FR-07.5). The
+/// owner takes a film off it here (FR-08.6, M-DIARY-05 Remove); films are added on the film page.
+class WatchlistTab extends StatefulWidget {
   const WatchlistTab({
     super.key,
-    required super.screen,
-    required super.username,
+    required this.screen,
+    required this.username,
+    this.own = false,
   });
+
+  final String screen;
+  final String username;
+  final bool own;
+
+  @override
+  State<WatchlistTab> createState() => _WatchlistTabState();
+}
+
+class _WatchlistTabState extends State<WatchlistTab> {
+  /// Bumped after a film is removed, so the watchlist is read again.
+  var _version = 0;
+
+  Future<void> _remove(ProfileFilmCard film) async {
+    final api = AppScope.of(context).api.profile;
+    try {
+      await api.removeFromWatchlist(filmId: film.id);
+      if (!mounted) return;
+      showToast(context, 'Removed from your watchlist');
+      setState(() => _version += 1);
+    } catch (error) {
+      if (!mounted) return;
+      showToast(
+        context,
+        failureText(error, "Couldn't change your watchlist. Try again."),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final api = AppScope.of(context).api.profile;
+    final screen = widget.screen;
+    final username = widget.username;
     return PagedSection<ProfileFilmCard>(
+      key: ValueKey(_version),
       screen: screen,
-      hiddenText: privateText,
+      hiddenText: '$username keeps this section private.',
       fetch: (page) async {
         final answer = await api.watchlist(username: username, page: page);
         return PageOf(answer.films, hasMore: answer.hasMore);
@@ -258,16 +322,32 @@ class WatchlistTab extends CinemaTab {
       empty: const EmptyState(title: 'Add films you want to watch'),
       builder: (context, items) => PosterGrid(
         count: items.length,
-        tile: (context, index, width) => TestId(
-          '$screen.watchlist-${items[index].id}',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ProfilePoster(film: items[index], width: width),
-              FilmCaption(film: items[index]),
-            ],
-          ),
-        ),
+        tile: (context, index, width) {
+          final film = items[index];
+          return TestId(
+            '$screen.watchlist-${film.id}',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ProfilePoster(film: film, width: width),
+                FilmCaption(film: film),
+                if (widget.own)
+                  TestId(
+                    '$screen.watchlist-${film.id}.remove',
+                    child: Semantics(
+                      label: 'Remove from watchlist: ${film.title}',
+                      button: true,
+                      excludeSemantics: true,
+                      child: TextButton(
+                        onPressed: () => _remove(film),
+                        child: const Text('Remove'),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
