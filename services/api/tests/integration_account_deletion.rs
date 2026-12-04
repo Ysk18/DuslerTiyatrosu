@@ -7,9 +7,11 @@ mod common;
 
 use axum::http::StatusCode;
 use common::{PASSWORD, TestApp, User, expect, expect_error};
-use kernel::{Role, UserId};
+use kernel::{Actor, Role, SessionId, UserId};
+use recommender::MatchRequestOutcome;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use uuid::Uuid;
 
 const DUNE: i64 = 438_631;
 const ARRIVAL: i64 = 329_865;
@@ -99,6 +101,32 @@ async fn ada_uses_everything(app: &TestApp, ada: &User, bob: &User) -> (String, 
     (review, list)
 }
 
+/// Ada and Bob rate ten more films, the recommender fits its model (a `user_vectors` row for
+/// each) and Ada asks Bob for a match (a `match_requests` row). Matches have no route yet (#94),
+/// so the request is a setup step through the service.
+async fn ada_uses_the_recommender(app: &TestApp, ada: &User, bob: &User) {
+    let titles: Vec<String> = (1..=10).map(|f| format!("Film {f}")).collect();
+    let films: Vec<(i64, &str)> = (1..=10).zip(titles.iter().map(String::as_str)).collect();
+    app.films(&films).await;
+    for film in 1..=10 {
+        app.rate(ada, film, if film <= 5 { 4.5 } else { 1.5 }).await;
+        app.rate(bob, film, if film <= 5 { 4.0 } else { 2.0 }).await;
+    }
+    app.state.recommender.recompute_twins().await.unwrap();
+    let actor = Actor {
+        id: ada.id,
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let requested = app
+        .state
+        .recommender
+        .request_match(&actor, bob.id)
+        .await
+        .unwrap();
+    assert_eq!(requested, MatchRequestOutcome::Requested);
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_deleted_account_leaves_no_data_in_any_area(db: PgPool) {
     let app = TestApp::new(db);
@@ -108,6 +136,7 @@ async fn a_deleted_account_leaves_no_data_in_any_area(db: PgPool) {
     let deniz = app.user_with_role("deniz", Role::Moderator).await;
     app.rate(&bob, DUNE, 3.0).await;
     let (review, list) = ada_uses_everything(&app, &ada, &bob).await;
+    ada_uses_the_recommender(&app, &ada, &bob).await;
     // Bob reports Ada's review and Ada herself before she leaves (before her block).
     for target in [
         json!({"kind": "review", "id": review}),
@@ -125,7 +154,18 @@ async fn a_deleted_account_leaves_no_data_in_any_area(db: PgPool) {
     app.block(&ada, &bob).await;
     let film = app.get(&format!("/api/films/{DUNE}/reviews"), None).await;
     assert_eq!(film.1["rating_count"], 2, "{}", film.1);
-    assert!(!columns_holding(&app.db, ada.id).await.is_empty());
+    let before = columns_holding(&app.db, ada.id).await;
+    for column in [
+        "profile.ratings.user_id",
+        "recommender.user_vectors.user_id",
+        "recommender.match_requests.requester_id",
+        "moderation.queue_items.target_id",
+    ] {
+        assert!(
+            before.iter().any(|held| held == column),
+            "{column}: {before:?}"
+        );
+    }
 
     let deleted = app
         .call(

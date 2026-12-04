@@ -164,7 +164,7 @@ async fn a_suspended_users_cinema_review_and_rating_disappear(db: PgPool) {
     assert_eq!(film.1["reviews"], json!([]), "{}", film.1);
     assert_eq!(film.1["rating_count"], 1, "{}", film.1);
     assert_eq!(film.1["average_rating"], 2.0, "{}", film.1);
-    // Her own next request is refused (SEC-05).
+    // Her own next request is refused (SEC-02).
     let me = app.get("/api/auth/me", ada.bearer()).await;
     assert_eq!(me.0, StatusCode::FORBIDDEN, "{}", me.1);
 }
