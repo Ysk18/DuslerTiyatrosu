@@ -83,9 +83,10 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   or unverified one; the two directions are independent rows.
 - `IdentityService::suspend(by, user, reason, ends_at)` (FR-02.10, FR-04.4, FR-15.7):
   service only; moderation (#124) and admin-api add the routes. Moderator: an end at most 30
-  days ahead; Admin: any end or none; staff targets and oneself `Forbidden`; already
-  suspended `Conflict`. Locks the user row first; publishes `UserSuspended`; deletes no
-  session (the next request answers `account_suspended`).
+  days ahead; Admin: any end or none; staff targets and oneself `Forbidden`; an unknown or
+  unverified target `NotFound` (as for the policy); already suspended `Conflict`. Locks the
+  user row first; publishes `UserSuspended`; deletes no session (the next request answers
+  `account_suspended`).
 - `IdentityService::redeem_ws_ticket(&str) -> Result<Actor, AppError>` for the `/ws` handshake
   and `ensure_session_active(&Actor)`, which `/ws` calls right after `Hub::connect` (spec §8.4).
   `sweep_ws_tickets()` is called by the hourly job.
