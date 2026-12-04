@@ -109,7 +109,7 @@ async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next
     let work = async move {
         match limit_json_body(request, settings.max_body_bytes).await {
             Ok(request) => in_contract(next.run(request).await, settings.max_body_bytes),
-            Err(response) => response,
+            Err(response) => *response,
         }
     };
     // A handler stopped here is dropped at an `.await`, as when the client goes away; an open
@@ -142,8 +142,9 @@ fn budget_key(ip: IpAddr) -> String {
 
 /// Reads a JSON body up to `max` bytes, so no route reads more. Other content types pass as
 /// they are: their extractor stops at the `DefaultBodyLimit` set by `apply` (or the route's
-/// own, the profile photo), and `in_contract` answers its `413`.
-async fn limit_json_body(request: Request, max: usize) -> Result<Request, Response> {
+/// own, the profile photo), and `in_contract` answers its `413`. The refusal is boxed: a
+/// `Response` is too large for an `Err` (`clippy::result_large_err`).
+async fn limit_json_body(request: Request, max: usize) -> Result<Request, Box<Response>> {
     if !is_json(request.headers()) {
         return Ok(request);
     }
@@ -153,15 +154,15 @@ async fn limit_json_body(request: Request, max: usize) -> Result<Request, Respon
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok());
     if declared.is_some_and(|length| length > max as u64) {
-        return Err(too_large(max));
+        return Err(Box::new(too_large(max)));
     }
     let (parts, body) = request.into_parts();
     match Limited::new(body, max).collect().await {
         Ok(collected) => Ok(Request::from_parts(parts, Body::from(collected.to_bytes()))),
-        Err(error) if error.is::<LengthLimitError>() => Err(too_large(max)),
-        Err(_) => {
-            Err(AppError::Validation("the body could not be read".to_owned()).into_response())
-        }
+        Err(error) if error.is::<LengthLimitError>() => Err(Box::new(too_large(max))),
+        Err(_) => Err(Box::new(
+            AppError::Validation("the body could not be read".to_owned()).into_response(),
+        )),
     }
 }
 
