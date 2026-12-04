@@ -2,6 +2,8 @@
 
 class FilmStateDto {
   const FilmStateDto({
+    /// The caller has logged this film before: a new log is a rewatch (UC-08.1 A2).
+    required this.logged,
     required this.onWatchlist,
 
     /// The caller's current rating in stars.
@@ -10,6 +12,7 @@ class FilmStateDto {
   });
 
   factory FilmStateDto.fromJson(Map<String, Object?> json) => FilmStateDto(
+    logged: json["logged"] as bool,
     onWatchlist: json["on_watchlist"] as bool,
     rating: json.containsKey("rating") ? json["rating"] as num? : null,
     additionalProperties: {
@@ -18,18 +21,22 @@ class FilmStateDto {
     },
   );
 
+  /// The caller has logged this film before: a new log is a rewatch (UC-08.1 A2).
+  final bool logged;
+
   final bool onWatchlist;
 
   /// The caller's current rating in stars.
   final num? rating;
 
-  static const _knownKeys = <String>{"on_watchlist", "rating"};
+  static const _knownKeys = <String>{"logged", "on_watchlist", "rating"};
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    "logged": this.logged,
     "on_watchlist": this.onWatchlist,
     if (this.rating != null) "rating": this.rating,
   };
