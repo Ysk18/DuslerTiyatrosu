@@ -53,9 +53,9 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
 - Check `identity` before sending: no notifications from a blocked or suspended user.
 - Handlers must be idempotent: the same event can arrive twice. One unread notice per
   recipient and `event_key` (partial unique index); only `direct_message` combines.
-- Blocks are filtered on every read (`policy.blocked_with`); leaving or closing a room and
-  removed content delete the notices they hide (design B2). Block tests wait in
-  `tests/identity_pending.rs`.
+- Blocks and current suspensions are filtered on every read (`policy.blocked_with`,
+  `policy.suspended_now`); leaving or closing a room and removed content delete the notices
+  they hide (design B2). Tests: `tests/blocks.rs`.
 - The text is written when read (`domain::text`) from the current username; nothing but ids
   and the removal reason is stored.
 

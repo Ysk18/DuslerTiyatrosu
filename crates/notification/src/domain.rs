@@ -224,15 +224,15 @@ pub struct UnreadCount {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn pages_are_1_to_1000() {
-        assert!(!super::valid_page(0));
-        assert!(super::valid_page(1));
-        assert!(super::valid_page(1000));
-        assert!(!super::valid_page(1001));
+        assert!(!valid_page(0));
+        assert!(valid_page(1));
+        assert!(valid_page(1000));
+        assert!(!valid_page(1001));
     }
-
-    use super::*;
 
     #[test]
     fn every_kind_reads_back_from_its_name() {

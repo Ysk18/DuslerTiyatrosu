@@ -105,10 +105,11 @@ ScreeningNotice { kind: &'static str, room: RoomId, target: Uuid, recipients: Ve
 
 ## 4. Hiding (FR-12.5, B2)
 
-- **Blocks, on every read:** the list and the unread count leave out notifications whose actor
-  is in `policy.blocked_with(recipient)`. A block is a security rule, so it never depends on an
-  event. (Until identity's authz-policy, nobody is blocked; the tests are ignored in
-  `tests/identity_pending.rs`.)
+- **Blocks and suspensions, on every read:** the list, the unread count and `mark_read` leave
+  out notifications whose actor is in `policy.blocked_with(recipient)` or suspended now
+  (`policy.suspended_now()`, as SEC-03 does for reviews). A block is a security rule, so it
+  never depends on an event; the rows stay and come back when the block or the suspension
+  ends. Tests: `tests/blocks.rs`.
 - **Rooms and removed content, through events:** `RoomMemberLeft` and `RoomMemberRemoved`
   delete the user's notifications with that `room_id` (the removal notice itself has no
   `room_id`, so it stays); `RoomClosed` deletes every notification of the room;
