@@ -89,12 +89,33 @@ assets/fonts/          bundled fonts with their OFL licenses
   never starts another refresh. `401` → `RefreshRejected`, `403 account_suspended` →
   `AccountSuspended`, an answer without a new refresh token → `RefreshRejected` (the old one is
   spent); anything else (network, `429`, `5xx`) is rethrown and keeps the session.
-- Google sign-in: `google_sign_in` ID token → `POST /api/auth/google`. Passkeys and deep links
+- `SessionController` owns the session: `logIn` (`POST /api/auth/login`, tokens into secure
+  storage), `logOut` (clears the phone first, then tells the API; a failure there is ignored) and
+  `end(SessionEnd)`. The reason a session ended picks where the router sends the user:
+  `expired` and `loggedOutEverywhere` → Log in (the expired banner only for `expired`),
+  `loggedOut` and `deleted` → Welcome ("Your account was deleted."). `updateMe` keeps the
+  account (`Me`) for the settings screens. The router refreshes only when the login state or
+  that reason changes, not on `updateMe` (a refresh would put back a screen just popped).
+- Screens: `features/auth/` (M-AUTH-01/03/04/07/08 and create account M-AUTH-02, shared parts in
+  `auth_parts.dart`), `features/account/` (M-SETTINGS-01/02, M-ACCOUNT-01–04, delete sheet).
+  Settings open from the settings icon on the Profile tab (`SettingsButton`).
+- API errors on these screens: `401` wrong e-mail or password, `403 email_not_verified` offers
+  a resend, `403 account_suspended` → M-AUTH-08, `429` counts down `Retry-After`
+  (`ApiError.retryAfter`), no network → the `.network-error` banner.
+- E-mail links (verify, reset) open the web app; the app has no deep links. Set a password
+  (M-ACCOUNT-04) sends the reset link, because the API sets no first password directly.
+- Statistics live on the web (FR-01.20): `openStatsOnWeb` / `OpenStatsOnWebButton`
+  (`features/account/web_handoff.dart`) get a one-time code from `POST /api/auth/web-handoff`
+  and open `{WEB_BASE_URL}/stats#code=…`. The code stays in the fragment and is never logged
+  (SEC-MOB-05).
+- Google sign-in is hidden for now (no button, no "Connected accounts"); passkeys and deep links
   wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
-  see Welcome, log in and create account only.
+  see Welcome, log in, create account and recovery only.
 
 ## API address
 
 `--dart-define=API_BASE_URL=https://…` at build time. Debug builds without it use the dev proxy
 (`http://10.0.2.2:8080` on the Android emulator, `http://localhost:8080` on the iOS simulator);
 plain HTTP is allowed only there (SEC-MOB-02). A release build without it does not start.
+`--dart-define=WEB_BASE_URL=https://…` is the web app's address for pages opened in the browser
+(the statistics hand-off); without it the app uses the API address, since Caddy serves both.

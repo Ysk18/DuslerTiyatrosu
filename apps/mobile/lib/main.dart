@@ -15,12 +15,14 @@ import 'theme/font_licenses.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   registerFontLicenses();
-  final session = SessionController(SecureTokenStore());
   final baseUrl = ApiConfig.baseUrl();
+  // Log in, log out and refresh carry no session and never start a refresh.
+  final sessionless = AuthClient(createBaseDio(baseUrl: baseUrl));
+  final session = SessionController(SecureTokenStore(), auth: sessionless);
   final dio = createDio(
     baseUrl: baseUrl,
     session: session,
-    refresher: ApiTokenRefresher(AuthClient(createBaseDio(baseUrl: baseUrl))),
+    refresher: ApiTokenRefresher(sessionless),
   );
   runApp(
     AppScope(

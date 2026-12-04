@@ -28,7 +28,8 @@ pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProx
 pub use relationships::RelationshipLookup;
 pub use service::{
     BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser, DeleteAccountInput, IdentityService, IssuedTokens,
-    LoginInput, Me, PrivacyChange, PrivacySettings, RegisterInput, UserRole, WebHandoff, WsTicket,
+    LoginInput, Me, PrivacyChange, PrivacySettings, RegisterInput, SessionClient, UserRole,
+    WebHandoff, WsTicket,
 };
 pub use verification::{
     AccountType, Application, ApplicationForm, ApplicationId, PENDING_PAGE_SIZE,
