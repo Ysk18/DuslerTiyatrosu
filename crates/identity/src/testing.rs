@@ -157,7 +157,7 @@ pub async fn google_only_confirmation(
     }
 }
 
-/// Logs in (a real session) and returns the `Actor` a handler would get for that token.
+/// Logs in (a real web session) and returns the `Actor` a handler would get for that token.
 pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor {
     let tokens = svc
         .login(crate::LoginInput {
@@ -166,6 +166,25 @@ pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor
             user_agent: None,
             ip: IpAddr::from([10, 0, 0, 1]),
         })
+        .await
+        .expect("login succeeds");
+    svc.resolve(&tokens.access_token)
+        .await
+        .expect("the new token resolves")
+}
+
+/// Logs in as the mobile app does (`X-Client: mobile`): the session may issue web hand-off codes.
+pub async fn log_in_mobile(svc: &IdentityService, email: &str, password: &str) -> Actor {
+    let tokens = svc
+        .login_from(
+            crate::SessionClient::Mobile,
+            crate::LoginInput {
+                email: email.to_owned(),
+                password: password.to_owned(),
+                user_agent: None,
+                ip: IpAddr::from([10, 0, 0, 1]),
+            },
+        )
         .await
         .expect("login succeeds");
     svc.resolve(&tokens.access_token)

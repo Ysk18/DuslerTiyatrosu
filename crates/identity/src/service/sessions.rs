@@ -31,6 +31,25 @@ pub struct LoginInput {
     pub ip: IpAddr,
 }
 
+/// The client a session is made for (spec §7.3), stored with the session: the app sends
+/// `X-Client: mobile` and gets the refresh token in the body; everything else is the web, with
+/// the refresh token in an `HttpOnly` cookie. Only an app session may issue a web hand-off code
+/// (SEC-ID-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionClient {
+    Web,
+    Mobile,
+}
+
+impl SessionClient {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Web => "web",
+            Self::Mobile => "mobile",
+        }
+    }
+}
+
 /// The role as clients see it (`Me.role`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -125,10 +144,20 @@ pub struct IssuedTokens {
 }
 
 impl IdentityService {
-    /// Order of checks: limits → credentials → verified → suspended (spec §8.2). Unknown
-    /// e-mail, missing password and wrong password all answer `Unauthorized` with the same
-    /// message and cost (one argon2 verification).
+    /// A login for the web (see [`Self::login_from`]).
     pub async fn login(&self, input: LoginInput) -> Result<IssuedTokens, AppError> {
+        self.login_from(SessionClient::Web, input).await
+    }
+
+    /// A login whose session is recorded as made for `client` (the HTTP route passes the
+    /// `X-Client` header's answer). Order of checks: limits → credentials → verified → suspended
+    /// (spec §8.2). Unknown e-mail, missing password and wrong password all answer
+    /// `Unauthorized` with the same message and cost (one argon2 verification).
+    pub async fn login_from(
+        &self,
+        client: SessionClient,
+        input: LoginInput,
+    ) -> Result<IssuedTokens, AppError> {
         let limits = &self.inner.limits;
         limits.check(Rule::LoginPerIp, &input.ip.to_string())?;
         let email = parse_email(&input.email).ok();
@@ -178,17 +207,20 @@ impl IdentityService {
         self.start_session(
             &user,
             input.user_agent.as_deref(),
+            client,
             SessionProof::PasswordHash(verified_hash),
         )
         .await
     }
 
-    /// A new session with its first refresh token, as after a login. `proof` is re-checked under
-    /// the user row lock; a deleted user or a stale proof is `Unauthorized`.
+    /// A new session with its first refresh token, as after a login, recorded as made for
+    /// `client` (the transport its refresh token goes out with). `proof` is re-checked under the
+    /// user row lock; a deleted user or a stale proof is `Unauthorized`.
     pub(crate) async fn start_session(
         &self,
         user: &users::UserRow,
         user_agent: Option<&str>,
+        client: SessionClient,
         proof: SessionProof,
     ) -> Result<IssuedTokens, AppError> {
         let now = self.now();
@@ -218,7 +250,16 @@ impl IdentityService {
                 }
             }
         }
-        sessions::insert_session(&mut tx, session, user.id, now, session_end, user_agent).await?;
+        sessions::insert_session(
+            &mut tx,
+            session,
+            user.id,
+            now,
+            session_end,
+            user_agent,
+            client.as_str(),
+        )
+        .await?;
         sessions::insert_refresh_token(
             &mut tx,
             Uuid::now_v7(),

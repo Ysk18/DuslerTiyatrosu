@@ -34,7 +34,7 @@ pub use relationships::RelationshipLookup;
 pub use service::{
     BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser, DeleteAccountInput, GoogleSignIn,
     GoogleSignInInput, IdentityService, IssuedTokens, LoginInput, Me, PrivacyChange,
-    PrivacySettings, RegisterInput, UserRole, WebHandoff, WsTicket,
+    PrivacySettings, RegisterInput, SessionClient, UserRole, WebHandoff, WsTicket,
 };
 pub use verification::{
     AccountType, Application, ApplicationForm, ApplicationId, PENDING_PAGE_SIZE,

@@ -8,7 +8,10 @@ use sqlx::PgConnection;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-use super::{IdentityService, IssuedTokens, sessions::SessionProof};
+use super::{
+    IdentityService, IssuedTokens,
+    sessions::{SessionClient, SessionProof},
+};
 use crate::{
     GoogleIdentity,
     domain::{google_username_base, parse_email, parse_username, username_candidate},
@@ -93,6 +96,7 @@ impl IdentityService {
             .start_session(
                 &user,
                 input.user_agent.as_deref(),
+                SessionClient::Web,
                 SessionProof::GoogleLink(google.subject),
             )
             .await?;

@@ -55,6 +55,12 @@ admin and moderation screens (web only).
   `callWithFreshToken()` (`features/identity/bearer.ts`): it refreshes a token about to expire
   first, and on `401` refreshes once and sends again. Pass `{ retry: false }` when a `401` answers
   what the user typed and attempts are limited (password change).
+- Block and report (FR-02.6, FR-02.8, FR-02.11): never build your own. Open `BlockDialog`
+  (W-SAFETY-02) or `ReportDialog` (W-SAFETY-03) from `features/identity/`, only for a signed-in
+  user and never on their own content; show `blockedToast(username)` (`identity/safety.ts`)
+  after `onBlocked`, and leave content that is now hidden. A hidden target answers `404`, shown
+  as "no longer available": never show anything that tells a user they were blocked
+  (`src/features/README.md`, "Block and report").
 - Pages the app opens in the browser get a one-time code in `#code=`: redeem it with
   `redeemHandoffCode()` (`features/identity/handoff.ts`) after reading it with
   `useFragmentValue('code')`, which removes it from the address. `/stats` does this for the
@@ -72,8 +78,14 @@ admin and moderation screens (web only).
   confirmation (`google_id_token`). There is no
   "cancelled" state on the web: GIS does not report a closed window. A first Google sign-in
   opens W-AUTH-06 (`/welcome/username`). Tests use `fakeGoogle()` from
-  `features/identity/testing.ts`. A Content-Security-Policy must allow `accounts.google.com/gsi/`
-  (docs/deployment.md).
+  `features/identity/testing.ts`. The production Content-Security-Policy allows
+  `accounts.google.com/gsi/` and sends `Cross-Origin-Opener-Policy: same-origin-allow-popups`
+  (ADR 0028); keep both if the policy changes.
+- Production sends a Content-Security-Policy (ADR 0028, `docs/deployment.md`), and development
+  sends none, so a break shows up only on staging. No inline `<script>` or `style=` in
+  `index.html`, no `eval`. React's `style` prop and Motion are fine (they set styles through
+  the CSSOM). Images, scripts or requests from a new external host need that host in
+  `infra/caddy/Caddyfile` and in `scripts/check-caddy-headers.sh` (CI checks the built app).
 - Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
 - Unit tests (ADR 0018): Vitest + Testing Library, in `<name>.test.ts(x)` next to the code, written
   before the code. Never call a real server: stub `fetch` and browser APIs with `vi.stubGlobal`

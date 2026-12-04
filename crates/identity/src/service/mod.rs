@@ -30,7 +30,7 @@ pub use blocks::{BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser};
 pub use delete::DeleteAccountInput;
 pub use google::{GoogleSignIn, GoogleSignInInput};
 pub use privacy::{PrivacyChange, PrivacySettings};
-pub use sessions::{IssuedTokens, LoginInput, Me, UserRole};
+pub use sessions::{IssuedTokens, LoginInput, Me, SessionClient, UserRole};
 pub use ws::{WebHandoff, WsTicket};
 
 /// Use cases of the identity area. Other crates reach identity data only through this type.

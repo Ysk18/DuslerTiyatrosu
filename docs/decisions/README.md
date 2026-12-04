@@ -30,6 +30,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0023](0023-account-deletion-steps.md)       | Account deletion runs other areas' steps in its transaction (chat ownership) | Accepted                                           |
 | [0024](0024-acceptance-tests.md)             | Acceptance tests with Cucumber, Selenium and Appium in `tests/acceptance/`   | Proposed                                           |
 | [0027](0027-link-google-without-password.md) | Connecting Google asks for no password; every link sends a notice e-mail     | Accepted                                           |
+| [0028](0028-limits-for-every-request.md)     | Limits for every request (per-IP budget, JSON body, timeout); CSP and COOP   | Accepted, amends 0015                              |
 
 ## Writing a new record
 

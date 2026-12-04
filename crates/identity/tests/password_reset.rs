@@ -479,8 +479,8 @@ async fn a_login_racing_a_reset_leaves_no_old_password_session(db: PgPool) {
 async fn a_handoff_redeem_racing_a_reset_leaves_no_session(db: PgPool) {
     // The same race through the hand-off code: its issuing session is revoked by the reset.
     let (svc, mailer, _) = ada(&db).await;
-    let app = identity::testing::log_in(&svc, "ada@solaris.test", PASSWORD).await;
-    let code = svc.issue_web_handoff(&app).unwrap();
+    let app = identity::testing::log_in_mobile(&svc, "ada@solaris.test", PASSWORD).await;
+    let code = svc.issue_web_handoff(&app).await.unwrap();
     let token = forgot(&svc, &mailer).await;
     let parked = park_session_inserts(&db).await;
     let redeem = tokio::spawn({
