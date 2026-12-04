@@ -55,6 +55,12 @@ admin and moderation screens (web only).
   `callWithFreshToken()` (`features/identity/bearer.ts`): it refreshes a token about to expire
   first, and on `401` refreshes once and sends again. Pass `{ retry: false }` when a `401` answers
   what the user typed and attempts are limited (password change).
+- Block and report (FR-02.6, FR-02.8, FR-02.11): never build your own. Open `BlockDialog`
+  (W-SAFETY-02) or `ReportDialog` (W-SAFETY-03) from `features/identity/`, only for a signed-in
+  user and never on their own content; show `blockedToast(username)` (`identity/safety.ts`)
+  after `onBlocked`, and leave content that is now hidden. A hidden target answers `404`, shown
+  as "no longer available": never show anything that tells a user they were blocked
+  (`src/features/README.md`, "Block and report").
 - Pages the app opens in the browser get a one-time code in `#code=`: redeem it with
   `redeemHandoffCode()` (`features/identity/handoff.ts`) after reading it with
   `useFragmentValue('code')`, which removes it from the address. `/stats` does this for the
