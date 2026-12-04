@@ -26,7 +26,7 @@ pub use google::{
     GOOGLE_JWKS_URL, GoogleIdentity, GoogleKey, GoogleKeySet, GoogleKeys, GoogleVerifier,
     HttpGoogleKeys,
 };
-pub use http::{ApiDoc, router};
+pub use http::{ApiDoc, router, verification::router as verification_router};
 pub use operator::{GrantAdmin, Operator};
 pub use policy::{AccessPolicy, PrivacyLevel, Scope};
 pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies};
@@ -37,6 +37,6 @@ pub use service::{
     PrivacySettings, RegisterInput, SessionClient, UserRole, WebHandoff, WsTicket,
 };
 pub use verification::{
-    AccountType, Application, ApplicationForm, ApplicationId, PENDING_PAGE_SIZE,
+    AccountType, Application, ApplicationForm, ApplicationId, LinkCheck, PENDING_PAGE_SIZE,
     VerificationService, VerificationStatus,
 };

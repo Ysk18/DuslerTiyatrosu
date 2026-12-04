@@ -11,6 +11,7 @@ pub(crate) mod google;
 pub(crate) mod privacy;
 pub(crate) mod transport;
 pub(crate) mod users;
+pub(crate) mod verification;
 
 /// OpenAPI description of the identity routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
@@ -37,6 +38,13 @@ pub(crate) mod users;
         users::change_username,
         users::change_country,
         users::delete_account,
+        verification::apply,
+        verification::my_status,
+        verification::pending,
+        verification::application,
+        verification::approve,
+        verification::reject,
+        verification::revoke,
         blocks::blocked_users,
         blocks::block,
         blocks::unblock,
@@ -64,6 +72,15 @@ pub(crate) mod users;
         users::DeleteAccountRequest,
         crate::Me,
         crate::UserRole,
+        crate::ApplicationForm,
+        crate::AccountType,
+        crate::VerificationStatus,
+        crate::ApplicationId,
+        crate::Application,
+        verification::MyApplication,
+        verification::MyVerification,
+        verification::PendingApplications,
+        verification::RejectRequest,
         crate::BlockedPage,
         crate::BlockedUser,
         crate::PrivacySettings,
