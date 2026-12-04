@@ -2681,6 +2681,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `not_found`: only a session the app made (`X-Client: mobile` at login) issues codes */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description `rate_limited`, with `Retry-After` */
       429: {
         headers: {
