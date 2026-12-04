@@ -279,7 +279,7 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
         children: [
           state,
           const SizedBox(height: SolarisSpacing.s6),
-          const TmdbAttribution(),
+          const TmdbAttribution(screenId: ScreenIds.comingSoon),
         ],
       ),
     );
