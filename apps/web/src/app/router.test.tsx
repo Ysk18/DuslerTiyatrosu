@@ -1,7 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, type RouteObject } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { signIn, signOutLocally } from '../api/session.ts';
 import { appRoutes } from './router.tsx';
 
 beforeEach(() => {
@@ -10,7 +11,10 @@ beforeEach(() => {
     'fetch',
     vi.fn().mockResolvedValue(Response.json({ status: 'ok', database: 'ok' })),
   );
+  signOutLocally();
 });
+
+afterEach(() => signOutLocally());
 
 function renderAt(path: string, routes: RouteObject[] = appRoutes) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
@@ -18,7 +22,9 @@ function renderAt(path: string, routes: RouteObject[] = appRoutes) {
   return router;
 }
 
-test('the home page opens inside the layout', async () => {
+test('the home page opens inside the layout for a signed-in user', async () => {
+  // Guests get the landing page at `/` (W-AUTH-01, features/identity).
+  signIn('token');
   renderAt('/');
 
   expect(await screen.findByRole('heading', { name: 'Solaris' })).toBeInTheDocument();

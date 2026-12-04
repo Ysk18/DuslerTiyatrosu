@@ -83,6 +83,17 @@ impl AppState {
             ContentKind::List,
             Arc::new(ProfileListSource::new(profile.list_source())),
         );
+        // Ratings and watched films come from profile (recommender D10).
+        let recommender = RecommenderService::new(
+            db.clone(),
+            events.clone(),
+            Arc::new(ProfileRatingsSource::new(profile.clone())),
+        )
+        // Popular films for the fallback of every recommendation list (FR-10.4).
+        .with_popular(Arc::new(catalog.clone()));
+        // The `matches_only` privacy level asks recommender's matches (spec §11.2). The lookup
+        // holds only the pool, so no reference cycle; every identity clone made above sees it.
+        identity.bind_relationships(Arc::new(recommender.match_lookup()));
         Self {
             screenings: ScreeningsService::new(
                 db.clone(),
@@ -101,14 +112,7 @@ impl AppState {
             identity,
             verification,
             moderation,
-            // Ratings and watched films come from profile (recommender D10).
-            recommender: RecommenderService::new(
-                db.clone(),
-                events.clone(),
-                Arc::new(ProfileRatingsSource::new(profile.clone())),
-            )
-            // Popular films for the fallback of every recommendation list (FR-10.4).
-            .with_popular(Arc::new(catalog.clone())),
+            recommender,
             profile,
             catalog,
             chat,
