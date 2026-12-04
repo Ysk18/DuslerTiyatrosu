@@ -61,7 +61,7 @@ class ScreeningsClient {
     return models.FilmEvent.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// The caller's ticket cards, soonest first (FR-14.4).
+  /// The caller's ticket cards, the 20 soonest (FR-14.4, SEC-SCR-05).
   Future<List<models.FilmEvent>> tickets({
     Map<String, Object?> extra = const {
       "openapi.security": [
