@@ -182,6 +182,15 @@ export function Dialog({
   );
 }
 
+/** A failure inside a dialog, read out at once. */
+export function ErrorLine({ text }: { text: string | null }) {
+  return text ? (
+    <p role="alert" className="rounded bg-red-950 px-3 py-2 text-sm text-red-200">
+      {text}
+    </p>
+  ) : null;
+}
+
 /** Shows the current toast, read out politely by screen readers. */
 export function Toast({ toast }: { toast: ToastMessage | null }) {
   if (!toast) return null;
