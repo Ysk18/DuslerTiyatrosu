@@ -19,7 +19,8 @@ import 'token_refresher.dart';
 /// - A request marked [sendOnce] is never sent again after a `401` (SEC-MOB-06): password
 ///   change answers `401` for a wrong current password, and a second try would use another of
 ///   its five attempts. Its access token is refreshed before the call instead when it expires
-///   within a minute, like the web's `callWithFreshToken` (spec §24).
+///   within a minute, like the web's `callWithFreshToken` (spec §24). If that refresh ends or
+///   suspends the session, the request is not sent and fails as cancelled.
 class AuthInterceptor extends Interceptor {
   AuthInterceptor({
     required this.session,
@@ -55,8 +56,10 @@ class AuthInterceptor extends Interceptor {
         tokens = await _refreshOnce(tokens.refreshToken);
       } on RefreshRejected {
         await session.expire();
+        return handler.reject(_sessionEnded(options));
       } on AccountSuspended {
         await session.markSuspended();
+        return handler.reject(_sessionEnded(options));
       } on Object {
         // Offline or a server error: send with the current token; the API decides.
       }
@@ -141,6 +144,14 @@ class AuthInterceptor extends Interceptor {
       return false;
     }
   }
+
+  /// The session ended (or was suspended) before a [sendOnce] request went out: it is not
+  /// sent, so no `401` reaches the screen, and the router shows Log in or the suspended screen.
+  static DioException _sessionEnded(RequestOptions options) => DioException(
+    requestOptions: options,
+    type: DioExceptionType.cancel,
+    message: 'The session ended before the request was sent.',
+  );
 
   static String? _bearer(RequestOptions request) {
     final header = request.headers['Authorization'];

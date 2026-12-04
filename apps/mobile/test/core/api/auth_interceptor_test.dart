@@ -265,6 +265,55 @@ void main() {
       },
     );
 
+    test(
+      'a rejected refresh before the call ends the session and sends nothing',
+      () async {
+        final soon = Tokens(
+          accessToken: jwtExpiringIn(const Duration(seconds: 30)),
+          refreshToken: 'old-refresh',
+        );
+        final s = await Setup.create(
+          stored: soon,
+          refresher: FakeRefresher((_) async => throw const RefreshRejected()),
+        );
+        await expectLater(
+          sendOnce(s.dio),
+          throwsA(
+            isA<DioException>()
+                .having((e) => e.type, 'type', DioExceptionType.cancel)
+                .having((e) => e.response, 'response', isNull),
+          ),
+        );
+        // No request without a token, so no misleading 401 on the screen.
+        expect(s.adapter.requests, isEmpty);
+        expect(s.session.status, SessionStatus.signedOut);
+        expect(s.session.ended, SessionEnd.expired);
+      },
+    );
+
+    test('a suspension found by that refresh sends nothing either', () async {
+      final soon = Tokens(
+        accessToken: jwtExpiringIn(const Duration(seconds: 30)),
+        refreshToken: 'old-refresh',
+      );
+      final s = await Setup.create(
+        stored: soon,
+        refresher: FakeRefresher((_) async => throw const AccountSuspended()),
+      );
+      await expectLater(
+        sendOnce(s.dio),
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.type,
+            'type',
+            DioExceptionType.cancel,
+          ),
+        ),
+      );
+      expect(s.adapter.requests, isEmpty);
+      expect(s.session.status, SessionStatus.suspended);
+    });
+
     test('a token with more than a minute left is sent as it is', () async {
       final later = Tokens(
         accessToken: jwtExpiringIn(const Duration(minutes: 10)),
