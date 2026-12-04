@@ -54,3 +54,41 @@ layout. Moderation pages (`moderation/routes.tsx`, #141) sit next to it; the sta
 Read the user with `useCurrentUser()` from `src/api/session.ts`. Settings sections go under the
 `settings` route in `identity/routes.tsx` (already behind `RequireLogin`), as children next to
 `account` and `region`.
+
+## Block and report
+
+Every page that shows a user or their content offers block and report through the two dialogs
+of the identity area (FR-02.11), for a signed-in user (`useCurrentUser() !== null`) and never on
+their own content:
+
+```tsx
+import BlockDialog from '../identity/BlockDialog.tsx';
+import ReportDialog from '../identity/ReportDialog.tsx';
+import { blockedToast } from '../identity/safety.ts';
+
+{
+  reporting && (
+    <ReportDialog
+      target={{ kind: 'message', id: message.id }} // user, review, list, message, room, movie_night, film_event
+      context={`In ${room.name}`}
+      quote={{ text: message.text, author: message.author_name }}
+      blockable={{ id: message.author_id, username: message.author_username }} // offers "Also block"
+      onClose={() => setReporting(false)}
+      onBlocked={(username) => showToast(blockedToast(username))}
+    />
+  );
+}
+{
+  blocking && (
+    <BlockDialog
+      user={{ id: user.id, username: user.username }}
+      onClose={() => setBlocking(false)}
+      onBlocked={(username) => showToast(blockedToast(username))}
+    />
+  );
+}
+```
+
+`ReportDialog` titles itself from `target.kind` ("Report @name" needs `username` for `user`).
+Pass `blockable` only when the page has the author's user id. After a block, the page should
+leave or reload: the other user's content is now hidden both ways.

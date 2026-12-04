@@ -18,7 +18,8 @@ class PlatformStatistics {
     /// Reviews moderation has not removed.
     required this.reviews,
 
-    /// Public and private rooms moderation has not removed (not private conversations).
+    /// Open public and private rooms, not closed by their last member or by moderation (not
+    /// private conversations).
     required this.rooms,
 
     /// Verified accounts, any role, suspended ones included.
@@ -55,7 +56,8 @@ class PlatformStatistics {
   /// Reviews moderation has not removed.
   final int reviews;
 
-  /// Public and private rooms moderation has not removed (not private conversations).
+  /// Open public and private rooms, not closed by their last member or by moderation (not
+  /// private conversations).
   final int rooms;
 
   /// Verified accounts, any role, suspended ones included.

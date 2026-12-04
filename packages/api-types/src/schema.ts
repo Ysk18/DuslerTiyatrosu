@@ -1666,7 +1666,8 @@ export interface components {
       reviews: number;
       /**
        * Format: int64
-       * @description Public and private rooms moderation has not removed (not private conversations).
+       * @description Open public and private rooms, not closed by their last member or by moderation (not
+       *     private conversations).
        */
       rooms: number;
       /**
@@ -2919,6 +2920,13 @@ export interface operations {
       };
       /** @description `account_suspended` */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: only a session the app made (`X-Client: mobile` at login) issues codes */
+      404: {
         headers: {
           [name: string]: unknown;
         };

@@ -83,9 +83,10 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   or unverified one; the two directions are independent rows.
 - `IdentityService::suspend(by, user, reason, ends_at)` (FR-02.10, FR-04.4, FR-15.7):
   service only; moderation (#124) and admin-api add the routes. Moderator: an end at most 30
-  days ahead; Admin: any end or none; staff targets and oneself `Forbidden`; already
-  suspended `Conflict`. Locks the user row first; publishes `UserSuspended`; deletes no
-  session (the next request answers `account_suspended`).
+  days ahead; Admin: any end or none; staff targets and oneself `Forbidden`; an unknown or
+  unverified target `NotFound` (as for the policy); already suspended `Conflict`. Locks the
+  user row first; publishes `UserSuspended`; deletes no session (the next request answers
+  `account_suspended`).
 - `IdentityService::redeem_ws_ticket(&str) -> Result<Actor, AppError>` for the `/ws` handshake
   and `ensure_session_active(&Actor)`, which `/ws` calls right after `Hub::connect` (spec §8.4).
   `sweep_ws_tickets()` is called by the hourly job.
@@ -99,7 +100,8 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `mail::{Mailer, Mail, SmtpMailer, MemoryMailer}`; `jobs::cleanup`; `Operator` (first Admin,
   `services/api` binary `grant_admin`; never reachable from a route).
 - `identity::testing` (feature `test-util`): `test_service`, `service_with_mailer`,
-  `test_config`, `register_and_verify`, `log_in` (an `Actor` with a real session), `link_token`,
+  `test_config`, `register_and_verify`, `log_in` (an `Actor` with a real web session),
+  `log_in_mobile` (an app session, the only kind that issues hand-off codes), `link_token`,
   `subscribe` (domain events), `FixedClock`, `suspend(db, user)`, `set_role(db, user, role)`,
   `block(db, blocker, blocked)`, `set_privacy(db, user, Scope, PrivacyLevel)`,
   `opt_out_of_twins(db, user)`, `Matches` (a `RelationshipLookup`: bind it with
@@ -189,6 +191,12 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 - Every path that turns a credential into an `Actor` or new tokens (resolver, refresh, ws ticket,
   hand-off code) uses `service::resolver::session_access`: session alive, e-mail verified, not
   suspended. Do not add a second copy of these checks.
+- Every session records its client (`sessions.client`, `SessionClient`): `mobile` when the
+  tokens go out in the body (`X-Client: mobile`), else `web`. A new way to start a session passes
+  the transport its refresh token uses to `start_session`. Only a `mobile` session may issue a
+  web hand-off code; any other gets `NotFound` before the limit counts (SEC-ID-05,
+  authz-hardening). `login(input)` makes a web session; the HTTP route calls `login_from(client,
+input)`.
 - Lock order in transactions: user row → sessions → tokens (account deletion's cascade order).
   A new session goes through `start_session` with a `SessionProof`, which locks the user row
   `FOR SHARE` and re-checks the proof, so a concurrent reset, password change or logout-all

@@ -13,7 +13,8 @@ pub enum PlatformCount {
     LoggedFilms,
     /// profile: reviews moderation has not removed.
     Reviews,
-    /// chat: public and private rooms moderation has not removed (conversations are not rooms).
+    /// chat: open public and private rooms, not closed by their last member or by moderation
+    /// (conversations are not rooms).
     Rooms,
     /// screenings: Movie Nights moderation has not removed.
     MovieNights,

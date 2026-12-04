@@ -22,7 +22,8 @@ impl IdentityService {
     /// - `reason`: 1–1000 characters after surrounding spaces; the end must lie ahead
     ///   (`Validation`).
     /// - Staff targets are refused for every caller, and so is oneself (`Forbidden`): an Admin
-    ///   demotes a Moderator first. An unknown user is `NotFound`.
+    ///   demotes a Moderator first. An unknown or unverified user is `NotFound`, as for the
+    ///   policy (spec §29).
     /// - An active suspension stays as it is: `Conflict`.
     ///
     /// The suspender's and the target's `users` rows are locked first, so a concurrent
