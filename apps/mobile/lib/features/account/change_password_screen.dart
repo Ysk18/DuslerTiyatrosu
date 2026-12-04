@@ -71,6 +71,11 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       if (mounted) context.pop(true);
     } on DioException catch (error) {
       if (!mounted) return;
+      // The session ended before the call: the router shows Log in or the suspended screen.
+      if (error.type == DioExceptionType.cancel) {
+        setState(() => _busy = false);
+        return;
+      }
       final failure = ApiError.from(error);
       setState(() {
         _busy = false;
