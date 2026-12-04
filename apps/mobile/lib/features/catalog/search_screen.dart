@@ -154,6 +154,14 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
           actions: [
             TestId(
+              '${ScreenIds.search}.coming-soon',
+              child: IconButton(
+                tooltip: 'Coming soon',
+                onPressed: () => context.push(Routes.comingSoon),
+                icon: const Icon(Icons.upcoming_outlined),
+              ),
+            ),
+            TestId(
               '${ScreenIds.search}.filters',
               child: IconButton(
                 tooltip: 'Filters',
