@@ -65,6 +65,7 @@ Future<bool> confirm(
   required String title,
   required String text,
   required String action,
+  String cancel = 'Cancel',
 }) async {
   final answer = await showDialog<bool>(
     context: context,
@@ -78,7 +79,7 @@ Future<bool> confirm(
             '$id.cancel',
             child: TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
+              child: Text(cancel),
             ),
           ),
           TestId(

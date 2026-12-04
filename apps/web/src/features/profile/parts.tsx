@@ -182,8 +182,17 @@ export function Dialog({
   );
 }
 
+/** A failure inside a dialog, read out at once. */
+export function ErrorLine({ text }: { text: string | null }) {
+  return text ? (
+    <p role="alert" className="rounded bg-red-950 px-3 py-2 text-sm text-red-200">
+      {text}
+    </p>
+  ) : null;
+}
+
 /**
- * The blue tick of a verified account (FR-03.4), after the username. The colour is the design
+ * The blue tick of a verified account (FR-03.4), right after the @username. The colour is the design
  * token `verified.tick` (8.0:1 on the page background).
  */
 export function VerifiedTick({ testId }: { testId: string }) {
@@ -193,7 +202,7 @@ export function VerifiedTick({ testId }: { testId: string }) {
       aria-label="Verified account"
       data-testid={testId}
       viewBox="0 0 24 24"
-      className="ml-2 inline-block size-6 shrink-0 align-[-0.125em] text-[#5AA9FF]"
+      className="ml-1 inline-block size-4 shrink-0 align-[-0.2em] text-[#5AA9FF]"
     >
       <title>Verified account</title>
       <circle cx="12" cy="12" r="11" fill="currentColor" />
