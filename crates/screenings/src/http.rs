@@ -401,7 +401,7 @@ pub(crate) async fn create_event(
     Ok((StatusCode::CREATED, Json(event)))
 }
 
-/// The caller's ticket cards, soonest first (FR-14.4).
+/// The caller's ticket cards, the 20 soonest (FR-14.4, SEC-SCR-05).
 #[utoipa::path(
     get,
     path = "/api/film-events/tickets",
