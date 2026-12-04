@@ -295,6 +295,10 @@ impl ModerationService {
         let row = store::find_item(&mut *self.db.acquire().await?, item)
             .await?
             .ok_or(AppError::NotFound)?;
+        // D9: an item about the moderator's own content or profile is left to the other staff.
+        if row.author_id == Some(actor.id.0) {
+            return Err(AppError::Forbidden);
+        }
         // D5: the author is suspended until this end, through identity (design section 4).
         let suspension = match input.suspend_days {
             None => None,

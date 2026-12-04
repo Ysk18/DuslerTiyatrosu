@@ -462,13 +462,52 @@ async fn staff_and_oneself_are_not_suspended_and_nothing_is_decided(db: PgPool) 
 
         let refused = c.world.moderation.decide(&c.deniz, item, suspend(3)).await;
 
-        assert!(
-            matches!(&refused, Err(AppError::Validation(message)) if message.contains("Decide without a suspension")),
-            "{refused:?}"
-        );
+        if target == by_staff {
+            assert!(
+                matches!(&refused, Err(AppError::Validation(message)) if message.contains("Decide without a suspension")),
+                "{refused:?}"
+            );
+        } else {
+            // Oneself: D9 refuses the whole decision before identity is asked.
+            assert!(matches!(refused, Err(AppError::Forbidden)), "{refused:?}");
+        }
         assert!(is_open(&c, target, item).await, "the item stays open");
     }
     assert!(c.world.source.removed().is_empty(), "nothing was removed");
+}
+
+/// D9 (#124 review): an item about a moderator's own content or profile is left to the other
+/// staff, whatever the decision.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_moderator_does_not_decide_about_their_own_content(db: PgPool) {
+    let c = Case::new(db).await;
+    let message = c.world.message(&c.deniz, "my own words");
+    let profile = c
+        .world
+        .content(moderation::ContentKind::User, &c.deniz, "deniz's bio");
+    for target in [message, profile] {
+        c.world
+            .moderation
+            .report(&c.bob, report(target, ReportReason::Harassment))
+            .await
+            .unwrap();
+        let item = item_of(&c.world, &c.deniz, target).await;
+
+        for input in [dismiss(), remove(ReportReason::Harassment, None)] {
+            let refused = c.world.moderation.decide(&c.deniz, item, input).await;
+            assert!(matches!(refused, Err(AppError::Forbidden)), "{refused:?}");
+        }
+        assert!(is_open(&c, target, item).await, "the item stays open");
+    }
+    assert!(c.world.source.removed().is_empty(), "nothing was removed");
+
+    let mia = c.world.user("mia", Role::Moderator).await;
+    let item = item_of(&c.world, &mia, message).await;
+    c.world
+        .moderation
+        .decide(&mia, item, dismiss())
+        .await
+        .expect("another moderator decides");
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
