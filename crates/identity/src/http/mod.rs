@@ -3,8 +3,11 @@
 
 use axum::Router;
 
+pub use admin::admin_router;
+
 use crate::IdentityService;
 
+pub(crate) mod admin;
 pub(crate) mod auth;
 pub(crate) mod blocks;
 pub(crate) mod google;
@@ -50,6 +53,13 @@ pub(crate) mod verification;
         blocks::unblock,
         privacy::privacy,
         privacy::change_privacy,
+        admin::statistics,
+        admin::users,
+        admin::user,
+        admin::history,
+        admin::change_role,
+        admin::suspend,
+        admin::lift_suspension,
     ),
     components(schemas(
         auth::RegisterRequest,
@@ -86,6 +96,22 @@ pub(crate) mod verification;
         crate::PrivacySettings,
         crate::PrivacyChange,
         crate::PrivacyLevel,
+        admin::ChangeRoleRequest,
+        admin::SuspendRequest,
+        admin::LiftSuspensionRequest,
+        crate::UserPage,
+        crate::AdminUser,
+        crate::AdminUserDetail,
+        crate::ActiveSuspension,
+        crate::SuspensionSummary,
+        crate::SuspensionOrigin,
+        crate::Decider,
+        crate::UserStatus,
+        crate::RegisteredSort,
+        crate::HistoryPage,
+        crate::HistoryEntry,
+        crate::HistoryKind,
+        crate::PlatformStatistics,
     ))
 )]
 pub struct ApiDoc;

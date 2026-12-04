@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../api/generated/auth/models/google_link_request.dart';
 import '../../api/generated/auth/models/me.dart';
-import '../../api/generated/auth/models/user_role.dart';
+import '../../api/generated/admin/models/user_role.dart';
 import '../../app/app_scope.dart';
 import '../../app/routes.dart';
 import '../../app/screen_ids.dart';

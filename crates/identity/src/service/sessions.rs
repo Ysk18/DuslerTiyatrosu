@@ -3,7 +3,7 @@
 use std::net::IpAddr;
 
 use kernel::{Actor, AppError, DomainEvent, Role, SessionId, UserId};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -50,8 +50,9 @@ impl SessionClient {
     }
 }
 
-/// The role as clients see it (`Me.role`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+/// The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
+/// /api/admin/users/{id}/role`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum UserRole {
     User,
