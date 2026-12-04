@@ -41,7 +41,7 @@ void main() {
       });
 
       expect(byId('M-PROFILE-01'), findsOneWidget);
-      expect(find.text('ada’s cinema'), findsOneWidget);
+      expect(find.text('@ada'), findsOneWidget);
       expect(find.text('My cinema'), findsNothing);
       expect(byId('M-PROFILE-01.favorite-1'), findsOneWidget);
       expect(byId('M-PROFILE-01.favorite-2'), findsOneWidget);
@@ -72,6 +72,14 @@ void main() {
     final context = tester.element(byId('M-PROFILE-01'));
     expect(tick.color, context.palette.verifiedTick);
     expect(find.bySemanticsLabel('Verified account'), findsOneWidget);
+    // Right after the @username, in its row (Yavuz on #129).
+    final usernameRow = find
+        .ancestor(of: byId('M-PROFILE-01.username'), matching: find.byType(Row))
+        .first;
+    expect(
+      find.descendant(of: usernameRow, matching: byId('M-PROFILE-01.verified')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('an account that is not verified has no tick', (tester) async {
@@ -90,7 +98,7 @@ void main() {
     await visit(tester, {});
 
     expect(byId('M-SYSTEM-01'), findsOneWidget);
-    expect(find.text('ada’s cinema'), findsNothing);
+    expect(find.text('@ada'), findsNothing);
   });
 
   testWidgets('a lobby that failed to load offers Try again', (tester) async {
@@ -106,7 +114,7 @@ void main() {
     await tester.tap(byId('M-PROFILE-01.try-again'));
     await settle(tester);
 
-    expect(find.text('ada’s cinema'), findsOneWidget);
+    expect(find.text('@ada'), findsOneWidget);
     expect(find.text('Nothing on this shelf yet'), findsOneWidget);
   });
 
@@ -117,7 +125,7 @@ void main() {
       lobbyOfAda: [ok(lobby())],
     });
 
-    expect(find.text('ada’s cinema'), findsOneWidget);
+    expect(find.text('@ada'), findsOneWidget);
     expect(find.text('ada keeps this section private.'), findsOneWidget);
   });
 
@@ -263,7 +271,7 @@ void main() {
 
       expect(byId('M-PROFILE-02'), findsOneWidget);
       expect(find.text('My cinema'), findsOneWidget);
-      expect(find.text('ada’s cinema'), findsOneWidget);
+      expect(find.text('@ada'), findsOneWidget);
       expect(api.requests, contains(lobbyOfAda));
     },
   );
