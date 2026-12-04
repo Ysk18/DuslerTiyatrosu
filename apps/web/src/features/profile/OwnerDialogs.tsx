@@ -94,9 +94,20 @@ function ErrorLine({ text }: { text: string | null }) {
   ) : null;
 }
 
-/** W-DIARY-01: find a film and log a viewing (FR-08.1, FR-08.2, FR-08.6). */
-export function LogDialog({ onClose, onLogged }: { onClose: () => void; onLogged: () => void }) {
-  const [film, setFilm] = useState<FilmResult | null>(null);
+/**
+ * W-DIARY-01: find a film and log a viewing (FR-08.1, FR-08.2, FR-08.6). Opened from a film's
+ * page, `initialFilm` is that film, already chosen.
+ */
+export function LogDialog({
+  initialFilm = null,
+  onClose,
+  onLogged,
+}: {
+  initialFilm?: FilmResult | null;
+  onClose: () => void;
+  onLogged: () => void;
+}) {
+  const [film, setFilm] = useState<FilmResult | null>(initialFilm);
   const [date, setDate] = useState(localToday);
   const [rating, setRating] = useState('');
   const [rewatch, setRewatch] = useState(false);
