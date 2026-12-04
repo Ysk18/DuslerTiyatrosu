@@ -7,7 +7,7 @@ Feature: Admin panel
   @FR-04.1 @FR-04.7
   Scenario: An Admin opens the admin panel and sees the statistics
     Given I open "/login"
-    Then I should be on "LoginPage" page
+    Then I should be on "LogInPage" page
     When I send "${admin.email}" to "EMAIL"
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"
@@ -21,7 +21,7 @@ Feature: Admin panel
   @FR-04.1
   Scenario: A user who is not an Admin gets "Page not found"
     Given I open "/login"
-    Then I should be on "LoginPage" page
+    Then I should be on "LogInPage" page
     When I send "${login.email}" to "EMAIL"
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"
@@ -32,7 +32,7 @@ Feature: Admin panel
   @FR-04.2
   Scenario: An Admin finds a user and opens their page
     Given I open "/login"
-    Then I should be on "LoginPage" page
+    Then I should be on "LogInPage" page
     When I send "${admin.email}" to "EMAIL"
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"
