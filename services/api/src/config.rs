@@ -1,7 +1,9 @@
-use std::fmt;
+use std::{fmt, time::Duration};
 
 use anyhow::{Context, anyhow};
 use identity::config::{IdentityConfig, PublicBaseUrl, SecretBytes, parse_trusted_proxies};
+
+use crate::limits::RequestLimitSettings;
 
 /// Settings from the environment (identity auth spec §14). Missing or invalid values stop the API
 /// at startup; secrets never have defaults (SEC-40).
@@ -13,6 +15,8 @@ pub struct Config {
     pub smtp_url: String,
     /// Bare sender address; the display name "Solaris Team" is added by the mailer.
     pub mail_from: String,
+    /// Limits for every request (`limits.rs`); each has a default (`docs/deployment.md`).
+    pub request_limits: RequestLimitSettings,
 }
 
 impl Config {
@@ -46,6 +50,15 @@ impl Config {
             .filter(|id| !id.is_empty())
             .map(str::to_owned)
             .collect();
+        let defaults = RequestLimitSettings::default();
+        let request_limits = RequestLimitSettings {
+            per_ip_per_minute: positive(&get, "API_RATE_LIMIT_PER_MINUTE")?
+                .unwrap_or(defaults.per_ip_per_minute),
+            max_body_bytes: positive(&get, "API_MAX_BODY_BYTES")?
+                .unwrap_or(defaults.max_body_bytes),
+            timeout: positive(&get, "API_REQUEST_TIMEOUT_SECS")?
+                .map_or(defaults.timeout, Duration::from_secs),
+        };
 
         Ok(Self {
             database_url,
@@ -58,6 +71,7 @@ impl Config {
             },
             smtp_url: required("SMTP_URL")?,
             mail_from: required("MAIL_FROM")?,
+            request_limits,
         })
     }
 }
@@ -70,7 +84,23 @@ impl fmt::Debug for Config {
             .field("identity", &self.identity)
             .field("smtp_url", &"[redacted]")
             .field("mail_from", &self.mail_from)
+            .field("request_limits", &self.request_limits)
             .finish()
+    }
+}
+
+/// An optional whole number above zero: unset or empty → `None`, anything else → an error that
+/// names the variable.
+fn positive<T>(get: &impl Fn(&str) -> Option<String>, key: &str) -> anyhow::Result<Option<T>>
+where
+    T: std::str::FromStr + Default + PartialOrd,
+{
+    let Some(value) = get(key).filter(|value| !value.trim().is_empty()) else {
+        return Ok(None);
+    };
+    match value.trim().parse::<T>() {
+        Ok(number) if number > T::default() => Ok(Some(number)),
+        _ => Err(anyhow!("{key} must be a whole number above 0")),
     }
 }
 

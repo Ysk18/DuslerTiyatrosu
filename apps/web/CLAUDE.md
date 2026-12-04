@@ -61,6 +61,11 @@ admin and moderation screens (web only).
   statistics.
 - Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR).
 - Everything in the bundle is public: `VITE_*` variables are not secrets.
+- Production sends a Content-Security-Policy (ADR 0028, `docs/deployment.md`), and development
+  sends none, so a break shows up only on staging. No inline `<script>` or `style=` in
+  `index.html`, no `eval`. React's `style` prop and Motion are fine (they set styles through
+  the CSSOM). Images, scripts or requests from a new external host need that host in
+  `infra/caddy/Caddyfile` and in `scripts/check-caddy-headers.sh` (CI checks the built app).
 - Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
 - Unit tests (ADR 0018): Vitest + Testing Library, in `<name>.test.ts(x)` next to the code, written
   before the code. Never call a real server: stub `fetch` and browser APIs with `vi.stubGlobal`
