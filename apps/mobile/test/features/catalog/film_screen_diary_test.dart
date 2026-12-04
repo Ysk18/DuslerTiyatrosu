@@ -44,7 +44,7 @@ FakeDiaryApi _api({FakeRoute? reviews, FakeRoute? state}) => FakeDiaryApi({
   'GET /api/films/$_filmId': (request) => _film,
   'GET /api/auth/me': (request) => me('ada'),
   'GET /api/profiles/me/films/$_filmId':
-      state ?? (request) => {'on_watchlist': true, 'rating': 4},
+      state ?? (request) => {'on_watchlist': true, 'rating': 4, 'logged': false},
   'GET /api/films/$_filmId/reviews':
       reviews ??
       (request) => reviewsPage(
