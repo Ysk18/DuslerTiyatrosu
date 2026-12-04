@@ -18,13 +18,21 @@ const _id = ScreenIds.diary;
 /// How many months back the month filter offers.
 const _filterMonths = 36;
 
-/// A month of the filter.
-typedef _Month = ({int year, int month});
+/// The filter: a whole year, or one month of it.
+typedef _Month = ({int year, int? month});
+
+/// The filter's title: `November 2026`, or `All of 2026` for a whole year.
+String _filterTitle(_Month filter) {
+  final month = filter.month;
+  return month == null
+      ? 'All of ${filter.year}'
+      : monthTitle(filter.year, month);
+}
 
 enum _Status { loading, ready, hidden, failed }
 
 /// M-DIARY-04 Diary: a cinema's viewings newest first, under month headings, a page of 30 at a
-/// time (FR-08.5), optionally only one month. The owner logs, edits and deletes entries and
+/// time (FR-08.5), optionally only one year or one month of it. The owner logs, edits and deletes entries and
 /// writes reviews (FR-08.1, FR-08.3, FR-08.4); visitors only read. Same texts and states as the
 /// web's `DiaryTab`; a hidden diary (`404`) reads like a private one (FR-02.5).
 class DiaryScreen extends StatefulWidget {
@@ -154,13 +162,30 @@ class _DiaryScreenState extends State<DiaryScreen> {
                   final month = (year: day.year, month: day.month);
                   final element =
                       'month-${day.year}-${day.month.toString().padLeft(2, '0')}';
-                  return TestId(
+                  final tile = TestId(
                     '$_id.$element',
                     child: ListTile(
                       title: Text(monthTitle(day.year, day.month)),
                       selected: _month == month,
                       onTap: () => Navigator.of(context).pop((month: month)),
                     ),
+                  );
+                  // Each year starts with its whole-year choice (FR-08.5).
+                  if (back > 0 && day.month != 12) return tile;
+                  final year = (year: day.year, month: null);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TestId(
+                        '$_id.year-${day.year}',
+                        child: ListTile(
+                          title: Text(_filterTitle(year)),
+                          selected: _month == year,
+                          onTap: () => Navigator.of(context).pop((month: year)),
+                        ),
+                      ),
+                      tile,
+                    ],
                   );
                 },
               ),
@@ -296,9 +321,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
                           : _chooseMonth,
                       icon: const Icon(Icons.calendar_month_outlined),
                       label: Text(
-                        month == null
-                            ? 'All entries'
-                            : monthTitle(month.year, month.month),
+                        month == null ? 'All entries' : _filterTitle(month),
                       ),
                     ),
                   ),
@@ -343,7 +366,9 @@ class _DiaryScreenState extends State<DiaryScreen> {
     if (_entries.isEmpty) {
       return month != null
           ? _Message(
-              title: 'No entries in ${monthTitle(month.year, month.month)}',
+              title: month.month == null
+                  ? 'No entries in ${month.year}'
+                  : 'No entries in ${_filterTitle(month)}',
             )
           : _Message(
               title: 'No diary entries yet',

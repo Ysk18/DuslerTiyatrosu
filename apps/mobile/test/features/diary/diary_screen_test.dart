@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/features/diary/diary_screen.dart';
@@ -126,6 +127,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(_queryOf(api, 'GET /api/profiles/ada/diary'), {'page': 1});
     expect(find.text('The Matrix · 1999'), findsOneWidget);
+  });
+
+  testWidgets('filters by a whole year (FR-08.5)', (tester) async {
+    final api = FakeDiaryApi(
+      _routes(
+        (request) =>
+            request.queryParameters['year'] == 2025 ? diaryPage([]) : _two,
+      ),
+    );
+    await _pumpDiary(tester, api);
+
+    await tester.tap(byId('$_id.month'));
+    await tester.pumpAndSettle();
+    await tester.tap(byId('$_id.year-2026'));
+    await tester.pumpAndSettle();
+
+    expect(_queryOf(api, 'GET /api/profiles/ada/diary'), {
+      'year': 2026,
+      'page': 1,
+    });
+    expect(find.text('All of 2026'), findsOneWidget);
+    expect(find.text('The Matrix · 1999'), findsOneWidget);
+
+    // Last year comes before its December.
+    await tester.tap(byId('$_id.month'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      byId('$_id.year-2025'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(byId('$_id.year-2025'));
+    await tester.pumpAndSettle();
+
+    expect(_queryOf(api, 'GET /api/profiles/ada/diary'), {
+      'year': 2025,
+      'page': 1,
+    });
+    expect(find.text('No entries in 2025'), findsOneWidget);
   });
 
   testWidgets('loads the next page on Load more', (tester) async {
