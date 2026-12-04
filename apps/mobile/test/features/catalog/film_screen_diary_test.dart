@@ -62,7 +62,8 @@ Future<void> _pump(
   bool signedIn = true,
   double textScale = 1,
 }) async {
-  tester.view.physicalSize = const Size(360, 800) * tester.view.devicePixelRatio;
+  tester.view.physicalSize =
+      const Size(360, 800) * tester.view.devicePixelRatio;
   addTearDown(tester.view.reset);
   final session = SessionController(
     MemoryTokenStore(
@@ -101,9 +102,8 @@ Future<void> _pump(
         theme: SolarisTheme.dark(),
         routerConfig: router,
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!,
         ),
       ),
@@ -117,7 +117,7 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) =>
 
 void main() {
   testWidgets(
-    "a signed-in viewer sees their rating, watchlist button and Log this film",
+    'a signed-in viewer sees their rating, watchlist button and Log this film',
     (tester) async {
       final api = _api();
       await _pump(tester, api, textScale: 1.3);
@@ -132,11 +132,8 @@ void main() {
     },
   );
 
-  testWidgets('rating the film from its page saves the rating', (
-    tester,
-  ) async {
-    final api = _api()
-      ..routes['PUT /api/ratings/$_filmId'] = (request) => null;
+  testWidgets('rating the film from its page saves the rating', (tester) async {
+    final api = _api()..routes['PUT /api/ratings/$_filmId'] = (request) => null;
     await _pump(tester, api);
 
     await tester.tap(byId('${RatingControl.id}.stars-3'));
@@ -158,7 +155,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(byId(ScreenIds.logFilm), findsOneWidget);
-      expect(find.text('Past Lives (2023)'), findsOneWidget);
+      expect(find.text('Past Lives · 2023'), findsOneWidget);
       expect(byId('${ScreenIds.logFilm}.search'), findsNothing);
 
       await tester.ensureVisible(byId('${ScreenIds.logFilm}.save'));
@@ -166,7 +163,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        (jsonDecode(api.bodies['POST /api/diary']! as String) as Map)['film_id'],
+        (jsonDecode(api.bodies['POST /api/diary']! as String)
+            as Map)['film_id'],
         _filmId,
       );
       expect(byId(ScreenIds.logFilm), findsNothing);
@@ -191,7 +189,7 @@ void main() {
 
     await tester.tap(byId('${ScreenIds.film}.log-film'));
     await tester.pumpAndSettle();
-    await tester.pageBack();
+    await tester.tap(byId('${ScreenIds.logFilm}.close'));
     await tester.pumpAndSettle();
 
     expect(byId(ScreenIds.film), findsOneWidget);
@@ -212,6 +210,8 @@ void main() {
       expect(find.text('4.5'), findsOneWidget);
       expect(find.text('12 ratings'), findsOneWidget);
 
+      await tester.ensureVisible(byId('${FilmReviews.id}.review-r1.author'));
+      await tester.pumpAndSettle();
       await tester.tap(byId('${FilmReviews.id}.review-r1.author'));
       await tester.pumpAndSettle();
 
@@ -238,6 +238,8 @@ void main() {
 
     await _scrollTo(tester, byId('${FilmReviews.id}.retry'));
     fail = false;
+    await tester.ensureVisible(byId('${FilmReviews.id}.retry'));
+    await tester.pumpAndSettle();
     await tester.tap(byId('${FilmReviews.id}.retry'));
     await tester.pumpAndSettle();
     await _scrollTo(tester, find.text('Back again.'));
