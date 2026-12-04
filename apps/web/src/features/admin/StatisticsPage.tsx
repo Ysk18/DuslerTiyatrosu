@@ -29,7 +29,7 @@ function updatedText(loadedAt: number, now: number) {
 
 /**
  * W-ADMIN-01: the admin home (FR-04.7): seven platform counts, each from the area that owns the
- * records (ADR 0026), and a quick link to Users. All or nothing: a failure is one message with
+ * records (ADR 0026), a note on what they include, and a quick link to Users. All or nothing: a failure is one message with
  * Reload, never partial numbers.
  */
 export default function StatisticsPage() {
@@ -115,6 +115,9 @@ export default function StatisticsPage() {
               );
             })}
           </dl>
+          <p className="text-sm text-neutral-400">
+            Suspended users' content is counted; content removed by moderation is not.
+          </p>
         </>
       )}
       <Link
