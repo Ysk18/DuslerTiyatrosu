@@ -454,3 +454,113 @@ async fn a_reported_user_reaches_the_queue_with_their_profile(db: PgPool) {
     let (status, body) = app.report(&bob, target(Uuid::now_v7())).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
+
+/// One request with a JSON body (or none) and a bearer token.
+async fn call(
+    app: &TestApp,
+    method: &str,
+    uri: &str,
+    token: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"));
+    let request = match body {
+        Some(body) => request
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string())),
+        None => request.body(Body::empty()),
+    };
+    app.send(request.unwrap()).await
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn removing_a_reported_review_and_profile_hides_them_in_profile(db: PgPool) {
+    // #124 review: the first caller of profile's `remove`, end to end over HTTP (FR-15.6,
+    // design D4). A review leaves the film page; a profile loses its display name, bio and
+    // photo, and the account stays.
+    const DUNE: i64 = 438_631;
+    let app = TestApp::new(db);
+    sqlx::query(
+        "INSERT INTO catalog.films (id, title, original_title, release_date)
+         VALUES ($1, 'Dune', 'Dune', DATE '2021-09-15')",
+    )
+    .bind(DUNE)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let (ada, ada_token) = app.user("ada", Role::User).await;
+    let (_, bob) = app.user("bob", Role::User).await;
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+
+    let (status, entry) = call(
+        &app,
+        "POST",
+        "/api/diary",
+        &ada_token,
+        Some(json!({"film_id": DUNE, "watched_on": "2026-11-20", "rating": 4.0})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    let review_uri = format!("/api/diary/{}/review", entry["id"].as_str().unwrap());
+    let (status, body) = call(
+        &app,
+        "PUT",
+        &review_uri,
+        &ada_token,
+        Some(json!({"text": "Spoiler: the sandworm wins.", "spoiler": false})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let reviews_uri = format!("/api/films/{DUNE}/reviews");
+    let (_, film) = app.get(&reviews_uri, None).await;
+    let review = film["reviews"][0]["id"].as_str().unwrap().to_owned();
+    app.state
+        .profile
+        .set_about(ada, "Ada", Some("Buy followers."))
+        .await
+        .unwrap();
+    let request = Request::put("/api/profiles/me/photo")
+        .header(header::AUTHORIZATION, format!("Bearer {ada_token}"))
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(Body::from(profile::photo_samples::png(64, 64, "ada")))
+        .unwrap();
+    let (status, body) = app.send(request).await;
+    assert!(status.is_success(), "{status} {body}");
+
+    for target in [
+        json!({"kind": "review", "id": review}),
+        json!({"kind": "user", "id": ada.0}),
+    ] {
+        let (status, body) = app
+            .report(&bob, json!({"target": target, "reason": "spam"}))
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    }
+    for kind in ["review", "user"] {
+        let (_, page) = app
+            .get(
+                &format!("/api/moderation/queue?kind={kind}"),
+                Some(&moderator),
+            )
+            .await;
+        let uri = format!(
+            "/api/moderation/queue/{}/decision",
+            page["items"][0]["id"].as_str().unwrap()
+        );
+        let remove = r#"{"action": "remove", "reason": "spam"}"#;
+        let (status, decision) = post_raw(&app, &uri, Some(&moderator), remove).await;
+        assert_eq!(status, StatusCode::OK, "{kind}: {decision}");
+    }
+
+    let (status, film) = app.get(&reviews_uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{film}");
+    assert_eq!(film["reviews"], json!([]), "{film}");
+    let (status, lobby) = app.get("/api/profiles/ada", Some(&bob)).await;
+    assert_eq!(status, StatusCode::OK, "the account stays: {lobby}");
+    assert_eq!(lobby["display_name"], Value::Null, "{lobby}");
+    assert_eq!(lobby["bio"], Value::Null, "{lobby}");
+    assert_eq!(lobby["photo_version"], Value::Null, "{lobby}");
+}
