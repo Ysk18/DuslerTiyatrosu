@@ -298,10 +298,15 @@ impl NotificationService {
         Ok(())
     }
 
-    /// The users whose notifications `user` does not see (FR-12.5).
+    /// The users whose notifications `user` does not see: blocked in either direction (FR-12.5)
+    /// or suspended now.
     async fn hidden(&self, user: UserId) -> Result<Vec<Uuid>, AppError> {
-        let blocked = self.identity.policy().blocked_with(user).await?;
-        Ok(blocked.into_iter().map(|u| u.0).collect())
+        let policy = self.identity.policy();
+        let mut hidden = policy.blocked_with(user).await?;
+        // Suspended users leave the list while the suspension lasts, as their reviews leave the
+        // film pages (SEC-03); the rows stay and come back when it ends.
+        hidden.extend(policy.suspended_now().await?);
+        Ok(hidden.into_iter().map(|u| u.0).collect())
     }
 
     /// The views of `rows`, with the actors' names and blue ticks read once.
