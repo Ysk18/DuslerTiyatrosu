@@ -45,7 +45,7 @@ function SignedInBell() {
       .catch(() => {});
   }, []);
   const loadRows = useCallback(() => {
-    api<NotificationPage>('/api/notifications?page=0')
+    api<NotificationPage>('/api/notifications?page=1')
       .then((answer) => {
         setRows(answer.items.slice(0, LATEST));
         setUnread(answer.unread);

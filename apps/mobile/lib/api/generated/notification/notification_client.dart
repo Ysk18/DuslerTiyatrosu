@@ -29,7 +29,7 @@ class NotificationClient {
     CancelToken? cancelToken,
     Options? options,
 
-    /// The page, from 0; 20 notifications each.
+    /// 1 to 1000, default 1; 20 notifications per page.
     int? page,
 
     /// `true`: only the unread notifications (the "Unread" tab).

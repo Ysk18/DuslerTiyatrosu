@@ -28,7 +28,7 @@ function renderAt(path: string, routes: Record<string, Handler> = {}) {
   const api = fakeApi({
     'POST /api/auth/ws-ticket': json({ ticket: 't-1', expires_in: 30 }),
     'GET /api/notifications/unread': json({ unread: 2 }),
-    'GET /api/notifications?page=0': json(page(all, 2)),
+    'GET /api/notifications?page=1': json(page(all, 2)),
     ...routes,
   });
   const sockets = fakeSockets();
@@ -49,9 +49,9 @@ async function connected(
 ): Promise<FakeSocket> {
   await vi.waitFor(() => expect(sockets.all()).toHaveLength(1));
   const socket = sockets.last();
-  const pages = api.count('GET /api/notifications?page=0');
+  const pages = api.count('GET /api/notifications?page=1');
   act(() => socket.open());
-  await vi.waitFor(() => expect(api.count('GET /api/notifications?page=0')).toBe(pages + 1));
+  await vi.waitFor(() => expect(api.count('GET /api/notifications?page=1')).toBe(pages + 1));
   await settle();
   return socket;
 }
@@ -106,7 +106,7 @@ test('lists the notifications newest first under Today, This week and Earlier', 
 
 test('the Unread tab lists only unread ones and keeps its place in the address', async () => {
   const { api, router } = renderAt('/notifications', {
-    'GET /api/notifications?page=0&unread=true': json(page([matchRequest, messages], 2)),
+    'GET /api/notifications?page=1&unread=true': json(page([matchRequest, messages], 2)),
   });
   const user = userEvent.setup();
   await within(main()).findByRole('list', { name: 'Today' });
@@ -118,7 +118,7 @@ test('the Unread tab lists only unread ones and keeps its place in the address',
     'true',
   );
   expect(router.state.location.search).toBe('?filter=unread');
-  await vi.waitFor(() => expect(api.keys()).toContain('GET /api/notifications?page=0&unread=true'));
+  await vi.waitFor(() => expect(api.keys()).toContain('GET /api/notifications?page=1&unread=true'));
   await vi.waitFor(() =>
     expect(within(main()).queryByText('Voting closes in 1 hour')).not.toBeInTheDocument(),
   );
@@ -132,8 +132,8 @@ test('"Load more" adds the next page of 20', async () => {
     text: `Reminder ${i}`,
   }));
   const { api } = renderAt('/notifications', {
-    'GET /api/notifications?page=0': json(page(first, 0)),
-    'GET /api/notifications?page=1': json(page([removedReview], 0)),
+    'GET /api/notifications?page=1': json(page(first, 0, { has_more: true })),
+    'GET /api/notifications?page=2': json(page([removedReview], 0, { page: 2 })),
   });
   const user = userEvent.setup();
 
@@ -141,13 +141,13 @@ test('"Load more" adds the next page of 20', async () => {
 
   expect(await within(main()).findByText(/review was removed/)).toBeInTheDocument();
   expect(within(main()).getByText('Reminder 0')).toBeInTheDocument();
-  expect(api.keys()).toContain('GET /api/notifications?page=1');
+  expect(api.keys()).toContain('GET /api/notifications?page=2');
   expect(within(main()).queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 });
 
 test('nothing to show says "You\'re all caught up"', async () => {
   renderAt('/notifications', {
-    'GET /api/notifications?page=0': json(page([], 0)),
+    'GET /api/notifications?page=1': json(page([], 0)),
     'GET /api/notifications/unread': json({ unread: 0 }),
   });
 
@@ -166,7 +166,7 @@ test('opening a row marks it read and goes to its target; a row without one only
   const { api, router } = renderAt('/notifications', {
     'POST /api/notifications/n-removed/read': noContent(),
     'POST /api/notifications/n-match/read': noContent(),
-    'GET /api/notifications?page=0': json(
+    'GET /api/notifications?page=1': json(
       page([matchRequest, { ...removedReview, read: false }], 2),
     ),
   });
@@ -198,7 +198,7 @@ test('"Mark all as read" marks every row read', async () => {
 test('a failed load can be tried again', async () => {
   let fail = true;
   renderAt('/notifications', {
-    'GET /api/notifications?page=0': () =>
+    'GET /api/notifications?page=1': () =>
       fail
         ? Response.json({ error: { code: 'internal', message: 'x' } }, { status: 500 })
         : Response.json(page(all, 2)),

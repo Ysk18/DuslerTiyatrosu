@@ -106,7 +106,14 @@ export const removedReview: Notification = {
 };
 
 /** A page answer of `GET /api/notifications`. */
-export const page = (items: Notification[], unread: number): Schemas['NotificationPage'] => ({
+/** A page of `GET /api/notifications`: page 1 without more, unless `more` says otherwise. */
+export const page = (
+  items: Notification[],
+  unread: number,
+  more: { page?: number; has_more?: boolean } = {},
+): Schemas['NotificationPage'] => ({
   items,
   unread,
+  page: more.page ?? 1,
+  has_more: more.has_more ?? false,
 });

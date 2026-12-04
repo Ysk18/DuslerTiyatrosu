@@ -27,7 +27,7 @@ function renderApp(routes: Record<string, Handler> = {}) {
   const api = fakeApi({
     'POST /api/auth/ws-ticket': json({ ticket: 't-1', expires_in: 30 }),
     'GET /api/notifications/unread': json({ unread: 2 }),
-    'GET /api/notifications?page=0': json(page(latest, 2)),
+    'GET /api/notifications?page=1': json(page(latest, 2)),
     ...routes,
   });
   const sockets = fakeSockets();
@@ -94,7 +94,7 @@ describe('the bell', () => {
 
   test('opens the latest five, with "Mark all as read" and "See all"', async () => {
     const six = [...latest, { ...voteReminder, id: 'n-5' }, { ...voteReminder, id: 'n-6' }];
-    renderApp({ 'GET /api/notifications?page=0': json(page(six, 2)) });
+    renderApp({ 'GET /api/notifications?page=1': json(page(six, 2)) });
     const user = userEvent.setup();
 
     await user.click(await bell(2));

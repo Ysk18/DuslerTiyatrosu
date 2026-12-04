@@ -9,6 +9,8 @@ use uuid::Uuid;
 
 /// Notifications per page of the list (FR-12.4).
 pub const PAGE: i64 = 20;
+/// The last page a client may ask for: pages are 1 to 1000, like the other lists of the API.
+pub const MAX_PAGE: u32 = 1000;
 /// Notifications older than this are deleted (FR-12.8).
 pub const KEEP_DAYS: i64 = 90;
 /// The longest removal reason kept with a `content_removed` notice.
@@ -202,7 +204,16 @@ pub struct NotificationView {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct NotificationPage {
     pub items: Vec<NotificationView>,
+    /// This page's number, from 1.
+    pub page: u32,
+    /// Whether a later page has more notifications.
+    pub has_more: bool,
     pub unread: i64,
+}
+
+/// Whether `page` is one a client may ask for (1 to [`MAX_PAGE`]).
+pub fn valid_page(page: u32) -> bool {
+    (1..=MAX_PAGE).contains(&page)
 }
 
 /// The unread counter of the bell (FR-12.9).
@@ -229,6 +240,14 @@ pub struct NotificationReadFrame {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pages_are_1_to_1000() {
+        assert!(!super::valid_page(0));
+        assert!(super::valid_page(1));
+        assert!(super::valid_page(1000));
+        assert!(!super::valid_page(1001));
+    }
+
     use super::*;
 
     #[test]

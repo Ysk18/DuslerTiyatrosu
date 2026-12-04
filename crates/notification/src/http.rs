@@ -47,11 +47,16 @@ pub fn router(service: NotificationService) -> Router {
         .with_state(service)
 }
 
+fn first_page() -> u32 {
+    1
+}
+
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PageQuery {
-    /// The page, from 0; 20 notifications each.
-    #[serde(default)]
+    /// 1 to 1000, default 1; 20 notifications per page.
+    #[serde(default = "first_page")]
+    #[param(minimum = 1, maximum = 1000)]
     page: u32,
     /// `true`: only the unread notifications (the "Unread" tab).
     #[serde(default)]
@@ -69,7 +74,7 @@ pub(crate) struct PageQuery {
     responses(
         (status = 200, description = "One page", body = NotificationPage),
         (status = 401, description = "`unauthorized`"),
-        (status = 422, description = "`validation`: `page` is not a number from 0, or `unread` not `true` or `false`"),
+        (status = 422, description = "`validation`: `page` is not a number from 1 to 1000, or `unread` not `true` or `false`"),
     )
 )]
 pub(crate) async fn list_notifications(
@@ -79,7 +84,7 @@ pub(crate) async fn list_notifications(
 ) -> Result<Json<NotificationPage>, AppError> {
     let Query(query) = query.map_err(|_| {
         AppError::Validation(
-            "`page` is a whole number from 0 and `unread` is true or false.".into(),
+            "`page` is a whole number from 1 to 1000 and `unread` is true or false.".into(),
         )
     })?;
     let page = if query.unread {

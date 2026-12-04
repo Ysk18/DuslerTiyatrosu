@@ -4,8 +4,6 @@ import type { LiveFrame } from '../../api/live.ts';
 export type Notification = Schemas['NotificationView'];
 export type NotificationPage = Schemas['NotificationPage'];
 
-/** Rows per page of `GET /api/notifications` (notification design, section 5). */
-export const PAGE = 20;
 /** Rows in the bell's dropdown (W-NOTIF-01). */
 export const LATEST = 5;
 

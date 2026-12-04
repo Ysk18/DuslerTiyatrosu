@@ -56,7 +56,7 @@ impl Harness {
 
     /// Every notification of `actor`, newest first (the first page).
     pub async fn list(&self, actor: &Actor) -> Vec<NotificationView> {
-        self.notifications.list(actor, 0).await.unwrap().items
+        self.notifications.list(actor, 1).await.unwrap().items
     }
 
     pub async fn unread(&self, actor: &Actor) -> i64 {
