@@ -126,7 +126,14 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`): `apply`, `my_status`,
   and for admins `pending`, `application`, `approve`, `reject`, `revoke`; `is_verified(&[UserId])`
   for the blue tick and public rooms (no actor: the tick is public). Built in `state.rs` as
-  `AppState::verification`; routes follow auth-core.
+  `AppState::verification`.
+- Verification routes (`src/http/verification.rs`, `verification_router`, mounted by
+  `services/api`): `POST /api/verification/applications` and `GET /api/verification/me` (without
+  the applicant id and the deciding admin); for admins the pending list, one application,
+  approve, reject and `POST /api/admin/users/{id}/revoke-verification`. Tests:
+  `services/api/tests/verification_http.rs`.
+- `LinkCheck` (port): application links also meet moderation's blocked domains; `moderation`
+  implements it, `state.rs` sets it with `VerificationService::with_link_check` (SEC-VER-02).
 
 ## Rate limits in other crates
 
