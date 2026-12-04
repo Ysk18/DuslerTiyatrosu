@@ -54,7 +54,11 @@ export default function History({
   onMore: () => void;
 }) {
   return (
-    <section aria-labelledby="admin-history" className="flex flex-col gap-3">
+    <section
+      aria-labelledby="admin-history"
+      data-testid="W-ADMIN-03.history"
+      className="flex flex-col gap-3"
+    >
       <div className="flex items-baseline gap-2">
         <h2 id="admin-history" className="font-bold">
           History
@@ -69,6 +73,7 @@ export default function History({
           return (
             <Item
               key={`${entry.at}-${entry.kind}-${index}`}
+              testId={`W-ADMIN-03.history.${entry.kind.replaceAll('_', '-')}`}
               date={formatDateTime(entry.at)}
               icon={icon}
             >
@@ -83,7 +88,7 @@ export default function History({
           );
         })}
         {complete && (
-          <Item date={formatDay(registeredAt)} icon="+">
+          <Item testId="W-ADMIN-03.history.account-created" date={formatDay(registeredAt)} icon="+">
             <span className="text-sm font-semibold">Account created</span>
           </Item>
         )}
@@ -104,9 +109,20 @@ export default function History({
   );
 }
 
-function Item({ date, icon, children }: { date: string; icon: string; children: ReactNode }) {
+/** One entry; `testId` is `W-ADMIN-03.history.<kind>` (acceptance tests, FR-04.5). */
+function Item({
+  testId,
+  date,
+  icon,
+  children,
+}: {
+  testId: string;
+  date: string;
+  icon: string;
+  children: ReactNode;
+}) {
   return (
-    <li className="grid min-h-14 grid-cols-[150px_28px_1fr] gap-x-3">
+    <li data-testid={testId} className="grid min-h-14 grid-cols-[150px_28px_1fr] gap-x-3">
       <span className="pt-1 font-mono text-xs text-neutral-300">{date}</span>
       <span
         aria-hidden="true"

@@ -12,4 +12,12 @@ public class AdminUserPage {
     public static final Locator CHANGE_ROLE = Locator.testId("W-ADMIN-03.change-role");
     public static final Locator SUSPEND = Locator.testId("W-ADMIN-03.suspend");
     public static final Locator LIFT_SUSPENSION = Locator.testId("W-ADMIN-03.lift-suspension");
+
+    /** The history section (FR-04.5), newest first. */
+    public static final Locator HISTORY = Locator.testId("W-ADMIN-03.history");
+
+    /** History entries by kind; there may be several of one kind. */
+    public static final Locator HISTORY_ROLE_CHANGED = Locator.testId("W-ADMIN-03.history.role-changed");
+    public static final Locator HISTORY_SUSPENDED = Locator.testId("W-ADMIN-03.history.suspended");
+    public static final Locator HISTORY_LIFTED = Locator.testId("W-ADMIN-03.history.suspension-lifted");
 }
