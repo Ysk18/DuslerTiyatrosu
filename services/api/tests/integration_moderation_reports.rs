@@ -1,13 +1,14 @@
 //! F2: profile content reaches moderation (WBS-17.3; plan `docs/testing/integration-tests.md`).
 //! Reviews, lists and profile texts written over HTTP are reported over HTTP and reach the staff
 //! queue with their text; content the reporter cannot see cannot be reported; texts the filter
-//! refuses are never stored.
+//! refuses are never stored; texts the filter flags are stored, shown and queued without a report.
 
 mod common;
 
 use axum::http::StatusCode;
 use common::{TestApp, User, expect, expect_error};
 use kernel::Role;
+use moderation::{Filter, WordAction};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -184,4 +185,46 @@ async fn texts_the_filter_refuses_are_422_and_store_nothing(db: PgPool) {
     let lobby = app.get("/api/profiles/ada", bob.bearer()).await;
     expect(&lobby, StatusCode::OK);
     assert_eq!(lobby.1["bio"], Value::Null, "{}", lobby.1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn texts_the_filter_flags_are_stored_shown_and_queued_without_a_report(db: PgPool) {
+    let app = app(db).await;
+    let ada = app.user("ada").await;
+    let bob = app.user("bob").await;
+    let deniz = app.user_with_role("deniz", Role::Moderator).await;
+    // Setup: the app has no word list yet (FR-15.2), so the test gives the filter one word that
+    // it flags, not blocks (FR-15.5).
+    app.state.moderation.set_filter(Filter::new(
+        [("supheli", WordAction::Flag)],
+        Vec::<&str>::new(),
+    ));
+    let text = "A supheli ending.";
+
+    let entry = app.log_film(&ada, DUNE, Some(4.0)).await;
+    let review = app
+        .put(
+            &format!("/api/diary/{entry}/review"),
+            ada.bearer(),
+            Some(json!({"text": text, "spoiler": false})),
+        )
+        .await;
+    expect(&review, StatusCode::NO_CONTENT);
+
+    // Stored and visible on the film page, to others too.
+    let film = app
+        .get(&format!("/api/films/{DUNE}/reviews"), bob.bearer())
+        .await;
+    expect(&film, StatusCode::OK);
+    assert_eq!(film.1["reviews"][0]["username"], "ada", "{}", film.1);
+    assert_eq!(film.1["reviews"][0]["text"], text, "{}", film.1);
+
+    // In the queue as a filter flag, with no report behind it.
+    let reviews = queue(&app, &deniz, "review").await;
+    assert_eq!(reviews.len(), 1, "{reviews:?}");
+    assert_eq!(reviews[0]["target"]["id"], film.1["reviews"][0]["id"]);
+    assert_eq!(reviews[0]["text"], text, "{reviews:?}");
+    assert_eq!(reviews[0]["filter_reasons"], json!(["flagged_word"]));
+    assert_eq!(reviews[0]["report_reasons"], json!([]));
+    assert_eq!(reviews[0]["report_count"], 0);
 }
