@@ -37,6 +37,12 @@ Spec: `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (ADR 0013).
 
 1. `POST /api/auth/register` creates an unverified account and e-mails a link (Mailpit,
    `http://localhost:8025`, shows it locally). `POST /api/auth/verify-email` takes its token.
+   - `register`, `verify-email/resend` and `password/forgot` answer `202` whatever the address
+     (SEC-30), so a client cannot tell whether an account exists.
+   - The links carry their token in the fragment (`/verify-email#token=…`,
+     `/reset-password#token=…`), so it never reaches a server log; the page posts it.
+   - A forgotten password works the same way: `POST /api/auth/password/forgot` e-mails a link,
+     and `POST /api/auth/password/reset` takes its token and the new password.
 2. `POST /api/auth/login` answers a `TokenResponse`: an **access token** (`access_token`, valid
    15 minutes, `expires_in: 900`) and the account (`user`).
 3. Send the access token on every call: `Authorization: Bearer <access_token>`. In Swagger,
@@ -61,8 +67,12 @@ Where the **refresh token** lives depends on the client:
   answers private things) when a token is sent.
 
 On a `401` from any route outside `/api/auth/*`, refresh once and send the request again; if
-the refresh fails, the user is logged out. Under `/api/auth/*` a `401` is an answer to what the
-user typed (a wrong password), so do not refresh there.
+the refresh fails, the user is logged out. Under `/api/auth/*` a `401` from login or
+`password/change` is an answer to what the user typed (a wrong password), so do not refresh
+there. The routes under `/api/auth/*` that need a login (`me`, `ws-ticket`, `web-handoff`,
+`logout-all`, `DELETE account`) answer `401` when the access token has expired: refresh
+_before_ the call when the token is about to expire (the web's `callWithFreshToken`), and do
+not retry after a `401`.
 
 ## Errors
 
@@ -74,17 +84,17 @@ Every error has the same shape, whatever the route:
 
 The `message` is written for users and can be shown as it is; decide in code by `code`.
 
-| Status | `code`               | Means                                                                             |
-| ------ | -------------------- | --------------------------------------------------------------------------------- |
-| `401`  | `unauthorized`       | no token, an expired one, or wrong login details                                  |
-| `403`  | `forbidden`          | logged in, but the role does not allow it (moderator and admin routes)            |
-| `403`  | `email_not_verified` | login with the right password before the e-mail address is verified               |
-| `403`  | `account_suspended`  | the account is suspended: show the suspension screen; the session is gone         |
-| `404`  | `not_found`          | it does not exist, **or the caller may not see it** (a block, a private profile)  |
-| `409`  | `conflict`           | it clashes with what is there (a taken username, a film already on the list)      |
-| `422`  | `validation`         | the input is wrong: a missing or malformed field, a number out of range, bad JSON |
-| `429`  | `rate_limited`       | too many attempts; the `Retry-After` header says how many seconds to wait         |
-| `500`  | `internal`           | a fault on the server; the details are only in the server log                     |
+| Status | `code`               | Means                                                                                                                    |
+| ------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `401`  | `unauthorized`       | no token, an expired one, or wrong login details                                                                         |
+| `403`  | `forbidden`          | logged in, but the role does not allow it (moderator and admin routes)                                                   |
+| `403`  | `email_not_verified` | login with the right password before the e-mail address is verified                                                      |
+| `403`  | `account_suspended`  | the account is suspended: show the suspension screen. Every call answers this until the suspension ends; keep the tokens |
+| `404`  | `not_found`          | it does not exist, **or the caller may not see it** (a block, a private profile)                                         |
+| `409`  | `conflict`           | it clashes with what is there (a taken username, a film already on the list)                                             |
+| `422`  | `validation`         | the input is wrong: a missing or malformed field, a number out of range, bad JSON                                        |
+| `429`  | `rate_limited`       | too many attempts; the `Retry-After` header says how many seconds to wait                                                |
+| `500`  | `internal`           | a fault on the server; the details are only in the server log                                                            |
 
 `404` for hidden things is on purpose: an answer must not tell whether a blocked user or a
 private record exists.
@@ -107,7 +117,8 @@ Lists are always bounded, and most come in pages:
 Anything a user can do over and over has a limit (`docs/security.md`): logins, sign-ups,
 password resets, reports, list changes, uploads and others. A route with a limit lists `429` in
 Swagger. Over the limit, the answer is `429 rate_limited` with `Retry-After: <seconds>`; wait
-that long. Limits count per user when logged in, otherwise per client IP. Some records also have
+that long. Limits count per user, per client IP or per e-mail address (login failures,
+verification resends, password resets), as the route says. Some records also have
 a maximum (100 lists per user, for example), which answers `422` or `409` as the route says.
 
 ## Live connection
@@ -133,8 +144,8 @@ the server pushes, never a way to send. Protocol and close codes: `crates/realti
 | `1006`, `1013`, others | the server restarted or let go           | waits a random 1–5 s, doubling up to 60 s, then connects again |
 
 Delivery is **best effort**: whatever a frame announces is stored first, so after every
-(re)connect a client reloads what it shows over REST. The web app (`src/api/live.ts`) and the
-app (`lib/core/live/live_connection.dart`) each keep one connection for all their screens.
+(re)connect a client reloads what it shows over REST. Each client keeps one connection for all
+its screens (the web's comes with #139, the app's with #156).
 
 Areas add their frame types to this section when they publish them.
 
