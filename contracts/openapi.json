@@ -770,7 +770,7 @@
     "/api/film-events/tickets": {
       "get": {
         "tags": ["screenings"],
-        "summary": "The caller's ticket cards, soonest first (FR-14.4).",
+        "summary": "The caller's ticket cards, the 20 soonest (FR-14.4, SEC-SCR-05).",
         "operationId": "tickets",
         "responses": {
           "200": {

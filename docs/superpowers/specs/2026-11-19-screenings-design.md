@@ -219,7 +219,7 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   (UC-14.2 E1).
 - **E3. Ticket.** A participant marks and unmarks "I have a ticket". `GET
 /api/film-events/tickets` returns the caller's ticket cards for events that are not cancelled
-  and started at most 36 hours ago, ordered by `starts_at`; the client hides a card after the
+  and started at most 36 hours ago, the 20 soonest by `starts_at` (SEC-SCR-05); the client hides a card after the
   end of the event's day in the user's own time zone (FR-14.4).
 - **E4. Change and cancel (FR-14.6).** The creator or a room moderator (the owner included)
   changes the time, venue, links or note, or cancels, before `starts_at`. The edit form sends
