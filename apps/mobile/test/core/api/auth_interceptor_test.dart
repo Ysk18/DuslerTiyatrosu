@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +8,7 @@ import 'package:solaris/core/api/token_refresher.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
 
+import '../../support/tokens.dart';
 import 'fake_http.dart';
 
 const _old = Tokens(accessToken: 'old-access', refreshToken: 'old-refresh');
@@ -58,15 +58,6 @@ ResponseBody rejectOldToken(RequestOptions request) =>
     bearerOf(request) == _old.accessToken
     ? apiError(401, 'unauthorized')
     : json(200, {'ok': true});
-
-/// An access token shaped like the API's (a JWT) that expires [after] from now. Only its `exp`
-/// matters to the app; the signature is not checked on the phone.
-String jwtExpiringIn(Duration after) {
-  String part(Object value) =>
-      base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
-  final exp = DateTime.now().add(after).millisecondsSinceEpoch ~/ 1000;
-  return '${part({'alg': 'HS256', 'typ': 'JWT'})}.${part({'sub': 'u', 'exp': exp})}.signature';
-}
 
 /// Sends a request the way password change does: once, never again after a `401`.
 Future<Response<Object?>> sendOnce(Dio dio) => dio.post<Object?>(
