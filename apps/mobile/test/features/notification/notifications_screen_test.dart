@@ -78,7 +78,7 @@ void main() {
           findsOneWidget,
         );
         expect(byId('$id.mark-all-read'), findsOneWidget);
-        expect(rig.requests, contains('GET /api/notifications?page=0'));
+        expect(rig.requests, contains('GET /api/notifications?page=1'));
         await finish(tester, rig);
       },
     );
@@ -113,16 +113,29 @@ void main() {
       await finish(tester, rig);
     });
 
+    testWidgets('a full page that says no more ends the list', (tester) async {
+      final rig = await pumpNotifications(tester, {
+        'GET /api/notifications': [ok(page(fullPage('p')))],
+      }, location: Routes.notifications);
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(row('p19'), 300);
+      await tester.pumpAndSettle();
+      expect(byId('$id.loading-more'), findsNothing);
+      expect(rig.requests, isNot(contains('GET /api/notifications?page=2')));
+      await finish(tester, rig);
+    });
+
     testWidgets('the next 20 load near the end, without repeating a row', (
       tester,
     ) async {
       final first = fullPage('p');
       final rig = await pumpNotifications(tester, {
         'GET /api/notifications': [
-          ok(page(first)),
-          // `p19` moved up meanwhile, so it is on page 1 again.
+          ok(page(first, hasMore: true)),
+          // `p19` moved up meanwhile, so it is on page 2 again.
           ok(
-            page([
+            page(number: 2, [
               first.last,
               notice(
                 'q0',
@@ -137,12 +150,12 @@ void main() {
 
       await tester.scrollUntilVisible(row('q0'), 300);
       await tester.pumpAndSettle();
-      expect(rig.requests, contains('GET /api/notifications?page=1'));
+      expect(rig.requests, contains('GET /api/notifications?page=2'));
       expect(row('p19'), findsOneWidget);
       expect(
         byId('$id.loading-more'),
         findsNothing,
-        reason: 'a short page is the last',
+        reason: 'page 2 says no more follow',
       );
       await finish(tester, rig);
     });

@@ -3,9 +3,6 @@ import 'package:flutter/material.dart';
 import '../../api/generated/solaris_api.dart';
 import '../../core/live/live_connection.dart';
 
-/// Rows per page of `GET /api/notifications` (notification design, section 5).
-const notificationsPage = 20;
-
 /// How long the in-app banner stays (M-NOTIF-02.banner-arrives: "auto-hides after 5 s").
 const bannerTime = Duration(seconds: 5);
 

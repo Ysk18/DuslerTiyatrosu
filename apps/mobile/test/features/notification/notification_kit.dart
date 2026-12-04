@@ -57,9 +57,13 @@ Map<String, Object?> notice(
   'time': (time ?? now).toUtc().toIso8601String(),
 };
 
-/// A page of `GET /api/notifications`.
-Map<String, Object?> page(List<Map<String, Object?>> items, {int unread = 0}) =>
-    {'items': items, 'unread': unread};
+/// A page of `GET /api/notifications`: page 1 without more, unless said otherwise.
+Map<String, Object?> page(
+  List<Map<String, Object?>> items, {
+  int unread = 0,
+  int number = 1,
+  bool hasMore = false,
+}) => {'items': items, 'unread': unread, 'page': number, 'has_more': hasMore};
 
 /// The app around the notification screens: a signed-in session, a live connection over fake
 /// sockets, the shared center and a fake API.

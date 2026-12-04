@@ -38,7 +38,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   bool _hasMore = false;
   bool _loadingMore = false;
   bool _markingAll = false;
-  int _nextPage = 0;
+  int _nextPage = 2;
 
   /// Bumped on every reload, so the answer of an older one is ignored.
   int _generation = 0;
@@ -78,7 +78,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       });
     }
     try {
-      final page = await _api.listNotifications(page: 0);
+      final page = await _api.listNotifications(page: 1);
       if (!mounted || run != _generation) return;
       final current = _items;
       setState(() {
@@ -86,8 +86,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             ? appended(page.items, current)
             : page.items;
         if (!keep || current == null) {
-          _nextPage = 1;
-          _hasMore = page.items.length == notificationsPage;
+          _nextPage = 2;
+          _hasMore = page.hasMore;
         }
       });
     } on DioException catch (error) {
@@ -106,7 +106,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       setState(() {
         _items = appended(_items ?? const [], page.items);
         _nextPage += 1;
-        _hasMore = page.items.length == notificationsPage;
+        _hasMore = page.hasMore;
       });
     } on DioException {
       // The spinner turns back into "Load more" and the user can try again.
