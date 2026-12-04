@@ -3453,7 +3453,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `forbidden`: not a Moderator or Admin */
+      /** @description `forbidden`: not a Moderator or Admin, or the item is about the caller's own content (D9) */
       403: {
         headers: {
           [name: string]: unknown;

@@ -462,10 +462,15 @@ async fn staff_and_oneself_are_not_suspended_and_nothing_is_decided(db: PgPool) 
 
         let refused = c.world.moderation.decide(&c.deniz, item, suspend(3)).await;
 
-        assert!(
-            matches!(&refused, Err(AppError::Validation(message)) if message.contains("Decide without a suspension")),
-            "{refused:?}"
-        );
+        if target == by_staff {
+            assert!(
+                matches!(&refused, Err(AppError::Validation(message)) if message.contains("Decide without a suspension")),
+                "{refused:?}"
+            );
+        } else {
+            // Oneself: D9 refuses the whole decision before identity is asked.
+            assert!(matches!(refused, Err(AppError::Forbidden)), "{refused:?}");
+        }
         assert!(is_open(&c, target, item).await, "the item stays open");
     }
     assert!(c.world.source.removed().is_empty(), "nothing was removed");

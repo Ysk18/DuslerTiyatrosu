@@ -165,7 +165,7 @@ pub(crate) async fn queue_item(
     responses(
         (status = 200, description = "The recorded decision", body = Decision),
         (status = 401, description = "`unauthorized`"),
-        (status = 403, description = "`forbidden`: not a Moderator or Admin"),
+        (status = 403, description = "`forbidden`: not a Moderator or Admin, or the item is about the caller's own content (D9)"),
         (status = 404, description = "`not_found`"),
         (status = 409, description = "`conflict`: already closed; the message names that decision"),
         (status = 422, description = "`validation`: a reason is missing, details are too long"),

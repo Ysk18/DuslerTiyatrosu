@@ -33,7 +33,7 @@ Not in this part, each with its own PR:
 - the spoiler-mark items (FR-15.12, WBS-15.3, after chat's marks);
 - the web screens (WBS-15.2).
 
-## 2. Rules (D1–D8)
+## 2. Rules (D1–D9)
 
 - **D1. One decision per item.** A decision closes the item. If another moderator closed it a
   moment earlier, the answer is `Conflict` and contains that decision (UC-15.2 E3,
@@ -72,6 +72,9 @@ Not in this part, each with its own PR:
 - **D8. Notices after commit.** The kernel's `ContentRemoved { author, kind, id, reason }`
   (already defined) goes out for a removal. A new kernel variant tells the reporters that their
   report was reviewed (section 5). Both are side effects, so they use the event bus.
+- **D9. Not about oneself.** A moderator does not decide an item about their own content or
+  profile (the item's author is the caller): `Forbidden`, checked before anything else, and the
+  item stays open for the other staff (#124 review). An Admin is held to the same rule.
 
 ## 3. Table
 
@@ -198,6 +201,7 @@ impl ModerationService {
   - a second decision is `Conflict` with the first;
   - remove without a reason, details over 500 characters and 31 days are `Validation`;
   - a moderator suspending a moderator is `Forbidden` and stores nothing;
+  - a moderator deciding about their own content is `Forbidden` and the item stays open (D9);
   - a suspension appears in identity and in the decision;
   - a deleted moderator's decision keeps the name;
   - the user and content histories in order, paged;
@@ -216,6 +220,7 @@ impl ModerationService {
   Measure: one decision per item, conditional close, `Conflict`.
 - **SEC-MOD-03 (new):** "A moderator over-suspends or suspends staff." Measure: identity
   enforces the 30-day cap and the "never staff" rule for every caller.
+- **SEC-MOD-04 (new):** "A moderator clears reports about their own content." Measure: D9.
 - **SEC-ID-04:** gains `moderation/tests/decisions.rs` (a deleted moderator's decision keeps the
   name).
 - **SEC-07:** the reporter's view shows no decision and the author's notice no reporter.
