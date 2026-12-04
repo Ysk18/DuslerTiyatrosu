@@ -296,12 +296,14 @@ impl ScreeningsService {
         }
     }
 
-    /// E3: the caller's ticket cards, soonest first: events that are not cancelled and started
+    /// E3: the caller's ticket cards, the 20 soonest: events that are not cancelled and started
     /// at most 36 hours ago. The client hides a card after the end of the event's day in the
     /// user's own time zone (FR-14.4).
     pub async fn tickets(&self, actor: &Actor) -> Result<Vec<FilmEvent>, AppError> {
         let since = self.now() - domain::TICKET_CARD_AFTER_START;
-        let rows = store::events::with_ticket(&self.db, actor.id.0, since).await?;
+        let rows =
+            store::events::with_ticket(&self.db, actor.id.0, since, domain::TICKET_CARDS as i64)
+                .await?;
         self.views(actor, rows).await
     }
 
