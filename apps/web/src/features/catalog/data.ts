@@ -52,6 +52,56 @@ export function useApi<T>(path: string | null): [Loaded<T>, () => void] {
   return [result?.key === key ? result.state : { status: 'loading' }, retry];
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+export interface CalendarDate {
+  /** `Fri` */
+  weekday: string;
+  /** `4` */
+  day: number;
+  /** `Dec` */
+  month: string;
+  /** `December 2026`, the heading of a month group. */
+  monthYear: string;
+  /** `Fri 4 Dec 2026` */
+  full: string;
+}
+
+/**
+ * A `YYYY-MM-DD` date from the API as calendar parts. It is read as a calendar day, never as a
+ * moment, so the viewer's time zone cannot move it to the day before. `null` when malformed.
+ */
+export function calendarDate(iso: string): CalendarDate | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  const name = MONTHS[month - 1];
+  if (!weekday || !name || day < 1 || day > 31) return null;
+  const short = name.slice(0, 3);
+  return {
+    weekday,
+    day,
+    month: short,
+    monthYear: `${name} ${year}`,
+    full: `${weekday} ${day} ${short} ${year}`,
+  };
+}
+
 /** `106` → `1 h 46 min`. */
 export function formatRuntime(minutes: number): string {
   const hours = Math.floor(minutes / 60);
