@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +10,7 @@ import 'package:solaris/core/session/token_store.dart';
 
 import '../../support/accounts.dart';
 import '../../support/app.dart';
+import '../../support/tokens.dart';
 
 const _settings = ScreenIds.settings;
 const _account = ScreenIds.account;
@@ -45,14 +45,6 @@ Future<TestApp> _signedIn(
   );
   await app.go(tester, at);
   return app;
-}
-
-/// An access token shaped like the API's (a JWT) that expires [after] from now.
-String _jwtExpiringIn(Duration after) {
-  String part(Object value) =>
-      base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
-  final exp = DateTime.now().add(after).millisecondsSinceEpoch ~/ 1000;
-  return '${part({'alg': 'HS256', 'typ': 'JWT'})}.${part({'sub': 'u', 'exp': exp})}.signature';
 }
 
 Future<void> _tap(WidgetTester tester, String id) async {
@@ -311,7 +303,7 @@ void main() {
             },
           ),
           stored: Tokens(
-            accessToken: _jwtExpiringIn(const Duration(seconds: 30)),
+            accessToken: jwtExpiringIn(const Duration(seconds: 30)),
             refreshToken: 'refresh',
           ),
         );

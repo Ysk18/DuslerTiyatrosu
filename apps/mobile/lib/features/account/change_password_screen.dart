@@ -72,6 +72,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     } on DioException catch (error) {
       if (!mounted) return;
       // The session ended before the call: the router shows Log in or the suspended screen.
+      // Only the interceptor cancels here: this screen uses no `CancelToken`. If it ever gets
+      // one, tell its cancel apart from this one.
       if (error.type == DioExceptionType.cancel) {
         setState(() => _busy = false);
         return;
