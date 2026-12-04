@@ -61,10 +61,12 @@ impl AppState {
         // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
+        let verification = VerificationService::new(db.clone());
         let profile = ProfileService::new(
             db.clone(),
             events.clone(),
             identity.clone(),
+            verification.clone(),
             catalog.clone(),
             Arc::new(ModerationTextScreen::new(moderation.clone())),
         );
@@ -103,7 +105,7 @@ impl AppState {
                 Arc::new(screenings::PopularFilms::new(catalog.clone())),
             ),
             identity,
-            verification: VerificationService::new(db.clone()),
+            verification,
             moderation,
             recommender,
             profile,

@@ -1158,7 +1158,7 @@ async fn display_name_changes_count_against_the_write_limit(db: PgPool) {
 async fn the_lobby_says_whether_the_owner_is_verified(db: PgPool) {
     let app = TestApp::new(db).await;
     let (ada, _) = app.user("ada").await;
-    let (root, _) = app.user("root").await;
+    let (root, _) = app.user("verifier").await;
     testing::set_role(&app.db, root, kernel::Role::Admin).await;
     let admin = kernel::Actor {
         id: root,
