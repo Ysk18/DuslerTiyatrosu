@@ -121,6 +121,33 @@ async fn a_room_moderator_may_pick_once_the_creator_has_left(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_moderator_may_pick_once_the_creator_deleted_their_account(db: PgPool) {
+    // #120 review: with `created_by` NULL (A4) the night has no creator to wait for, as in
+    // `pick_film`.
+    let r = Room::new(db).await;
+    let night = r.unpicked().await;
+
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(r.bob.id)
+        .execute(&r.world.db)
+        .await
+        .unwrap();
+
+    let seen = r.seen_by(&r.ada, &night).await;
+    assert_eq!(seen.created_by, None);
+    assert!(seen.me.can_pick, "the owner picks");
+    let listed = r
+        .world
+        .screenings
+        .room_nights(&r.ada, r.room, 1)
+        .await
+        .unwrap()
+        .items;
+    assert!(listed[0].me.can_pick, "the room list says the same");
+    assert!(!r.seen_by(&r.cem, &night).await.me.can_pick);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn nobody_may_manage_a_live_night(db: PgPool) {
     let r = Room::new(db).await;
     let night = r.night().await;

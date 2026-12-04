@@ -112,3 +112,30 @@ test('a room the viewer is not in is not available', async () => {
 
   expect(await screen.findByText('This room is not available.')).toBeInTheDocument();
 });
+
+test("a late answer for the previous room does not replace the new room's plans", async () => {
+  let answerOld: (response: Response) => void = () => {};
+  fakeApi({
+    'GET /api/rooms/r-old/movie-nights': () =>
+      new Promise<Response>((resolve) => (answerOld = resolve)),
+    'GET /api/rooms/r-old/film-events': json(page([])),
+    'GET /api/rooms/r-club/movie-nights': json(page([votingNight])),
+    'GET /api/rooms/r-club/film-events': json(page([])),
+  });
+  const router = createMemoryRouter(screeningsRoutes, {
+    initialEntries: ['/rooms/r-old/plans'],
+  });
+  render(<RouterProvider router={router} />);
+
+  await router.navigate('/rooms/r-club/plans');
+  const nights = await screen.findByRole('list', { name: 'Movie Nights' });
+  expect(within(nights).getByRole('link')).toHaveTextContent('Friday sci-fi');
+
+  answerOld(Response.json(page([{ ...scheduledNight, id: 'n-old', title: 'Old room' }])));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(screen.queryByText('Old room')).not.toBeInTheDocument();
+  expect(
+    within(screen.getByRole('list', { name: 'Movie Nights' })).getAllByRole('link'),
+  ).toHaveLength(1);
+});
