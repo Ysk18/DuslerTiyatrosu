@@ -182,26 +182,34 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _body(SolarisPalette palette) {
     final text = Theme.of(context).textTheme;
-    Widget message(String title, String? detail, {Widget? action}) => Padding(
-      padding: const EdgeInsets.all(SolarisSpacing.s6),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: text.titleLarge, textAlign: TextAlign.center),
-          if (detail != null) ...[
-            const SizedBox(height: SolarisSpacing.s2),
-            Text(
-              detail,
-              style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-              textAlign: TextAlign.center,
-            ),
+    Widget message(
+      String title,
+      String? detail, {
+      Widget? action,
+      String? id,
+    }) => TestId(
+      id ?? '${ScreenIds.search}.message',
+      child: Padding(
+        padding: const EdgeInsets.all(SolarisSpacing.s6),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, style: text.titleLarge, textAlign: TextAlign.center),
+            if (detail != null) ...[
+              const SizedBox(height: SolarisSpacing.s2),
+              Text(
+                detail,
+                style: text.bodyMedium?.copyWith(color: palette.textSecondary),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            if (action != null) ...[
+              const SizedBox(height: SolarisSpacing.s4),
+              action,
+            ],
           ],
-          if (action != null) ...[
-            const SizedBox(height: SolarisSpacing.s4),
-            action,
-          ],
-        ],
+        ),
       ),
     );
 
@@ -243,6 +251,7 @@ class _SearchScreenState extends State<SearchScreen> {
           return message(
             'Nothing for “$_query”',
             'Check the spelling, or search for a director or actor.',
+            id: '${ScreenIds.search}.no-results',
           );
         }
         return ListView(
@@ -374,34 +383,37 @@ class _People extends StatelessWidget {
         itemBuilder: (context, index) {
           final person = people[index];
           final url = tmdbImage(person.profilePath, 'w185');
-          return InkWell(
-            onTap: () => context.push(Routes.personOf(person.id)),
-            child: SizedBox(
-              width: SolarisSize.avatarL + SolarisSpacing.s4,
-              child: Column(
-                children: [
-                  CircleAvatar(
-                    radius: SolarisSize.avatarL / 2,
-                    backgroundColor: palette.surface2,
-                    foregroundImage: url == null ? null : NetworkImage(url),
-                    onForegroundImageError: url == null ? null : (_, _) {},
-                    child: Icon(Icons.person, color: palette.textTertiary),
-                  ),
-                  const SizedBox(height: SolarisSpacing.s1),
-                  Text(
-                    person.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: text.labelLarge,
-                  ),
-                  Text(
-                    roleOf(person),
-                    style: SolarisText.monoS.copyWith(
-                      color: palette.textSecondary,
+          return TestId(
+            '${ScreenIds.search}.person.${person.id}',
+            child: InkWell(
+              onTap: () => context.push(Routes.personOf(person.id)),
+              child: SizedBox(
+                width: SolarisSize.avatarL + SolarisSpacing.s4,
+                child: Column(
+                  children: [
+                    CircleAvatar(
+                      radius: SolarisSize.avatarL / 2,
+                      backgroundColor: palette.surface2,
+                      foregroundImage: url == null ? null : NetworkImage(url),
+                      onForegroundImageError: url == null ? null : (_, _) {},
+                      child: Icon(Icons.person, color: palette.textTertiary),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: SolarisSpacing.s1),
+                    Text(
+                      person.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: text.labelLarge,
+                    ),
+                    Text(
+                      roleOf(person),
+                      style: SolarisText.monoS.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -430,24 +442,27 @@ class _FilmRow extends StatelessWidget {
       color: palette.surface2,
       child: Icon(Icons.movie_outlined, color: palette.textTertiary),
     );
-    return ListTile(
-      onTap: () => context.push(Routes.filmOf(film.id)),
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(SolarisRadius.poster),
-        child: SizedBox(
-          width: SolarisSize.posterSWidth / 1.5,
-          height: SolarisSize.posterSWidth / 1.5 / SolarisSize.posterRatio,
-          child: url == null
-              ? placeholder
-              : Image.network(
-                  url,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stack) => placeholder,
-                ),
+    return TestId(
+      '${ScreenIds.search}.film.${film.id}',
+      child: ListTile(
+        onTap: () => context.push(Routes.filmOf(film.id)),
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(SolarisRadius.poster),
+          child: SizedBox(
+            width: SolarisSize.posterSWidth / 1.5,
+            height: SolarisSize.posterSWidth / 1.5 / SolarisSize.posterRatio,
+            child: url == null
+                ? placeholder
+                : Image.network(
+                    url,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) => placeholder,
+                  ),
+          ),
         ),
+        title: Text(film.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: detail.isEmpty ? null : Text(detail),
       ),
-      title: Text(film.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: detail.isEmpty ? null : Text(detail),
     );
   }
 }
