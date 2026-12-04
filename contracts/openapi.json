@@ -2418,6 +2418,123 @@
         ]
       }
     },
+    "/api/users/me/blocks": {
+      "get": {
+        "tags": ["users"],
+        "summary": "The users the caller blocked, newest first, 50 a page.",
+        "operationId": "blocked_users",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of blocked users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: page out of range"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/users/me/blocks/{user_id}": {
+      "put": {
+        "tags": ["users"],
+        "summary": "Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send\neach other messages or match requests. The blocked user is not told. Blocking twice is fine.\nAny existing account can be blocked, also one that blocked the caller, so the answer never\nreveals a block; the two directions are independent.",
+        "operationId": "block",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user to block",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Blocked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "422": {
+            "description": "`validation`: the caller's own id"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["users"],
+        "summary": "Removes the caller's block of a user; the normal privacy rules apply again. Unblocking a user\nwho is not blocked is fine.",
+        "operationId": "unblock",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user to unblock",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not blocked by the caller any more"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: the id is not a UUID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/users/me/country": {
       "patch": {
         "tags": ["users"],
@@ -2449,6 +2566,74 @@
           },
           "422": {
             "description": "`validation`: not a supported country"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/users/me/privacy": {
+      "get": {
+        "tags": ["users"],
+        "summary": "The caller's privacy levels and \"Use my ratings for film twins\"; a new account has every\nlevel `public` and the switch on.",
+        "operationId": "privacy",
+        "responses": {
+          "200": {
+            "description": "The current settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["users"],
+        "summary": "Changes the fields given and answers all settings. The stricter of a section's level and the\nprofile's level applies everywhere from the next request.",
+        "operationId": "change_privacy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivacyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: an unknown level or field"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
           }
         },
         "security": [
@@ -2642,6 +2827,45 @@
               "type": "integer",
               "format": "int64"
             }
+          }
+        }
+      },
+      "BlockedPage": {
+        "type": "object",
+        "description": "One page of the caller's blocked users, newest block first.",
+        "required": ["items", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedUser"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "BlockedUser": {
+        "type": "object",
+        "description": "A user the caller blocked.",
+        "required": ["id", "username", "blocked_at"],
+        "properties": {
+          "blocked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
           }
         }
       },
@@ -3634,6 +3858,120 @@
           "search_url": {
             "type": "string",
             "description": "The platform's website on a search for the film (FR-05.8); the mobile app opens the\nplatform's app on it where it can (FR-05.9)."
+          }
+        }
+      },
+      "PrivacyChange": {
+        "type": "object",
+        "description": "A change of privacy settings: only the fields given change.",
+        "properties": {
+          "diary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lists": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviews": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stats": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "use_ratings_for_twins": {
+            "type": ["boolean", "null"]
+          },
+          "watchlist": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PrivacyLevel": {
+        "type": "string",
+        "description": "Who may see a section: everyone (guests included), the owner and their mutual matches, or\nthe owner only. Ordered from the most open to the strictest, so `max` is the stricter.",
+        "enum": ["public", "matches_only", "private"]
+      },
+      "PrivacySettings": {
+        "type": "object",
+        "description": "Who may see the profile and each of its sections, and whether the user's ratings make them\nvisible to others as a film twin. The stricter of a section's level and `profile` applies.",
+        "required": [
+          "profile",
+          "diary",
+          "reviews",
+          "lists",
+          "watchlist",
+          "stats",
+          "use_ratings_for_twins"
+        ],
+        "properties": {
+          "diary": {
+            "$ref": "#/components/schemas/PrivacyLevel"
+          },
+          "lists": {
+            "$ref": "#/components/schemas/PrivacyLevel"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/PrivacyLevel",
+            "description": "The whole profile (the lobby)."
+          },
+          "reviews": {
+            "$ref": "#/components/schemas/PrivacyLevel"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/PrivacyLevel",
+            "description": "The yearly statistics."
+          },
+          "use_ratings_for_twins": {
+            "type": "boolean",
+            "description": "\"Use my ratings for film twins\" (FR-02.12). Off: the user is missing from other users'\ntwin lists, match suggestions and shared favorites, and still gets their own."
+          },
+          "watchlist": {
+            "$ref": "#/components/schemas/PrivacyLevel"
           }
         }
       },
