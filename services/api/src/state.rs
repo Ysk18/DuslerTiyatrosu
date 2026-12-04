@@ -101,7 +101,9 @@ impl AppState {
         // The `matches_only` privacy level asks recommender's matches (spec §11.2). The lookup
         // holds only the pool, so no reference cycle; every identity clone made above sees it.
         identity.bind_relationships(Arc::new(recommender.match_lookup()));
-        let verification = VerificationService::new(db.clone());
+        // Application links also meet moderation's blocked domains (SEC-VER-02).
+        let verification =
+            VerificationService::new(db.clone()).with_link_check(Arc::new(moderation.clone()));
         // The admin statistics: each area counts its own records (ADR 0026). The sources hold
         // only the pool, so no reference cycle.
         let admin = AdminService::new(identity.clone(), verification.clone())

@@ -28,7 +28,7 @@ pub use admin::{
     SuspensionOrigin, SuspensionSummary, USERS_PER_PAGE, UserPage, UserQuery, UserStatus,
 };
 pub use deletion_steps::{AccountDeletionStep, AfterCommit};
-pub use http::{ApiDoc, admin_router, router};
+pub use http::{ApiDoc, admin_router, router, verification::router as verification_router};
 pub use operator::{GrantAdmin, Operator};
 pub use policy::{AccessPolicy, PrivacyLevel, Scope};
 pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies};
@@ -40,6 +40,6 @@ pub use service::{
 };
 pub use stats::{PlatformCount, StatsSource};
 pub use verification::{
-    AccountType, Application, ApplicationForm, ApplicationId, PENDING_PAGE_SIZE,
+    AccountType, Application, ApplicationForm, ApplicationId, LinkCheck, PENDING_PAGE_SIZE,
     VerificationService, VerificationStatus,
 };
