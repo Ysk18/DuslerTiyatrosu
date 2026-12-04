@@ -184,3 +184,25 @@ test('"Log this film" opens the Log dialog with the film chosen, saves it and re
   );
   expect(await screen.findByRole('button', { name: 'Add to watchlist' })).toBeInTheDocument();
 });
+
+test('the Log dialog pre-selects "Rewatch" when the viewer logged the film before (UC-08.1 A2)', async () => {
+  signIn('token');
+  const fetchMock = stubApi({
+    '/api/auth/me': me('deniz'),
+    [FILM]: PAST_LIVES,
+    [REVIEWS]: REVIEWS_PAGE,
+    [STATE]: state(false, true),
+    'POST /api/diary': reply(201, {}),
+  });
+  const user = userEvent.setup();
+
+  open();
+
+  await user.click(await screen.findByRole('button', { name: 'Log this film' }));
+  const dialog = screen.getByRole('dialog', { name: 'Log a film' });
+  await waitFor(() => expect(within(dialog).getByLabelText('Rewatch')).toBeChecked());
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByText('Logged.')).toBeInTheDocument();
+  expect(sentBody(fetchMock, 'POST /api/diary')).toMatchObject({ rewatch: true });
+});
