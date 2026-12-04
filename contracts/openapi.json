@@ -4287,7 +4287,7 @@
           "rooms": {
             "type": "integer",
             "format": "int64",
-            "description": "Public and private rooms moderation has not removed (not private conversations).",
+            "description": "Open public and private rooms, not closed by their last member or by moderation (not\nprivate conversations).",
             "minimum": 0
           },
           "users": {

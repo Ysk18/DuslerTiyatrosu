@@ -7,8 +7,8 @@ use sqlx::PgPool;
 
 use crate::store;
 
-/// Rooms for `identity::AdminService`. Holds only the pool, so no reference cycle with
-/// identity.
+/// Open rooms (not closed by their last member or by moderation) for
+/// `identity::AdminService`. Holds only the pool, so no reference cycle with identity.
 #[derive(Clone)]
 pub struct ChatCounts {
     db: PgPool,

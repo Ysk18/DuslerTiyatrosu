@@ -18,7 +18,8 @@ pub struct PlatformStatistics {
     pub logged_films: u64,
     /// Reviews moderation has not removed.
     pub reviews: u64,
-    /// Public and private rooms moderation has not removed (not private conversations).
+    /// Open public and private rooms, not closed by their last member or by moderation (not
+    /// private conversations).
     pub rooms: u64,
     /// Movie Nights moderation has not removed, cancelled and ended ones included.
     pub movie_nights: u64,
