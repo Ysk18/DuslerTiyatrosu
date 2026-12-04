@@ -61,20 +61,24 @@ pub(crate) async fn google_sign_in(
     headers: HeaderMap,
     JsonBody(body): JsonBody<GoogleSignInRequest>,
 ) -> Result<Response, AppError> {
+    let transport = Transport::of(&headers);
     let signed_in = service
-        .google_sign_in(GoogleSignInInput {
-            id_token: body.id_token,
-            user_agent: headers
-                .get(header::USER_AGENT)
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned),
-            ip,
-        })
+        .google_sign_in_from(
+            transport.into(),
+            GoogleSignInInput {
+                id_token: body.id_token,
+                user_agent: headers
+                    .get(header::USER_AGENT)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned),
+                ip,
+            },
+        )
         .await?;
     Ok(google_token_response(
         signed_in.tokens,
         signed_in.created,
-        Transport::of(&headers),
+        transport,
     ))
 }
 

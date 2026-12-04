@@ -75,6 +75,16 @@ impl IdentityService {
     /// nothing written) → a session. An account linked to another Google account is `Conflict`.
     /// An auto-link sends the notice E-05 once it is committed (ADR 0027); a new account does not.
     pub async fn google_sign_in(&self, input: GoogleSignInInput) -> Result<GoogleSignIn, AppError> {
+        self.google_sign_in_from(SessionClient::Web, input).await
+    }
+
+    /// [`Self::google_sign_in`], recording the session as made for `client`, as
+    /// [`Self::login_from`] does: an app session may issue web hand-off codes (SEC-ID-05).
+    pub async fn google_sign_in_from(
+        &self,
+        client: SessionClient,
+        input: GoogleSignInInput,
+    ) -> Result<GoogleSignIn, AppError> {
         self.inner
             .limits
             .check(Rule::GooglePerIp, &input.ip.to_string())?;
@@ -96,7 +106,7 @@ impl IdentityService {
             .start_session(
                 &user,
                 input.user_agent.as_deref(),
-                SessionClient::Web,
+                client,
                 SessionProof::GoogleLink(google.subject),
             )
             .await?;

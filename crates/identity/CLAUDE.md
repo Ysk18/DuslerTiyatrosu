@@ -183,7 +183,9 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
   the transport its refresh token uses to `start_session`. Only a `mobile` session may issue a
   web hand-off code; any other gets `NotFound` before the limit counts (SEC-ID-05,
   authz-hardening). `login(input)` makes a web session; the HTTP route calls `login_from(client,
-input)`.
+input)`. Google sign-in is the same: `google_sign_in(input)` is web, and `POST
+/api/auth/google` calls `google_sign_in_from(client, input)`, so a Google sign-in in the app
+  can issue hand-off codes too.
 - Lock order in transactions: user row → sessions → tokens (account deletion's cascade order).
   A new session goes through `start_session` with a `SessionProof`, which locks the user row
   `FOR SHARE` and re-checks the proof, so a concurrent reset, password change or logout-all
