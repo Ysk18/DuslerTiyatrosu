@@ -1,6 +1,6 @@
 # 0018. Unit tests for web code with Vitest
 
-- **Status:** Proposed
+- **Status:** Proposed, amended by 0024 (the E2E level is Cucumber, Selenium and Appium, not Playwright)
 - **Date:** 2026-11-14
 - **Deciders:** @cigdemahmet27 (quality owner, web shell); to be agreed by the team in the web-shell PR
 

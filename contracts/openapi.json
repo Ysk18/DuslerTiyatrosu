@@ -419,6 +419,9 @@
           "403": {
             "description": "`account_suspended`"
           },
+          "404": {
+            "description": "`not_found`: only a session the app made (`X-Client: mobile` at login) issues codes"
+          },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
           }
@@ -817,6 +820,57 @@
         }
       }
     },
+    "/api/films/{film_id}/reviews": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The film page's Solaris rating and reviews (FR-08.7), newest first. Reviews of hidden,\nblocked or suspended authors and removed reviews are left out. Login is optional.",
+        "operationId": "film_reviews",
+        "parameters": [
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB film id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1–100, default 1; 30 items per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The average and one page of reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmReviewsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: the film is not in the catalogue"
+          },
+          "422": {
+            "description": "`validation`: bad page"
+          }
+        }
+      }
+    },
     "/api/films/{id}": {
       "get": {
         "tags": ["catalog"],
@@ -976,7 +1030,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -1424,6 +1478,49 @@
         }
       }
     },
+    "/api/profiles/me/about": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Sets the caller's display name and bio (FR-07.3), replacing both. They pass the content\nfilter first; a refusal stores nothing and keeps the previous texts.",
+        "operationId": "set_about",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AboutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the texts as the lobby shows them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AboutDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: an empty or too long display name, a too long bio, special characters, or a text the content filter blocks"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/profiles/me/favorites": {
       "put": {
         "tags": ["profile"],
@@ -1496,6 +1593,70 @@
           },
           "404": {
             "description": "`not_found`: not a film id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/profiles/me/photo": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Sets the caller's profile photo (FR-07.4), replacing an older one. The body is the image\nitself, at most 5 MB; its type is judged by its bytes, not by `Content-Type`. Metadata\n(EXIF, GPS position, comments) is removed before it is stored.",
+        "operationId": "set_photo",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoSaved"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: over 5 MB, not a JPEG, PNG or WebP, animated, or more than 4096 pixels on a side"
+          },
+          "429": {
+            "description": "`rate_limited`: too many writes, or more than 10 photos in an hour"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["profile"],
+        "summary": "Removes the caller's profile photo; the lobby shows the default image. Harmless without one.",
+        "operationId": "remove_photo",
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "429": {
+            "description": "`rate_limited`"
           }
         },
         "security": [
@@ -1630,7 +1791,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -1658,6 +1819,64 @@
           },
           "422": {
             "description": "`validation`: bad page"
+          }
+        }
+      }
+    },
+    "/api/profiles/{username}/photo": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The profile photo of a cinema, with the lobby's privacy rule. Login is optional; apps send\ntheir token (fetch the image with the API client, not a bare `<img src>`), so a match sees a\nmatches-only profile's photo.",
+        "operationId": "photo",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The lobby's `photo_version`; only makes the URL change with the photo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image; `Cache-Control: private, no-cache` with the version as `ETag`",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoFile"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoFile"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoFile"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` names the current version; sent only after the privacy check"
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, the profile is hidden, or no photo"
           }
         }
       }
@@ -1731,6 +1950,55 @@
         }
       }
     },
+    "/api/profiles/{username}/stats": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The yearly statistics of a cinema (FR-08.8). They have their own privacy level (FR-02.3), so\nthe owner can share the page (SC-08.1). Login is optional.",
+        "operationId": "stats",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "The year, 1–9999 (required). A year without viewings answers zeros.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The statistics of the year",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearStatsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the statistics are hidden"
+          },
+          "422": {
+            "description": "`validation`: no year, or a year outside 1–9999"
+          }
+        }
+      }
+    },
     "/api/profiles/{username}/watchlist": {
       "get": {
         "tags": ["profile"],
@@ -1749,7 +2017,7 @@
           {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 films per page.",
+            "description": "1–100, default 1; 30 items per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -2019,6 +2287,231 @@
         ]
       }
     },
+    "/api/users/me/blocks": {
+      "get": {
+        "tags": ["users"],
+        "summary": "The users the caller blocked, newest first, 50 a page.",
+        "operationId": "blocked_users",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of blocked users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: page out of range"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/users/me/blocks/{user_id}": {
+      "put": {
+        "tags": ["users"],
+        "summary": "Blocks a user: from now on neither of the two sees the other anywhere, and they cannot send\neach other messages or match requests. The blocked user is not told. Blocking twice is fine.\nAny existing account can be blocked, also one that blocked the caller, so the answer never\nreveals a block; the two directions are independent.",
+        "operationId": "block",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user to block",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Blocked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "422": {
+            "description": "`validation`: the caller's own id"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["users"],
+        "summary": "Removes the caller's block of a user; the normal privacy rules apply again. Unblocking a user\nwho is not blocked is fine.",
+        "operationId": "unblock",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user to unblock",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not blocked by the caller any more"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: the id is not a UUID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/users/me/country": {
+      "patch": {
+        "tags": ["users"],
+        "summary": "Changes the country of \"Where to watch\" (FR-05.10). Every account starts with `TR`.",
+        "operationId": "change_country",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCountryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: not a supported country"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/users/me/privacy": {
+      "get": {
+        "tags": ["users"],
+        "summary": "The caller's privacy levels and \"Use my ratings for film twins\"; a new account has every\nlevel `public` and the switch on.",
+        "operationId": "privacy",
+        "responses": {
+          "200": {
+            "description": "The current settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["users"],
+        "summary": "Changes the fields given and answers all settings. The stricter of a section's level and the\nprofile's level applies everywhere from the next request.",
+        "operationId": "change_privacy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivacyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: an unknown level or field"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/users/me/username": {
       "patch": {
         "tags": ["users"],
@@ -2142,6 +2635,34 @@
   },
   "components": {
     "schemas": {
+      "AboutDto": {
+        "type": "object",
+        "required": ["display_name"],
+        "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "`null`: no bio."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "As stored: without surrounding spaces."
+          }
+        }
+      },
+      "AboutRequest": {
+        "type": "object",
+        "required": ["display_name"],
+        "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "At most 300 characters, line breaks allowed; `null` or blank removes the bio."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "1–50 characters on one line, after surrounding spaces are removed."
+          }
+        }
+      },
       "ActedFilmDto": {
         "type": "object",
         "required": ["film"],
@@ -2178,6 +2699,45 @@
           }
         }
       },
+      "BlockedPage": {
+        "type": "object",
+        "description": "One page of the caller's blocked users, newest block first.",
+        "required": ["items", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedUser"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "BlockedUser": {
+        "type": "object",
+        "description": "A user the caller blocked.",
+        "required": ["id", "username", "blocked_at"],
+        "properties": {
+          "blocked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
       "CastMemberDto": {
         "type": "object",
         "required": ["id", "name"],
@@ -2194,6 +2754,17 @@
           },
           "profile_path": {
             "type": ["string", "null"]
+          }
+        }
+      },
+      "ChangeCountryRequest": {
+        "type": "object",
+        "required": ["country"],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.",
+            "example": "DE"
           }
         }
       },
@@ -2314,6 +2885,25 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "DirectorCountDto": {
+        "type": "object",
+        "required": ["id", "name", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Catalog's person id (`GET /api/people/{id}`)."
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -2504,6 +3094,72 @@
           }
         }
       },
+      "FilmReviewDto": {
+        "type": "object",
+        "description": "A review on the film page. With `spoiler`, show the text only after the reader chooses to.",
+        "required": ["id", "username", "text", "spoiler"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The rating given in that log, in stars; `null` when not rated, or when the caller may\nnot see the author's diary."
+          },
+          "rewatch": {
+            "type": ["boolean", "null"],
+            "description": "Whether that log is a rewatch; `null` when the caller may not see the author's diary."
+          },
+          "spoiler": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string",
+            "description": "The author; their cinema is `GET /api/profiles/{username}`."
+          },
+          "watched_on": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "The viewing the review belongs to; `null` when the caller may not see the author's\ndiary (the date is diary data). The author always gets it."
+          }
+        }
+      },
+      "FilmReviewsDto": {
+        "type": "object",
+        "required": ["rating_count", "reviews", "page", "has_more"],
+        "properties": {
+          "average_rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "Average of the current ratings, in stars with two decimals; `null` without ratings.\nEvery rating counts, whatever the rater's privacy levels, also a single one, except the\nratings of suspended users."
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "rating_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The ratings in the average."
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmReviewDto"
+            },
+            "description": "Newest first; only reviews the caller may see."
+          }
+        }
+      },
       "FilmStateDto": {
         "type": "object",
         "required": ["on_watchlist"],
@@ -2523,6 +3179,20 @@
         "required": ["email"],
         "properties": {
           "email": {
+            "type": "string"
+          }
+        }
+      },
+      "GenreCountDto": {
+        "type": "object",
+        "required": ["name", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
             "type": "string"
           }
         }
@@ -2671,12 +3341,24 @@
         "type": "object",
         "required": ["username", "favorites"],
         "properties": {
+          "bio": {
+            "type": ["string", "null"],
+            "description": "`null`: no bio. May hold line breaks."
+          },
+          "display_name": {
+            "type": ["string", "null"],
+            "description": "`null` until the owner sets one: show the username alone."
+          },
           "favorites": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ProfileFilmCard"
             },
             "description": "At most four, in the owner's order."
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "`null`: no photo, show the default image. Otherwise the photo is at\n`GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new\nphoto, so the URL can be cached."
           },
           "username": {
             "type": "string"
@@ -2740,9 +3422,15 @@
           "has_password",
           "google_linked",
           "passkey_count",
-          "created_at"
+          "created_at",
+          "country"
         ],
         "properties": {
+          "country": {
+            "type": "string",
+            "description": "The country of \"Where to watch\": an ISO 3166-1 alpha-2 code, `TR` for a new account\n(FR-05.10). Clients pass it to `GET /api/films/{id}?country=`.",
+            "example": "TR"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -2772,6 +3460,24 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "MonthCountDto": {
+        "type": "object",
+        "description": "Viewings in one month.",
+        "required": ["month", "viewings"],
+        "properties": {
+          "month": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1–12.",
+            "minimum": 0
+          },
+          "viewings": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -2854,6 +3560,20 @@
           }
         }
       },
+      "PhotoFile": {
+        "type": "string",
+        "format": "binary"
+      },
+      "PhotoSaved": {
+        "type": "object",
+        "required": ["photo_version"],
+        "properties": {
+          "photo_version": {
+            "type": "string",
+            "description": "The lobby's new `photo_version`."
+          }
+        }
+      },
       "PlatformDto": {
         "type": "object",
         "required": ["key", "name", "search_url"],
@@ -2868,6 +3588,120 @@
           "search_url": {
             "type": "string",
             "description": "The platform's website on a search for the film (FR-05.8); the mobile app opens the\nplatform's app on it where it can (FR-05.9)."
+          }
+        }
+      },
+      "PrivacyChange": {
+        "type": "object",
+        "description": "A change of privacy settings: only the fields given change.",
+        "properties": {
+          "diary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lists": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviews": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stats": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "use_ratings_for_twins": {
+            "type": ["boolean", "null"]
+          },
+          "watchlist": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PrivacyLevel": {
+        "type": "string",
+        "description": "Who may see a section: everyone (guests included), the owner and their mutual matches, or\nthe owner only. Ordered from the most open to the strictest, so `max` is the stricter.",
+        "enum": ["public", "matches_only", "private"]
+      },
+      "PrivacySettings": {
+        "type": "object",
+        "description": "Who may see the profile and each of its sections, and whether the user's ratings make them\nvisible to others as a film twin. The stricter of a section's level and `profile` applies.",
+        "required": [
+          "profile",
+          "diary",
+          "reviews",
+          "lists",
+          "watchlist",
+          "stats",
+          "use_ratings_for_twins"
+        ],
+        "properties": {
+          "diary": {
+            "$ref": "#/components/schemas/PrivacyLevel"
+          },
+          "lists": {
+            "$ref": "#/components/schemas/PrivacyLevel"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/PrivacyLevel",
+            "description": "The whole profile (the lobby)."
+          },
+          "reviews": {
+            "$ref": "#/components/schemas/PrivacyLevel"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/PrivacyLevel",
+            "description": "The yearly statistics."
+          },
+          "use_ratings_for_twins": {
+            "type": "boolean",
+            "description": "\"Use my ratings for film twins\" (FR-02.12). Off: the user is missing from other users'\ntwin lists, match suggestions and shared favorites, and still gets their own."
+          },
+          "watchlist": {
+            "$ref": "#/components/schemas/PrivacyLevel"
           }
         }
       },
@@ -3059,6 +3893,23 @@
             "format": "float",
             "description": "0.5 to 5 in half-star steps.",
             "example": 4.5
+          }
+        }
+      },
+      "RatingCountDto": {
+        "type": "object",
+        "description": "Films of the year with one current rating.",
+        "required": ["stars", "films"],
+        "properties": {
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "stars": {
+            "type": "number",
+            "format": "float",
+            "description": "0.5–5."
           }
         }
       },
@@ -3376,6 +4227,85 @@
           },
           "ticket": {
             "type": "string"
+          }
+        }
+      },
+      "YearStatsDto": {
+        "type": "object",
+        "description": "The statistics of one year (FR-08.8). Every figure follows the watch date.",
+        "required": [
+          "year",
+          "films",
+          "viewings",
+          "minutes_watched",
+          "viewings_without_runtime",
+          "per_month",
+          "ratings",
+          "unrated_films",
+          "genres",
+          "directors"
+        ],
+        "properties": {
+          "directors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectorCountDto"
+            },
+            "description": "At most 10, most films first."
+          },
+          "films": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Different films watched; a rewatch does not add a film.",
+            "minimum": 0
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GenreCountDto"
+            },
+            "description": "At most 10, most films first."
+          },
+          "minutes_watched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Runtime of every viewing in minutes (divide by 60 for hours)."
+          },
+          "per_month": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthCountDto"
+            },
+            "description": "Twelve months, January first, each with its viewings."
+          },
+          "ratings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RatingCountDto"
+            },
+            "description": "Ten half-star steps from 0.5 to 5, each with the films of the year that have that\ncurrent rating."
+          },
+          "unrated_films": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Films of the year without a current rating.",
+            "minimum": 0
+          },
+          "viewings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Diary entries, rewatches included.",
+            "minimum": 0
+          },
+          "viewings_without_runtime": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Viewings of films without a known runtime: when not 0, `minutes_watched` is a lower bound.",
+            "minimum": 0
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       }

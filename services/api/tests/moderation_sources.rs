@@ -10,7 +10,7 @@ use moderation::ContentKind;
 use sqlx::PgPool;
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn chat_registers_its_messages_and_rooms_with_moderation(db: PgPool) {
+async fn chat_and_profile_register_their_content_with_moderation(db: PgPool) {
     let state = AppState::new(
         db,
         identity::testing::test_config(),
@@ -19,7 +19,13 @@ async fn chat_registers_its_messages_and_rooms_with_moderation(db: PgPool) {
 
     let missing = state.moderation.missing_sources();
 
-    for kind in [ContentKind::Message, ContentKind::Room] {
+    for kind in [
+        ContentKind::Message,
+        ContentKind::Room,
+        ContentKind::User,
+        ContentKind::Review,
+        ContentKind::List,
+    ] {
         assert!(!missing.contains(&kind), "{kind:?} has no source");
     }
 }

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use catalog::CatalogService;
-use chat::{ChatService, MessageSource, RoomSource};
+use chat::{AccountDeletion, ChatService, MessageSource, RoomSource};
 use identity::{IdentityService, VerificationService, config::IdentityConfig, mail::Mailer};
 use kernel::EventBus;
 use moderation::{ContentKind, ModerationService};
@@ -13,8 +13,10 @@ use screenings::ScreeningsService;
 use sqlx::PgPool;
 
 use crate::adapters::{
-    ModerationTextScreen, ProfileListSource, ProfileRatingsSource, ProfileReviewSource,
+    ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileRatingsSource,
+    ProfileReviewSource,
 };
+use crate::limits::RequestLimits;
 
 /// Every service of the application, built once at startup.
 ///
@@ -37,6 +39,9 @@ pub struct AppState {
     pub notification: NotificationService,
     pub chat: ChatService,
     pub screenings: ScreeningsService,
+    /// Limits for every request (`limits.rs`); `main` replaces the defaults with the configured
+    /// ones, tests with tighter ones.
+    pub request_limits: RequestLimits,
 }
 
 impl AppState {
@@ -57,6 +62,9 @@ impl AppState {
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
+        // private conversations close (ADR 0023, FR-11.7).
+        let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
         let profile = ProfileService::new(
             db.clone(),
             events.clone(),
@@ -64,7 +72,12 @@ impl AppState {
             catalog.clone(),
             Arc::new(ModerationTextScreen::new(moderation.clone())),
         );
-        // Reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no cycle.
+        // Profiles, reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no
+        // cycle. A photo store set later with `with_photo_store` must be set before this.
+        moderation.set_source(
+            ContentKind::User,
+            Arc::new(ProfileAboutSource::new(profile.about_source())),
+        );
         moderation.set_source(
             ContentKind::Review,
             Arc::new(ProfileReviewSource::new(profile.review_source())),
@@ -73,6 +86,17 @@ impl AppState {
             ContentKind::List,
             Arc::new(ProfileListSource::new(profile.list_source())),
         );
+        // Ratings and watched films come from profile (recommender D10).
+        let recommender = RecommenderService::new(
+            db.clone(),
+            events.clone(),
+            Arc::new(ProfileRatingsSource::new(profile.clone())),
+        )
+        // Popular films for the fallback of every recommendation list (FR-10.4).
+        .with_popular(Arc::new(catalog.clone()));
+        // The `matches_only` privacy level asks recommender's matches (spec §11.2). The lookup
+        // holds only the pool, so no reference cycle; every identity clone made above sees it.
+        identity.bind_relationships(Arc::new(recommender.match_lookup()));
         Self {
             screenings: ScreeningsService::new(
                 db.clone(),
@@ -85,14 +109,7 @@ impl AppState {
             identity,
             verification: VerificationService::new(db.clone()),
             moderation,
-            // Ratings and watched films come from profile (recommender D10).
-            recommender: RecommenderService::new(
-                db.clone(),
-                events.clone(),
-                Arc::new(ProfileRatingsSource::new(profile.clone())),
-            )
-            // Popular films for the fallback of every recommendation list (FR-10.4).
-            .with_popular(Arc::new(catalog.clone())),
+            recommender,
             profile,
             notification: NotificationService::new(db.clone()),
             catalog,
@@ -100,6 +117,7 @@ impl AppState {
             realtime,
             events,
             db,
+            request_limits: RequestLimits::default(),
         }
     }
 }

@@ -1,8 +1,8 @@
 //! HTTP routes of the profile area (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`).
 //! `services/api` mounts them under `/api`. Handlers only translate HTTP to use cases.
 //!
-//! - Own data (`Actor`): ratings, watchlist, diary entries, reviews and favorites. Every write counts
-//!   against the per-user write limit first (SEC-PROF-01).
+//! - Own data (`Actor`): ratings, watchlist, diary entries, reviews, favorites, photo, display
+//!   name and bio. Every write counts against the per-user write limit first (SEC-PROF-01).
 //! - Visiting (`Option<Actor>`): the lobby, diary and watchlist of a username, behind identity's
 //!   privacy check; hidden or unknown is `404`.
 //!
@@ -11,11 +11,13 @@
 
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{
-        Path, Query, State,
-        rejection::{PathRejection, QueryRejection},
+        DefaultBodyLimit, Path, Query, State,
+        rejection::{BytesRejection, PathRejection, QueryRejection},
     },
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
+    response::IntoResponse,
     routing::{get, put},
 };
 use kernel::{Actor, AppError, FilmId, JsonBody};
@@ -24,9 +26,10 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    DiaryItem, EntryChange, FilmCard, FilmState, ListSummary, ListTexts, ListView, Lobby, LogFilm,
-    Page, ProfileService, ShelfFilm, ShelfSort,
+    About, DiaryItem, EntryChange, FilmCard, FilmReviews, FilmState, ListSummary, ListTexts,
+    ListView, Lobby, LogFilm, Page, ProfileService, ShelfFilm, ShelfSort, YearStats,
 };
+use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
 
 /// OpenAPI description of the profile routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
@@ -43,11 +46,17 @@ use crate::{
         write_review,
         delete_review,
         set_favorites,
+        set_about,
         film_state,
         lobby,
+        set_photo,
+        remove_photo,
+        photo,
         diary,
         shelves,
         watchlist,
+        stats,
+        film_reviews,
         create_list,
         change_list,
         delete_list,
@@ -62,15 +71,26 @@ use crate::{
         LogFilmRequest,
         EditEntryRequest,
         FavoritesRequest,
+        AboutRequest,
+        AboutDto,
         LoggedEntry,
         ReviewRequest,
         ReviewDto,
         FilmStateDto,
         ProfileFilmCard,
         LobbyDto,
+        PhotoFile,
+        PhotoSaved,
         DiaryEntryDto,
         DiaryPageDto,
         WatchlistPageDto,
+        YearStatsDto,
+        MonthCountDto,
+        RatingCountDto,
+        GenreCountDto,
+        DirectorCountDto,
+        FilmReviewDto,
+        FilmReviewsDto,
         ShelfFilmDto,
         ShelvesPageDto,
         ListRequest,
@@ -99,11 +119,21 @@ pub fn router(service: ProfileService) -> Router {
             put(write_review).delete(delete_review),
         )
         .route("/profiles/me/favorites", put(set_favorites))
+        .route("/profiles/me/about", put(set_about))
         .route("/profiles/me/films/{film_id}", get(film_state))
+        .route(
+            "/profiles/me/photo",
+            put(set_photo)
+                .delete(remove_photo)
+                .layer(DefaultBodyLimit::max(PHOTO_MAX_BYTES)),
+        )
         .route("/profiles/{username}", get(lobby))
+        .route("/profiles/{username}/photo", get(photo))
         .route("/profiles/{username}/diary", get(diary))
         .route("/profiles/{username}/shelves", get(shelves))
         .route("/profiles/{username}/watchlist", get(watchlist))
+        .route("/profiles/{username}/stats", get(stats))
+        .route("/films/{film_id}/reviews", get(film_reviews))
         .route("/profiles/{username}/lists", get(lists))
         .route("/lists", axum::routing::post(create_list))
         .route(
@@ -468,6 +498,59 @@ pub(crate) async fn set_favorites(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AboutRequest {
+    /// 1–50 characters on one line, after surrounding spaces are removed.
+    display_name: String,
+    /// At most 300 characters, line breaks allowed; `null` or blank removes the bio.
+    #[serde(default)]
+    bio: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AboutDto {
+    /// As stored: without surrounding spaces.
+    display_name: String,
+    /// `null`: no bio.
+    bio: Option<String>,
+}
+
+impl From<About> for AboutDto {
+    fn from(about: About) -> Self {
+        Self {
+            display_name: about.display_name,
+            bio: about.bio,
+        }
+    }
+}
+
+/// Sets the caller's display name and bio (FR-07.3), replacing both. They pass the content
+/// filter first; a refusal stores nothing and keeps the previous texts.
+#[utoipa::path(
+    put,
+    path = "/api/profiles/me/about",
+    tag = "profile",
+    security(("bearer" = [])),
+    request_body = AboutRequest,
+    responses(
+        (status = 200, description = "Saved; the texts as the lobby shows them", body = AboutDto),
+        (status = 401, description = "`unauthorized`"),
+        (status = 422, description = "`validation`: an empty or too long display name, a too long bio, special characters, or a text the content filter blocks"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn set_about(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    JsonBody(body): JsonBody<AboutRequest>,
+) -> Result<Json<AboutDto>, AppError> {
+    service.check_write_limit(actor.id)?;
+    let about = service
+        .set_about(actor.id, &body.display_name, body.bio.as_deref())
+        .await?;
+    Ok(Json(about.into()))
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FilmStateDto {
     /// The caller's current rating in stars.
@@ -534,15 +617,26 @@ impl From<FilmCard> for ProfileFilmCard {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LobbyDto {
     username: String,
+    /// `null` until the owner sets one: show the username alone.
+    display_name: Option<String>,
+    /// `null`: no bio. May hold line breaks.
+    bio: Option<String>,
     /// At most four, in the owner's order.
     favorites: Vec<ProfileFilmCard>,
+    /// `null`: no photo, show the default image. Otherwise the photo is at
+    /// `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
+    /// photo, so the URL can be cached.
+    photo_version: Option<String>,
 }
 
 impl From<Lobby> for LobbyDto {
     fn from(lobby: Lobby) -> Self {
         Self {
             username: lobby.username,
+            display_name: lobby.display_name,
+            bio: lobby.bio,
             favorites: lobby.favorites.into_iter().map(Into::into).collect(),
+            photo_version: lobby.photo_version,
         }
     }
 }
@@ -567,6 +661,149 @@ pub(crate) async fn lobby(
     Ok(Json(service.lobby(actor.as_ref(), &username).await?.into()))
 }
 
+/// A photo file in the contract: the raw bytes of a JPEG, PNG or WebP image.
+pub struct PhotoFile;
+
+impl utoipa::PartialSchema for PhotoFile {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{KnownFormat, ObjectBuilder, SchemaFormat, Type};
+        ObjectBuilder::new()
+            .schema_type(Type::String)
+            .format(Some(SchemaFormat::KnownFormat(KnownFormat::Binary)))
+            .into()
+    }
+}
+
+impl ToSchema for PhotoFile {}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PhotoSaved {
+    /// The lobby's new `photo_version`.
+    photo_version: String,
+}
+
+/// Sets the caller's profile photo (FR-07.4), replacing an older one. The body is the image
+/// itself, at most 5 MB; its type is judged by its bytes, not by `Content-Type`. Metadata
+/// (EXIF, GPS position, comments) is removed before it is stored.
+#[utoipa::path(
+    put,
+    path = "/api/profiles/me/photo",
+    tag = "profile",
+    security(("bearer" = [])),
+    request_body(content = PhotoFile, content_type = "application/octet-stream"),
+    responses(
+        (status = 200, description = "Saved", body = PhotoSaved),
+        (status = 401, description = "`unauthorized`"),
+        (status = 422, description = "`validation`: over 5 MB, not a JPEG, PNG or WebP, animated, or more than 4096 pixels on a side"),
+        (status = 429, description = "`rate_limited`: too many writes, or more than 10 photos in an hour"),
+    )
+)]
+pub(crate) async fn set_photo(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<PhotoSaved>, AppError> {
+    service.check_write_limit(actor.id)?;
+    let body = body.map_err(|rejection| {
+        if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            too_large()
+        } else {
+            AppError::Validation("Couldn't read the photo. Try again.".to_owned())
+        }
+    })?;
+    let photo_version = service.set_photo(actor.id, &body).await?;
+    Ok(Json(PhotoSaved { photo_version }))
+}
+
+/// Removes the caller's profile photo; the lobby shows the default image. Harmless without one.
+#[utoipa::path(
+    delete,
+    path = "/api/profiles/me/photo",
+    tag = "profile",
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn remove_photo(
+    State(service): State<ProfileService>,
+    actor: Actor,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service.remove_photo(actor.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The profile photo of a cinema, with the lobby's privacy rule. Login is optional; apps send
+/// their token (fetch the image with the API client, not a bare `<img src>`), so a match sees a
+/// matches-only profile's photo.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}/photo",
+    tag = "profile",
+    params(
+        ("username" = String, Path, description = "Any case"),
+        ("v" = Option<String>, Query, description = "The lobby's `photo_version`; only makes the URL change with the photo"),
+    ),
+    responses(
+        (status = 200, description = "The image; `Cache-Control: private, no-cache` with the version as `ETag`", content(
+            (PhotoFile = "image/jpeg"),
+            (PhotoFile = "image/png"),
+            (PhotoFile = "image/webp"),
+        )),
+        (status = 304, description = "`If-None-Match` names the current version; sent only after the privacy check"),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, the profile is hidden, or no photo"),
+    )
+)]
+pub(crate) async fn photo(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+    request: HeaderMap,
+) -> Result<impl IntoResponse, AppError> {
+    // The privacy check runs first, so a `304` is never an answer to a hidden viewer.
+    let photo = service.visible_photo(actor.as_ref(), &username).await?;
+    let etag = format!("\"{}\"", photo.version);
+    let headers = [
+        (header::ETAG, etag.clone()),
+        // Kept only in the viewer's own browser and checked again on every view, so a block,
+        // a privacy change or a suspension takes effect at once (SEC-PROF-06). The apps put the
+        // version in the URL; an unchanged photo costs a `304`.
+        (header::CACHE_CONTROL, "private, no-cache".to_owned()),
+    ];
+    if not_modified(&request, &etag) {
+        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
+    }
+    Ok((
+        headers,
+        [
+            (header::CONTENT_TYPE, photo.content_type),
+            // An image only: never sniffed as another type, never run as a page.
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; sandbox".to_owned(),
+            ),
+        ],
+        photo.bytes,
+    )
+        .into_response())
+}
+
+/// Whether the request's `If-None-Match` names `etag` (or is `*`).
+fn not_modified(request: &HeaderMap, etag: &str) -> bool {
+    request
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(|tag| tag.trim().trim_start_matches("W/"))
+        .any(|tag| tag == etag || tag == "*")
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct DiaryQuery {
@@ -581,7 +818,7 @@ pub struct DiaryQuery {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PageQuery {
-    /// 1–100, default 1; 30 films per page.
+    /// 1–100, default 1; 30 items per page.
     page: Option<u32>,
 }
 
@@ -785,6 +1022,233 @@ pub(crate) async fn watchlist(
         page: page.page,
         has_more: page.has_more,
     }))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Yearly statistics (FR-08.8)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct StatsQuery {
+    /// The year, 1–9999 (required). A year without viewings answers zeros.
+    year: Option<i32>,
+}
+
+/// Viewings in one month.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MonthCountDto {
+    /// 1–12.
+    month: u32,
+    viewings: u32,
+}
+
+/// Films of the year with one current rating.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RatingCountDto {
+    /// 0.5–5.
+    stars: f32,
+    films: u32,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GenreCountDto {
+    name: String,
+    films: u32,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DirectorCountDto {
+    /// Catalog's person id (`GET /api/people/{id}`).
+    id: i64,
+    name: String,
+    films: u32,
+}
+
+/// The statistics of one year (FR-08.8). Every figure follows the watch date.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct YearStatsDto {
+    year: i32,
+    /// Different films watched; a rewatch does not add a film.
+    films: u32,
+    /// Diary entries, rewatches included.
+    viewings: u32,
+    /// Runtime of every viewing in minutes (divide by 60 for hours).
+    minutes_watched: i64,
+    /// Viewings of films without a known runtime: when not 0, `minutes_watched` is a lower bound.
+    viewings_without_runtime: u32,
+    /// Twelve months, January first, each with its viewings.
+    per_month: Vec<MonthCountDto>,
+    /// Ten half-star steps from 0.5 to 5, each with the films of the year that have that
+    /// current rating.
+    ratings: Vec<RatingCountDto>,
+    /// Films of the year without a current rating.
+    unrated_films: u32,
+    /// At most 10, most films first.
+    genres: Vec<GenreCountDto>,
+    /// At most 10, most films first.
+    directors: Vec<DirectorCountDto>,
+}
+
+impl From<YearStats> for YearStatsDto {
+    fn from(stats: YearStats) -> Self {
+        Self {
+            year: stats.year,
+            films: stats.films,
+            viewings: stats.viewings,
+            minutes_watched: stats.minutes,
+            viewings_without_runtime: stats.viewings_without_runtime,
+            per_month: (1..)
+                .zip(stats.per_month)
+                .map(|(month, viewings)| MonthCountDto { month, viewings })
+                .collect(),
+            ratings: (1i16..)
+                .zip(stats.ratings)
+                .map(|(half_stars, films)| RatingCountDto {
+                    stars: crate::domain::stars_from_half(half_stars),
+                    films,
+                })
+                .collect(),
+            unrated_films: stats.unrated_films,
+            genres: stats
+                .genres
+                .into_iter()
+                .map(|genre| GenreCountDto {
+                    name: genre.name,
+                    films: genre.films,
+                })
+                .collect(),
+            directors: stats
+                .directors
+                .into_iter()
+                .map(|director| DirectorCountDto {
+                    id: director.id.0,
+                    name: director.name,
+                    films: director.films,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The yearly statistics of a cinema (FR-08.8). They have their own privacy level (FR-02.3), so
+/// the owner can share the page (SC-08.1). Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}/stats",
+    tag = "profile",
+    params(("username" = String, Path, description = "Any case"), StatsQuery),
+    responses(
+        (status = 200, description = "The statistics of the year", body = YearStatsDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, or the statistics are hidden"),
+        (status = 422, description = "`validation`: no year, or a year outside 1–9999"),
+    )
+)]
+pub(crate) async fn stats(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+    query: Result<Query<StatsQuery>, QueryRejection>,
+) -> Result<Json<YearStatsDto>, AppError> {
+    let Query(query) = query.map_err(bad_query)?;
+    let year = query
+        .year
+        .ok_or_else(|| AppError::Validation("Choose a year for the statistics.".to_owned()))?;
+    let stats = service
+        .visible_stats(actor.as_ref(), &username, year)
+        .await?;
+    Ok(Json(stats.into()))
+}
+
+// ---------------------------------------------------------------------------------------------
+// The film page (FR-08.7)
+// ---------------------------------------------------------------------------------------------
+
+/// A review on the film page. With `spoiler`, show the text only after the reader chooses to.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FilmReviewDto {
+    id: Uuid,
+    /// The author; their cinema is `GET /api/profiles/{username}`.
+    username: String,
+    text: String,
+    spoiler: bool,
+    /// The viewing the review belongs to; `null` when the caller may not see the author's
+    /// diary (the date is diary data). The author always gets it.
+    #[schema(format = Date)]
+    watched_on: Option<String>,
+    /// The rating given in that log, in stars; `null` when not rated, or when the caller may
+    /// not see the author's diary.
+    rating: Option<f32>,
+    /// Whether that log is a rewatch; `null` when the caller may not see the author's diary.
+    rewatch: Option<bool>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FilmReviewsDto {
+    /// Average of the current ratings, in stars with two decimals; `null` without ratings.
+    /// Every rating counts, whatever the rater's privacy levels, also a single one, except the
+    /// ratings of suspended users.
+    average_rating: Option<f32>,
+    /// The ratings in the average.
+    rating_count: i64,
+    /// Newest first; only reviews the caller may see.
+    reviews: Vec<FilmReviewDto>,
+    page: u32,
+    has_more: bool,
+}
+
+impl From<FilmReviews> for FilmReviewsDto {
+    fn from(film: FilmReviews) -> Self {
+        Self {
+            average_rating: film.average_rating,
+            rating_count: film.rating_count,
+            reviews: film
+                .reviews
+                .items
+                .into_iter()
+                .map(|review| FilmReviewDto {
+                    id: review.id,
+                    username: review.username,
+                    text: review.text,
+                    spoiler: review.spoiler,
+                    watched_on: review.watched_on,
+                    rating: review.rating,
+                    rewatch: review.rewatch,
+                })
+                .collect(),
+            page: film.reviews.page,
+            has_more: film.reviews.has_more,
+        }
+    }
+}
+
+/// The film page's Solaris rating and reviews (FR-08.7), newest first. Reviews of hidden,
+/// blocked or suspended authors and removed reviews are left out. Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/films/{film_id}/reviews",
+    tag = "profile",
+    params(("film_id" = i64, Path, description = "TMDB film id"), PageQuery),
+    responses(
+        (status = 200, description = "The average and one page of reviews", body = FilmReviewsDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: the film is not in the catalogue"),
+        (status = 422, description = "`validation`: bad page"),
+    )
+)]
+pub(crate) async fn film_reviews(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    path: FilmPath,
+    query: Result<Query<PageQuery>, QueryRejection>,
+) -> Result<Json<FilmReviewsDto>, AppError> {
+    let film = film(path)?;
+    let Query(query) = query.map_err(bad_query)?;
+    let reviews = service
+        .film_reviews(actor.as_ref(), film, query.page.unwrap_or(1))
+        .await?;
+    Ok(Json(reviews.into()))
 }
 
 // ---------------------------------------------------------------------------------------------
