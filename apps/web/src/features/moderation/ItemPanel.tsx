@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
+import { useCurrentUser } from '../../api/session.ts';
 import {
   buttonStyles,
   filterLabel,
@@ -48,6 +49,9 @@ export default function ItemPanel({
   const [error, setError] = useState<string | null>(null);
   const [closedBy, setClosedBy] = useState<string | null>(null);
   const noun = KIND_NOUNS[item.target.kind];
+  // D9: the server refuses a decision about one's own content, so the buttons are off.
+  const me = useCurrentUser();
+  const own = me !== null && item.author_id === me.id;
 
   async function dismiss() {
     setBusy(true);
@@ -145,7 +149,8 @@ export default function ItemPanel({
             type="button"
             data-testid={`${id}.dismiss`}
             className={buttonStyles.secondary}
-            disabled={busy}
+            disabled={busy || own}
+            aria-describedby={own ? `${id}-own-content` : undefined}
             onClick={dismiss}
           >
             Dismiss
@@ -154,7 +159,8 @@ export default function ItemPanel({
             type="button"
             data-testid={`${id}.remove`}
             className={buttonStyles.danger}
-            disabled={busy}
+            disabled={busy || own}
+            aria-describedby={own ? `${id}-own-content` : undefined}
             onClick={() => setRemoving(true)}
           >
             Remove…
@@ -163,12 +169,23 @@ export default function ItemPanel({
             type="button"
             data-testid={`${id}.suspend-author`}
             className={buttonStyles.danger}
-            disabled={busy || item.author_id === null}
-            aria-describedby={item.author_id === null ? `${id}-no-author` : undefined}
+            disabled={busy || own || item.author_id === null}
+            aria-describedby={
+              own ? `${id}-own-content` : item.author_id === null ? `${id}-no-author` : undefined
+            }
             onClick={() => setSuspending(true)}
           >
             Suspend author…
           </button>
+          {own && (
+            <p
+              id={`${id}-own-content`}
+              data-testid={`${id}.own-content`}
+              className="w-full text-sm text-neutral-400"
+            >
+              This is about your own content. Another moderator decides.
+            </p>
+          )}
           {item.author_id === null && (
             <p id={`${id}-no-author`} className="w-full text-sm text-neutral-400">
               The author deleted their account.

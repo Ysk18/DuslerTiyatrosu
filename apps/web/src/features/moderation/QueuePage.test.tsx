@@ -2,7 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
+import { endSession, signIn } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
 import {
   decision,
@@ -162,6 +163,34 @@ test('opening an item shows its reports, flags and history links', async () => {
     'href',
     '/moderation/users/u-ada',
   );
+});
+
+test('an item about my own content is left to another moderator (D9)', async () => {
+  const user = userEvent.setup();
+  signIn('token', {
+    id: 'u-deniz',
+    email: 'deniz@solaris.test',
+    username: 'deniz',
+    role: 'moderator',
+    country: 'TR',
+    created_at: '2026-11-01T00:00:00Z',
+    google_linked: false,
+    has_password: true,
+    passkey_count: 0,
+  });
+  onTestFinished(endSession);
+  const mine = item('i1', { author_id: 'u-deniz', author_name: 'deniz' });
+  stubApi({ [QUEUE]: page([mine]), [`${QUEUE}/i1`]: detail(mine) });
+
+  open();
+  await user.click(await screen.findByTestId('W-MOD-01.open-i1'));
+
+  expect(await screen.findByTestId('W-MOD-01.own-content')).toHaveTextContent(
+    'This is about your own content. Another moderator decides.',
+  );
+  for (const control of ['dismiss', 'remove', 'suspend-author']) {
+    expect(screen.getByTestId(`W-MOD-01.${control}`)).toBeDisabled();
+  }
 });
 
 test('dismissing keeps the content and takes the item off the queue', async () => {
