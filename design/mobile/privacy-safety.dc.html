@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..600,0..1,0&amp;display=block">
+<style>body{margin:0;background:#1a1414;color:#F5EDE7;font-family:'Instrument Sans',sans-serif;-webkit-font-smoothing:antialiased}a{color:#FF6A63}a:hover{color:#FF8F89}</style>
+<script src="anchors.js"></script>
+</helmet>
+<div style="padding:56px 56px 120px;display:flex;flex-direction:column;gap:72px;width:max-content">
+
+<header style="display:flex;flex-direction:column;gap:14px;max-width:820px">
+  <span style="font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">SOLARIS · PRIVACY, BLOCKING AND REPORTING · 360×800 · DARK</span>
+  <h1 style="margin:0;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:80px;line-height:.9;text-transform:uppercase">Ushers, not bouncers</h1>
+  <p style="margin:0;font-size:16px;line-height:24px;color:#C5B7AF;text-wrap:pretty">Calm safety tools, placed where people meet. Flows read left to right; red arrows are user actions. Built from the <a href="design-system.dc.html">Solaris design system</a>, with the same frames as <a href="auth.dc.html">Auth and Security</a>.</p>
+  <p style="margin:0;font-size:14px;line-height:21px;color:#9A8B84;text-wrap:pretty">The brief lists five sections but names four (Diary, Reviews, Lists, Statistics). I added Watchlist as the fifth; swap it if you meant something else. A hidden section simply isn't rendered, and a hidden or blocked profile uses the one "not found" screen (<a href="#M-SYSTEM-01">M-SYSTEM-01</a>).</p>
+</header>
+
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="2">
+<section style="display:flex;flex-direction:column;gap:20px">
+  <div style="display:flex;align-items:baseline;gap:14px"><span style="font:600 11px 'IBM Plex Mono',monospace;padding:4px 8px;border-radius:4px;background:#F5EDE7;color:#0D0A0A">{{ r.key }}</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:36px;text-transform:uppercase">{{ r.title }}</span><span style="font-size:14px;color:#9A8B84">{{ r.desc }}</span></div>
+  <div style="display:flex;align-items:flex-start;gap:24px">
+  <sc-for list="{{ r.items }}" as="it" hint-placeholder-count="4">
+    <sc-if value="{{ it.isArrow }}">
+      <div style="width:136px;flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:{{ it.top }}">
+        <span style="font:500 11px/15px 'IBM Plex Mono',monospace;color:#C5B7AF;text-align:center;max-width:116px">{{ it.label }}</span>
+        <div style="display:flex;align-items:center;width:100%;padding:0 6px;box-sizing:border-box"><div style="flex:1;height:2px;background:#B3202B"></div><span class="material-symbols-rounded" style="font-size:22px;color:#B3202B;margin-left:-8px;font-variation-settings:'FILL' 1">play_arrow</span></div>
+      </div>
+    </sc-if>
+    <sc-if value="{{ it.isGap }}"><div style="width:40px;flex:none"></div></sc-if>
+    <sc-if value="{{ it.isFrame }}">
+    <div id="{{ it.id }}" style="flex:none;width:360px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:flex-start;gap:8px;min-height:36px"><span style="font:600 11px 'IBM Plex Mono',monospace;padding:3px 7px;border-radius:5px;background:#3A1417;color:#FF6A63;flex:none">{{ it.id }}</span><span style="font-size:13px;font-weight:600;line-height:18px;text-wrap:pretty;min-width:0">{{ it.title }}</span></div>
+      <div style="position:relative;width:360px;height:{{ it.h }};background:#0D0A0A;border-radius:28px;overflow:hidden;box-shadow:0 0 0 8px #050404,0 24px 60px rgba(0,0,0,.6);display:flex;flex-direction:column">
+        <div style="height:24px;flex:none;padding:0 18px;display:flex;align-items:center;justify-content:space-between;font:600 12px 'Instrument Sans',sans-serif;position:relative;z-index:3"><span>21:04</span><span style="display:flex;gap:4px"><span class="material-symbols-rounded" style="font-size:16px">signal_cellular_alt</span><span class="material-symbols-rounded" style="font-size:16px">wifi</span><span class="material-symbols-rounded" style="font-size:16px">battery_full</span></span></div>
+        <div style="position:relative;flex:1;min-height:0;display:flex;flex-direction:column">
+
+<sc-if value="{{ it.isLobby }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px">
+    <sc-if value="{{ it.ab.back }}"><div aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div></sc-if>
+    <sc-if value="{{ it.ab.brand }}"><span style="padding-left:12px;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:22px;letter-spacing:.1em">SOLARIS</span></sc-if>
+    <span style="flex:1;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase;padding-left:4px">{{ it.ab.title }}</span>
+    <sc-if value="{{ it.ab.more }}"><div aria-label="More options" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;background:{{ it.ab.moreBg }}"><span class="material-symbols-rounded" style="font-size:24px">more_vert</span></div></sc-if>
+    <sc-if value="{{ it.ab.mine }}"><div style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">ios_share</span></div><div style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">settings</span></div></sc-if>
+    <sc-if value="{{ it.ab.login }}"><span style="height:48px;padding:0 12px;display:flex;align-items:center;font-weight:600;font-size:15px;color:#FF6A63">Log in</span></sc-if>
+  </div>
+  <sc-if value="{{ it.hasPreview }}">
+  <div style="flex:none;margin:0 12px 4px;padding:10px 12px 12px;border-radius:14px;background:#3A1417;display:flex;flex-direction:column;gap:8px">
+    <div style="display:flex;align-items:center;gap:8px"><span class="material-symbols-rounded" style="font-size:20px;color:#FF6A63">visibility</span><span style="flex:1;font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em">PREVIEW AS: {{ it.pv.label }}</span><span style="height:40px;margin:-8px 0;display:flex;align-items:center;font-weight:600;font-size:14px;color:#FF6A63">Exit</span></div>
+    <div role="radiogroup" aria-label="Preview as" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px"><sc-for list="{{ it.pv.seg }}" as="o" hint-placeholder-count="3"><div role="radio" aria-checked="{{ o.checked }}" style="position:relative;height:48px;border-radius:10px;border:{{ o.border }};background:{{ o.bg }};color:{{ o.color }};display:flex;align-items:center;justify-content:center;gap:4px;font-size:13px;font-weight:600;box-sizing:border-box;text-align:center;line-height:16px"><sc-if value="{{ o.on }}"><span class="material-symbols-rounded" style="position:absolute;top:3px;left:5px;font-size:14px">check</span></sc-if>{{ o.label }}</div></sc-for></div>
+    <span style="font-size:12px;line-height:17px;color:#C5B7AF">{{ it.pv.text }}</span>
+  </div>
+  </sc-if>
+  <div style="flex:1;min-height:0;overflow:hidden;padding-bottom:16px">
+    <div style="padding:8px 16px 16px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;background:radial-gradient(260px 160px at 50% 0,rgba(179,32,43,.26),transparent)">
+      <div style="width:72px;height:72px;border-radius:50%;background:{{ it.u.bg }};display:grid;place-items:center;font-weight:700;font-size:24px;color:#fff;box-shadow:0 0 0 3px #0D0A0A,0 0 0 5px #B3202B">{{ it.u.initials }}</div>
+      <div style="display:flex;align-items:center;gap:6px;margin-top:4px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:28px;line-height:28px;text-transform:uppercase">{{ it.u.name }}</span><sc-if value="{{ it.u.verified }}"><span class="material-symbols-rounded" aria-label="Verified" style="font-size:20px;color:#5AA9FF;font-variation-settings:'FILL' 1">verified</span></sc-if></div>
+      <span style="font-size:14px;color:#9A8B84">@{{ it.u.handle }}</span>
+      <span style="font-size:14px;line-height:20px;color:#C5B7AF;max-width:280px">{{ it.u.bio }}</span>
+      <sc-if value="{{ it.u.hasMatch }}"><span style="height:28px;padding:0 10px;border-radius:999px;background:#3A1417;display:flex;align-items:center;font:600 12px 'IBM Plex Mono',monospace;color:#FF6A63">{{ it.u.match }}</span></sc-if>
+    </div>
+    <div style="margin:0 16px;padding:12px;border-radius:14px;background:linear-gradient(#1F1817,#161110);display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:20px;text-transform:uppercase">Now showing</span><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">FAVORITES</span></div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"><sc-for list="{{ it.u.fav }}" as="p" hint-placeholder-count="4"><div style="aspect-ratio:2/3;border-radius:4px;background:{{ p.bg }};box-shadow:0 8px 16px rgba(0,0,0,.5)"></div></sc-for></div>
+    </div>
+    <sc-for list="{{ it.sections }}" as="s" hint-placeholder-count="3">
+      <div style="padding:18px 16px 0;display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:20px;text-transform:uppercase">{{ s.title }}</span><span style="font-size:12px;color:#9A8B84">{{ s.sub }}</span></div>
+        <sc-if value="{{ s.isPosters }}"><div style="display:flex;gap:8px"><sc-for list="{{ s.posters }}" as="p" hint-placeholder-count="5"><div style="width:56px;height:84px;border-radius:3px;flex:none;background:{{ p.bg }}"></div></sc-for></div></sc-if>
+        <sc-if value="{{ s.isReview }}"><div style="padding:12px 14px;border-radius:12px;background:#1F1817;display:flex;flex-direction:column;gap:4px"><span style="display:flex;justify-content:space-between;font-size:13px;font-weight:600">{{ s.film }}<span style="font:600 12px 'IBM Plex Mono',monospace;color:#FF6A63">{{ s.rating }}</span></span><span style="font-size:14px;line-height:20px">{{ s.text }}</span></div></sc-if>
+        <sc-if value="{{ s.isList }}"><div style="display:flex;align-items:center;gap:14px"><div style="position:relative;width:64px;height:52px;flex:none"><div style="position:absolute;left:0;top:4px;width:32px;height:48px;border-radius:3px;background:{{ s.c3 }}"></div><div style="position:absolute;left:16px;top:2px;width:32px;height:50px;border-radius:3px;background:{{ s.c2 }};box-shadow:-4px 0 8px rgba(0,0,0,.5)"></div><div style="position:absolute;left:32px;top:0;width:32px;height:52px;border-radius:3px;background:{{ s.c1 }};box-shadow:-4px 0 8px rgba(0,0,0,.5)"></div></div><div style="display:flex;flex-direction:column"><span style="font-weight:600;font-size:15px">{{ s.listTitle }}</span><span style="font-size:12px;color:#9A8B84">{{ s.listCount }}</span></div></div></sc-if>
+        <sc-if value="{{ s.isStat }}"><div style="display:flex;align-items:center;gap:14px;padding:14px;border-radius:14px;background:#3A1417"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:34px;line-height:32px;color:#FF6A63">2026</span><span style="font-size:13px;line-height:18px;color:#F5EDE7">{{ s.text }}</span></div></sc-if>
+      </div>
+    </sc-for>
+  </div>
+  <sc-if value="{{ it.hasVisitorDock }}">
+  <div style="flex:none;padding:16px 20px 18px;background:#161110;border-top:1px solid #3D302E;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:16px">Log in to interact</span><span style="font-size:13px;line-height:18px;color:#C5B7AF">Match tastes with Deniz, review films and join rooms.</span></div>
+    <div style="display:flex;gap:8px"><div style="flex:1;height:48px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px">Create account</div><div style="flex:1;height:48px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px">Log in</div></div>
+  </div>
+  </sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isPrivacy }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><div aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div><span style="flex:1;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Privacy</span><sc-if value="{{ it.saving }}"><span aria-live="polite" style="display:flex;align-items:center;gap:6px;margin-right:12px;font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#C5B7AF"><span style="width:14px;height:14px;border-radius:50%;border:2px solid #C5B7AF;border-right-color:transparent;box-sizing:border-box"></span>SAVING</span></sc-if></div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:0 16px 16px;display:flex;flex-direction:column;gap:14px">
+    <sc-if value="{{ it.hasBanner }}"><div role="alert" style="display:flex;gap:12px;padding:12px 14px;border-radius:12px;background:{{ it.banner.bg }};border:1px solid {{ it.banner.border }}"><span class="material-symbols-rounded" style="font-size:22px;color:{{ it.banner.color }}">{{ it.banner.icon }}</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:14px;font-weight:600;line-height:20px">{{ it.banner.title }}</span><span style="font-size:13px;line-height:18px;color:#C5B7AF">{{ it.banner.text }}</span><sc-if value="{{ it.banner.hasAction }}"><span style="height:40px;display:flex;align-items:center;font-weight:600;font-size:14px;color:#FF6A63;margin-bottom:-8px">{{ it.banner.action }}</span></sc-if></div></div></sc-if>
+    <span style="font-size:14px;line-height:20px;color:#C5B7AF">Choose who can see your cinema. Changes save automatically.</span>
+    <div style="padding:16px;border-radius:16px;background:#161110;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;flex-direction:column;gap:2px"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">WHOLE PROFILE</span><span style="font-weight:600;font-size:17px">Who can see my cinema</span></div>
+      <div role="radiogroup" aria-label="Profile visibility" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px"><sc-for list="{{ it.profileSeg }}" as="o" hint-placeholder-count="3"><div role="radio" aria-checked="{{ o.checked }}" style="height:76px;border-radius:12px;border:{{ o.border }};background:{{ o.bg }};color:{{ o.color }};box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center"><span class="material-symbols-rounded" style="font-size:24px;font-variation-settings:'FILL' {{ o.fill }}">{{ o.icon }}</span><span style="font-size:13px;line-height:16px;font-weight:600">{{ o.label }}</span></div></sc-for></div>
+      <span style="display:flex;gap:6px;font-size:13px;line-height:18px;color:#C5B7AF"><span class="material-symbols-rounded" style="font-size:16px;color:#9A8B84;flex:none">info</span>{{ it.profileExplain }}</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:4px;padding:4px 4px 0"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">SECTIONS</span><span style="font-size:13px;line-height:18px;color:#9A8B84">The stricter level wins. When your profile is more private than a section, the profile level applies. Diary covers entries, watched shelves and individual ratings.</span><span style="display:flex;gap:6px;font-size:13px;line-height:18px;color:#C5B7AF"><span class="material-symbols-rounded" style="font-size:16px;color:#9A8B84;flex:none">star</span>Your ratings still help us find your film twins, but nobody else can see them.</span></div>
+    <sc-for list="{{ it.secs }}" as="s" hint-placeholder-count="5">
+      <div style="padding:12px 12px 14px;border-radius:14px;background:#161110;display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:0 4px"><span style="font-weight:600;font-size:15px">{{ s.name }}</span><sc-if value="{{ s.savingRow }}"><span style="font:600 11px 'IBM Plex Mono',monospace;color:#C5B7AF">SAVING</span></sc-if></div>
+        <div role="radiogroup" aria-label="{{ s.aria }}" aria-disabled="{{ s.ariaDis }}" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px"><sc-for list="{{ s.seg }}" as="o" hint-placeholder-count="3"><div role="radio" aria-checked="{{ o.checked }}" style="position:relative;height:48px;border-radius:10px;border:{{ o.border }};background:{{ o.bg }};color:{{ o.color }};box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:4px;font-size:13px;font-weight:600;text-align:center;line-height:16px"><sc-if value="{{ o.on }}"><span class="material-symbols-rounded" style="position:absolute;top:3px;left:5px;font-size:14px">check</span></sc-if>{{ o.label }}</div></sc-for></div>
+        <span style="display:flex;gap:6px;padding:0 4px;font-size:13px;line-height:18px;color:{{ s.explainColor }}"><span class="material-symbols-rounded" style="font-size:16px;flex:none">{{ s.explainIcon }}</span>{{ s.explain }}</span>
+      </div>
+    </sc-for>
+    <div style="display:flex;flex-direction:column;gap:8px;padding-top:8px"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84;padding-left:4px">PREVIEW MY CINEMA AS</span>
+      <div style="border-radius:14px;background:#161110;overflow:hidden"><sc-for list="{{ it.previews }}" as="pv" hint-placeholder-count="3"><div style="min-height:60px;display:flex;align-items:center;gap:14px;padding:0 8px 0 16px;border-bottom:1px solid #0D0A0A"><span class="material-symbols-rounded" style="font-size:22px;color:#C5B7AF">{{ pv.icon }}</span><div style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px">{{ pv.label }}</span><span style="font-size:12px;color:#9A8B84">{{ pv.sub }}</span></div><span class="material-symbols-rounded" style="width:40px;text-align:center;font-size:22px;color:#9A8B84">chevron_right</span></div></sc-for></div>
+    </div>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isFilm }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><div aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div><span style="flex:1;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Past Lives</span></div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:0 16px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Reviews</span><span style="font:600 12px 'IBM Plex Mono',monospace;color:#C5B7AF">{{ it.reviewCount }}</span></div>
+    <sc-for list="{{ it.reviews }}" as="rv" hint-placeholder-count="3">
+      <div style="padding:6px 4px 12px 14px;border-radius:12px;background:#1F1817;display:flex;flex-direction:column;gap:6px">
+        <div style="display:flex;align-items:center;gap:8px"><div style="width:28px;height:28px;border-radius:50%;background:{{ rv.bg }};display:grid;place-items:center;font-weight:700;font-size:11px;color:#fff;flex:none">{{ rv.initials }}</div><span style="font-weight:600;font-size:14px">{{ rv.name }}</span><sc-if value="{{ rv.verified }}"><span class="material-symbols-rounded" style="font-size:15px;color:#5AA9FF;font-variation-settings:'FILL' 1">verified</span></sc-if><span style="margin-left:auto;font:600 12px 'IBM Plex Mono',monospace;color:#FF6A63">{{ rv.rating }}</span><div aria-label="Review options" style="width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:{{ rv.moreBg }}"><span class="material-symbols-rounded" style="font-size:20px;color:#C5B7AF">more_horiz</span></div></div>
+        <p style="margin:0;padding-right:10px;font-size:14px;line-height:20px">{{ rv.text }}</p>
+        <span style="font-size:12px;color:#9A8B84">{{ rv.meta }}</span>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isChat }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px;border-bottom:1px solid #2A201F"><div aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div><div style="flex:1;min-width:0;display:flex;align-items:center;gap:10px"><div style="width:36px;height:36px;border-radius:{{ it.hd.radius }};background:{{ it.hd.bg }};display:grid;place-items:center;font-weight:800;font-size:14px;color:#fff;flex:none">{{ it.hd.initials }}</div><div style="min-width:0;display:flex;flex-direction:column"><span style="font-weight:600;font-size:15px">{{ it.hd.name }}</span><span style="font-size:12px;color:#9A8B84">{{ it.hd.meta }}</span></div></div><div aria-label="More options" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;background:{{ it.hd.moreBg }}"><span class="material-symbols-rounded" style="font-size:24px">more_vert</span></div></div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:12px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px">
+    <sc-for list="{{ it.msgs }}" as="m" hint-placeholder-count="4">
+      <sc-if value="{{ m.isSys }}"><div style="display:flex;align-items:center;gap:10px;font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.04em;color:#C5B7AF;text-transform:uppercase;text-align:center"><div style="flex:1;height:1px;background:#3D302E"></div><span style="max-width:240px">{{ m.text }}</span><div style="flex:1;height:1px;background:#3D302E"></div></div></sc-if>
+      <sc-if value="{{ m.isOther }}"><div style="display:flex;gap:8px;align-items:flex-end;max-width:84%"><div style="width:32px;height:32px;border-radius:50%;flex:none;background:{{ m.bg }};display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff">{{ m.initials }}</div><div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;font-weight:600;color:#C5B7AF">{{ m.name }}</span><div style="padding:10px 14px;border-radius:16px 16px 16px 4px;background:#1F1817;font-size:14px;line-height:20px">{{ m.text }}</div></div></div></sc-if>
+      <sc-if value="{{ m.isMine }}"><div style="align-self:flex-end;max-width:80%;padding:10px 14px;border-radius:16px 16px 4px 16px;background:#3A1417;font-size:14px;line-height:20px">{{ m.text }}</div></sc-if>
+    </sc-for>
+  </div>
+  <div style="flex:none;height:64px;display:flex;align-items:center;gap:4px;padding:0 4px;border-top:1px solid #2A201F;background:#161110"><div style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:26px;color:#FF6A63">add_circle</span></div><div style="flex:1;height:44px;border-radius:22px;background:#0D0A0A;border:1px solid #3D302E;display:flex;align-items:center;padding:0 14px;font-size:14px;color:#9A8B84">Message</div><div style="width:48px;height:48px;display:grid;place-items:center"><span style="width:40px;height:40px;border-radius:50%;background:#B3202B;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:20px;color:#FFF4F0">send</span></span></div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isHeader }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><div aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div><div style="flex:1;display:flex;flex-direction:column"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;line-height:22px;text-transform:uppercase">{{ it.hx.title }}</span><span style="font-size:12px;color:#9A8B84">{{ it.hx.sub }}</span></div><div aria-label="More options" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;background:#2A201F"><span class="material-symbols-rounded" style="font-size:24px">more_vert</span></div></div>
+  <div style="padding:8px 16px;display:flex;flex-direction:column;gap:12px">
+    <sc-if value="{{ it.hx.isEvent }}"><div style="display:flex;border-radius:14px;background:#1F1817"><div style="flex:1;min-width:0;padding:16px;display:flex;flex-direction:column;gap:6px"><span style="font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">FILM EVENT · ADMIT 4</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:24px;line-height:24px;text-transform:uppercase">About Dry Grasses + talk</span><span style="font-size:13px;color:#C5B7AF">Kadıköy Sineması</span></div><div style="position:relative;width:0;border-left:2px dashed #3D302E;margin:14px 0"><div style="position:absolute;top:-24px;left:-11px;width:20px;height:20px;border-radius:50%;background:#0D0A0A"></div><div style="position:absolute;bottom:-24px;left:-11px;width:20px;height:20px;border-radius:50%;background:#0D0A0A"></div></div><div style="width:76px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center"><span style="font:600 11px 'IBM Plex Mono',monospace;color:#C5B7AF">SAT</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:36px;line-height:34px">14</span><span style="font:600 11px 'IBM Plex Mono',monospace;color:#C5B7AF">19:30</span></div></div></sc-if>
+    <sc-if value="{{ it.hx.isNight }}"><div style="height:200px;border-radius:14px;background:{{ it.hx.bg }};position:relative;overflow:hidden"><div style="position:absolute;left:0;right:0;bottom:0;padding:40px 14px 12px;background:linear-gradient(transparent,rgba(10,6,6,.95));font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:30px;text-transform:uppercase">Fallen Leaves</div></div></sc-if>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isBlocked }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><div aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div><span style="flex:1;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Blocked users</span></div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:0 16px;display:flex;flex-direction:column;gap:12px">
+    <span style="font-size:14px;line-height:20px;color:#C5B7AF">People you block can't see your cinema, reviews or messages, and you won't see theirs. They aren't told.</span>
+    <sc-if value="{{ it.hasList }}"><div style="border-radius:14px;background:#161110;overflow:hidden"><sc-for list="{{ it.blocked }}" as="b" hint-placeholder-count="3"><div style="min-height:72px;display:flex;align-items:center;gap:12px;padding:0 8px 0 14px;border-bottom:1px solid #0D0A0A"><div style="width:40px;height:40px;border-radius:50%;background:{{ b.bg }};display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff;flex:none">{{ b.initials }}</div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:15px">@{{ b.handle }}</span><span style="font-size:12px;color:#9A8B84">Blocked {{ b.date }}</span></div><span style="height:40px;margin:4px 0;padding:0 14px;border-radius:10px;background:#2A201F;border:1px solid #3D302E;display:flex;align-items:center;font-weight:600;font-size:14px">Unblock</span></div></sc-for></div></sc-if>
+    <sc-if value="{{ it.noList }}"><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:0 24px 80px"><span class="material-symbols-rounded" style="font-size:44px;color:#9A8B84">shield_person</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:26px;text-transform:uppercase">No one blocked</span><span style="font-size:14px;line-height:20px;color:#C5B7AF">If someone bothers you, you can block them from their cinema or from a message.</span></div></sc-if>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isNotFound }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><div aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div></div>
+  <sc-if value="{{ it.hasPreview }}"><div style="flex:none;margin:0 12px;padding:12px;border-radius:14px;background:#3A1417;display:flex;align-items:center;gap:8px"><span class="material-symbols-rounded" style="font-size:20px;color:#FF6A63">visibility</span><span style="flex:1;font-size:13px;line-height:18px"><span style="font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em">PREVIEW AS: {{ it.pv.label }}</span><br>Your profile is Private, so visitors get this screen.</span><span style="height:40px;display:flex;align-items:center;font-weight:600;font-size:14px;color:#FF6A63">Exit</span></div></sc-if>
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:0 32px;text-align:center">
+    <div style="width:132px;height:92px;border:2px solid #75645E;border-radius:6px;margin-bottom:8px;background:radial-gradient(60% 70% at 50% 40%,rgba(245,237,231,.06),transparent)"></div>
+    <span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:32px;line-height:32px;text-transform:uppercase">Nothing showing here</span>
+    <span style="font-size:15px;line-height:22px;color:#C5B7AF">This page isn't available. It may have been removed, or the link isn't right.</span>
+  </div>
+  <div style="flex:none;padding:12px 20px 20px;display:flex;flex-direction:column;gap:8px"><div style="height:48px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px">Go back</div><div style="height:48px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px;color:#FF6A63">Go to Home</div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.hasMenu }}">
+<div style="position:absolute;inset:0;z-index:5">
+  <div style="position:absolute;inset:0;background:rgba(5,3,3,.4)"></div>
+  <div role="menu" style="position:absolute;top:{{ it.menu.top }};right:8px;width:236px;border-radius:12px;background:#2A201F;box-shadow:0 8px 24px rgba(0,0,0,.55);padding:6px 0">
+    <sc-for list="{{ it.menu.items }}" as="mi" hint-placeholder-count="2"><div role="menuitem" style="min-height:48px;display:flex;align-items:center;gap:14px;padding:0 16px;color:{{ mi.color }}"><span class="material-symbols-rounded" style="font-size:22px">{{ mi.icon }}</span><span style="font-size:15px;font-weight:{{ mi.weight }}">{{ mi.label }}</span></div></sc-for>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.hasToast }}"><div role="status" style="position:absolute;left:12px;right:12px;bottom:{{ it.toastBottom }};z-index:5;display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 16px;border-radius:12px;background:#2A201F;box-shadow:0 8px 24px rgba(0,0,0,.55)"><span class="material-symbols-rounded" style="font-size:20px;color:{{ it.toast.color }}">{{ it.toast.icon }}</span><span style="flex:1;font-size:14px;line-height:20px">{{ it.toast.text }}</span><sc-if value="{{ it.toast.hasAction }}"><span style="height:40px;display:flex;align-items:center;font-weight:600;font-size:14px;color:#FF6A63">{{ it.toast.action }}</span></sc-if></div></sc-if>
+
+<sc-if value="{{ it.hasSheet }}">
+<div style="position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;justify-content:flex-end">
+  <div style="position:absolute;inset:0;background:rgba(5,3,3,.72)"></div>
+  <div role="dialog" aria-label="{{ it.sheet.title }}" style="position:relative;background:#2A201F;border-radius:20px 20px 0 0;padding:8px 20px 20px;display:flex;flex-direction:column;gap:10px;box-shadow:0 -12px 40px rgba(0,0,0,.65)">
+    <div style="width:36px;height:4px;border-radius:2px;background:#75645E;align-self:center;margin-bottom:4px"></div>
+    <sc-if value="{{ it.sheet.hasIcon }}"><span class="material-symbols-rounded" style="font-size:40px;color:{{ it.sheet.iconColor }};font-variation-settings:'FILL' 1">{{ it.sheet.icon }}</span></sc-if>
+    <sc-if value="{{ it.sheet.hasQuote }}"><div style="padding:10px 14px;border-radius:12px;background:#1F1817;display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;font-weight:600;color:#C5B7AF">{{ it.sheet.quoteName }}</span><span style="font-size:14px;line-height:20px">{{ it.sheet.quote }}</span></div></sc-if>
+    <sc-if value="{{ it.sheet.hasTitle }}"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:26px;line-height:28px;text-transform:uppercase">{{ it.sheet.title }}</span></sc-if>
+    <sc-if value="{{ it.sheet.hasSub }}"><span style="font-size:13px;line-height:18px;color:#9A8B84;margin-top:-6px">{{ it.sheet.sub }}</span></sc-if>
+    <sc-if value="{{ it.sheet.hasText }}"><span style="font-size:15px;line-height:22px;color:#C5B7AF">{{ it.sheet.text }}</span></sc-if>
+    <sc-if value="{{ it.sheet.hasRows }}"><div role="menu" style="display:flex;flex-direction:column;margin:0 -8px"><sc-for list="{{ it.sheet.rows }}" as="mi" hint-placeholder-count="3"><div role="menuitem" style="min-height:52px;display:flex;align-items:center;gap:14px;padding:0 8px;color:{{ mi.color }}"><span class="material-symbols-rounded" style="font-size:22px">{{ mi.icon }}</span><span style="font-size:15px;font-weight:{{ mi.weight }}">{{ mi.label }}</span></div></sc-for></div></sc-if>
+    <sc-if value="{{ it.sheet.hasReasons }}"><div role="radiogroup" aria-label="Reason" aria-required="true" style="display:flex;flex-direction:column;margin:0 -4px"><sc-for list="{{ it.sheet.reasons }}" as="rs" hint-placeholder-count="7"><div role="radio" aria-checked="{{ rs.checked }}" style="min-height:48px;display:flex;align-items:center;gap:14px;padding:0 4px;border-radius:10px;background:{{ rs.bg }}"><span style="width:22px;height:22px;border-radius:50%;border:2px solid {{ rs.ring }};box-sizing:border-box;display:grid;place-items:center;flex:none"><sc-if value="{{ rs.on }}"><span style="width:10px;height:10px;border-radius:50%;background:#FF6A63"></span></sc-if></span><span style="font-size:15px;color:{{ rs.color }}">{{ rs.label }}</span></div></sc-for></div></sc-if>
+    <sc-if value="{{ it.sheet.hasComment }}"><div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:12px;font-weight:600;color:#C5B7AF">Add details (optional)</span><div style="height:76px;padding:10px 14px;border-radius:12px;background:#161110;border:1px solid #75645E;box-sizing:border-box;font-size:14px;line-height:20px;color:{{ it.sheet.commentColor }};overflow:hidden">{{ it.sheet.comment }}</div><span style="align-self:flex-end;font:500 11px 'IBM Plex Mono',monospace;color:#9A8B84">{{ it.sheet.count }}</span></div></sc-if>
+    <sc-if value="{{ it.sheet.hasHelper }}"><span style="display:flex;gap:6px;font-size:12px;line-height:16px;color:#C5B7AF"><span class="material-symbols-rounded" style="font-size:16px;color:#9A8B84">info</span>{{ it.sheet.helper }}</span></sc-if>
+    <sc-for list="{{ it.sheet.actions }}" as="d" hint-placeholder-count="2"><div aria-disabled="{{ d.disabled }}" style="height:48px;border-radius:12px;background:{{ d.bg }};color:{{ d.color }};border:{{ d.border }};box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:15px"><sc-if value="{{ d.spin }}"><span style="width:18px;height:18px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;box-sizing:border-box"></span></sc-if><sc-if value="{{ d.hasIcon }}"><span class="material-symbols-rounded" style="font-size:20px">{{ d.icon }}</span></sc-if>{{ d.label }}</div></sc-for>
+  </div>
+</div>
+</sc-if>
+
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;padding:0 4px"><sc-for list="{{ it.notes }}" as="n" hint-placeholder-count="2"><span style="font:400 11px/16px 'IBM Plex Mono',monospace;color:#9A8B84">· {{ n }}</span></sc-for></div>
+    </div>
+    </sc-if>
+  </sc-for>
+  </div>
+</section>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const pbg = h => `repeating-linear-gradient(135deg,rgba(255,255,255,.06) 0 2px,transparent 2px 9px),linear-gradient(165deg,oklch(0.64 0.13 ${h}),oklch(0.36 0.09 ${(h+20)%360}))`;
+const av = h => `oklch(0.52 0.1 ${h})`;
+const PP = hs => hs.map(h => ({bg:pbg(h)}));
+const BTN = (label,o={}) => { const v = o.v||'primary', st = o.st||'default', dis = st==='disabled'; let bg='#B3202B',color='#FFF4F0',border='none';
+  if (v==='secondary') { bg='#1F1817'; color='#F5EDE7'; border='1px solid #3D302E'; }
+  if (v==='destructive') { bg='transparent'; color='#FF8A5C'; border='1.5px solid #FF8A5C'; }
+  if (dis) { bg='#1F1817'; color='#9A8B84'; border='none'; }
+  if (st==='loading' && v==='primary') bg='#8E1A22';
+  return {label,bg,color,border,spin:st==='loading',icon:o.icon||'',hasIcon:!!o.icon&&st!=='loading',disabled:dis?'true':'false'}; };
+const TONE = {info:['#1F1817','#3D302E','#C5B7AF'],danger:['#2E1810','#5E2E1C','#FF8A5C']};
+const BN = (tone,icon,title,text,action) => ({bg:TONE[tone][0],border:TONE[tone][1],color:TONE[tone][2],icon,title,text,action:action||'',hasAction:!!action});
+const MI = (icon,label,danger) => ({icon,label,color:danger?'#FF8A5C':'#F5EDE7',weight:danger?600:400});
+const LV = ['Public','Matches only','Private'], LVI = ['public','join_inner','lock'];
+const SENT = ['Everyone can see it, even without logging in.','Only your film twins (mutual matches) can see it.','Only you can see it.'];
+const PEXP = ['Everyone can see your cinema, even without logging in.','Only your film twins can see your cinema. Everyone else gets "not found".','Only you can see your cinema. Everyone else gets "not found".'];
+const seg = (sel,dis,labels) => (labels||LV).map((label,i) => { const on = i===sel; return {label,on,checked:on?'true':'false',icon:LVI[i],fill:on?1:0,
+  bg:on?(dis?'#1F1817':'#3A1417'):'transparent',border:on?(dis?'1px solid #75645E':'1.5px solid #FF6A63'):'1px solid #3D302E',color:on?(dis?'#9A8B84':'#F5EDE7'):(dis?'#75645E':'#C5B7AF')}; });
+const SECN = ['Diary','Reviews','Lists','Watchlist','Statistics'];
+const secs = (p,lv,savingIdx) => SECN.map((name,i) => { const lim = p > lv[i]; const eff = Math.max(p,lv[i]);
+  return {name,aria:`${name} visibility`,ariaDis:lim?'true':'false',seg:seg(lv[i],lim),savingRow:savingIdx===i,explain:lim?`Limited by profile: ${LV[p]}. ${SENT[eff]}`:SENT[eff],explainIcon:lim?'lock':'visibility',explainColor:lim?'#F0B44C':'#C5B7AF'}; });
+const PREV = [{icon:'travel_explore',label:'Visitor',sub:'Not logged in'},{icon:'person',label:'Logged-in user',sub:'Anyone with an account'},{icon:'join_inner',label:'Match',sub:'A mutual film twin'}];
+const SEC = {
+  Diary:{isPosters:true,sub:'Recently logged',posters:PP([200,30,120,60,10])},
+  Reviews:{isReview:true,sub:'38 reviews',film:'Past Lives',rating:'★ 4.0',text:'Two people on a bench and twenty-four years between them.'},
+  Lists:{isList:true,sub:'6 lists',listTitle:'Turkish new wave',listCount:'18 films',c1:pbg(60),c2:pbg(40),c3:pbg(330)},
+  Watchlist:{isPosters:true,sub:'27 films',posters:PP([15,230,280,90,190])},
+  Statistics:{isStat:true,sub:'This year',text:'212 films · 318 hours · top genre Drama'},
+};
+const sections = names => names.map(n => ({title:n,isPosters:false,isReview:false,isList:false,isStat:false,...SEC[n]}));
+const U = {
+  me:{name:'Ece Yılmaz',handle:'ecewatches',verified:true,initials:'EY',bg:av(20),bio:'Slow cinema, loud popcorn. ITU film club.',fav:PP([200,30,60,10]),hasMatch:false},
+  deniz:{name:'Deniz Aydın',handle:'denizfilm',verified:true,initials:'DA',bg:av(300),bio:'Kaurismäki apologist. I run Slow Cinema Club.',fav:PP([120,300,170,350]),hasMatch:true,match:'94% MATCH'},
+};
+const fr = (id,title,kind,o={}) => { const x = {isFrame:true,id,title,h:o.h||'800px',notes:o.notes||[],...o}; x['is'+kind] = true;
+  x.hasBanner=!!o.banner; x.hasMenu=!!o.menu; x.hasToast=!!o.toast; if (o.toast) x.toast = {...o.toast,hasAction:!!o.toast.action}; x.toastBottom = o.toastBottom||'16px';
+  x.hasPreview=!!o.pv; x.hasVisitorDock=!!o.visitor; x.hasList=!!(o.blocked&&o.blocked.length); x.noList=kind==='Blocked'&&!x.hasList;
+  if (o.sheet) { const s = o.sheet; x.hasSheet = true; x.sheet = {actions:[],...s,hasIcon:!!s.icon,hasQuote:!!s.quote,hasTitle:!!s.title,hasSub:!!s.sub,hasText:!!s.text,hasRows:!!s.rows,hasReasons:!!s.reasons,hasComment:s.comment!==undefined,hasHelper:!!s.helper,commentColor:s.comment?'#F5EDE7':'#9A8B84'}; if (s.comment==='') x.sheet.comment = 'What happened? Moderators read this.'; }
+  return x; };
+const ar = (label,top) => ({isArrow:true,label,top:top||'400px'});
+const lobby = (id,title,who,o={}) => fr(id,title,'Lobby',{u:U[who],ab:{back:true,title:who==='me'?'My cinema':`${U[who].name.split(' ')[0]}'s cinema`,more:who!=='me',moreBg:o.menu?'#2A201F':'transparent',mine:false,brand:false,login:false,...(o.ab||{})},sections:sections(o.secs||['Diary','Reviews','Lists']),...o});
+const pvBanner = (i,text) => ({label:['VISITOR','LOGGED-IN USER','MATCH'][i].toUpperCase(),seg:seg(i,false,['Visitor','Logged in','Match']),text});
+const REASONS = ['Spam','Harassment','Hate speech','Sexual content','Spoiler','Other'];
+const reasons = sel => REASONS.map((label,i) => ({label,on:i===sel,checked:i===sel?'true':'false',ring:i===sel?'#FF6A63':'#75645E',bg:i===sel?'#3A1417':'transparent',color:'#F5EDE7'}));
+const RV = [
+  {who:'mert',name:'Mert Kaya',initials:'MK',bg:av(160),verified:false,rating:'★ 4.0',text:'Quiet, patient and completely devastating in the last ten minutes.',meta:'12 likes · 3 days ago'},
+  {who:'selin',name:'Selin Er',initials:'SE',bg:av(30),verified:false,rating:'★ 3.5',text:'The bar scene with the three of them says more than any dialogue could.',meta:'8 likes · 5 days ago'},
+  {who:'zeynep',name:'Zeynep Arslan',initials:'ZA',bg:av(100),verified:true,rating:'★ 5.0',text:'Saw it twice at a festival screening. The second time I only watched the backgrounds.',meta:'31 likes · 2 weeks ago'},
+];
+const film = (id,title,o={}) => fr(id,title,'Film',{reviews:RV.filter(r => !(o.hide||[]).includes(r.who)).map((r,i) => ({...r,moreBg:o.menuOn===i?'#2A201F':'transparent'})),reviewCount:o.hide?'2 REVIEWS':'3 REVIEWS',...o});
+const ROOMHD = {initials:'SC',bg:av(0),name:'Slow Cinema Club',meta:'Private · 48/100',radius:'8px',moreBg:'transparent'};
+const MSGS = [
+  {isSys:true,u:'deniz',text:'Deniz created a Movie Night for tonight, 21:00'},
+  {isOther:true,u:'deniz',name:'Deniz Aydın',initials:'DA',bg:av(300),text:'Voting is open until 20:45.'},
+  {isOther:true,u:'selin',name:'Selin Er',initials:'SE',bg:av(30),text:'Can we please not do a three-hour Ceylan on a weeknight'},
+  {isOther:true,u:'can',name:'Can Öztürk',initials:'CÖ',bg:av(220),text:'You all have terrible taste and I will be voting accordingly.'},
+  {isMine:true,u:'me',text:'Winter Sleep is 196 minutes of pure joy.'},
+  {isOther:true,u:'mert',name:'Mert Kaya',initials:'MK',bg:av(160),text:'Fallen Leaves is 81 minutes. Just saying.'},
+];
+const chat = (id,title,o={}) => fr(id,title,'Chat',{hd:{...ROOMHD,...(o.hd||{})},msgs:(o.msgs||MSGS).filter(m => !(o.hide||[]).includes(m.u)),toastBottom:'76px',...o});
+const BL = [{handle:'mertkareler',initials:'MK',bg:av(160),date:'3 Nov 2026'},{handle:'spoilerking',initials:'SK',bg:av(260),date:'21 Oct 2026'},{handle:'reel_talk_99',initials:'RT',bg:av(80),date:'2 Sep 2026'}];
+const blockSheet = h => ({title:`Block @${h}?`,text:"They won't see your cinema or messages, and you won't see theirs. They won't be told. You can unblock them later in Settings → Blocked users.",actions:[BTN('Block',{v:'destructive',icon:'block'}),BTN('Cancel',{v:'secondary'})]});
+const reportSheet = (title,sub,o={}) => ({title,sub,reasons:reasons(o.sel===undefined?-1:o.sel),comment:o.comment||'',count:`${(o.comment||'').length} / 500`,helper:o.sel===undefined?'Choose a reason to send.':'',actions:[BTN(o.st==='loading'?'Sending':'Send report',{st:o.sel===undefined?'disabled':(o.st||'default')})]});
+
+class Component extends DCLogic {
+  renderVals() {
+    const lv = [1,0,0,2,1];
+    const rows = [
+      {key:'A',title:'Block from a cinema',desc:'Profile ⋯ → Block sheet → toast → back to the previous screen',items:[
+        lobby('A1','M-PROFILE-01.denizs-cinema-menu · Deniz’s cinema · ⋯ menu','deniz',{menu:{top:'52px',items:[MI('ios_share','Share cinema'),MI('flag','Report @denizfilm'),MI('block','Block @denizfilm',true)]},notes:['Opened from a message in Slow Cinema Club','Report and Block live together in ⋯; Block is styled as destructive']}),
+        ar('Block @denizfilm'),
+        lobby('A2','M-SAFETY-01.block-confirmation · Block confirmation','deniz',{sheet:blockSheet('denizfilm'),notes:['Plain words, no warning icon','Block uses the destructive button; Cancel is secondary']}),
+        ar('Block'),
+        chat('A3','M-CHAT-10.back-in-the-room-deniz-gone · Back in the room, Deniz gone',{hide:['deniz'],toast:{icon:'block',color:'#C5B7AF',text:'@denizfilm is blocked'},notes:['The profile is closed and the user lands on the previous screen','Deniz’s messages, reviews, matches and recommendations disappear everywhere','No placeholder where the messages used to be']}),
+        ar('Meanwhile, for Deniz'),
+        fr('A4','M-SYSTEM-01.what-deniz-sees-at-ecewatches · What Deniz sees at @ecewatches','NotFound',{notes:['Exactly the same screen as a username that does not exist','Deniz is not notified and nothing says "blocked"']}),
+      ]},
+      {key:'B',title:'Report a review',desc:'Review ⋯ → Report sheet → confirmation → Also block',items:[
+        film('B1','M-FILM-01.review-menu · Review ⋯ menu',{menuOn:0,menu:{top:'118px',items:[MI('flag','Report review'),MI('block','Block @mertkareler',true)]},notes:['⋯ on every review card except my own (E6)']}),
+        ar('Report review'),
+        film('B2','M-SAFETY-02.no-reason-yet · Report sheet · no reason yet',{sheet:reportSheet('Report review','Review by @mertkareler on Past Lives'),notes:['One sheet for every target type; only the title and target line change','Reasons are a radio group (aria-required); Send stays disabled until one is chosen','Comment is optional, max 500 characters']}),
+        ar('Choose reason, add a note'),
+        film('B3','M-SAFETY-02.reason-chosen · Reason chosen',{sheet:reportSheet('Report review','Review by @mertkareler on Past Lives',{sel:4,comment:'Reveals the ending in the first line, no spoiler tag.'}),notes:['Counter is announced when 50 characters are left']}),
+        ar('Send report'),
+        film('B4','M-SAFETY-02.sending · Sending',{sheet:reportSheet('Report review','Review by @mertkareler on Past Lives',{sel:4,comment:'Reveals the ending in the first line, no spoiler tag.',st:'loading'}),notes:['Reasons and comment lock while sending']}),
+        ar('Sent'),
+        film('B5','M-SAFETY-02.thanks · Thanks',{sheet:{icon:'check_circle',iconColor:'#5CC98F',title:'Thanks for reporting',text:"Moderators will review it. They won't know it was you.",actions:[BTN('Also block @mertkareler',{v:'destructive',icon:'block'}),BTN('Done')]},notes:['"Also block" only for user-written targets (user, review, message)','Not shown for rooms, Movie Nights or Film Events']}),
+        ar('Also block'),
+        film('B6','M-SAFETY-01.block-confirmation-from-review · Block confirmation',{sheet:blockSheet('mertkareler'),notes:['The same block sheet as A2']}),
+        ar('Block'),
+        film('B7','M-FILM-01.review-gone · Review gone',{hide:['mert'],toast:{icon:'block',color:'#C5B7AF',text:'@mertkareler is blocked'},notes:["Mert's review is no longer in the list; the count updates"]}),
+      ]},
+      {key:'C',title:'Privacy',desc:'Settings → Privacy → Preview as Visitor',items:[
+        fr('C1','M-PRIVACY-01.settings-privacy-defaults-full-length · Settings → Privacy · defaults (full length)','Privacy',{h:'1380px',profileSeg:seg(0),profileExplain:PEXP[0],secs:secs(0,[0,0,0,0,0]),previews:PREV,notes:['Everything starts Public','Each 3-way control is a radio group: "Diary visibility, Public, 1 of 3, selected"','The selected segment has a check mark as well as color','Changes save automatically, one request per change']}),
+        ar('Change Diary, Watchlist, Statistics'),
+        fr('C2','M-PRIVACY-01.saving · Saving','Privacy',{saving:true,profileSeg:seg(0),profileExplain:PEXP[0],secs:secs(0,lv,0),previews:PREV,notes:['The changed control applies at once; the app bar says Saving','Other controls stay usable']}),
+        ar('Profile → Private'),
+        fr('C3','M-PRIVACY-01.profile-private-saved · Profile Private · saved','Privacy',{profileSeg:seg(2),profileExplain:PEXP[2],secs:secs(2,lv),previews:PREV,toast:{icon:'check_circle',color:'#5CC98F',text:'Privacy settings saved'},notes:['Every section shows "Limited by profile: Private"','Sections keep their own choice (greyed) and get it back if the profile opens up']}),
+        fr('C4','M-PRIVACY-01.save-failed · Save failed','Privacy',{banner:BN('danger','cloud_off',"Couldn't save your change",'Your previous settings are still in place.','Retry'),profileSeg:seg(0),profileExplain:PEXP[0],secs:secs(0,lv),previews:PREV,notes:['The control returns to its previous value','Retry resends the last change']}),
+        ar('Preview as Visitor','300px'),
+        lobby('C5','M-PRIVACY-02.preview-as-visitor · Preview as Visitor','me',{ab:{back:true,more:false,title:'My cinema'},pv:pvBanner(0,"Diary and Statistics are for matches and Watchlist is private, so visitors don't see them."),secs:['Reviews','Lists'],notes:['Profile Public · Diary Matches · Watchlist Private · Statistics Matches','Hidden sections are simply not rendered: no lock, no placeholder']}),
+        fr('C6','M-PRIVACY-02.preview-as-match · Preview as Match','Lobby',{u:U.me,ab:{back:true,more:false,title:'My cinema'},pv:pvBanner(2,'Film twins see everything except your private Watchlist.'),sections:sections(['Diary','Reviews','Lists','Statistics']),notes:['Switch the viewer inside the banner without leaving the preview']}),
+        fr('C7','M-PRIVACY-02.preview-as-visitor-profile-private · Preview as Visitor · profile Private','NotFound',{pv:{label:'VISITOR'},notes:['A Private profile previews as the same "not found" screen everyone else gets']}),
+      ]},
+      {key:'D',title:'Blocked users',desc:'Settings → Blocked users → Unblock',items:[
+        fr('D1','M-SAFETY-03 · Blocked users','Blocked',{blocked:BL,notes:['Shows username, avatar and blocked date only','Unblock uses the secondary style, not destructive']}),
+        ar('Unblock'),
+        fr('D2','M-SAFETY-03.unblock-confirmation · Unblock confirmation','Blocked',{blocked:BL,sheet:{title:'Unblock @mertkareler?',text:"They'll be able to find your cinema and contact you again, as your privacy settings allow. Earlier matches, conversations and invitations won't come back.",actions:[BTN('Unblock'),BTN('Cancel',{v:'secondary'})]},notes:['They are not told about the unblock either']}),
+        ar('Unblock'),
+        fr('D3','M-SAFETY-03.unblocked · Unblocked','Blocked',{blocked:BL.slice(1),toast:{icon:'check_circle',color:'#5CC98F',text:'@mertkareler is unblocked'},notes:['The row leaves the list']}),
+        fr('D4','M-SAFETY-03.empty · Empty','Blocked',{blocked:[],notes:['Empty state with a hint about where blocking lives']}),
+      ]},
+      {key:'E',title:'Where the actions live',desc:'Small frames in context. There is no Block or Report on my own profile or content.',items:[
+        chat('E1','M-CHAT-10.chat-message-long-press · Chat message · long-press',{h:'640px',sheet:{quoteName:'Can Öztürk',quote:'You all have terrible taste and I will be voting accordingly.',rows:[MI('content_copy','Copy text'),MI('reply','Reply'),MI('flag','Report message'),MI('block','Block @canframes',true)]},notes:['Long-press opens an action sheet with the message quoted','On my own messages: Copy, Edit and Delete only']}),
+        {isGap:true},
+        chat('E2','M-CHAT-09.header · Private conversation · header ⋯',{h:'420px',hd:{initials:'SE',bg:av(30),name:'Selin Er',meta:'Film twins · 81%',radius:'50%',moreBg:'#2A201F'},msgs:[{isOther:true,u:'selin',name:'Selin Er',initials:'SE',bg:av(30),text:'Did you finish Anatomy of a Fall?'},{isMine:true,u:'me',text:'Yes! The dog scene.'}],menu:{top:'52px',items:[MI('person','View cinema'),MI('flag','Report @selin.er'),MI('block','Block @selin.er',true)]},notes:['After blocking, the conversation is closed and gone from Messages']}),
+        {isGap:true},
+        chat('E3','M-CHAT-10.room-header · Room header ⋯',{h:'360px',hd:{...ROOMHD,moreBg:'#2A201F'},msgs:[MSGS[2]],menu:{top:'52px',items:[MI('info','Room info'),MI('notifications_off','Mute room'),MI('flag','Report room')]},notes:['Rooms can be reported, not blocked']}),
+        {isGap:true},
+        fr('E4','M-NIGHT-03.movie-night-header · Movie Night header ⋯','Header',{h:'420px',hx:{title:'Movie Night',sub:'Slow Cinema Club · 21:00',isNight:true,bg:pbg(300)},menu:{top:'52px',items:[MI('flag','Report Movie Night')]},notes:['Report only']}),
+        {isGap:true},
+        fr('E5','M-EVENT-02.film-event-header · Film Event header ⋯','Header',{h:'360px',hx:{title:'Film Event',sub:'Sat 14 Nov · Kadıköy',isEvent:true},menu:{top:'52px',items:[MI('ios_share','Share event'),MI('flag','Report Film Event')]},notes:['Report only; ticket links stay external']}),
+        {isGap:true},
+        fr('E6','M-FILM-01.my-own-review · My own review · ⋯','Film',{h:'420px',reviews:[{name:'You',initials:'EY',bg:av(20),verified:true,rating:'★ 4.5',text:'Two people on a bench and twenty-four years between them.',meta:'Just now',moreBg:'#2A201F'}],reviewCount:'YOURS',menu:{top:'118px',items:[MI('edit','Edit review'),MI('delete','Delete review')]},notes:['No Report or Block on my own content']}),
+        {isGap:true},
+        lobby('E7','M-PROFILE-02.my-own-cinema · My own cinema','me',{h:'420px',ab:{back:false,more:false,mine:true,title:'My cinema'},notes:['Share and Settings only, no ⋯ menu']}),
+      ]},
+      {key:'F',title:'Visitors, not found, gone',desc:'Logged-out visitors, the one "not found" screen, and reports on content that disappeared',items:[
+        lobby('F1','M-PROFILE-01.logged-out-visitor-public-profile · Logged-out visitor, public profile','deniz',{ab:{back:false,brand:true,more:false,login:true,title:''},visitor:true,u:{...U.deniz,hasMatch:false},notes:['No ⋯ menu, no Block or Report','A "Log in to interact" prompt instead']}),
+        {isGap:true},
+        fr('F2','M-SYSTEM-01.not-found-one-screen-for-everything · Not found (one screen for everything)','NotFound',{notes:['Used for deleted, hidden and blocked profiles, reviews, rooms, Movie Nights and Film Events','Same copy and layout in every case, including for blocked users','Go back pops the route; Go to Home resets the tabs']}),
+        {isGap:true},
+        film('F3','M-SAFETY-02.report-content-no-longer-available · Report · content no longer available',{sheet:{icon:'hide_source',iconColor:'#C5B7AF',title:'This content is no longer available',text:"It may have been removed already, so there's nothing left to report.",actions:[BTN('Close',{v:'secondary'})]},notes:['Shown when Send returns "target not found"','The same copy whether it was deleted, hidden or blocked']}),
+      ]},
+    ];
+    return {rows};
+  }
+}
+</script>
+</body>
+</html>

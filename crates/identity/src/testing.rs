@@ -2,6 +2,7 @@
 //! Enabled with the `test-util` feature: add
 //! `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use kernel::EventBus;
@@ -13,7 +14,7 @@ use std::net::IpAddr;
 use kernel::{Actor, ActorResolver, Role, UserId};
 
 use crate::{
-    IdentityService, RegisterInput,
+    IdentityService, PrivacyLevel, RegisterInput, RelationshipLookup, Scope,
     config::{Clock, IdentityConfig, PublicBaseUrl, SecretBytes},
     mail::{Mail, MemoryMailer},
     store::users,
@@ -79,7 +80,7 @@ pub fn service_with_mailer(db: PgPool, mailer: Arc<MemoryMailer>) -> IdentitySer
     IdentityService::new(db, test_config(), mailer, EventBus::default())
 }
 
-/// Logs in (a real session) and returns the `Actor` a handler would get for that token.
+/// Logs in (a real web session) and returns the `Actor` a handler would get for that token.
 pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor {
     let tokens = svc
         .login(crate::LoginInput {
@@ -88,6 +89,25 @@ pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor
             user_agent: None,
             ip: IpAddr::from([10, 0, 0, 1]),
         })
+        .await
+        .expect("login succeeds");
+    svc.resolve(&tokens.access_token)
+        .await
+        .expect("the new token resolves")
+}
+
+/// Logs in as the mobile app does (`X-Client: mobile`): the session may issue web hand-off codes.
+pub async fn log_in_mobile(svc: &IdentityService, email: &str, password: &str) -> Actor {
+    let tokens = svc
+        .login_from(
+            crate::SessionClient::Mobile,
+            crate::LoginInput {
+                email: email.to_owned(),
+                password: password.to_owned(),
+                user_agent: None,
+                ip: IpAddr::from([10, 0, 0, 1]),
+            },
+        )
         .await
         .expect("login succeeds");
     svc.resolve(&tokens.access_token)
@@ -107,6 +127,103 @@ pub async fn suspend(db: &PgPool, user: UserId) {
     .execute(db)
     .await
     .expect("insert a suspension");
+}
+
+/// Inserts a verified account without a password and returns its id: a row that other areas'
+/// foreign keys to `identity.users` can reference (ADR 0020), without the password hashing and
+/// the mail of `register_and_verify` (about 0.3 s per user in a debug build). Nobody can log in
+/// as it; use `register_and_verify` when the test needs tokens.
+pub async fn user(db: &PgPool) -> UserId {
+    let id = sqlx::types::Uuid::now_v7();
+    // The random tail of the v7 id: unique, and within the 3-30 characters of a username.
+    let username = format!("t_{}", &id.simple().to_string()[8..]);
+    sqlx::query(
+        "INSERT INTO identity.users (id, email, username, email_verified_at)
+         VALUES ($1, $2, $3, now())",
+    )
+    .bind(id)
+    .bind(format!("{username}@solaris.test"))
+    .bind(&username)
+    .execute(db)
+    .await
+    .expect("insert a test user");
+    UserId(id)
+}
+
+/// Stores a block of `blocked` by `blocker` directly (no rate limit, no event), as
+/// `IdentityService::block` would. Blocking twice is fine.
+pub async fn block(db: &PgPool, blocker: UserId, blocked: UserId) {
+    sqlx::query(
+        "INSERT INTO identity.blocks (blocker, blocked) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(blocker.0)
+    .bind(blocked.0)
+    .execute(db)
+    .await
+    .expect("insert a block");
+}
+
+/// Sets the level of one privacy section of `user` directly, as the privacy route would (no
+/// rate limit).
+pub async fn set_privacy(db: &PgPool, user: UserId, scope: Scope, level: PrivacyLevel) {
+    let column = match scope {
+        Scope::Profile => "profile",
+        Scope::Diary => "diary",
+        Scope::Reviews => "reviews",
+        Scope::Lists => "lists",
+        Scope::Watchlist => "watchlist",
+        Scope::Stats => "stats",
+    };
+    // Only the constant column name is formatted in; the values are bind parameters.
+    let sql = format!(
+        "INSERT INTO identity.privacy_settings (user_id, {column}) VALUES ($1, $2::identity.privacy_level)
+         ON CONFLICT (user_id) DO UPDATE SET {column} = $2::identity.privacy_level"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(user.0)
+        .bind(level.as_db())
+        .execute(db)
+        .await
+        .expect("set a privacy level");
+}
+
+/// Turns off "Use my ratings for film twins" for `user` directly (FR-02.12).
+pub async fn opt_out_of_twins(db: &PgPool, user: UserId) {
+    sqlx::query(
+        "INSERT INTO identity.privacy_settings (user_id, use_ratings_for_twins) VALUES ($1, false)
+         ON CONFLICT (user_id) DO UPDATE SET use_ratings_for_twins = false",
+    )
+    .bind(user.0)
+    .execute(db)
+    .await
+    .expect("opt out of film twins");
+}
+
+/// A match lookup for tests: the pairs added are matched, in either order. Bind it with
+/// `svc.bind_relationships(Arc::new(matches.clone()))`, then `add` pairs at any time (clones
+/// share them).
+#[derive(Clone, Default)]
+pub struct Matches(Arc<Mutex<HashSet<(UserId, UserId)>>>);
+
+impl Matches {
+    /// Matches `a` and `b` (a mutual, approved match).
+    pub fn add(&self, a: UserId, b: UserId) {
+        self.0
+            .lock()
+            .expect("matches lock")
+            .insert((a.min(b), a.max(b)));
+    }
+}
+
+#[async_trait::async_trait]
+impl RelationshipLookup for Matches {
+    async fn are_matched(&self, a: UserId, b: UserId) -> Result<bool, kernel::AppError> {
+        Ok(self
+            .0
+            .lock()
+            .expect("matches lock")
+            .contains(&(a.min(b), a.max(b))))
+    }
 }
 
 /// Gives `user` a role directly, until admin-api adds the route. Takes effect on the next request.

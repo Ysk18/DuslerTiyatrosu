@@ -1,0 +1,674 @@
+{
+  "$description": "Solaris design tokens (W3C DTCG). Source of truth for Flutter ThemeData and Tailwind CSS v4. Dark is the default theme. Components use semantic names only.",
+  "color": {
+    "$type": "color",
+    "dark": {
+      "surface": {
+        "0": {
+          "$value": "#0D0A0A",
+          "$description": "App background"
+        },
+        "1": {
+          "$value": "#161110",
+          "$description": "Nav bars, fields, grouped rows"
+        },
+        "2": {
+          "$value": "#1F1817",
+          "$description": "Cards, other people's bubbles"
+        },
+        "3": {
+          "$value": "#2A201F",
+          "$description": "Sheets, dialogs, toasts, menus"
+        }
+      },
+      "outline": {
+        "subtle": {
+          "$value": "#3D302E",
+          "$description": "Dividers (decorative, no contrast requirement) · contrast 1.6:1 on surface.0"
+        },
+        "strong": {
+          "$value": "#75645E",
+          "$description": "Input and chip borders · contrast 3.5:1 on surface.0"
+        }
+      },
+      "text": {
+        "primary": {
+          "$value": "#F5EDE7",
+          "$description": "Primary text and icons · contrast 17.0:1 on surface.0"
+        },
+        "secondary": {
+          "$value": "#C5B7AF",
+          "$description": "Secondary text · contrast 10.1:1 on surface.0"
+        },
+        "tertiary": {
+          "$value": "#9A8B84",
+          "$description": "Tertiary text, inactive icons · contrast 6.0:1 on surface.0"
+        }
+      },
+      "accent": {
+        "fill": {
+          "$value": "#B3202B",
+          "$description": "Primary buttons, active nav marker, badges · contrast 2.97:1 on surface.0 as a fill. Never the only signal: buttons carry on-fill text, the active tab also gets a filled icon and primary text. Candidate fix: #C0242F (3.3:1), see open-questions.md"
+        },
+        "on-fill": {
+          "$value": "#FFF4F0",
+          "$description": "Text on accent.fill · contrast 6.2:1 on accent.fill"
+        },
+        "text": {
+          "$value": "#FF6A63",
+          "$description": "Links, stars, focus ring, accent text · contrast 7.0:1 on surface.0"
+        },
+        "container": {
+          "$value": "#3A1417",
+          "$description": "Own bubbles, selected chips"
+        }
+      },
+      "success": {
+        "text": {
+          "$value": "#5CC98F",
+          "$description": "Watched, saved, approved · contrast 9.6:1 on surface.0"
+        },
+        "container": {
+          "$value": "#12261A",
+          "$description": "Success banners"
+        }
+      },
+      "warning": {
+        "text": {
+          "$value": "#F0B44C",
+          "$description": "Pending, changed, offline · contrast 10.6:1 on surface.0"
+        },
+        "container": {
+          "$value": "#2B2111",
+          "$description": "Warning banners, flag-only banner"
+        }
+      },
+      "danger": {
+        "text": {
+          "$value": "#FF8A5C",
+          "$description": "Destructive actions, errors · contrast 8.5:1 on surface.0"
+        },
+        "container": {
+          "$value": "#2E1810",
+          "$description": "Error banners, failed bubbles"
+        }
+      },
+      "verified": {
+        "tick": {
+          "$value": "#5AA9FF",
+          "$description": "Blue tick only (also on surface.2 and dark scrims) · contrast 8.0:1 on surface.0"
+        },
+        "container": {
+          "$value": "#112640",
+          "$description": "Account-type label"
+        },
+        "text": {
+          "$value": "#9CCBFF",
+          "$description": "Text on verified.container · contrast 9.0:1 on verified.container"
+        }
+      },
+      "spoiler": {
+        "veil": {
+          "$value": "#2B2140",
+          "$description": "Spoiler overlay"
+        },
+        "text": {
+          "$value": "#C9B8FF",
+          "$description": "Spoiler label on the veil · contrast 8.5:1 on spoiler.veil"
+        }
+      },
+      "scrim": {
+        "default": {
+          "$value": "rgba(5,3,3,0.72)",
+          "$description": "Behind sheets and dialogs"
+        },
+        "poster": {
+          "$type": "gradient",
+          "$value": [
+            {
+              "color": "#0A060600",
+              "position": 0
+            },
+            {
+              "color": "#0A0606E6",
+              "position": 1
+            }
+          ],
+          "$description": "Bottom scrim for text over posters; keeps AA for white text"
+        }
+      }
+    },
+    "light": {
+      "surface": {
+        "0": {
+          "$value": "#FBF7F4",
+          "$description": "App background"
+        },
+        "1": {
+          "$value": "#F3ECE7",
+          "$description": "Nav bars, fields, grouped rows"
+        },
+        "2": {
+          "$value": "#EAE1DA",
+          "$description": "Cards, other people's bubbles"
+        },
+        "3": {
+          "$value": "#DED2CA",
+          "$description": "Sheets, dialogs, toasts, menus"
+        }
+      },
+      "outline": {
+        "subtle": {
+          "$value": "#CDBFB6",
+          "$description": "Dividers (decorative, no contrast requirement) · contrast 1.7:1 on surface.0"
+        },
+        "strong": {
+          "$value": "#8C7C75",
+          "$description": "Input and chip borders · contrast 3.8:1 on surface.0"
+        }
+      },
+      "text": {
+        "primary": {
+          "$value": "#1C1413",
+          "$description": "Primary text and icons · contrast 17.0:1 on surface.0"
+        },
+        "secondary": {
+          "$value": "#4E423E",
+          "$description": "Secondary text · contrast 9.1:1 on surface.0"
+        },
+        "tertiary": {
+          "$value": "#6E605A",
+          "$description": "Tertiary text, inactive icons · contrast 5.7:1 on surface.0"
+        }
+      },
+      "accent": {
+        "fill": {
+          "$value": "#A51C26",
+          "$description": "Primary buttons, active nav marker, badges · contrast 7.1:1 on surface.0"
+        },
+        "on-fill": {
+          "$value": "#FFF4F0",
+          "$description": "Text on accent.fill · contrast 7.0:1 on accent.fill"
+        },
+        "text": {
+          "$value": "#A51C26",
+          "$description": "Links, stars, focus ring, accent text · contrast 7.1:1 on surface.0"
+        },
+        "container": {
+          "$value": "#F7DAD7",
+          "$description": "Own bubbles, selected chips"
+        }
+      },
+      "success": {
+        "text": {
+          "$value": "#1E7A4B",
+          "$description": "Watched, saved, approved · contrast 5.0:1 on surface.0"
+        },
+        "container": {
+          "$value": "#DDF1E4",
+          "$description": "Success banners"
+        }
+      },
+      "warning": {
+        "text": {
+          "$value": "#8A5A00",
+          "$description": "Pending, changed, offline · contrast 5.6:1 on surface.0"
+        },
+        "container": {
+          "$value": "#F6E8CC",
+          "$description": "Warning banners, flag-only banner"
+        }
+      },
+      "danger": {
+        "text": {
+          "$value": "#B23A12",
+          "$description": "Destructive actions, errors · contrast 5.6:1 on surface.0"
+        },
+        "container": {
+          "$value": "#F8DDD2",
+          "$description": "Error banners, failed bubbles"
+        }
+      },
+      "verified": {
+        "tick": {
+          "$value": "#1F6FD1",
+          "$description": "Blue tick only (also on surface.2 and dark scrims) · contrast 4.6:1 on surface.0"
+        },
+        "container": {
+          "$value": "#DCEBFF",
+          "$description": "Account-type label"
+        },
+        "text": {
+          "$value": "#174F96",
+          "$description": "Text on verified.container · contrast 6.7:1 on verified.container"
+        }
+      },
+      "spoiler": {
+        "veil": {
+          "$value": "#E6DEFA",
+          "$description": "Spoiler overlay"
+        },
+        "text": {
+          "$value": "#4D3A8C",
+          "$description": "Spoiler label on the veil · contrast 7.0:1 on spoiler.veil"
+        }
+      },
+      "scrim": {
+        "default": {
+          "$value": "rgba(28,20,19,0.48)",
+          "$description": "Behind sheets and dialogs"
+        },
+        "poster": {
+          "$type": "gradient",
+          "$value": [
+            {
+              "color": "#0A060600",
+              "position": 0
+            },
+            {
+              "color": "#0A0606E6",
+              "position": 1
+            }
+          ],
+          "$description": "Bottom scrim for text over posters; keeps AA for white text"
+        }
+      }
+    }
+  },
+  "typography": {
+    "family": {
+      "$type": "fontFamily",
+      "display": {
+        "$value": [
+          "Big Shoulders Display",
+          "sans-serif"
+        ],
+        "$description": "Google Fonts · titles, uppercase"
+      },
+      "body": {
+        "$value": [
+          "Instrument Sans",
+          "sans-serif"
+        ],
+        "$description": "Google Fonts · all reading text"
+      },
+      "mono": {
+        "$value": [
+          "IBM Plex Mono",
+          "monospace"
+        ],
+        "$description": "Google Fonts · data, eyebrows, counters"
+      }
+    },
+    "weight": {
+      "$type": "fontWeight",
+      "regular": {
+        "$value": 400
+      },
+      "medium": {
+        "$value": 500
+      },
+      "semibold": {
+        "$value": 600
+      },
+      "bold": {
+        "$value": 700
+      },
+      "extrabold": {
+        "$value": 800
+      }
+    },
+    "style": {
+      "display-xl": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{typography.family.display}",
+          "fontSize": "48px",
+          "fontWeight": 800,
+          "lineHeight": "44px",
+          "letterSpacing": "0.01em"
+        },
+        "$description": "text-transform: uppercase"
+      },
+      "display-l": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{typography.family.display}",
+          "fontSize": "36px",
+          "fontWeight": 800,
+          "lineHeight": "36px",
+          "letterSpacing": "0.01em"
+        },
+        "$description": "text-transform: uppercase"
+      },
+      "display-m": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{typography.family.display}",
+          "fontSize": "28px",
+          "fontWeight": 800,
+          "lineHeight": "30px",
+          "letterSpacing": "0.01em"
+        },
+        "$description": "text-transform: uppercase"
+      },
+      "display-s": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{typography.family.display}",
+          "fontSize": "22px",
+          "fontWeight": 800,
+          "lineHeight": "24px",
+          "letterSpacing": "0.02em"
+        },
+        "$description": "text-transform: uppercase"
+      },
+      "title-l": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{typography.family.body}",
+          "fontSize": "20px",
+          "fontWeight": 600,
+          "lineHeight": "26px",
+          "letterSpacing": "0em"
+        }
+      },
+      "title-m": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{typography.family.body}",
+          "fontSize": "17px",
+          "fontWeight": 600,
+          "lineHeight": "22px",
+          "letterSpacing": "0em"
+        }
+      },
+      "body-l": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{typography.family.body}",
+          "fontSize": "16px",
+          "fontWeight": 400,
+          "lineHeight": "24px",
+          "letterSpacing": "0em"
+        }
+      },
+      "body-m": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{typography.family.body}",
+          "fontSize": "14px",
+          "fontWeight": 400,
+          "lineHeight": "20px",
+          "letterSpacing": "0em"
+        }
+      },
+      "label-l": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{typography.family.body}",
+          "fontSize": "14px",
+          "fontWeight": 600,
+          "lineHeight": "20px",
+          "letterSpacing": "0em"
+        }
+      },
+      "label-m": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{typography.family.body}",
+          "fontSize": "12px",
+          "fontWeight": 600,
+          "lineHeight": "16px",
+          "letterSpacing": "0em"
+        }
+      },
+      "mono-s": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{typography.family.mono}",
+          "fontSize": "11px",
+          "fontWeight": 500,
+          "lineHeight": "14px",
+          "letterSpacing": "0.08em"
+        },
+        "$description": "text-transform: uppercase · Data and eyebrows only"
+      }
+    }
+  },
+  "spacing": {
+    "1": {
+      "$value": "4px"
+    },
+    "2": {
+      "$value": "8px"
+    },
+    "3": {
+      "$value": "12px"
+    },
+    "4": {
+      "$value": "16px"
+    },
+    "5": {
+      "$value": "20px"
+    },
+    "6": {
+      "$value": "24px"
+    },
+    "8": {
+      "$value": "32px"
+    },
+    "10": {
+      "$value": "40px"
+    },
+    "12": {
+      "$value": "48px"
+    },
+    "16": {
+      "$value": "64px"
+    },
+    "$type": "dimension",
+    "$description": "4 dp grid"
+  },
+  "size": {
+    "$type": "dimension",
+    "touch-min": {
+      "$value": "48px",
+      "$description": "Minimum touch target"
+    },
+    "app-bar": {
+      "$value": "56px"
+    },
+    "bottom-nav": {
+      "$value": "72px"
+    },
+    "poster-s-width": {
+      "$value": "72px"
+    },
+    "poster-m-width": {
+      "$value": "104px"
+    },
+    "poster-l-width": {
+      "$value": "140px"
+    },
+    "avatar-s": {
+      "$value": "32px"
+    },
+    "avatar-m": {
+      "$value": "40px"
+    },
+    "avatar-l": {
+      "$value": "84px"
+    },
+    "poster-ratio": {
+      "$type": "number",
+      "$value": 0.6667,
+      "$description": "2:3, never cropped"
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "xs": {
+      "$value": "4px"
+    },
+    "poster": {
+      "$value": "4px"
+    },
+    "s": {
+      "$value": "8px"
+    },
+    "m": {
+      "$value": "12px"
+    },
+    "l": {
+      "$value": "16px"
+    },
+    "ticket": {
+      "$value": "14px"
+    },
+    "sheet": {
+      "$value": "20px"
+    },
+    "full": {
+      "$value": "999px"
+    }
+  },
+  "elevation": {
+    "1": {
+      "$value": {
+        "color": "#00000073",
+        "offsetX": "0px",
+        "offsetY": "2px",
+        "blur": "6px",
+        "spread": "0px"
+      },
+      "$description": "Cards, tickets · surface.2"
+    },
+    "2": {
+      "$value": {
+        "color": "#0000008C",
+        "offsetX": "0px",
+        "offsetY": "8px",
+        "blur": "24px",
+        "spread": "0px"
+      },
+      "$description": "Toasts, menus, banners · surface.3"
+    },
+    "3": {
+      "$value": {
+        "color": "#000000A6",
+        "offsetX": "0px",
+        "offsetY": "-12px",
+        "blur": "40px",
+        "spread": "0px"
+      },
+      "$description": "Bottom sheets · surface.3"
+    },
+    "4": {
+      "$value": {
+        "color": "#000000B3",
+        "offsetX": "0px",
+        "offsetY": "24px",
+        "blur": "60px",
+        "spread": "0px"
+      },
+      "$description": "Desktop dialogs"
+    },
+    "$type": "shadow"
+  },
+  "motion": {
+    "duration": {
+      "$type": "duration",
+      "instant": {
+        "$value": "100ms"
+      },
+      "fast": {
+        "$value": "160ms"
+      },
+      "base": {
+        "$value": "240ms"
+      },
+      "slow": {
+        "$value": "400ms"
+      },
+      "reveal": {
+        "$value": "600ms"
+      },
+      "leader": {
+        "$value": "1000ms"
+      }
+    },
+    "easing": {
+      "standard": {
+        "$type": "cubicBezier",
+        "$value": [
+          0.2,
+          0,
+          0,
+          1
+        ]
+      },
+      "emphasized": {
+        "$type": "cubicBezier",
+        "$value": [
+          0.05,
+          0.7,
+          0.1,
+          1
+        ]
+      },
+      "exit": {
+        "$type": "cubicBezier",
+        "$value": [
+          0.3,
+          0,
+          0.8,
+          0.15
+        ]
+      },
+      "linear": {
+        "$type": "cubicBezier",
+        "$value": [
+          0,
+          0,
+          1,
+          1
+        ]
+      }
+    },
+    "reduced": {
+      "$description": "prefers-reduced-motion / MediaQuery.disableAnimations: durations instant/fast → 0ms; base → 120ms crossfade; slow and reveal → swap or crossfade without movement; leader countdown → number only, updated once a minute; shimmer and pulse off.",
+      "instant": {
+        "$type": "duration",
+        "$value": "0ms"
+      },
+      "fast": {
+        "$type": "duration",
+        "$value": "0ms"
+      },
+      "base": {
+        "$type": "duration",
+        "$value": "120ms"
+      }
+    }
+  },
+  "breakpoint": {
+    "$type": "dimension",
+    "phone": {
+      "$value": "360px"
+    },
+    "tablet": {
+      "$value": "768px"
+    },
+    "laptopCompact": {
+      "$value": "1024px",
+      "$description": "Collapsed sidebar; admin panel minimum"
+    },
+    "laptop": {
+      "$value": "1280px"
+    },
+    "wide": {
+      "$value": "1600px"
+    }
+  }
+}
