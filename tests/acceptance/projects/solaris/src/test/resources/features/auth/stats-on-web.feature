@@ -6,9 +6,8 @@ Feature: Statistics on the web from the app
   there, the web scenario that a used or expired code asks to log in first and then opens the
   user's statistics. Uses the seeded demo account (yarn db:reset); nothing here changes it.
 
-  # OpenStatsOnWebButton (apps/mobile/lib/features/account/web_handoff.dart) exists, but no screen
-  # shows it yet; its widget test gives it the id M-PROFILE-02.stats-on-web (My cinema). Needs that
-  # button on M-PROFILE-02 and MyCinemaPage.STATS_ON_WEB.
+  # Needs #173: its "Your year in film" card on My cinema opens the statistics on the web
+  # (M-PROFILE-02.web-statistics), and MyCinemaPage.WEB_STATISTICS for that id.
   @android @ios @pending @FR-01.20
   Scenario: My cinema offers the statistics on the web
     Given I should be on "WelcomePage" page
@@ -21,7 +20,7 @@ Feature: Statistics on the web from the app
     When I tap on "PROFILE_TAB"
     Then I should be on "MyCinemaPage" page
     And I verify page for following items
-      | STATS_ON_WEB |
+      | WEB_STATISTICS |
 
   # Needs #171 (YearStatsPage). The hand-off page and the Stats tab are on develop.
   @web @pending @FR-01.20
