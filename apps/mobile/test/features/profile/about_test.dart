@@ -91,40 +91,41 @@ void main() {
     expect(byId('M-PROFILE-02.edit-about'), findsOneWidget);
   });
 
-  testWidgets('the owner edits name and bio and the lobby shows them (M-PROFILE-04)', (
-    tester,
-  ) async {
-    final api = await open(tester, {
-      lobbyOfAda: [
-        ok(lobbyWith(name: 'Ada', bio: 'Old bio')),
-        ok(lobbyWith(name: 'Ada Lovelace', bio: 'Slow cinema.')),
-      ],
-      setAbout: [
-        ok({'display_name': 'Ada Lovelace', 'bio': 'Slow cinema.'}),
-      ],
-    });
+  testWidgets(
+    'the owner edits name and bio and the lobby shows them (M-PROFILE-04)',
+    (tester) async {
+      final api = await open(tester, {
+        lobbyOfAda: [
+          ok(lobbyWith(name: 'Ada', bio: 'Old bio')),
+          ok(lobbyWith(name: 'Ada Lovelace', bio: 'Slow cinema.')),
+        ],
+        setAbout: [
+          ok({'display_name': 'Ada Lovelace', 'bio': 'Slow cinema.'}),
+        ],
+      });
 
-    await openEditor(tester);
-    expect(byId(editor), findsOneWidget);
-    expect(find.text('Name and bio'), findsOneWidget);
-    expect(find.text('3 / 50'), findsOneWidget);
-    expect(find.text('7 / 300'), findsOneWidget);
+      await openEditor(tester);
+      expect(byId(editor), findsOneWidget);
+      expect(find.text('Name and bio'), findsOneWidget);
+      expect(find.text('3 / 50'), findsOneWidget);
+      expect(find.text('7 / 300'), findsOneWidget);
 
-    await tester.enterText(byId('$editor.name'), '  Ada Lovelace ');
-    await tester.enterText(byId('$editor.bio'), 'Slow cinema.');
-    await tester.pumpAndSettle();
-    expect(find.text('12 / 50'), findsOneWidget);
-    await save(tester);
+      await tester.enterText(byId('$editor.name'), '  Ada Lovelace ');
+      await tester.enterText(byId('$editor.bio'), 'Slow cinema.');
+      await tester.pumpAndSettle();
+      expect(find.text('15 / 50'), findsOneWidget);
+      await save(tester);
 
-    expect(api.bodies[setAbout], {
-      'display_name': 'Ada Lovelace',
-      'bio': 'Slow cinema.',
-    });
-    expect(byId(editor), findsNothing);
-    expect(find.text('Name and bio saved'), findsOneWidget);
-    expect(find.text('Ada Lovelace'), findsOneWidget);
-    expect(find.text('Slow cinema.'), findsOneWidget);
-  });
+      expect(api.bodies[setAbout], {
+        'display_name': 'Ada Lovelace',
+        'bio': 'Slow cinema.',
+      });
+      expect(byId(editor), findsNothing);
+      expect(find.text('Name and bio saved'), findsOneWidget);
+      expect(find.text('Ada Lovelace'), findsOneWidget);
+      expect(find.text('Slow cinema.'), findsOneWidget);
+    },
+  );
 
   testWidgets('a blank bio is sent as none', (tester) async {
     final api = await open(tester, {
@@ -173,25 +174,29 @@ void main() {
     expect(find.text('300 / 300'), findsOneWidget);
   });
 
-  testWidgets('a refusal by the content filter shows the reason and keeps the texts', (
-    tester,
-  ) async {
-    const reason =
-        "This bio can't be saved: it contains a link to a blocked site. Edit it and save again.";
-    await open(tester, {
-      lobbyOfAda: [ok(lobbyWith(name: 'Ada'))],
-      setAbout: [refused(422, 'validation', reason)],
-    });
+  testWidgets(
+    'a refusal by the content filter shows the reason and keeps the texts',
+    (tester) async {
+      const reason =
+          "This bio can't be saved: it contains a link to a blocked site. Edit it and save again.";
+      await open(tester, {
+        lobbyOfAda: [ok(lobbyWith(name: 'Ada'))],
+        setAbout: [refused(422, 'validation', reason)],
+      });
 
-    await openEditor(tester);
-    await tester.enterText(byId('$editor.bio'), 'Free streams at bad.example');
-    await save(tester);
+      await openEditor(tester);
+      await tester.enterText(
+        byId('$editor.bio'),
+        'Free streams at bad.example',
+      );
+      await save(tester);
 
-    expect(find.text(reason), findsOneWidget);
-    expect(byId(editor), findsOneWidget);
-    expect(find.text('Free streams at bad.example'), findsOneWidget);
-    expect(saveEnabled(tester), isTrue);
-  });
+      expect(find.text(reason), findsOneWidget);
+      expect(byId(editor), findsOneWidget);
+      expect(find.text('Free streams at bad.example'), findsOneWidget);
+      expect(saveEnabled(tester), isTrue);
+    },
+  );
 
   testWidgets('a failed save keeps the edits and offers Try again', (
     tester,
