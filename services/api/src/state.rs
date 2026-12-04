@@ -107,7 +107,9 @@ impl AppState {
                 Arc::new(screenings::PopularFilms::new(catalog.clone())),
             ),
             identity,
-            verification: VerificationService::new(db.clone()),
+            // Application links also meet moderation's blocked domains (SEC-VER-02).
+            verification: VerificationService::new(db.clone())
+                .with_link_check(Arc::new(moderation.clone())),
             moderation,
             recommender,
             profile,

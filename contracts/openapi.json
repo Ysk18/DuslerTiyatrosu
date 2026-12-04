@@ -9,6 +9,244 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/users/{id}/revoke-verification": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Removes a user's blue tick; they may apply again (FR-03.5, UC-03.2). Admins only.",
+        "operationId": "revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or not verified"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications": {
+      "get": {
+        "tags": ["verification"],
+        "summary": "Pending applications, oldest first, 50 per page (FR-04.6). Admins only.",
+        "operationId": "pending",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page number, from 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingApplications"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "422": {
+            "description": "`validation`: `page` is not a number"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications/{id}": {
+      "get": {
+        "tags": ["verification"],
+        "summary": "One application, whatever its status. Admins only.",
+        "operationId": "application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Application id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The application",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications/{id}/approve": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Approves a pending application: the applicant gets the blue tick (FR-03.3). Admins only.",
+        "operationId": "approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Application id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, or the admin's own application"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: already decided (names the admin and the time), or the applicant is already verified"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications/{id}/reject": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Rejects a pending application; the applicant may apply again (FR-03.3). Admins only.",
+        "operationId": "reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Application id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, or the admin's own application"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: already decided"
+          },
+          "422": {
+            "description": "`validation`: reason over 500 characters"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/auth/account": {
       "delete": {
         "tags": ["auth"],
@@ -2558,6 +2796,79 @@
         ]
       }
     },
+    "/api/verification/applications": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Sends a verification application (FR-03.1, UC-03.1).",
+        "operationId": "apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Stored as pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyApplication"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "409": {
+            "description": "`conflict`: already verified, or an application is pending"
+          },
+          "422": {
+            "description": "`validation`: a field is invalid; the message names it"
+          },
+          "429": {
+            "description": "`rate_limited`: more than 3 applications in a day, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/verification/me": {
+      "get": {
+        "tags": ["verification"],
+        "summary": "The caller's latest application and its status (FR-03.2).",
+        "operationId": "my_status",
+        "responses": {
+          "200": {
+            "description": "The latest application, or `null`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyVerification"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/watchlist/{film_id}": {
       "put": {
         "tags": ["profile"],
@@ -2663,6 +2974,11 @@
           }
         }
       },
+      "AccountType": {
+        "type": "string",
+        "description": "What kind of account applies for the blue tick (FR-03.1).",
+        "enum": ["film_club", "independent_cinema", "festival", "critic"]
+      },
       "ActedFilmDto": {
         "type": "object",
         "required": ["film"],
@@ -2698,6 +3014,77 @@
             }
           }
         }
+      },
+      "Application": {
+        "type": "object",
+        "description": "A verification application with its current status.",
+        "required": ["id", "user", "account_type", "description", "link", "status", "created_at"],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When an admin approved or rejected it."
+          },
+          "decided_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The admin who approved or rejected it. Shown to admins only: `my_status` leaves it out,\nso an applicant does not learn which admin decided."
+          },
+          "decided_by_name": {
+            "type": ["string", "null"],
+            "description": "The deciding admin's username at decision time. It stays when that admin's account is\ndeleted (`decided_by` becomes `None`), so the screen can show \"<name> (deleted)\".\nAdmins only, like `decided_by`."
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ApplicationId"
+          },
+          "link": {
+            "type": "string"
+          },
+          "rejection_reason": {
+            "type": ["string", "null"],
+            "description": "The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/VerificationStatus"
+          },
+          "user": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ApplicationForm": {
+        "type": "object",
+        "description": "A verification application as the user sends it (FR-03.1).",
+        "required": ["account_type", "description", "link"],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "description": {
+            "type": "string",
+            "description": "Who the account is and why it should be verified; 20–1000 characters."
+          },
+          "link": {
+            "type": "string",
+            "description": "A page that supports the application (website, festival page, published reviews)."
+          }
+        }
+      },
+      "ApplicationId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Id of one verification application."
       },
       "BlockedPage": {
         "type": "object",
@@ -3481,6 +3868,57 @@
           }
         }
       },
+      "MyApplication": {
+        "type": "object",
+        "description": "The applicant's own application. Without the applicant's id and the deciding admin: which\nadmin decided is for admins only.",
+        "required": ["id", "account_type", "description", "link", "status", "created_at"],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When an admin approved or rejected it."
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ApplicationId"
+          },
+          "link": {
+            "type": "string"
+          },
+          "rejection_reason": {
+            "type": ["string", "null"],
+            "description": "The admin's optional note on a rejection (FR-03.2)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/VerificationStatus"
+          }
+        }
+      },
+      "MyVerification": {
+        "type": "object",
+        "description": "The caller's latest application, `null` if they never applied.",
+        "properties": {
+          "application": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MyApplication"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "NewReport": {
         "type": "object",
         "description": "A report of a user or a content item.",
@@ -3495,6 +3933,25 @@
           },
           "target": {
             "$ref": "#/components/schemas/ContentRef"
+          }
+        }
+      },
+      "PendingApplications": {
+        "type": "object",
+        "description": "One page of pending applications, oldest first.",
+        "required": ["applications", "page_size"],
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Application"
+            }
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Applications per page; a shorter page is the last one.",
+            "minimum": 0
           }
         }
       },
@@ -3986,6 +4443,15 @@
           }
         }
       },
+      "RejectRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": ["string", "null"],
+            "description": "Optional note the applicant sees; at most 500 characters."
+          }
+        }
+      },
       "ReportReason": {
         "type": "string",
         "description": "Why a user reports something.",
@@ -4170,6 +4636,11 @@
         "type": "string",
         "description": "The role as clients see it (`Me.role`).",
         "enum": ["user", "moderator", "admin"]
+      },
+      "VerificationStatus": {
+        "type": "string",
+        "description": "The status of an application as the applicant and the admin see it (FR-03.2, V6).",
+        "enum": ["pending", "approved", "rejected", "revoked"]
       },
       "VerifyEmailRequest": {
         "type": "object",
