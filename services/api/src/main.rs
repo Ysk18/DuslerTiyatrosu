@@ -72,6 +72,7 @@ fn spawn_hourly_jobs(state: &AppState) {
     let identity = state.identity.clone();
     let moderation = state.moderation.clone();
     let verification = state.verification.clone();
+    let notification = state.notification.clone();
     let profile = state.profile.clone();
     tokio::spawn(async move {
         let mut every_hour = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
@@ -84,6 +85,14 @@ fn spawn_hourly_jobs(state: &AppState) {
             moderation::jobs::hourly(&moderation);
             verification.retain_recent();
             profile.retain_recent();
+            match notification
+                .delete_older_than(time::OffsetDateTime::now_utc())
+                .await
+            {
+                Ok(0) => {}
+                Ok(deleted) => tracing::info!(deleted, "old notifications deleted"),
+                Err(error) => tracing::warn!(%error, "notification clean-up failed"),
+            }
             // Photo files no profile names (replaced, failed, deleted accounts; SEC-ID-09).
             match profile.sweep_photos().await {
                 Ok(removed) => tracing::info!(removed, "profile photo clean-up"),

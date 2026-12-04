@@ -48,8 +48,9 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
 - `src/jobs.rs`: background tasks, started once from `main.rs` (`jobs::spawn`): forwards
   `state.events` to the crates that handle them and runs the scheduled jobs (recommender twin
   recompute every 15 minutes; every hour, catalog's upcoming sync (runs once a day) and the
-  release reminders of the day). `close_ended_connections` is the hub's own event subscription.
-  `state.rs` gives catalog the shared bus (`with_events`); `tests/catalog_events.rs` checks it.
+  release reminders of the day). `close_ended_connections` is the hub's own event subscription
+  and `notify_from_events` is notification's. `state.rs` gives catalog the shared bus
+  (`with_events`); `tests/catalog_events.rs` checks it.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/bin/catalog_import.rs`: the one-off initial TMDB import, `yarn catalog:import` (needs
@@ -66,8 +67,9 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   (from `TRUSTED_PROXIES`) as an extension (ADR 0015).
 - The request log (`TraceLayer`) records method and **path only**, never the query string
   (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
-- `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly` and
-  `ProfileService::retain_recent` (forget idle write-limit keys) every hour.
+- `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly`,
+  `ProfileService::retain_recent` (forget idle write-limit keys) and
+  `notification.delete_older_than` every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
 - `/ws` (`src/ws.rs`): redeem the ticket through `state.identity` before the upgrade, hand over

@@ -10,6 +10,7 @@ use crate::AppState;
 /// Starts every background task. Call once, after the state is built.
 pub fn spawn(state: &AppState) {
     forward_events(state);
+    notify_from_events(state);
     close_ended_connections(state);
     recompute_twins(state);
     sync_upcoming(state);
@@ -66,6 +67,30 @@ async fn handle(recommender: &recommender::RecommenderService, event: &DomainEve
     if let Err(error) = recommender.handle_event(event).await {
         tracing::error!(%error, ?event, "recommender could not handle an event");
     }
+}
+
+/// Turns domain events into notifications (FR-12.1). Its own subscription, so a slow
+/// recommender cannot delay a notification. A lagged subscription loses the notifications of
+/// the events it missed; the actions themselves are stored, so nothing else is lost. Public for
+/// `tests/notification_http.rs`.
+pub fn notify_from_events(state: &AppState) {
+    let mut events = state.events.subscribe();
+    let notification = state.notification.clone();
+    tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(event) => {
+                    if let Err(error) = notification.handle_event(&event).await {
+                        tracing::error!(%error, "notification could not handle an event");
+                    }
+                }
+                Err(RecvError::Lagged(missed)) => {
+                    tracing::warn!(missed, "notification handler lagged; notifications lost");
+                }
+                Err(RecvError::Closed) => break,
+            }
+        }
+    });
 }
 
 /// Closes the WebSocket connections of suspended users and ended sessions (SEC-05). Its own

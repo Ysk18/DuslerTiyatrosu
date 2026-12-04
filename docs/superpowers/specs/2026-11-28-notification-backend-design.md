@@ -1,0 +1,152 @@
+# Notification backend design (WBS-12.1)
+
+- **Status:** accepted (decisions B1–B4 by @tahacali, 2026-11-28)
+- **Owner:** @tahacali
+- **Requirements:** FR-12.1–FR-12.8, UC-12.1, UC-12.2 (FR-12.9 is the web and mobile bell)
+- **Reviewers:** @eemreyazc (identity checks), @itu-itis23-ciftcia22 (`ScreeningNotice`),
+  @Ysk18 (match notifications), @cigdemahmet27 (`services/api`)
+
+## 1. What a notification is
+
+One row per recipient in `notification.notifications`:
+
+| Column                                | Meaning                                                                                            |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `id`                                  | `Uuid::now_v7()`                                                                                   |
+| `recipient_id`                        | who sees it (`identity.users`, `ON DELETE CASCADE`)                                                |
+| `kind`                                | the type (section 3), checked by a `CHECK` list                                                    |
+| `actor_id`                            | the user who caused it, if any (`ON DELETE CASCADE`, see below)                                    |
+| `target_kind`                         | what the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event` or a content kind |
+| `target_id`                           | its id                                                                                             |
+| `room_id`                             | the room it belongs to, if any; used to hide it when the recipient leaves (B2)                     |
+| `detail`                              | the removal reason of `content_removed`; nothing else                                              |
+| `count`                               | how many private messages it combines (FR-12.7), otherwise 1                                       |
+| `event_key`                           | what makes two events "the same" (FR-12.6)                                                         |
+| `source`                              | the id of the last event folded in (the message id for `direct_message`)                           |
+| `created_at`, `updated_at`, `read_at` | the time shown is `updated_at`; unread while `read_at` is null                                     |
+
+- **`actor_id` cascades:** what the actor did (a message, a match request) is deleted with
+  their account (ADR 0020), so a notification about it has nothing left to open.
+- **No text column (B3):** the text is written when the list is read, from the kind, the
+  actor's current username and `count` (`domain::text`). A renamed user shows the new name.
+  The wording follows `design/copy.md` (NOTIFICATIONS, #56 question 30), for example "Match
+  request from {name}" and "Your review was removed because it broke the community rules.",
+  followed by moderation's reason. Rows that name a room, night or event there say "a room",
+  "a Movie Night" here, because the events carry no names (section 3).
+- **No IP, no message body:** a notification stores ids only, plus the removal reason the
+  author must see (NFR-12).
+
+## 2. Creating one (UC-12.1)
+
+`NotificationService::handle_event(&DomainEvent)` is called by `services/api` from its own
+event subscription. For each recipient:
+
+1. **Who caused it (FR-12.5):** skip when the actor is suspended
+   (`policy.is_suspended`) or blocked with the recipient (`policy.is_blocked`). An actor never
+   notifies themselves.
+2. **Store (FR-12.6, FR-12.7):** insert with `ON CONFLICT (recipient_id, event_key) WHERE
+read_at IS NULL`. A partial unique index allows one unread row per key:
+   - `direct_message`: the conflict adds 1 to `count`, moves `updated_at` and sets `source`,
+     unless `source` is already this message (the same event twice). After the notification is
+     read, the next message starts a new one.
+   - Every other kind: the conflict does nothing. An event without its own id (an
+     appointment, a screening notice) that repeats while the first notification is unread is
+     the same news; once read, a new one is created. This is intended: a second
+     `night_changed` or `vote_reminder` for the same night while the first is unread adds no
+     row, sends no live frame and does not move the time. `ScreeningNotice` has no id of its
+     own, so a second change cannot be told apart from the same event delivered twice
+     (FR-12.6), and the notice only opens the night, which shows its current time. Moving
+     `updated_at` like `direct_message` would need an id in the event.
+3. **Deliver (FR-12.3):** after the insert, publish to `Topic::User(recipient)`:
+   `notification.created` (or `notification.updated` when combined) with
+   `{ "notification": NotificationView, "unread": n }`. An offline user finds it in the list.
+
+A lagged subscription loses the events it missed (logged). The in-process bus has no outbox;
+delivery of the action itself never depends on it. A missed `RoomMemberLeft`,
+`RoomMemberRemoved` or `RoomClosed` leaves a former member the room's old notices until the
+90-day clean-up. They carry no room content and the room checks membership when opened, so the
+risk is low (SEC-NOTIF-02).
+
+## 3. Kinds and their events (B1, B4)
+
+| Kind                               | Event                                         | Recipient         | Actor       | Target                       | `event_key`                   |
+| ---------------------------------- | --------------------------------------------- | ----------------- | ----------- | ---------------------------- | ----------------------------- |
+| `match_requested`                  | `MatchRequested { requester, target }`        | `target`          | `requester` | user `requester`             | `match_requested:<requester>` |
+| `match_approved`                   | `MatchApproved { a, b }`                      | `a` (asked first) | `b`         | user `b`                     | `match_approved:<b>`          |
+| `direct_message`                   | **new** `DirectMessageSent`                   | `recipient`       | `author`    | conversation `room`          | `direct_message:<room>`       |
+| `room_moderator`                   | `RoomModeratorAppointed { room, user }`       | `user`            | none        | room                         | `room_moderator:<room>`       |
+| `removed_from_room`                | `RoomMemberRemoved { room, user }`            | `user`            | none        | room                         | `removed_from_room:<room>`    |
+| `content_removed`                  | `ContentRemoved { author, kind, id, reason }` | `author`          | none        | the content                  | `content_removed:<kind>:<id>` |
+| `night_created` … `event_reminder` | **new** `ScreeningNotice`                     | `recipients`      | none        | `movie_night` / `film_event` | `<kind>:<target>`             |
+
+New kernel variants (free under ADR 0016):
+
+```rust
+/// `author` sent `message` in the private conversation `room` to `recipient` (FR-11.12).
+/// Published with `MessageSent`; for the notification (FR-12.1, FR-12.7).
+DirectMessageSent { room: RoomId, message: MessageId, author: UserId, recipient: UserId },
+/// Screenings design J2, unchanged: a Movie Night or Film Event notice for `recipients`.
+ScreeningNotice { kind: &'static str, room: RoomId, target: Uuid, recipients: Vec<UserId> },
+```
+
+- **B1:** chat publishes `DirectMessageSent` for a `Direct` room, so `notification` (layer 3)
+  never asks `chat` (layer 4) who is in a room. Room messages create no notification (FR-11.14).
+- **B4:** `ScreeningNotice` kinds `night_*` link to a `movie_night`, `event_*` to a
+  `film_event`; an unknown kind is logged and ignored. Proposed, added when their owners agree:
+  verification decisions (FR-03.3, FR-03.5; @Ysk18, verified accounts V10), "your report was
+  reviewed" (FR-15.8; @itu-itis23-ciftcia22), release reminders (FR-06.7; @akifdundar), spoiler
+  marks (FR-11.17; @tahacali).
+- **For the kernel owners:** `ScreeningNotice.kind` is a `&'static str` (screenings J2 as
+  agreed), so a typo in screenings only shows as a warning in the log here. A small
+  `kernel::ScreeningNoticeKind` enum would catch it at compile time; worth doing before more
+  kinds are added.
+- **Room names are not in the events,** so the texts say "a room" and the client shows the
+  room once the link opens it.
+
+## 4. Hiding (FR-12.5, B2)
+
+- **Blocks and suspensions, on every read:** the list, the unread count and `mark_read` leave
+  out notifications whose actor is in `policy.blocked_with(recipient)` or suspended now
+  (`policy.suspended_now()`, as SEC-03 does for reviews). A block is a security rule, so it
+  never depends on an event; the rows stay and come back when the block or the suspension
+  ends. Tests: `tests/blocks.rs`.
+- **Rooms and removed content, through events:** `RoomMemberLeft` and `RoomMemberRemoved`
+  delete the user's notifications with that `room_id` (the removal notice itself has no
+  `room_id`, so it stays); `RoomClosed` deletes every notification of the room;
+  `ContentRemoved` deletes the notifications whose target is that content. A missed event
+  leaves a stale notification whose link answers "not found", because every target checks
+  access itself; it shows nothing the recipient did not already receive.
+- **`ContentRemoved` has no publisher yet:** moderation does not publish it on `develop` today,
+  so `content_removed` notices and the rule above run only in tests until it does (#124).
+
+## 5. Reading (UC-12.2, FR-12.4)
+
+| Route                               | Does                                                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `GET /api/notifications?page=`      | 20 per page (`page` 1 to 1000, default 1), newest `updated_at` first, with `page`, `has_more` and `unread` |
+| `GET /api/notifications/unread`     | `{ "unread": n }` for the bell                                                                             |
+| `POST /api/notifications/{id}/read` | `204`; someone else's or a hidden id is `404`                                                              |
+| `POST /api/notifications/read-all`  | `204`                                                                                                      |
+
+Pages are offsets over `updated_at DESC`. A combined message notice that moves to the top
+shifts the later pages by one, so a client that loads the next page afterwards can see a row
+twice or miss one. Accepted for now: clients key rows by `id`, and a reload starts from page 1.
+Pages start at 1 and answer `has_more`, like every other list of the API (`docs/api.md`, changed
+on 2026-12-04; it was `page` from 0 without `has_more`). A keyset cursor
+(`before=<updated_at, id>`) replaces it if a client scrolls endlessly.
+
+Marking read publishes `notification.read` `{ "id": <id or null for all>, "unread": n }` to the
+user's other connections, so every bell follows (FR-12.9). `NotificationView`:
+`{ id, kind, text, actor: { id, username, verified } | null, target_kind, target_id,
+room | null, count, read, time }`.
+
+## 6. Clean-up (FR-12.8)
+
+`NotificationService::delete_older_than(now)` deletes notifications whose `updated_at` is more
+than 90 days before `now`; the hourly job in `services/api` calls it.
+
+## 7. Abuse (`/CLAUDE.md`)
+
+Users never create notifications directly: every one comes from an action that has its own
+limit (30 messages a minute, 30 match requests a day with #94, moderation). A busy conversation is one
+notification with a counter, lists are paged, and rows expire after 90 days.
