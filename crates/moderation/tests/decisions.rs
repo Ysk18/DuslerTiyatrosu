@@ -185,6 +185,94 @@ async fn a_second_decision_is_a_conflict_that_names_the_first(db: PgPool) {
     assert_eq!(c.world.source.removed().len(), 1, "nothing removed twice");
 }
 
+/// A source whose `remove` waits until the test lets it go.
+struct GatedSource {
+    inner: std::sync::Arc<FakeSource>,
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+#[async_trait::async_trait]
+impl moderation::ContentSource for GatedSource {
+    async fn snapshot(
+        &self,
+        viewer: &kernel::Actor,
+        id: uuid::Uuid,
+    ) -> Result<moderation::ContentSnapshot, AppError> {
+        self.inner.snapshot(viewer, id).await
+    }
+
+    async fn remove(&self, id: uuid::Uuid) -> Result<(), AppError> {
+        self.entered.notify_one();
+        self.release.notified().await;
+        self.inner.remove(id).await
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_dismiss_during_a_removal_waits_and_loses(db: PgPool) {
+    // #124 review (SEC-MOD-02): the item is locked and closed before anything is removed, so a
+    // dismiss that arrives while the content is being removed waits for the lock and gets a
+    // conflict; it can never be stored as the decision of content that is gone.
+    let c = Case::new(db).await;
+    let mut events = c.bus.subscribe();
+    let gate = std::sync::Arc::new(GatedSource {
+        inner: c.world.source.clone(),
+        entered: tokio::sync::Notify::new(),
+        release: tokio::sync::Notify::new(),
+    });
+    c.world
+        .moderation
+        .set_source(moderation::ContentKind::Message, gate.clone());
+    let emre = c.world.user("emre", Role::Admin).await;
+
+    let removal = tokio::spawn({
+        let moderation = c.world.moderation.clone();
+        let (deniz, item) = (c.deniz, c.item);
+        async move {
+            moderation
+                .decide(&deniz, item, remove(ReportReason::Spam, None))
+                .await
+        }
+    });
+    gate.entered.notified().await;
+    let dismissal = tokio::spawn({
+        let moderation = c.world.moderation.clone();
+        let item = c.item;
+        async move { moderation.decide(&emre, item, dismiss()).await }
+    });
+    // The dismiss waits for the removal's row lock.
+    let waiting = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(&c.world.db)
+        .await
+        .unwrap()
+    };
+    let started = std::time::Instant::now();
+    while waiting().await == 0 {
+        assert!(started.elapsed().as_secs() < 10, "the dismiss never waited");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    gate.release.notify_one();
+
+    let removed = removal.await.unwrap().unwrap();
+    assert_eq!(removed.action, DecisionAction::Remove);
+    match dismissal.await.unwrap().unwrap_err() {
+        AppError::Conflict(message) => assert!(message.contains("deniz"), "{message}"),
+        other => panic!("expected Conflict, got {other:?}"),
+    }
+    assert_eq!(c.world.source.removed(), [c.target.id]);
+    assert!(
+        drain(&mut events)
+            .iter()
+            .any(|event| matches!(event, DomainEvent::ContentRemoved { .. })),
+        "the author is told"
+    );
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_removal_needs_a_reason_and_short_details(db: PgPool) {
     // D3.
