@@ -9,6 +9,9 @@ public class SettingsPage {
     @PageAnchor
     public static final Locator SCREEN = Locator.testId("M-SETTINGS-01");
 
+    /** Account & security (M-ACCOUNT-01). */
+    public static final Locator ACCOUNT = Locator.testId("M-SETTINGS-01.account");
+
     public static final Locator PRIVACY = Locator.testId("M-SETTINGS-01.privacy");
 
     public static final Locator BLOCKED_USERS = Locator.testId("M-SETTINGS-01.blocked-users");
