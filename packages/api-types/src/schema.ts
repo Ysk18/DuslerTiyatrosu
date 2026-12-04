@@ -363,7 +363,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** The caller's ticket cards, soonest first (FR-14.4). */
+    /** The caller's ticket cards, the 20 soonest (FR-14.4, SEC-SCR-05). */
     get: operations['tickets'];
     put?: never;
     post?: never;

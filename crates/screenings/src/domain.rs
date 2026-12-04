@@ -33,6 +33,8 @@ pub const EVENT_REMINDER_BEFORE: Duration = Duration::hours(24);
 /// How long after the start a ticket card is still returned (E3); clients hide it after the
 /// end of the event's day in their own time zone.
 pub const TICKET_CARD_AFTER_START: Duration = Duration::hours(36);
+/// Most ticket cards returned, the soonest first (E3, SEC-SCR-05).
+pub const TICKET_CARDS: usize = 20;
 /// Movie Nights or Film Events per page of a room's list (FR-13.11, FR-14.2, SEC-SCR-05).
 pub const ROOM_LIST_PAGE: usize = 20;
 /// Highest page number a room's list accepts.
