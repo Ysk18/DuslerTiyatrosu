@@ -7,6 +7,7 @@ import '../../api/generated/auth/models/change_password_request.dart';
 import '../../app/app_scope.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
+import '../../core/api/auth_interceptor.dart';
 import '../auth/auth_parts.dart';
 
 const _id = ScreenIds.changePassword;
@@ -15,9 +16,10 @@ const _id = ScreenIds.changePassword;
 /// other session ends, this one stays. Pops `true` on success, so M-ACCOUNT-01 shows
 /// "Password changed. Other devices were logged out." (M-ACCOUNT-03.password-changed).
 ///
-/// A wrong current password answers `401`. The auth interceptor first refreshes once and
-/// retries (the access token may really have expired); the second `401` is then shown here, and
-/// the user stays logged in.
+/// A wrong current password answers `401`. The request is sent once
+/// ([AuthInterceptor.sendOnce]): a refresh and a second try would use two of the five attempts
+/// (SEC-MOB-06), so an access token about to expire is refreshed before the call instead. The
+/// `401` is shown here, and the user stays logged in.
 class ChangePasswordScreen extends StatefulWidget {
   const ChangePasswordScreen({super.key});
 
@@ -51,7 +53,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     if (_busy || _wait.running) return;
     setState(() {
       _currentError = _current.text.isEmpty
-          ? 'Your current password is incorrect.'
+          ? 'Enter your current password.'
           : null;
       _newError = newPasswordError(_new.text);
     });
@@ -59,6 +61,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     setState(() => _busy = true);
     try {
       await AppScope.of(context).api.auth.changePassword(
+        options: Options(extra: {AuthInterceptor.sendOnce: true}),
         body: ChangePasswordRequest(
           currentPassword: _current.text,
           newPassword: _new.text,
