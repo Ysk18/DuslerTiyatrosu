@@ -354,6 +354,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "tracing",
+ "tracing-test",
  "utoipa",
  "uuid",
 ]

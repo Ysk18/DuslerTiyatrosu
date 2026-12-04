@@ -119,7 +119,7 @@ export default function ComingSoonPage() {
   const genreName = genres.find((g) => g.id === genre)?.name;
 
   return (
-    <div className="space-y-6 py-8">
+    <div data-testid="W-SOON-01" className="space-y-6 py-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-3xl font-black uppercase">Coming soon</h1>
         <ViewSwitch view={view} setView={setView} />
@@ -197,6 +197,7 @@ function GenreChips({
           <button
             key={chip.id ?? 'all'}
             type="button"
+            data-testid={`W-SOON-01.genre-${chip.id ?? 'all'}`}
             aria-pressed={on}
             onClick={() => choose(chip.id)}
             className={`shrink-0 rounded-full border px-3 py-1 text-sm ${
@@ -229,7 +230,7 @@ function MonthGroup({ month, view }: { month: Month; view: 'wall' | 'list' }) {
       {view === 'wall' ? (
         <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
           {month.films.map((film) => (
-            <li key={film.id}>
+            <li key={film.id} data-testid={`W-SOON-01.film-${film.id}`}>
               <WallCard film={film} />
             </li>
           ))}
@@ -237,7 +238,7 @@ function MonthGroup({ month, view }: { month: Month; view: 'wall' | 'list' }) {
       ) : (
         <ul className="divide-y divide-neutral-800">
           {month.films.map((film) => (
-            <li key={film.id}>
+            <li key={film.id} data-testid={`W-SOON-01.film-${film.id}`}>
               <ListRow film={film} />
             </li>
           ))}
@@ -271,7 +272,10 @@ function DateLine({ film }: { film: Film }) {
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-neutral-300">
       <span>{date?.full ?? film.release_date}</span>
       {!film.turkish_date && (
-        <span className="rounded border border-neutral-600 px-1 font-mono text-[10px] tracking-widest text-neutral-300 uppercase">
+        <span
+          data-testid={`W-SOON-01.film-${film.id}.worldwide`}
+          className="rounded border border-neutral-600 px-1 font-mono text-[10px] tracking-widest text-neutral-300 uppercase"
+        >
           Worldwide date
         </span>
       )}
@@ -392,6 +396,7 @@ function Empty({ genreName, reset }: { genreName: string | null; reset: () => vo
       <p className="text-neutral-400">Nothing in this genre is announced yet.</p>
       <button
         type="button"
+        data-testid="W-SOON-01.show-all"
         onClick={reset}
         className="font-semibold text-rose-400 underline underline-offset-4"
       >
