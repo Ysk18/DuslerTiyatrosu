@@ -1474,7 +1474,14 @@ export interface components {
       | 'event_reminder';
     /** @description One page of the list with the unread counter (FR-12.4). */
     NotificationPage: {
+      /** @description Whether a later page has more notifications. */
+      has_more: boolean;
       items: components['schemas']['NotificationView'][];
+      /**
+       * Format: int32
+       * @description This page's number, from 1.
+       */
+      page: number;
       /** Format: int64 */
       unread: number;
     };
@@ -3348,7 +3355,7 @@ export interface operations {
   list_notifications: {
     parameters: {
       query?: {
-        /** @description The page, from 0; 20 notifications each. */
+        /** @description 1 to 1000, default 1; 20 notifications per page. */
         page?: number;
       };
       header?: never;
@@ -3373,7 +3380,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: `page` is not a number from 0 */
+      /** @description `validation`: `page` is not a number from 1 to 1000 */
       422: {
         headers: {
           [name: string]: unknown;

@@ -434,9 +434,9 @@ async fn the_list_comes_newest_first_in_pages_of_20(db: PgPool) {
         targets.push(target);
     }
 
-    let first = h.notifications.list(&ada, 0).await.unwrap();
-    let second = h.notifications.list(&ada, 1).await.unwrap();
-    let third = h.notifications.list(&ada, 2).await.unwrap();
+    let first = h.notifications.list(&ada, 1).await.unwrap();
+    let second = h.notifications.list(&ada, 2).await.unwrap();
+    let third = h.notifications.list(&ada, 3).await.unwrap();
 
     let order: Vec<Uuid> = first
         .items
@@ -449,6 +449,45 @@ async fn the_list_comes_newest_first_in_pages_of_20(db: PgPool) {
     assert_eq!((first.items.len(), second.items.len()), (20, 5));
     assert!(third.items.is_empty());
     assert_eq!((first.unread, second.unread), (25, 25));
+    assert_eq!((first.page, second.page, third.page), (1, 2, 3));
+    assert_eq!(
+        (first.has_more, second.has_more, third.has_more),
+        (true, false, false)
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn exactly_one_full_page_has_no_more(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    for _ in 0..20 {
+        h.notice("night_created", room(), Uuid::now_v7(), &[&ada])
+            .await;
+    }
+
+    let first = h.notifications.list(&ada, 1).await.unwrap();
+
+    assert_eq!(first.items.len(), 20);
+    assert!(!first.has_more);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn pages_are_1_to_1000(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+
+    for page in [0, 1001] {
+        let refused = h.notifications.list(&ada, page).await.unwrap_err();
+        assert!(matches!(refused, AppError::Validation(_)), "page {page}");
+    }
+    assert!(
+        h.notifications
+            .list(&ada, 1000)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

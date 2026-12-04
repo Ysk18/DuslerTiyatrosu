@@ -120,17 +120,19 @@ ScreeningNotice { kind: &'static str, room: RoomId, target: Uuid, recipients: Ve
 
 ## 5. Reading (UC-12.2, FR-12.4)
 
-| Route                               | Does                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------- |
-| `GET /api/notifications?page=`      | 20 per page (`page` from 0), newest `updated_at` first, with `unread` |
-| `GET /api/notifications/unread`     | `{ "unread": n }` for the bell                                        |
-| `POST /api/notifications/{id}/read` | `204`; someone else's or a hidden id is `404`                         |
-| `POST /api/notifications/read-all`  | `204`                                                                 |
+| Route                               | Does                                                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `GET /api/notifications?page=`      | 20 per page (`page` 1 to 1000, default 1), newest `updated_at` first, with `page`, `has_more` and `unread` |
+| `GET /api/notifications/unread`     | `{ "unread": n }` for the bell                                                                             |
+| `POST /api/notifications/{id}/read` | `204`; someone else's or a hidden id is `404`                                                              |
+| `POST /api/notifications/read-all`  | `204`                                                                                                      |
 
 Pages are offsets over `updated_at DESC`. A combined message notice that moves to the top
 shifts the later pages by one, so a client that loads the next page afterwards can see a row
-twice or miss one. Accepted for now: clients key rows by `id`, and a reload starts from page 0.
-A keyset cursor (`before=<updated_at, id>`) replaces it if a client scrolls endlessly.
+twice or miss one. Accepted for now: clients key rows by `id`, and a reload starts from page 1.
+Pages start at 1 and answer `has_more`, like every other list of the API (`docs/api.md`, changed
+on 2026-12-04; it was `page` from 0 without `has_more`). A keyset cursor
+(`before=<updated_at, id>`) replaces it if a client scrolls endlessly.
 
 Marking read publishes `notification.read` `{ "id": <id or null for all>, "unread": n }` to the
 user's other connections, so every bell follows (FR-12.9). `NotificationView`:

@@ -44,11 +44,16 @@ pub fn router(service: NotificationService) -> Router {
         .with_state(service)
 }
 
+fn first_page() -> u32 {
+    1
+}
+
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PageQuery {
-    /// The page, from 0; 20 notifications each.
-    #[serde(default)]
+    /// 1 to 1000, default 1; 20 notifications per page.
+    #[serde(default = "first_page")]
+    #[param(minimum = 1, maximum = 1000)]
     page: u32,
 }
 
@@ -62,7 +67,7 @@ pub(crate) struct PageQuery {
     responses(
         (status = 200, description = "One page", body = NotificationPage),
         (status = 401, description = "`unauthorized`"),
-        (status = 422, description = "`validation`: `page` is not a number from 0"),
+        (status = 422, description = "`validation`: `page` is not a number from 1 to 1000"),
     )
 )]
 pub(crate) async fn list_notifications(
@@ -70,8 +75,7 @@ pub(crate) async fn list_notifications(
     actor: Actor,
     query: Result<Query<PageQuery>, QueryRejection>,
 ) -> Result<Json<NotificationPage>, AppError> {
-    let Query(query) =
-        query.map_err(|_| AppError::Validation("`page` is a whole number from 0.".into()))?;
+    let Query(query) = query.map_err(|_| AppError::Validation(crate::service::PAGE_RULE.into()))?;
     Ok(Json(service.list(&actor, query.page).await?))
 }
 
