@@ -424,6 +424,31 @@ async fn ticket_cards_are_mine_ordered_by_date_and_gone_36_hours_after_the_start
     assert!(screenings.tickets(&r.ada).await.unwrap().is_empty());
 }
 
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn ticket_cards_are_the_twenty_soonest(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let mut soonest_first = Vec::new();
+    for day in 0..21 {
+        let event = NewFilmEvent {
+            starts_at: NOW + Duration::days(2 + day),
+            ..new_event(r.room)
+        };
+        let event = screenings.create_event(&r.ada, event).await.unwrap();
+        screenings.set_ticket(&r.ada, event.id, true).await.unwrap();
+        soonest_first.push(event.id);
+    }
+
+    let cards: Vec<_> = screenings
+        .tickets(&r.ada)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|card| card.id)
+        .collect();
+    assert_eq!(cards, soonest_first[..20]);
+}
+
 // E4: change and cancel (FR-14.6)
 
 #[sqlx::test(migrations = "../../db/migrations")]
