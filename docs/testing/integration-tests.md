@@ -88,15 +88,20 @@ All 11 added tests are in `services/api/tests/`. Run one file with
   - each of these HTTP calls publishes one `RatingLogged` (user, film) on the bus;
   - after a refit (the recommender rebuilds its model), `also-liked` and `for-you` follow the
     ratings, and leave out films the user already rated or watched;
+  - privacy does not stop recommendations (FR-02.3): a user with every section `private` still
+    counts in `also-liked`, and no answer shows who rated what;
+  - "watched" is read live (D10): a film whose diary entry is deleted comes back into `for-you`
+    without a refit;
   - after a rating is removed and the user has too few ratings, `for-you` falls back to popular
-    films.
+    films, without the films the user rated.
 - **Tests:**
   - added: `integration_ratings_recommender.rs::ratings_and_diary_logs_over_http_publish_rating_logged`,
     `::the_recommender_learns_from_ratings_logged_over_http`
   - covered: `adapters.rs::the_recommender_reads_ratings_and_watched_films_from_profile`;
     `recommendations_http.rs::for_you_without_a_model_answers_popular_films`;
     `crates/recommender/src/jobs.rs` unit tests (`RatingLogged` marks the model dirty)
-- **Status:** covered + added. No gap.
+- **Status:** covered + added. **Later (#94):** a new rating changes the user's twin list at
+  once, without a refit (fold-in).
 - **Owner to confirm:** @Ysk18
 
 ### F2. Profile content reaches moderation
@@ -131,15 +136,21 @@ All 11 added tests are in `services/api/tests/`. Run one file with
   - ratings, diary, reviews, lists, photo, about and favourites are gone; the film page average
     and reviews no longer count them;
   - a new account with the freed username shows an empty cinema;
-  - no `uuid` column in any area schema still holds the deleted id;
+  - no `uuid` column in any area schema still holds the deleted id, except
+    `moderation.queue_items.target_id` of a report of the account itself (evidence, SEC-ID-04;
+    the id points to nobody after deletion; see Q1). The recommender's rows (`user_vectors`,
+    `match_requests`) go too (cascade of #118);
   - queue items about the deleted author keep the name and snapshot as evidence, with
     `author_id` `null` (ADR 0020, SEC-ID-04; see Q1).
 - **Tests:**
   - added: `integration_account_deletion.rs::a_deleted_account_leaves_no_data_in_any_area`
+  - on #167 (into this branch): `integration_identity_rules.rs::a_refused_deletion_keeps_every_areas_data`
+    (wrong password, an Admin)
   - covered: `crates/identity/tests/delete_account.rs` (identity rows, sessions, tokens,
     suspensions; username and e-mail freed); `account_deletion.rs` and
     `crates/chat/tests/account_deletion.rs` (room handover)
-- **Status:** covered + added. **Later:** Google-only account deletion (#151).
+- **Status:** covered + added. **Later:** Google-only account deletion (#151; test on the PR
+  branch, see [Flows still to land](#flows-still-to-land)).
 - **Owner to confirm:** @eemreyazc
 
 ### F4. Blocking and privacy hide content as `404` in every area
@@ -153,17 +164,26 @@ All 11 added tests are in `services/api/tests/`. Run one file with
     film page; a guest and the owners still see everything; unblocking restores it all;
   - a section set to `private` is `404` for a visitor and a guest while the rest of the cinema
     answers `200`; the owner still sees it; the rating still counts in the film's average;
-  - a blocked user cannot report the blocker's list or account (`404`).
+  - a blocked user cannot report the blocker's list or account (`404`);
+  - _later (#94):_ while a block exists, an existing match or pending request is hidden and
+    unusable (`404`) and the users are missing from each other's twin lists; the rows stay, and
+    unblocking brings them back (identity spec §25).
 - **Tests:**
   - added: `integration_block_privacy.rs::a_block_hides_each_cinema_and_review_from_the_other_until_unblocked`,
     `::a_private_section_is_not_found_for_others_while_the_cinema_stays_open`;
     `integration_moderation_reports.rs::content_the_reporter_cannot_see_is_not_found_and_reaches_no_queue`
   - covered: `blocks_http.rs` (self-block `422`, unknown user `404`); `privacy_http.rs`;
     `profile_http.rs::a_hidden_cinema_is_not_found_for_visitors`; `match_privacy.rs`
-    (`matches_only` sections); `crates/recommender/tests/identity_pending.rs` (a block ends
-    pending requests and matches)
+    (`matches_only` sections)
+  - on #167 (into this branch): `integration_identity_rules.rs`: staff browse like anyone and
+    see hidden content only in the queue; a `private` profile hides every section and the film
+    page review; the diary and reviews sections hide each other's parts; an unverified account
+    has no cinema and cannot be blocked or reported; a block follows the account across a
+    username change
   - partial: `crates/profile/tests/stats.rs`, `film_reviews.rs` (no HTTP)
-- **Status:** covered + added.
+  - gap / later (#94): `crates/recommender/tests/identity_pending.rs` (every test `#[ignore]`
+    until #94)
+- **Status:** covered + added; gap: matches (#94).
 - **Owner to confirm:** @eemreyazc (and @cigdemahmet27 for the profile side)
 
 ### F5. Suspension hides the user everywhere
@@ -171,14 +191,23 @@ All 11 added tests are in `services/api/tests/`. Run one file with
 - **Trigger:** staff suspend a user (today through a test helper; over HTTP once #148 lands).
 - **Areas:** identity → profile, realtime.
 - **Expected:**
-  - the suspended user's own next request is `403`; their sockets close with code `4003`;
+  - the suspended user's own next request is `403` (SEC-02); their sockets close with code
+    `4003` (SEC-05);
   - their cinema is `404` for others; their review leaves the film page and their rating leaves
-    the average.
+    the average; staff still see their reported content in the queue;
+  - lifting (or the end of) the suspension restores everything with the same token, no new
+    login.
 - **Tests:**
   - added: `integration_block_privacy.rs::a_suspended_users_cinema_review_and_rating_disappear`
-  - covered: `suspension_http.rs`; `ws.rs`;
+  - on #167 (into this branch):
+    `integration_identity_rules.rs::a_suspended_user_writes_nothing_and_comes_back_when_the_suspension_ends`
+  - covered: `suspension_http.rs`;
     `profile_http.rs::a_suspended_authors_review_is_missing_from_the_film_page`
-- **Status:** covered + added.
+  - partial: the `4003` close. `crates/identity/tests/suspend.rs` checks that the service
+    publishes `UserSuspended`, and `ws.rs` publishes it by hand and checks that the hub closes;
+    `identity::testing::suspend` (used by the added test) is plain SQL and publishes nothing.
+    End to end: `integration_admin.rs` on #148.
+- **Status:** added; partial: socket close (end to end with #148).
 - **Owner to confirm:** @eemreyazc (socket side: @tahacali)
 
 ### F6. Profile refers to catalogue films
@@ -219,17 +248,20 @@ All 11 added tests are in `services/api/tests/`. Run one file with
 **Who writes the test:** the quality owner (@cigdemahmet27) drafts each test from the PR's
 contract while the PR is open and commits it **within 1 day of the PR's merge**. The PR's owner
 reviews that test. Owners finishing features before the freeze do not write these tests; they
-only answer the questions above.
+only answer the questions above. **Exception:** where the row says "test on the PR branch", the
+PR's owner already wrote the test there; the quality owner reviews it on that PR instead, and
+moves it onto `common/mod.rs` after both PRs land.
 
-| Flow               | Open PR | Owner                 | What the test will check                                                                                         |
-| ------------------ | ------- | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Moderation removal | #124    | @itu-itis23-ciftcia22 | Removing a reported review / list / about hides it in profile and publishes `ContentRemoved`; dismiss keeps it   |
-| Chat               | #100    | @tahacali             | Block → DM and room member lists `404`; report a message; account deletion → room handover over HTTP             |
-| Screenings         | #80     | @itu-itis23-ciftcia22 | Movie Night film must exist in catalog; blocked user hidden from the going list; room left → its events `404`    |
-| Notifications      | #105    | @tahacali             | `ReleaseUpcoming` → watchlist reminder; match request / approval notices; `ContentRemoved` → notice to author    |
-| Matches            | #94     | @Ysk18                | Match request to a hidden or blocked user is `404` and not announced; approval → `matches_only` sections visible |
-| Admin              | #148    | @eemreyazc            | Suspend over HTTP → the F5 checks; role change → moderation queue access                                         |
-| Google sign-in     | #151    | @eemreyazc            | Deleting a Google-only account → the F3 checks                                                                   |
+| Flow               | Open PR | Owner                 | What the test will check                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------ | ------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Moderation removal | #124    | @itu-itis23-ciftcia22 | Removing a reported review / list / about hides it in profile and publishes `ContentRemoved`; dismiss keeps it                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Chat               | #100    | @tahacali             | Block → DM and room member lists `404`; report a message; account deletion → room handover over HTTP; a match opens a private conversation, a non-match is `404` (#135). Chat ignores blocks and suspension today: these ignored tests of `crates/chat/tests/identity_pending.rs` must turn on: `messages_of_a_blocked_user_are_missing_from_the_history`, `a_conversation_is_hidden_from_both_users_while_a_block_exists`, `a_message_from_a_blocked_user_is_not_delivered_live`, `a_suspended_users_messages_are_hidden` |
+| Screenings         | #80     | @itu-itis23-ciftcia22 | Movie Night film must exist in catalog; blocked user hidden from the going list; room left → its events `404`; suggestions leave out films any participant watched, a tie goes to the best group score (recommender, #89, #90)                                                                                                                                                                                                                                                                                             |
+| Notifications      | #105    | @tahacali             | `ReleaseUpcoming` → watchlist reminder; match request / approval notices; `ContentRemoved` → notice to author                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Matches            | #94     | @Ysk18                | Match request to a hidden or blocked user is `404` and not announced; while a block exists, an existing match or pending request is hidden (`404`), and it comes back on unblock (identity spec §25); approval → `matches_only` sections visible; "Use my ratings for film twins" off → missing from others' twin lists and new requests, matches kept (FR-02.12, FR-09.6); a declined request is never announced (the sender sees "Request sent" for 30 days); a new rating changes the twin list at once (fold-in)       |
+| Admin              | #148    | @eemreyazc            | **Test on the PR branch:** `integration_admin.rs`. Suspend over HTTP → the F5 checks incl. the socket `4003` close, lift → everything back with the same token; role change → the staff tools (queue, reports of hidden content) and nothing else (browsing stays FR-02.4), demoting takes them away                                                                                                                                                                                                                       |
+| Google sign-in     | #151    | @eemreyazc            | **Test on the PR branch:** `integration_google_account_deletion.rs`. Deleting a Google-only account → the F3 checks; a token of another Google account deletes nothing; the same Google account comes back as a new, empty account                                                                                                                                                                                                                                                                                         |
+| Verified accounts  | #114    | @Ysk18                | Approval brings the tick to the cinema (#166), chat (#100) and twin lists, and allows a public room; revocation removes both. @Ysk18 writes this test (candidate F8)                                                                                                                                                                                                                                                                                                                                                       |
 
 ## How to add a test for your flow
 
@@ -291,6 +323,10 @@ only answer the questions above.
      job the server would run on a timer) may use the helpers and test functions, as the
      existing tests do.
    - No change to production code in a test PR.
+   - `integration_account_deletion.rs` checks every `uuid` column of every area schema
+     (`columns_holding`). A new area table that keeps a user id without `ON DELETE CASCADE` (or
+     an agreed exception) makes it fail **on purpose**: add the cascade in your migration, or
+     agree the exception with identity and add it to that test and to F3.
    - A test that finds a real bug stays in the suite as `#[ignore = "bug: <what>"]`, and the bug
      becomes a GitHub issue for the area owner; the fix PR removes the `ignore`.
 
@@ -324,7 +360,7 @@ the affected part.
 | 09:30 | Automated checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (incl. `integration_*`), `scripts/check-schema-boundaries.sh`, `yarn api:generate` (no diff), `yarn lint`, `yarn typecheck`, `yarn workspace @solaris/web test`, `flutter analyze`, `flutter test` | quality owner                                     |
 | 11:00 | Acceptance suite on **web**: `./mvnw test -pl projects/solaris -am -Dplatform=web -Dweb.headless=true`                                                                                                                                                                                              | quality owner                                     |
 | 11:00 | Acceptance suite on **Android** (emulator, debug APK of the tag): `-Dplatform=android -Dappium.autoStart=true`                                                                                                                                                                                      | @itu-itis23-ciftcia22 (Flutter shell)             |
-| 13:00 | Manual cross-feature pass on each platform with two accounts: F1–F7 and the merged "still to land" flows                                                                                                                                                                                            | each owner on their own flows, on web and Android |
+| 13:00 | Manual cross-feature pass on each platform with two accounts: F1–F7 and the merged "still to land" flows. Admin steps are **web only** (admin is desktop-only by design). Identity's steps: `docs/testing/regression-identity.md` (#167)                                                            | each owner on their own flows, on web and Android |
 | 15:00 | Triage: each failure becomes an issue labelled `regression` with the platform, steps and severity; blockers assigned to the area owner                                                                                                                                                              | quality owner                                     |
 
 ### Day 2: 2026-12-11
@@ -345,11 +381,19 @@ Accounts come from the demo seed (`yarn db:reset`, local databases only; the sha
 in `db/seed/README.md`): `ada` and `baran` as the two users, `moderator` and `admin` for staff
 steps, `demo01`–`demo24` for matching and recommendations.
 
+- `demo01`–`demo24` get their ratings from #132: it must be on `develop` before the
+  `regression-1` tag, or every twin list is empty.
+- Expected first twins for the manual pass: `ada` → `deniz`, `baran` → `cem`
+  (`services/api/tests/demo_seed.rs` checks both).
+- The seed has no verified account yet, so the blue tick steps have nothing to show until
+  @Ysk18 adds one with #114.
+
 | Who                    | Prepare                                                                                                                                                                         |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Every owner            | Dev container up to date; `yarn db:reset && yarn dev` works; a short written list of the steps of your flows (from the blocks above) for web and Android                        |
 | @itu-itis23-ciftcia22  | Android emulator with Appium; a debug APK built once from `develop` (the emulator reaches the dev proxy at `http://10.0.2.2:8080`); one dry run of the Android acceptance suite |
 | @akifdundar            | The CI Rust job green on `develop`; staging (#133) running if possible, otherwise say so by 12-08 so the dev container stays the stand-in                                       |
+| @eemreyazc             | The Android Google steps: an emulator image with Google Play and a Google test account                                                                                          |
 | @tahacali              | Two browser sessions (or web + Android) for the realtime steps: chat and notifications need two users online                                                                    |
 | Team member with a Mac | macOS with Xcode and an iOS simulator, Flutter installed, the app built once on the simulator (`http://localhost:8080`); answer Q2 by 12-08                                     |
 | Quality owner          | The tag, the seed, the acceptance suite on web, the Test Report template, the `regression` issue label                                                                          |

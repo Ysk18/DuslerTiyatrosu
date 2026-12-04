@@ -63,6 +63,7 @@ async fn the_recommender_learns_from_ratings_logged_over_http(db: PgPool) {
     catalogue(&app).await;
     // Three users love films 1-6 and three love films 7-12 (a film is "also liked" only with
     // at least three fans, `MIN_FILM_RATERS`); each rates every film.
+    let mut users = Vec::new();
     for (name, loves_first_half, offset) in [
         ("ada", true, 0.0),
         ("bob", true, 0.5),
@@ -82,7 +83,20 @@ async fn the_recommender_learns_from_ratings_logged_over_http(db: PgPool) {
             app.rate(&user, film, stars - offset * (film % 2) as f32)
                 .await;
         }
+        users.push(user);
     }
+    // Privacy does not stop recommendations (FR-02.3): Ada hides every section of her cinema,
+    // and her ratings still count.
+    let ada = &users[0];
+    let hidden = app
+        .patch(
+            "/api/users/me/privacy",
+            ada.bearer(),
+            json!({"profile": "private", "diary": "private", "reviews": "private",
+                   "lists": "private", "watchlist": "private", "stats": "private"}),
+        )
+        .await;
+    expect(&hidden, StatusCode::OK);
     // The server's first scheduled run fits the model on every rating.
     app.state.recommender.recompute_twins().await.unwrap();
 
@@ -91,10 +105,16 @@ async fn the_recommender_learns_from_ratings_logged_over_http(db: PgPool) {
         .await;
     expect(&also_liked, StatusCode::OK);
     let films = ids(&also_liked.1["films"]);
+    // Without Ada, film 1 would have two fans, too few for a list.
     assert!(!films.is_empty(), "{}", also_liked.1);
     assert!(
         films.iter().all(|f| (2..=6).contains(f)),
         "film 1's fans liked films 2-6 only: {films:?}"
+    );
+    assert!(
+        !also_liked.1.to_string().contains(&ada.id.0.to_string()),
+        "the answer never names who liked what: {}",
+        also_liked.1
     );
 
     // A new user rates ten films over HTTP and logs the eleventh in the diary: the events reach
@@ -105,13 +125,36 @@ async fn the_recommender_learns_from_ratings_logged_over_http(db: PgPool) {
         let stars = if film <= 6 { 4.5 } else { 1.5 };
         app.rate(&eve, film, stars).await;
     }
-    app.log_film(&eve, 12, None).await;
+    let entry = app.log_film(&eve, 12, None).await;
     forward(&app, &mut events).await;
 
     let for_you = app.get("/api/recommendations/for-you", eve.bearer()).await;
     expect(&for_you, StatusCode::OK);
     assert_eq!(for_you.1["source"], "personal", "{}", for_you.1);
     assert_eq!(ids(&for_you.1["films"]), [6], "{}", for_you.1);
+
+    // "Watched" is read live (D10): after Eve deletes the diary entry of film 12 (never rated),
+    // film 12 comes back into her list, without a refit.
+    let deleted = app
+        .delete(&format!("/api/diary/{entry}"), eve.bearer())
+        .await;
+    expect(&deleted, StatusCode::NO_CONTENT);
+    let for_you = app.get("/api/recommendations/for-you", eve.bearer()).await;
+    expect(&for_you, StatusCode::OK);
+    assert_eq!(for_you.1["source"], "personal", "{}", for_you.1);
+    assert_eq!(ids(&for_you.1["films"]), [6, 12], "{}", for_you.1);
+
+    // Films 1, 2 and 6 are popular in the catalogue, in that order (the TMDB import fills these
+    // columns; `catalog.popular` needs enough votes and a good average).
+    sqlx::query(
+        "UPDATE catalog.films
+         SET vote_count = 500, vote_average = 7.5,
+             popularity = CASE id WHEN 1 THEN 30 WHEN 2 THEN 20 ELSE 10 END
+         WHERE id IN (1, 2, 6)",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
 
     // Taking a rating back over HTTP leaves nine: too few for a personal list.
     let removed = app.delete("/api/ratings/1", eve.bearer()).await;
@@ -123,9 +166,11 @@ async fn the_recommender_learns_from_ratings_logged_over_http(db: PgPool) {
         for_you.1,
         json!({"source": "popular", "reason": "too_few_ratings", "films": for_you.1["films"]})
     );
-    let popular = ids(&for_you.1["films"]);
-    assert!(
-        popular.iter().all(|f| *f == 1 || *f == 6),
-        "watched films are left out of the popular list too: {popular:?}"
+    // Film 2 is left out: Eve rated it. Film 1 is back: she took its rating back.
+    assert_eq!(
+        ids(&for_you.1["films"]),
+        [1, 6],
+        "watched films are left out of the popular list too: {}",
+        for_you.1
     );
 }
