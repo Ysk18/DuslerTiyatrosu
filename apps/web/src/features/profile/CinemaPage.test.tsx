@@ -114,6 +114,29 @@ test('W-DIARY-03: the diary lists entries and keeps a spoiler review hidden unti
   expect(screen.getByText('Paul drinks the water.')).toBeInTheDocument();
 });
 
+test('FR-03.4: a verified account shows the blue tick next to the username', async () => {
+  stubApi({
+    '/api/profiles/deniz': { ...lobby, verified: true },
+    '/api/profiles/deniz/shelves?page=1&sort=watched': { films: [], page: 1, has_more: false },
+  });
+  open('/u/deniz');
+
+  const heading = await screen.findByRole('heading', { level: 1 });
+  expect(within(heading).getByRole('img', { name: 'Verified account' })).toBeInTheDocument();
+  expect(screen.getByTestId('W-PROFILE-01.verified')).toBeInTheDocument();
+});
+
+test('an account that is not verified has no tick', async () => {
+  stubApi({
+    '/api/profiles/deniz': { ...lobby, verified: false },
+    '/api/profiles/deniz/shelves?page=1&sort=watched': { films: [], page: 1, has_more: false },
+  });
+  open('/u/deniz');
+
+  expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: 'Verified account' })).not.toBeInTheDocument();
+});
+
 test('a private section says it is private and the rest of the cinema still works', async () => {
   stubApi({ '/api/profiles/deniz': lobby });
   const user = userEvent.setup();
