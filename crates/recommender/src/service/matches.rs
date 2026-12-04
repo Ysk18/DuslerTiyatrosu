@@ -225,6 +225,8 @@ impl RecommenderService {
 
     /// Declines `requester`'s pending request; no match is created. `NotFound` when there is
     /// no pending request from them.
+    /// Works while either user blocks the other, on purpose: it only removes a request, and a
+    /// user can always get rid of a request they received (see [`Self::approve`]).
     pub async fn decline(&self, actor: &Actor, requester: UserId) -> Result<(), AppError> {
         if store::decline_request(&self.db, requester, actor.id).await? {
             Ok(())

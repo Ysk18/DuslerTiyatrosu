@@ -13,7 +13,7 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use identity::{mail::MemoryMailer, testing};
-use kernel::{ActorResolverHandle, FilmId, UserId};
+use kernel::{ActorResolverHandle, DomainEvent, EventBus, FilmId, UserId};
 use recommender::{Ratings, RecommenderService};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -39,6 +39,8 @@ struct TestApp {
     api: Router,
     /// The recommender routes over a service with the test ratings.
     matches: Router,
+    /// The shared event bus, to check what was announced.
+    events: EventBus,
     users: HashMap<&'static str, UserId>,
     tokens: HashMap<&'static str, String>,
 }
@@ -85,6 +87,7 @@ impl TestApp {
         let mut app = Self {
             api,
             matches,
+            events: state.events.clone(),
             users,
             tokens: HashMap::new(),
         };
@@ -160,6 +163,13 @@ impl TestApp {
     async fn block(&self, who: &str, other: &str) {
         let uri = format!("/api/users/me/blocks/{}", self.id(other));
         let (status, body) = self.api_call("PUT", &uri, who, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    }
+
+    /// `who` lifts their block of `other`.
+    async fn unblock(&self, who: &str, other: &str) {
+        let uri = format!("/api/users/me/blocks/{}", self.id(other));
+        let (status, body) = self.api_call("DELETE", &uri, who, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     }
 
@@ -432,7 +442,8 @@ async fn new_match_requests_are_limited_per_day(db: PgPool) {
 }
 
 /// FR-09.6: neither user of a block appears in the other's twin list, requests or matches, and
-/// naming the other is `404`, in both directions (SEC-REC-04).
+/// naming the other is `404`, in both directions, with nothing stored or announced; unblocking
+/// shows what was hidden again (SEC-REC-04).
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn blocked_users_are_hidden_from_each_other(db: PgPool) {
     let mut rated = club();
@@ -475,6 +486,7 @@ async fn blocked_users_are_hidden_from_each_other(db: PgPool) {
         Vec::<String>::new()
     );
 
+    let mut events = app.events.subscribe();
     for (who, other) in [
         ("ada", "deniz"),
         ("deniz", "ada"),
@@ -488,10 +500,40 @@ async fn blocked_users_are_hidden_from_each_other(db: PgPool) {
         assert_eq!(status, StatusCode::NOT_FOUND, "{who} → {other} request");
         assert_eq!(body["error"]["code"], "not_found");
     }
+    // A request to or from a blocked user is announced to nobody (SEC-REC-05).
+    while let Ok(event) = events.try_recv() {
+        assert!(
+            !matches!(event, DomainEvent::MatchRequested { .. }),
+            "announced: {event:?}"
+        );
+    }
     // eve's waiting request cannot be answered by ada either.
     let approve_eve = format!("/api/matches/requests/{}/approve", app.id("eve"));
     let (status, _) = app.call("POST", &approve_eve, "ada", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The block hid the rows, it did not delete them (question 9): unblocking shows the match
+    // and eve's request again (identity spec §25). The requests refused with `404` above were
+    // never stored, so they do not appear.
+    app.unblock("ada", "deniz").await;
+    app.unblock("eve", "ada").await;
+    for (who, other) in [("ada", "deniz"), ("deniz", "ada")] {
+        let (_, matches) = app.get("/api/matches", who).await;
+        assert_eq!(TestApp::usernames(&matches["matches"]), [other], "{who}");
+    }
+    let (_, ada_requests) = app.get("/api/matches/requests", "ada").await;
+    assert_eq!(TestApp::usernames(&ada_requests["received"]), ["eve"]);
+    assert_eq!(
+        TestApp::usernames(&ada_requests["sent"]),
+        Vec::<String>::new()
+    );
+    let (_, deniz_requests) = app.get("/api/matches/requests", "deniz").await;
+    assert_eq!(
+        TestApp::usernames(&deniz_requests["sent"]),
+        Vec::<String>::new()
+    );
+    let (_, eve_requests) = app.get("/api/matches/requests", "eve").await;
+    assert_eq!(TestApp::usernames(&eve_requests["sent"]), ["ada"]);
 }
 
 /// FR-02.12: a user who turned off "Use my ratings for film twins" is in nobody else's list

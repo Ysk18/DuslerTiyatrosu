@@ -18,7 +18,16 @@ export default function Layout() {
             Solaris
           </Link>
           {/* Feature owners add their top-level links here as their pages land. */}
-          <Link to="/twins" className="text-neutral-300 hover:text-neutral-100">
+          <Link
+            to="/coming-soon"
+            className="text-sm font-semibold whitespace-nowrap hover:text-neutral-300"
+          >
+            Coming soon
+          </Link>
+          <Link
+            to="/twins"
+            className="text-sm font-semibold whitespace-nowrap hover:text-neutral-300"
+          >
             Film twins
           </Link>
           <SearchBox />
