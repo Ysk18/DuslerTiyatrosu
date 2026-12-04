@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { api } from '../../api/client.ts';
 import { failureText, paths, watchDate } from './data.ts';
 import { FilmSearch, type FilmResult } from './FilmSearch.tsx';
-import { Dialog } from './parts.tsx';
+import { Dialog, ErrorLine } from './parts.tsx';
 import { buttonStyles, fieldStyle } from './styles.ts';
 
 type Entry = Schemas['DiaryEntryDto'];
@@ -84,14 +84,6 @@ function Actions({ busy, onCancel, save }: { busy: boolean; onCancel: () => void
       </button>
     </div>
   );
-}
-
-function ErrorLine({ text }: { text: string | null }) {
-  return text ? (
-    <p role="alert" className="rounded bg-red-950 px-3 py-2 text-sm text-red-200">
-      {text}
-    </p>
-  ) : null;
 }
 
 /** W-DIARY-01: find a film and log a viewing (FR-08.1, FR-08.2, FR-08.6). */

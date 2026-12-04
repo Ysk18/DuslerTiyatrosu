@@ -4,6 +4,16 @@ import 'package:go_router/go_router.dart';
 import '../core/session/session_controller.dart';
 import '../api/generated/solaris_api.dart';
 import '../core/widgets/placeholder_screen.dart';
+import '../features/account/account_screen.dart';
+import '../features/account/change_password_screen.dart';
+import '../features/account/change_username_screen.dart';
+import '../features/account/region_screen.dart';
+import '../features/account/set_password_screen.dart';
+import '../features/account/settings_screen.dart';
+import '../features/auth/check_inbox_screen.dart';
+import '../features/auth/create_account_screen.dart';
+import '../features/auth/forgot_password_screen.dart';
+import '../features/auth/log_in_screen.dart';
 import '../features/auth/suspended_screen.dart';
 import '../features/screenings/screenings_routes.dart';
 import '../features/auth/welcome_screen.dart';
@@ -21,40 +31,72 @@ import 'app_shell.dart';
 import 'routes.dart';
 import 'screen_ids.dart';
 
-/// Where the session sends a user who asks for [path], or `null` to let them stay.
-String? redirectFor(SessionStatus status, String path) => switch (status) {
-  SessionStatus.loading => path == Routes.launch ? null : Routes.launch,
-  SessionStatus.suspended => path == Routes.suspended ? null : Routes.suspended,
-  SessionStatus.signedOut =>
-    Routes.public.contains(path) ? null : Routes.welcome,
-  SessionStatus.signedIn =>
-    Routes.public.contains(path) ||
-            path == Routes.launch ||
-            path == Routes.suspended
-        ? Routes.home
-        : null,
-};
+/// Where the session sends a user who asks for [path], or `null` to let them stay. After a
+/// session [ended] on the server (expired, or "log out of all devices") a signed-out user goes to
+/// Log in; otherwise to Welcome.
+String? redirectFor(SessionStatus status, String path, {SessionEnd? ended}) =>
+    switch (status) {
+      SessionStatus.loading => path == Routes.launch ? null : Routes.launch,
+      SessionStatus.suspended =>
+        path == Routes.suspended ? null : Routes.suspended,
+      SessionStatus.signedOut =>
+        Routes.public.contains(path)
+            ? null
+            : switch (ended) {
+                SessionEnd.expired ||
+                SessionEnd.loggedOutEverywhere => Routes.logIn,
+                _ => Routes.welcome,
+              },
+      SessionStatus.signedIn =>
+        Routes.public.contains(path) ||
+                path == Routes.launch ||
+                path == Routes.suspended
+            ? Routes.home
+            : null,
+    };
 
 /// The app's routes. The router listens to [session], so signing in, out or a suspension moves
 /// the user at once.
 GoRouter buildRouter(SessionController session) {
   final root = GlobalKey<NavigatorState>(debugLabel: 'root');
 
-  GoRoute tab(String path, String id, String title, String workItem) => GoRoute(
+  // The router moves only when the login state or the reason a session ended changes. A new
+  // copy of the account (`updateMe`) must not refresh it: the refresh re-reads the location
+  // asynchronously and would put back a screen that was just popped.
+  final routing = ValueNotifier((session.status, session.ended));
+  session.addListener(() => routing.value = (session.status, session.ended));
+
+  GoRoute tab(
+    String path,
+    String id,
+    String title,
+    String workItem, {
+    bool settings = false,
+  }) => GoRoute(
     path: path,
     builder: (context, state) => PlaceholderScreen(
       id: id,
       title: title,
       workItem: workItem,
-      actions: [BellButton(screenId: id)],
+      actions: [
+        if (settings) SettingsButton(screenId: id),
+        BellButton(screenId: id),
+      ],
     ),
+  );
+
+  GoRoute above(String path, Widget Function() screen) => GoRoute(
+    path: path,
+    parentNavigatorKey: root,
+    builder: (context, state) => screen(),
   );
 
   return GoRouter(
     navigatorKey: root,
     initialLocation: Routes.launch,
-    refreshListenable: session,
-    redirect: (context, state) => redirectFor(session.status, state.uri.path),
+    refreshListenable: routing,
+    redirect: (context, state) =>
+        redirectFor(session.status, state.uri.path, ended: session.ended),
     errorBuilder: (context, state) => const NotFoundScreen(),
     routes: [
       GoRoute(
@@ -63,23 +105,28 @@ GoRouter buildRouter(SessionController session) {
       ),
       GoRoute(
         path: Routes.welcome,
-        builder: (context, state) => const WelcomeScreen(),
+        builder: (context, state) => WelcomeScreen(session: session),
       ),
       GoRoute(
         path: Routes.logIn,
-        builder: (context, state) => const PlaceholderScreen(
-          id: ScreenIds.logIn,
-          title: 'Log in',
-          workItem: 'WBS-1.3',
-        ),
+        builder: (context, state) => LogInScreen(session: session),
+      ),
+      GoRoute(
+        path: Routes.forgotPassword,
+        builder: (context, state) =>
+            ForgotPasswordScreen(email: state.extra as String? ?? ''),
       ),
       GoRoute(
         path: Routes.createAccount,
-        builder: (context, state) => const PlaceholderScreen(
-          id: ScreenIds.createAccount,
-          title: 'Create account',
-          workItem: 'WBS-1.3',
-        ),
+        builder: (context, state) => const CreateAccountScreen(),
+      ),
+      GoRoute(
+        path: Routes.checkInbox,
+        // Only reachable with the address the link went to.
+        redirect: (context, state) =>
+            state.extra is CheckInbox ? null : Routes.welcome,
+        builder: (context, state) =>
+            CheckInboxScreen(inbox: state.extra! as CheckInbox),
       ),
       GoRoute(
         path: Routes.suspended,
@@ -94,6 +141,12 @@ GoRouter buildRouter(SessionController session) {
           workItem: 'WBS-12.3',
         ),
       ),
+      above(Routes.settings, SettingsScreen.new),
+      above(Routes.account, AccountScreen.new),
+      above(Routes.changeUsername, ChangeUsernameScreen.new),
+      above(Routes.changePassword, ChangePasswordScreen.new),
+      above(Routes.setPassword, SetPasswordScreen.new),
+      above(Routes.region, RegionScreen.new),
       GoRoute(
         path: Routes.logFilm,
         parentNavigatorKey: root,
