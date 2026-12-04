@@ -1,6 +1,7 @@
 import type { Schemas } from '@solaris/api-types';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
+import { AboutDialog } from './AboutDialog.tsx';
 import { DiaryTab, ListsTab, ShelvesTab, WatchlistTab } from './CinemaTabs.tsx';
 import { paths, useMe, useResource, useToast } from './data.ts';
 import { FavoritesDialog } from './ListDialogs.tsx';
@@ -21,8 +22,8 @@ const TABS = [
 const FAVORITE_FRAMES = 4;
 
 /**
- * A cinema (W-PROFILE-01 visited, W-PROFILE-05 own; FR-07.1, FR-07.6, FR-07.8, FR-07.9): the
- * lobby with the four favorite frames, then the shelves, diary, watchlist, lists and yearly
+ * A cinema (W-PROFILE-01 visited, W-PROFILE-05 own; FR-07.1, FR-07.3, FR-07.6, FR-07.8,
+ * FR-07.9): the lobby with the name, @username, bio and the four favorite frames, then the shelves, diary, watchlist, lists and yearly
  * statistics (FR-08.8) as tabs.
  * Every section answers `404` when it is private, so each tab says so on its own.
  */
@@ -72,6 +73,10 @@ function Cinema({
   const own = me !== null && me.username.toLowerCase() === lobby.username.toLowerCase();
   const [logging, setLogging] = useState(false);
   const [editingFavorites, setEditingFavorites] = useState(false);
+  const [editingAbout, setEditingAbout] = useState(false);
+  // The display name, or the username when none is set (FR-07.3).
+  const name = lobby.display_name ?? lobby.username;
+  const id = own ? 'W-PROFILE-05' : 'W-PROFILE-01';
   // Bumped after a change, so the open section is read again.
   const [version, setVersion] = useState(0);
 
@@ -81,7 +86,7 @@ function Cinema({
   }
 
   return (
-    <article className="space-y-8 py-8">
+    <article data-testid={id} className="space-y-8 py-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex items-center gap-4">
           {own ? (
@@ -94,11 +99,41 @@ function Cinema({
           ) : (
             <ProfilePhoto username={lobby.username} version={lobby.photo_version} />
           )}
-          <div>
+          <div className="min-w-0">
             {own && (
               <p className="font-mono text-xs tracking-widest text-rose-300 uppercase">My cinema</p>
             )}
-            <h1 className="text-3xl font-bold">{lobby.username}’s cinema</h1>
+            <div className="flex flex-wrap items-center gap-x-2">
+              <h1
+                data-testid={`${id}.name`}
+                className="text-3xl font-bold [overflow-wrap:anywhere]"
+              >
+                {name}
+              </h1>
+              {own && (
+                <button
+                  type="button"
+                  data-testid={`${id}.edit-about`}
+                  onClick={() => setEditingAbout(true)}
+                  className={buttonStyles.quiet}
+                >
+                  Edit name and bio
+                </button>
+              )}
+            </div>
+            <p data-testid={`${id}.username`} className="text-sm text-neutral-400">
+              @{lobby.username}
+            </p>
+            {(lobby.bio != null || own) && (
+              <p
+                data-testid={`${id}.bio`}
+                className={`mt-2 max-w-2xl text-sm whitespace-pre-line [overflow-wrap:anywhere] ${
+                  lobby.bio != null ? 'text-neutral-200' : 'text-neutral-400 italic'
+                }`}
+              >
+                {lobby.bio ?? 'Add a line about your taste'}
+              </p>
+            )}
           </div>
         </div>
         {own && (
@@ -107,6 +142,19 @@ function Cinema({
           </button>
         )}
       </header>
+      {editingAbout && (
+        <AboutDialog
+          username={lobby.username}
+          name={name}
+          bio={lobby.bio ?? ''}
+          onClose={() => setEditingAbout(false)}
+          onSaved={() => {
+            setEditingAbout(false);
+            showToast('Name and bio saved');
+            reloadLobby();
+          }}
+        />
+      )}
       {logging && (
         <LogDialog
           onClose={() => setLogging(false)}

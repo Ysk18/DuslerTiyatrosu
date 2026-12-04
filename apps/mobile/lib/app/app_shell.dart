@@ -84,3 +84,21 @@ class BellButton extends StatelessWidget {
     );
   }
 }
+
+/// The settings icon next to the bell on the Profile tab (M-SETTINGS-01.profile-app-bar).
+class SettingsButton extends StatelessWidget {
+  const SettingsButton({super.key, required this.screenId});
+
+  /// The design ID of the screen that shows it.
+  final String screenId;
+
+  @override
+  Widget build(BuildContext context) => TestId(
+    '$screenId.settings',
+    child: IconButton(
+      icon: const Icon(Icons.settings_outlined),
+      tooltip: 'Settings',
+      onPressed: () => context.push(Routes.settings),
+    ),
+  );
+}
