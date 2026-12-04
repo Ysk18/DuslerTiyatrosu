@@ -9,7 +9,6 @@ import {
   type Notification,
   type NotificationPage,
   notificationFrame,
-  PAGE,
   withArrived,
   withRead,
 } from './data.ts';
@@ -30,7 +29,7 @@ export default function NotificationsPage() {
 type State =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'ready'; items: Notification[]; more: boolean };
+  | { status: 'ready'; items: Notification[]; page: number; more: boolean };
 
 const path = (page: number, unreadOnly: boolean) =>
   `/api/notifications?page=${page}${unreadOnly ? '&unread=true' : ''}`;
@@ -53,9 +52,9 @@ function SignedInPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    api<NotificationPage>(path(0, unreadOnly), { signal: controller.signal })
+    api<NotificationPage>(path(1, unreadOnly), { signal: controller.signal })
       .then((answer) => {
-        setState({ status: 'ready', items: answer.items, more: answer.items.length === PAGE });
+        setState({ status: 'ready', items: answer.items, page: 1, more: answer.has_more });
         setUnread(answer.unread);
       })
       .catch(() => {
@@ -79,7 +78,7 @@ function SignedInPage() {
         update((items) => withArrived(items, frame.data.notification));
       }
     },
-    // Frames may have been missed while the connection was closed: start again from page 0.
+    // Frames may have been missed while the connection was closed: start again from page 1.
     resync: () => setVersion((current) => current + 1),
   });
 
@@ -87,7 +86,7 @@ function SignedInPage() {
     if (state.status !== 'ready') return;
     setLoadingMore(true);
     try {
-      const next = Math.ceil(state.items.length / PAGE);
+      const next = state.page + 1;
       const answer = await api<NotificationPage>(path(next, unreadOnly));
       setState((current) =>
         current.status === 'ready'
@@ -98,7 +97,8 @@ function SignedInPage() {
                 ...current.items,
                 ...answer.items.filter((item) => !current.items.some((row) => row.id === item.id)),
               ],
-              more: answer.items.length === PAGE,
+              page: next,
+              more: answer.has_more,
             }
           : current,
       );
