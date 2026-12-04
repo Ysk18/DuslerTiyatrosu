@@ -57,4 +57,7 @@ The answers above that change frames. Make them in the Claude Design project and
 - M-NIGHT-08, W-NIGHT-01: the state list includes `awaiting_pick` (35).
 - M-NIGHT-02, W-NIGHT-03: the start date picker ends 180 days from today; M-EVENT-01, W-EVENT-01: 365 days (37).
 - M-SAFETY-03, W-SAFETY-01: the unblock confirmation says "match requests", not "invitations" (Requirements Specification, #67).
+- M-CHAT-05, W-CHAT-04: a room has several active invite codes (up to 10), and "New code" adds one instead of revoking the old one (frame B3 note); all three clients and the backend agree (#155). Remove "Earlier codes".
+- M-CHAT-08, W-CHAT-05: remove "Since {date}" and "Removed by {name}" from the member and removed-user rows, and the mute counters; the API gives none of them (#155).
+- M-CHAT-10: the apps have no "You're offline" banner and no "{n} NEW MESSAGES" divider yet; the "Reconnecting…" / "Back online" banner and the Jump button's "{n} new" cover them for now (#157). Keep the two frames if they get built before the freeze, otherwise drop them.
 - After #59 is agreed: "Mark as spoiler" in the room moderator menu, the read-only banner for non-participants of a live night, and (if accepted) the film clock and the "spoiler at {time}" placeholder.
