@@ -22,6 +22,8 @@ updates. Layer 1, depends only on `kernel` (plus `tokio` channels and `tracing`)
     when they join or leave (FR-11.5).
   - `publish(topic, envelope) -> delivered`: never waits. A connection whose buffer
     (`DEFAULT_BUFFER` frames) is full is dropped as too slow; its `recv` then returns `None`.
+  - `publish_except(topic, envelope, &skip)`: the same, but no connection of the users in
+    `skip` gets it (chat leaves out the members blocked with a message's author, FR-11.13).
   - `disconnect_user(user)` (`UserSuspended`) and `disconnect_sessions(&[SessionId])`
     (`SessionsRevoked`) send `Outgoing::Close(reason)` and let go of the connections.
     `handle_event(&DomainEvent)` does both and ignores every other event.
