@@ -155,9 +155,7 @@ void main() {
     expect(find.text('Order saved'), findsOneWidget);
   });
 
-  testWidgets('a move after Load more keeps every loaded page', (
-    tester,
-  ) async {
+  testWidgets('a move after Load more keeps every loaded page', (tester) async {
     final mustang = card(336050, 'Mustang', 2015);
     final api = await openList(tester, {
       listOne: [
@@ -184,9 +182,11 @@ void main() {
     );
     expect(byId('M-LISTS-04.load-more'), findsNothing);
     expect(byId('M-LISTS-04.film-336050.up'), findsOneWidget);
-    final tops = [265177, 336050, 986280]
-        .map((id) => tester.getTopLeft(byId('M-LISTS-04.film-$id')).dy)
-        .toList();
+    final tops = [
+      265177,
+      336050,
+      986280,
+    ].map((id) => tester.getTopLeft(byId('M-LISTS-04.film-$id')).dy).toList();
     expect(tops, orderedEquals([...tops]..sort()));
   });
 
