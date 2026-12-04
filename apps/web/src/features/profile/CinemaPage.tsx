@@ -5,7 +5,7 @@ import { DiaryTab, ListsTab, ShelvesTab, WatchlistTab } from './CinemaTabs.tsx';
 import { paths, useMe, useResource, useToast } from './data.ts';
 import { FavoritesDialog } from './ListDialogs.tsx';
 import { LogDialog } from './OwnerDialogs.tsx';
-import { FilmCaption, LoadState, Poster, Toast } from './parts.tsx';
+import { FilmCaption, LoadState, Poster, Toast, VerifiedTick } from './parts.tsx';
 import { PhotoEditor, ProfilePhoto } from './ProfilePhoto.tsx';
 import { StatsTab } from './StatsTab.tsx';
 import { buttonStyles } from './styles.ts';
@@ -98,7 +98,12 @@ function Cinema({
             {own && (
               <p className="font-mono text-xs tracking-widest text-rose-300 uppercase">My cinema</p>
             )}
-            <h1 className="text-3xl font-bold">{lobby.username}’s cinema</h1>
+            <h1 className="text-3xl font-bold">
+              {lobby.username}’s cinema
+              {lobby.verified && (
+                <VerifiedTick testId={`${own ? 'W-PROFILE-05' : 'W-PROFILE-01'}.verified`} />
+              )}
+            </h1>
           </div>
         </div>
         {own && (

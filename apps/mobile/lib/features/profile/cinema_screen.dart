@@ -140,9 +140,26 @@ class _CinemaViewState extends State<CinemaView> {
   Widget _cinema(BuildContext context, String id, LobbyDto lobby) {
     final text = Theme.of(context).textTheme;
     final username = lobby.username;
-    final name = TestId(
-      '$id.name',
-      child: Text('$username’s cinema', style: text.headlineSmall),
+    final name = Row(
+      children: [
+        Flexible(
+          child: TestId(
+            '$id.name',
+            child: Text('$username’s cinema', style: text.headlineSmall),
+          ),
+        ),
+        if (lobby.verified) ...[
+          const SizedBox(width: SolarisSpacing.s2),
+          TestId(
+            '$id.verified',
+            child: Icon(
+              Icons.verified,
+              color: context.palette.verifiedTick,
+              semanticLabel: 'Verified account',
+            ),
+          ),
+        ],
+      ],
     );
     return ListView(
       padding: const EdgeInsets.all(SolarisSpacing.s4),

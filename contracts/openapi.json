@@ -3336,7 +3336,7 @@
       },
       "LobbyDto": {
         "type": "object",
-        "required": ["username", "favorites"],
+        "required": ["username", "favorites", "verified"],
         "properties": {
           "bio": {
             "type": ["string", "null"],
@@ -3359,6 +3359,10 @@
           },
           "username": {
             "type": "string"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "A verified account (FR-03.4): show the blue tick after the @username."
           }
         }
       },
