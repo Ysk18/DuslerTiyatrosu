@@ -10,7 +10,9 @@ use kernel::AppError;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{IdentityService, IssuedTokens, Me, service::sessions::REFRESH_LIFETIME};
+use crate::{
+    IdentityService, IssuedTokens, Me, SessionClient, service::sessions::REFRESH_LIFETIME,
+};
 
 pub(crate) const REFRESH_COOKIE: &str = "solaris_refresh";
 
@@ -27,6 +29,15 @@ impl Transport {
             .and_then(|value| value.to_str().ok())
             .is_some_and(|value| value.trim().eq_ignore_ascii_case("mobile"));
         if mobile { Self::Mobile } else { Self::Web }
+    }
+}
+
+impl From<Transport> for SessionClient {
+    fn from(transport: Transport) -> Self {
+        match transport {
+            Transport::Web => Self::Web,
+            Transport::Mobile => Self::Mobile,
+        }
     }
 }
 
