@@ -657,6 +657,9 @@
           "403": {
             "description": "`account_suspended`"
           },
+          "404": {
+            "description": "`not_found`: only a session the app made (`X-Client: mobile` at login) issues codes"
+          },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
           }
