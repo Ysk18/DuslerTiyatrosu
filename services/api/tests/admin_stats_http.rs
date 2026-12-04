@@ -20,7 +20,7 @@ use uuid::Uuid;
 const PASSWORD: &str = "correct horse battery staple";
 
 /// Seeds the records of every area by SQL: 4 logged films, 2 reviews (and a removed one),
-/// 2 rooms (and a conversation and a removed room), 2 Movie Nights and 1 Film Event (and a
+/// 2 rooms (and a conversation, a closed room and a removed one), 2 Movie Nights and 1 Film Event (and a
 /// removed one of each), 3 reports on one item.
 async fn seed(db: &PgPool, user: Uuid) {
     let statements = [
@@ -31,11 +31,12 @@ async fn seed(db: &PgPool, user: Uuid) {
          SELECT gen_random_uuid(), id, 'Slow and quiet.',
                 CASE WHEN row_number() OVER (ORDER BY id) = 3 THEN now() END
            FROM profile.diary_entries WHERE user_id = $1 LIMIT 3",
-        "INSERT INTO chat.rooms (id, kind, name, removed_at) VALUES
-            (gen_random_uuid(), 'public', 'Horror Thursdays', NULL),
-            (gen_random_uuid(), 'private', 'Slow Cinema Club', NULL),
-            (gen_random_uuid(), 'direct', NULL, NULL),
-            (gen_random_uuid(), 'public', 'Betting tips', now())",
+        "INSERT INTO chat.rooms (id, kind, name, closed_at, removed_at) VALUES
+            (gen_random_uuid(), 'public', 'Horror Thursdays', NULL, NULL),
+            (gen_random_uuid(), 'private', 'Slow Cinema Club', NULL, NULL),
+            (gen_random_uuid(), 'direct', NULL, NULL, NULL),
+            (gen_random_uuid(), 'private', 'Empty now', now(), NULL),
+            (gen_random_uuid(), 'public', 'Betting tips', now(), now())",
         "INSERT INTO screenings.movie_nights
                 (id, room_id, created_by_name, starts_at, voting_deadline, removed_at)
          SELECT gen_random_uuid(), gen_random_uuid(), 'ada', now() + interval '2 days',
