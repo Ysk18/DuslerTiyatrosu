@@ -19,7 +19,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `also_liked` (T-10, written with the model), `match_requests`, `matches`, `dirty_users`. Migrations: `db/migrations/*_recommender_*.sql`. Every user column references `identity.users` `ON DELETE CASCADE` (ADR 0020, `*_recommender_user_keys.sql`), so tests write rows only for users with an account: the fixture `tests/fixtures/users.sql` creates accounts for `Uuid::from_u128(0..=499)`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): every 15 minutes; fits the first model, folds marked users in again (safety net) and refits on all ratings at most every `REFIT_EVERY` (1 h), only when ratings changed. The model and the twin index live in the service's memory (`src/service/engine.rs`); twin lists are computed per request
-- Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating), `UserBlocked` (hides the match)
+- Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating). Blocks are not an event here: every match use case reads them from identity's `AccessPolicy`
 
 ## Public API
 
@@ -64,9 +64,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `note_events_missed()` (the event
   channel dropped events), `RECOMPUTE_EVERY`.
 - `RatingsSource` has `all_ratings()` (for a refit), `ratings_of(users)` (for a fold-in; it
-  must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10).
-- Implements `identity::RelationshipLookup`; wiring it into identity in `services/api/src/state.rs`
-  waits for identity's access policy.
+  must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10). `services/api` wires
+  `ProfileRatingsSource` (`src/adapters.rs`), which reads all three from `ProfileService`.
+- Implements `identity::RelationshipLookup` twice: on the service, and on `MatchLookup`
+  (`match_lookup()`, only the pool), which `services/api/src/state.rs` binds into identity
+  (`bind_relationships`) for the `matches_only` privacy level without a reference cycle.
 - Movie Nights (for `screenings`, which checks the participants): `group_suggestions(participants,
 exclude, limit)` → `Recommendations`; `group_scores(participants, films)` →
   `Option<Vec<(FilmId, GroupScore)>>`, best first in the suggestion order (FR-13.7 tie-break).
@@ -111,8 +113,8 @@ available once identity's auth-core is on `develop`.
 - Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
 - Tests: create users with `identity::testing::register_and_verify` (dev-dependency
   `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
-- Implement `identity::RelationshipLookup::are_matched` for the `matches_only` privacy level;
-  identity's authz-policy wires it (late-bound in `state.rs`). Until then `matches_only` fails
-  closed (behaves like `private`).
+- `identity::RelationshipLookup::are_matched` answers the `matches_only` privacy level (bound
+  in `state.rs` through `MatchLookup`). It does not check blocks: callers that act on a match,
+  such as chat's private conversations, check blocks themselves.
 - Hide matches with `policy.is_blocked` / `blocked_with`. Demo users have fixed ids (spec §15)
   for the rating seeds (R-05).

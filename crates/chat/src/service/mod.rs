@@ -1,11 +1,13 @@
 //! Use cases of the chat area. Design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`
 //! (and the room contract design for `ensure_member`, `members` and `post_card`).
 
+mod deletion;
 mod members;
 mod messages;
 mod rooms;
 mod sources;
 
+pub use deletion::AccountDeletion;
 pub use sources::{MessageSource, RoomSource};
 
 use kernel::{AppError, EventBus, MessageId, RoomId, UserId};
@@ -135,7 +137,7 @@ pub(crate) fn timeline_item(row: store::ItemRow) -> Result<TimelineItem, AppErro
     Ok(TimelineItem {
         id: MessageId(row.id),
         room: RoomId(row.room_id),
-        author: UserId(row.author_id),
+        author: row.author_id.map(UserId),
         created_at: row.created_at,
         content,
         removed: row.removed,

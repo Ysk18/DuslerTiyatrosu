@@ -249,6 +249,30 @@ void main() {
     expect(find.text('Matched'), findsOneWidget);
   });
 
+  testWidgets('a notification opens the Requests tab directly', (tester) async {
+    final api = FakeMatchesApi(
+      lists(requestLists: requests(received: ['cem'])),
+    );
+    await api.pump(tester, const TwinsScreen(initialTab: TwinsTab.requests));
+
+    expect(find.text('Received'), findsOneWidget);
+    expect(find.text('cem'), findsOneWidget);
+  });
+
+  testWidgets('a notification opens the Matches tab directly', (tester) async {
+    final api = FakeMatchesApi(lists());
+    await api.pump(tester, const TwinsScreen(initialTab: TwinsTab.matches));
+
+    expect(find.text("You don't have any matches yet."), findsOneWidget);
+  });
+
+  test('the tab comes from the address, like on the web', () {
+    expect(TwinsTab.fromQuery('requests'), TwinsTab.requests);
+    expect(TwinsTab.fromQuery('matches'), TwinsTab.matches);
+    expect(TwinsTab.fromQuery(null), TwinsTab.twins);
+    expect(TwinsTab.fromQuery('anything'), TwinsTab.twins);
+  });
+
   testWidgets('says when there are no matches', (tester) async {
     final api = FakeMatchesApi(lists());
     await api.pump(tester, const TwinsScreen());

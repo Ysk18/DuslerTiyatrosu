@@ -16,7 +16,7 @@ pub use http::{
 };
 pub use jobs::RECOMPUTE_EVERY;
 pub use service::{
-    FallbackReason, FilmCard, GroupScore, MatchEntry, MatchList, MatchRequestOutcome,
+    FallbackReason, FilmCard, GroupScore, MatchEntry, MatchList, MatchLookup, MatchRequestOutcome,
     MatchRequests, PopularFilms, RatingsSource, RecommendationSource, Recommendations,
     RecommenderService, RequestEntry, TwinCard, TwinDetail, TwinList, TwinListStatus, UserCard,
 };

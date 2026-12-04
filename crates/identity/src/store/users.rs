@@ -14,6 +14,8 @@ pub(crate) struct UserRow {
     pub(crate) role: String,
     pub(crate) email_verified_at: Option<OffsetDateTime>,
     pub(crate) created_at: OffsetDateTime,
+    /// ISO 3166-1 alpha-2, `TR` by default (FR-05.10).
+    pub(crate) country: String,
 }
 
 impl UserRow {
@@ -35,7 +37,7 @@ pub(crate) fn role_from_db(role: &str) -> Role {
 }
 
 const COLUMNS: &str = "id, email::text AS email, username::text AS username, password_hash, \
-                       role::text AS role, email_verified_at, created_at";
+                       role::text AS role, email_verified_at, created_at, country";
 
 pub(crate) async fn find_by_email(
     conn: &mut PgConnection,
@@ -189,10 +191,11 @@ pub(crate) async fn replace_password_hash(
     Ok(replaced.rows_affected() == 1)
 }
 
-/// Locks the user row for deletion (`FOR UPDATE`) and returns the current role; `None` when the
-/// user is already gone. Account deletion takes it before anything else (user → sessions →
-/// tokens), the order every other writer follows.
-pub(crate) async fn lock_for_delete(
+/// Locks the user row (`FOR UPDATE`) and returns the current role; `None` when the user is
+/// already gone. Account deletion takes it before anything else (user → sessions → tokens, the
+/// order every other writer follows), so a concurrent role change cannot slip between its role
+/// check and its write. Suspension and role changes take [`lock_many_for_update`], the same lock.
+pub(crate) async fn lock_for_update(
     conn: &mut PgConnection,
     id: Uuid,
 ) -> Result<Option<Role>, sqlx::Error> {
@@ -228,6 +231,21 @@ pub(crate) async fn set_username(
     sqlx::query("UPDATE identity.users SET username = $2, updated_at = $3 WHERE id = $1")
         .bind(id)
         .bind(username)
+        .bind(now)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn set_country(
+    conn: &mut PgConnection,
+    id: Uuid,
+    country: &str,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE identity.users SET country = $2, updated_at = $3 WHERE id = $1")
+        .bind(id)
+        .bind(country)
         .bind(now)
         .execute(conn)
         .await?;
@@ -276,5 +294,78 @@ pub(crate) async fn usernames(
     sqlx::query_as("SELECT id, username::text FROM identity.users WHERE id = ANY($1)")
         .bind(ids)
         .fetch_all(conn)
+        .await
+}
+
+/// The id of the verified account named `username` (compared case-insensitively). Pending
+/// registrations are not found: nobody can visit an account that does not exist yet.
+pub(crate) async fn verified_id_by_username(
+    conn: &mut PgConnection,
+    username: &str,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT id FROM identity.users
+         WHERE username = $1::citext AND email_verified_at IS NOT NULL",
+    )
+    .bind(username)
+    .fetch_optional(conn)
+    .await
+}
+
+/// A user row locked by [`lock_many_for_update`].
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(crate) struct LockedUser {
+    pub(crate) id: Uuid,
+    pub(crate) username: String,
+    role: String,
+    /// Unverified accounts do not exist for the policy and the admin tools.
+    pub(crate) verified: bool,
+}
+
+impl LockedUser {
+    pub(crate) fn role(&self) -> Role {
+        role_from_db(&self.role)
+    }
+}
+
+/// Locks the rows of `ids` (`FOR UPDATE`) in id order, so two transactions locking the same
+/// pair never deadlock, and returns those that exist. A role change locks the acting Admin's
+/// row with the target's and reads the Admin's role again under the lock.
+pub(crate) async fn lock_many_for_update(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+) -> Result<Vec<LockedUser>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, username::text AS username, role::text AS role,
+                email_verified_at IS NOT NULL AS verified
+           FROM identity.users WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+    )
+    .bind(ids)
+    .fetch_all(conn)
+    .await
+}
+
+/// Gives `id` the role `role`.
+pub(crate) async fn set_role(
+    conn: &mut PgConnection,
+    id: Uuid,
+    role: Role,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE identity.users SET role = $2::identity.role, updated_at = $3 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(super::role_changes::role_to_db(role))
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Verified accounts (the admin statistics' users, FR-04.7).
+pub(crate) async fn count_verified(conn: &mut PgConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM identity.users WHERE email_verified_at IS NOT NULL")
+        .fetch_one(conn)
         .await
 }

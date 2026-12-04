@@ -4,7 +4,9 @@ React 19 + Vite + TypeScript + Tailwind CSS v4 + Motion. Every user-facing featu
 admin and moderation screens (web only).
 
 - **Shell (routing, API client, layout):** WBS-16.3, @cigdemahmet27
-- **Design system (cinema theme, shared with Flutter):** WBS-16.5, whole team
+- **Design system (cinema theme, shared with Flutter):** WBS-16.5, whole team. The design is in
+  `/design` (rules in `design/CLAUDE.md`): web, admin and moderation screens in `design/web/`
+  (`W-…` IDs), tokens in `design/tokens/solaris.tokens.json`, texts in `design/copy.md`.
 - **Feature screens:** each feature's owner (see `/CLAUDE.md`)
 
 ## Commands
@@ -26,7 +28,8 @@ admin and moderation screens (web only).
   `Layout`; an area exports its routes from `src/features/<area>/routes.tsx` and adds them to
   `featureRoutes` (`src/features/README.md`). `RouterProvider` comes from `react-router/dom`,
   everything else from `react-router`.
-- Call the API only through `api()` from `src/api/client.ts` (never `fetch` directly): it adds the
+- Call the API only through `api()` from `src/api/client.ts` (never `fetch` directly; the only
+  exceptions are refresh and logout inside `src/api/session.ts`, which `api()` itself uses): it adds the
   token, refreshes once on `401`, and turns the error shape `{"error": {"code", "message"}}`
   into one `ApiError` (`status`, `code`, `retryAfterSeconds`). React to sign-in state with
   `useSession()` from `src/api/session.ts`.
@@ -37,9 +40,46 @@ admin and moderation screens (web only).
   → suspended screen; `403 email_not_verified` → offer resend; `429` → honour `Retry-After`.
   `/verify-email` and `/reset-password` read the token from `location.hash`. WebSocket: get a
   ticket from `POST /api/auth/ws-ticket`, then open `/ws?ticket=…`.
+- Session (`src/api/session.ts`): `useSession()` gives `unknown` (startup refresh running),
+  `anonymous`, `authenticated` (with `user: Me`) or `suspended`; `useCurrentUser()` gives the
+  `Me` (username, role, country) or `null`. After a change to the user, pass the new `Me` to
+  `setUser`. `logOut()` ends this browser's session, `endSession()` only clears it locally; both
+  tell the other tabs (`BroadcastChannel('solaris-session')`). Before ending a session from a
+  protected page, go to `/` with `leaveForHome(navigate)` (`features/identity/leave.ts`), or the
+  page's guard sends the user to Log in.
+- Protected pages: wrap the route element in `<RequireLogin>` (`features/identity/RequireLogin.tsx`):
+  guests go to `/login?next=<path>`, and Log in sends them back. Never redirect to a `next` that
+  did not pass `safeNext()` (`features/identity/next.ts`, same-site paths only).
+- `api()` does not refresh on `401` for `/api/auth/*` (a wrong password is a `401` there). For an
+  auth route that needs the Bearer token (password change, logout-all, account deletion), use
+  `callWithFreshToken()` (`features/identity/bearer.ts`): it refreshes a token about to expire
+  first, and on `401` refreshes once and sends again. Pass `{ retry: false }` when a `401` answers
+  what the user typed and attempts are limited (password change).
+- Block and report (FR-02.6, FR-02.8, FR-02.11): never build your own. Open `BlockDialog`
+  (W-SAFETY-02) or `ReportDialog` (W-SAFETY-03) from `features/identity/`, only for a signed-in
+  user and never on their own content; show `blockedToast(username)` (`identity/safety.ts`)
+  after `onBlocked`, and leave content that is now hidden. A hidden target answers `404`, shown
+  as "no longer available": never show anything that tells a user they were blocked
+  (`src/features/README.md`, "Block and report").
+- Pages the app opens in the browser get a one-time code in `#code=`: redeem it with
+  `redeemHandoffCode()` (`features/identity/handoff.ts`) after reading it with
+  `useFragmentValue('code')`, which removes it from the address. `/stats` does this for the
+  statistics.
 - Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR).
 - Everything in the bundle is public: `VITE_*` variables are not secrets.
+- Production sends a Content-Security-Policy (ADR 0028, `docs/deployment.md`), and development
+  sends none, so a break shows up only on staging. No inline `<script>` or `style=` in
+  `index.html`, no `eval`. React's `style` prop and Motion are fine (they set styles through
+  the CSSOM). Images, scripts or requests from a new external host need that host in
+  `infra/caddy/Caddyfile` and in `scripts/check-caddy-headers.sh` (CI checks the built app).
 - Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
 - Unit tests (ADR 0018): Vitest + Testing Library, in `<name>.test.ts(x)` next to the code, written
   before the code. Never call a real server: stub `fetch` and browser APIs with `vi.stubGlobal`
-  (reset after each test). Full user flows against the running app are Playwright's (E2E).
+  (reset after each test). Full user flows against the running app are the acceptance tests'
+  (`tests/acceptance/`, ADR 0024).
+- **Test ids** (the same convention as `apps/mobile`): every page root and every control an
+  acceptance test touches carries `data-testid` with the page's design ID (`W-HOME-01`) and
+  `<page ID>.<element>` in kebab case for what is inside it (`W-AUTH-02.log-in`). Shared parts use
+  the component ID (`C-…`). A page without a design ID mirrors the mobile one with `W-`
+  (`W-SYSTEM-01`, page not found). Tests find the element by this id, so never change one
+  without changing the acceptance test that uses it.

@@ -14,10 +14,28 @@ import 'twin_widgets.dart';
 
 const _failedText = 'Something went wrong. Please try again in a moment.';
 
+/// The tabs of Film twins, in their order on screen.
+enum TwinsTab {
+  twins,
+  requests,
+  matches;
+
+  /// The tab named by `?tab=` in the address, as on the web (`/twins?tab=requests`); Twins for
+  /// a missing or unknown value.
+  static TwinsTab fromQuery(String? value) => switch (value) {
+    'requests' => TwinsTab.requests,
+    'matches' => TwinsTab.matches,
+    _ => TwinsTab.twins,
+  };
+}
+
 /// Film twins (M-TWINS-02, WBS-9.3): the Twins, Requests and Matches tabs. Same lists, texts and
 /// rules as the web page (#94); hidden users never come from the API (SEC-REC-04).
 class TwinsScreen extends StatefulWidget {
-  const TwinsScreen({super.key});
+  const TwinsScreen({super.key, this.initialTab = TwinsTab.twins});
+
+  /// The tab shown first: a match notification opens Requests or Matches (`/twins?tab=…`).
+  final TwinsTab initialTab;
 
   @override
   State<TwinsScreen> createState() => _TwinsScreenState();
@@ -113,7 +131,8 @@ class _TwinsScreenState extends State<TwinsScreen> {
     return TestId(
       ScreenIds.twins,
       child: DefaultTabController(
-        length: 3,
+        length: TwinsTab.values.length,
+        initialIndex: widget.initialTab.index,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('Film twins'),
