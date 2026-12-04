@@ -93,7 +93,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
   }
 
   /// Sends the queued changes one after another. It keeps going after the user leaves the
-  /// screen, so every change made here is saved (SEC-MOB-07); a failure then shows as a toast.
+  /// screen, so every change made here is saved (SEC-MOB-08); a failure then shows as a toast.
   Future<void> _send() async {
     if (_sending) return;
     _sending = true;
