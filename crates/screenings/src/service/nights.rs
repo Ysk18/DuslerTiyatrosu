@@ -706,7 +706,12 @@ impl ScreeningsService {
                     .is_some_and(|m| may_manage(actor, row.created_by, m));
             let can_pick = state == NightState::AwaitingPick
                 && membership.as_ref().is_some_and(|m| {
-                    let present = creator_present.get(&row.id).copied().unwrap_or(true);
+                    // No entry: the viewer is the creator (present), or the creator deleted
+                    // their account (absent, A4), as `pick_film` decides.
+                    let present = creator_present
+                        .get(&row.id)
+                        .copied()
+                        .unwrap_or(row.created_by.is_some());
                     may_pick(actor, row.created_by, present, m)
                 });
             views.push(MovieNight {

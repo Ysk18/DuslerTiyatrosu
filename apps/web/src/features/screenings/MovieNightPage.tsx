@@ -415,7 +415,9 @@ function Manage({ night, show }: { night: Night; show: (next: Night) => void }) 
   function save() {
     const start = fromLocalInput(startsAt);
     const close = night.state === 'voting' ? fromLocalInput(deadline) : null;
-    if (!start || (night.state === 'voting' && !close)) {
+    const now = Date.now();
+    const past = (time: string | null) => time !== null && new Date(time).getTime() <= now;
+    if (!start || (night.state === 'voting' && !close) || past(start) || past(close)) {
       setError('Pick a time in the future.');
       return;
     }

@@ -222,6 +222,21 @@ test('the creator moves the start and the deadline while voting is open', async 
   expect(await screen.findByText('Time changed')).toBeInTheDocument();
 });
 
+test('a time in the past is refused before anything is sent', async () => {
+  const calls = fakeApi({ [NIGHT]: json(votingNight) });
+  const user = userEvent.setup();
+
+  renderNight();
+  await user.click(await screen.findByRole('button', { name: 'Change time' }));
+  const start = screen.getByLabelText('Starts');
+  await user.clear(start);
+  await user.type(start, '2026-12-02T21:00');
+  await user.click(screen.getByRole('button', { name: 'Save time' }));
+
+  expect(await screen.findByText('Pick a time in the future.')).toBeInTheDocument();
+  expect(calls.keys()).not.toContain('PATCH /api/movie-nights/n-friday');
+});
+
 test('nobody said yes: the creator picks, the others see who picks', async () => {
   const calls = fakeApi({
     [NIGHT]: sequence(json(awaitingPickNight), json(scheduledNight)),

@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { type Dispatch, type SetStateAction, useEffect, useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
@@ -28,17 +28,20 @@ const EMPTY = { items: [], page: 0, hasMore: false, busy: false, error: null };
 /**
  * Reads the next page of `path` and adds it to the list. An item already shown (a plan created
  * since the first page moved the pages) is not shown twice. A failure keeps the list and the
- * button, so the member can try again.
+ * button, so the member can try again. `signal` belongs to the room shown: an answer that
+ * arrives after the member moved to another room is dropped.
  */
 function loadMore<T extends { id: string }>(
   path: string,
   list: List<T>,
   setList: Dispatch<SetStateAction<List<T>>>,
+  signal: AbortSignal,
 ) {
   if (list.busy || !list.hasMore) return;
   setList((current) => ({ ...current, busy: true, error: null }));
-  api<Page<T>>(`${path}?page=${list.page + 1}`)
-    .then((next) =>
+  api<Page<T>>(`${path}?page=${list.page + 1}`, { signal })
+    .then((next) => {
+      if (signal.aborted) return;
       setList((current) => {
         const shown = new Set(current.items.map((item) => item.id));
         return {
@@ -48,11 +51,12 @@ function loadMore<T extends { id: string }>(
           busy: false,
           error: null,
         };
-      }),
-    )
-    .catch((error: unknown) =>
-      setList((current) => ({ ...current, busy: false, error: messageOf(error) })),
-    );
+      });
+    })
+    .catch((error: unknown) => {
+      if (signal.aborted) return;
+      setList((current) => ({ ...current, busy: false, error: messageOf(error) }));
+    });
 }
 
 /** "Load more …" under a list while the API has more pages, and the error of the last try. */
@@ -100,31 +104,44 @@ const NIGHT_STATES: Record<Schemas['NightState'], string> = {
  */
 export default function RoomPlansPage() {
   const { roomId = '' } = useParams();
+  // A new room starts from a fresh page, so nothing of the previous room is shown.
+  return <RoomPlans key={roomId} roomId={roomId} />;
+}
+
+function RoomPlans({ roomId }: { roomId: string }) {
   const session = useSession();
   const signedIn = session.status === 'authenticated';
   const [status, setStatus] = useState<Status>({ kind: 'loading' });
   const [nights, setNights] = useState<List<Schemas['MovieNight']>>(EMPTY);
   const [events, setEvents] = useState<List<Schemas['FilmEvent']>>(EMPTY);
   const base = `/api/rooms/${encodeURIComponent(roomId)}`;
+  // The requests of the room shown; moving to another room aborts them.
+  const room = useRef(new AbortController());
 
   useEffect(() => {
     if (!signedIn) return;
+    const controller = new AbortController();
+    room.current = controller;
+    const { signal } = controller;
     Promise.all([
-      api<Schemas['MovieNightPage']>(`${base}/movie-nights`),
-      api<Schemas['FilmEventPage']>(`${base}/film-events`),
+      api<Schemas['MovieNightPage']>(`${base}/movie-nights`, { signal }),
+      api<Schemas['FilmEventPage']>(`${base}/film-events`, { signal }),
     ])
       .then(([nightPage, eventPage]) => {
+        if (signal.aborted) return;
         setNights(firstPage(nightPage));
         setEvents(firstPage(eventPage));
         setStatus({ kind: 'ready' });
       })
-      .catch((error: unknown) =>
+      .catch((error: unknown) => {
+        if (signal.aborted) return;
         setStatus(
           error instanceof ApiError && error.status === 404
             ? { kind: 'missing' }
             : { kind: 'failed', message: messageOf(error) },
-        ),
-      );
+        );
+      });
+    return () => controller.abort();
   }, [base, signedIn]);
 
   if (session.status === 'anonymous') {
@@ -186,7 +203,7 @@ export default function RoomPlansPage() {
         list={nights}
         testId="W-NIGHT-02.more-nights"
         label="Load more Movie Nights"
-        onMore={() => loadMore(`${base}/movie-nights`, nights, setNights)}
+        onMore={() => loadMore(`${base}/movie-nights`, nights, setNights, room.current.signal)}
       />
 
       <h2 className="text-lg font-semibold">Film Events</h2>
@@ -217,7 +234,7 @@ export default function RoomPlansPage() {
         list={events}
         testId="W-NIGHT-02.more-events"
         label="Load more Film Events"
-        onMore={() => loadMore(`${base}/film-events`, events, setEvents)}
+        onMore={() => loadMore(`${base}/film-events`, events, setEvents, room.current.signal)}
       />
     </PageFrame>
   );
