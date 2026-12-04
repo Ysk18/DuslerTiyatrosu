@@ -16,6 +16,7 @@ use crate::adapters::{
     ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileRatingsSource,
     ProfileReviewSource,
 };
+use crate::limits::RequestLimits;
 
 /// Every service of the application, built once at startup.
 ///
@@ -38,6 +39,9 @@ pub struct AppState {
     pub notification: NotificationService,
     pub chat: ChatService,
     pub screenings: ScreeningsService,
+    /// Limits for every request (`limits.rs`); `main` replaces the defaults with the configured
+    /// ones, tests with tighter ones.
+    pub request_limits: RequestLimits,
 }
 
 impl AppState {
@@ -119,6 +123,7 @@ impl AppState {
             realtime,
             events,
             db,
+            request_limits: RequestLimits::default(),
         }
     }
 }

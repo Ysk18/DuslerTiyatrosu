@@ -1,0 +1,112 @@
+import type { Schemas } from '@solaris/api-types';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
+import { afterEach, expect, test } from 'vitest';
+import { signIn, signOutLocally } from '../../api/session.ts';
+import { appRoutes } from '../../app/router.tsx';
+import { me, reply, requestedPaths, sentBody, stubApi } from './testing.ts';
+
+// The profile parts of the film page (W-FILM-01): the Solaris average and reviews (FR-08.7) and
+// "Log this film" (FR-08.1), which opens the diary's Log dialog with the film already chosen.
+
+const FILM = '/api/films/666277';
+const REVIEWS = `${FILM}/reviews?page=1`;
+
+const PAST_LIVES: Schemas['FilmPageDto'] = {
+  film: {
+    id: 666277,
+    title: 'Past Lives',
+    original_title: 'Past Lives',
+    release_year: 2023,
+    runtime_minutes: 106,
+    poster_path: null,
+    genres: ['Drama'],
+    directors: [],
+  },
+  details: null,
+};
+
+const REVIEWS_PAGE: Schemas['FilmReviewsDto'] = {
+  average_rating: 4.5,
+  rating_count: 2,
+  reviews: [
+    {
+      id: 'r1',
+      username: 'ece',
+      text: 'Quietly devastating.',
+      spoiler: false,
+      watched_on: '2026-11-02',
+      rating: 4.5,
+      rewatch: false,
+    },
+  ],
+  page: 1,
+  has_more: false,
+};
+
+afterEach(() => signOutLocally());
+
+function open() {
+  const router = createMemoryRouter(appRoutes, { initialEntries: ['/film/666277'] });
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+test('the film page shows the Solaris average and the reviews, also without TMDB details', async () => {
+  stubApi({ [FILM]: PAST_LIVES, [REVIEWS]: REVIEWS_PAGE });
+
+  open();
+
+  const reviews = await screen.findByRole('region', { name: 'Reviews' });
+  expect(await within(reviews).findByText('Quietly devastating.')).toBeInTheDocument();
+  expect(within(reviews).getByText('Solaris average')).toBeInTheDocument();
+  expect(within(reviews).getByText('2 ratings')).toBeInTheDocument();
+});
+
+test('a guest sees no "Log this film"', async () => {
+  stubApi({ [FILM]: PAST_LIVES, [REVIEWS]: REVIEWS_PAGE });
+
+  open();
+
+  await screen.findByRole('heading', { level: 1, name: 'Past Lives' });
+  expect(screen.queryByRole('button', { name: 'Log this film' })).not.toBeInTheDocument();
+});
+
+test('"Log this film" opens the Log dialog with the film chosen, saves it and reloads the reviews', async () => {
+  signIn('token');
+  const fetchMock = stubApi({
+    '/api/auth/me': me('deniz'),
+    [FILM]: PAST_LIVES,
+    [REVIEWS]: REVIEWS_PAGE,
+    'POST /api/diary': reply(201, {}),
+  });
+  const user = userEvent.setup();
+
+  open();
+
+  const button = await screen.findByRole('button', { name: 'Log this film' });
+  expect(button).toHaveAttribute('data-testid', 'W-FILM-01.log-film');
+  await user.click(button);
+  const dialog = screen.getByRole('dialog', { name: 'Log a film' });
+  expect(within(dialog).getByText('Past Lives · 2023')).toBeInTheDocument();
+  // The film is chosen: no search field until the viewer asks to change it.
+  expect(within(dialog).queryByRole('searchbox')).not.toBeInTheDocument();
+  expect(within(dialog).queryByLabelText('Film')).not.toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByText('Logged.')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Log a film' })).not.toBeInTheDocument();
+  expect(sentBody(fetchMock, 'POST /api/diary')).toEqual({
+    film_id: 666277,
+    watched_on: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    rating: null,
+    rewatch: false,
+  });
+  // The average may have changed: the reviews are asked for again.
+  await waitFor(() =>
+    expect(requestedPaths(fetchMock).filter((path) => path === REVIEWS)).toHaveLength(2),
+  );
+});

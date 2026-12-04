@@ -101,6 +101,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
 | `cargo test`                                   | Rust tests; `#[sqlx::test]` gives each test a fresh database                  |
 | `scripts/check-schema-boundaries.sh`           | data ownership check                                                          |
+| `scripts/check-caddy-headers.sh apps/web/dist` | production security headers (CSP, COOP, ...) with Caddy's image, no browser   |
 | `yarn logs:db` / `yarn logs:proxy`             | follow PostgreSQL / Caddy logs                                                |
 | `./mvnw test -pl projects/solaris -am …`       | acceptance tests, on the host in `tests/acceptance` (its `README.md`)         |
 
@@ -216,5 +217,9 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
   `rerun-if-changed`; without it a new migration is not picked up until something else changes.
 - Bind `citext` comparisons as `$1::citext`; a plain `text` bind compares case-sensitively.
 - Postgres major version must match Supabase (17). Changing it needs a new volume name.
+- `/ws` is merged outside the `/api` router: a layer or extension added to `/api` does not
+  reach it (`services/api/CLAUDE.md`).
+- The production CSP is not in development: check a new external host with
+  `scripts/check-caddy-headers.sh` (`apps/web/CLAUDE.md`).
 - The CI Rust job builds with `line-tables-only` debug info: with full debug info the test build
   (10.8 GB) filled the runner's disk (dev log 2026-11-25). Keep it when changing that job.

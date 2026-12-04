@@ -1,0 +1,97 @@
+//! Blocks and suspensions hide notifications (FR-12.5, SEC-NOTIF-02). Blocks are identity's
+//! (`IdentityService::block`, `AccessPolicy::is_blocked` and `blocked_with`): a notice is not
+//! created while a block exists in either direction, and the ones created before are hidden on
+//! read while it lasts.
+
+mod common;
+
+use common::*;
+use kernel::{AppError, DomainEvent};
+use sqlx::PgPool;
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_blocked_user_causes_no_notification(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    h.identity.block(&ada, bob.id).await.unwrap();
+
+    // The blocked user asks the blocker.
+    h.handle(DomainEvent::MatchRequested {
+        requester: bob.id,
+        target: ada.id,
+    })
+    .await;
+    h.message(room(), &bob, &ada).await;
+    // The blocker writes to the blocked user.
+    h.handle(DomainEvent::MatchRequested {
+        requester: ada.id,
+        target: bob.id,
+    })
+    .await;
+    h.message(room(), &ada, &bob).await;
+
+    for actor in [&ada, &bob] {
+        assert!(h.list(actor).await.is_empty());
+        assert_eq!(h.unread(actor).await, 0);
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_block_hides_the_notifications_its_users_caused_before(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    h.handle(DomainEvent::MatchRequested {
+        requester: bob.id,
+        target: ada.id,
+    })
+    .await;
+    h.handle(DomainEvent::MatchRequested {
+        requester: ada.id,
+        target: bob.id,
+    })
+    .await;
+    let to_ada = h.list(&ada).await[0].id;
+    let to_bob = h.list(&bob).await[0].id;
+
+    // The recipient of `to_ada` blocks its author, so both directions are covered: for bob the
+    // author of `to_bob` is the blocker.
+    h.identity.block(&ada, bob.id).await.unwrap();
+
+    for (actor, id) in [(&ada, to_ada), (&bob, to_bob)] {
+        assert!(h.list(actor).await.is_empty());
+        assert_eq!(h.unread(actor).await, 0);
+        let page = h.notifications.list(actor, 1).await.unwrap();
+        assert_eq!((page.items.len(), page.unread), (0, 0));
+        assert!(matches!(
+            h.notifications.mark_read(actor, id).await,
+            Err(AppError::NotFound)
+        ));
+    }
+
+    // The rows are kept: they come back when the block ends, still unread.
+    h.identity.unblock(&ada, bob.id).await.unwrap();
+    assert_eq!(h.list(&ada).await[0].id, to_ada);
+    assert_eq!(h.list(&bob).await[0].id, to_bob);
+    assert_eq!((h.unread(&ada).await, h.unread(&bob).await), (1, 1));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_users_notifications_are_hidden_while_the_suspension_lasts(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    h.handle(DomainEvent::MatchRequested {
+        requester: bob.id,
+        target: ada.id,
+    })
+    .await;
+    let from_bob = h.list(&ada).await[0].id;
+
+    identity::testing::suspend(&db, bob.id).await;
+
+    assert!(h.list(&ada).await.is_empty());
+    assert_eq!(h.unread(&ada).await, 0);
+    assert!(matches!(
+        h.notifications.mark_read(&ada, from_bob).await,
+        Err(AppError::NotFound)
+    ));
+}

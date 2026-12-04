@@ -10,8 +10,22 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		X-Frame-Options "DENY"
+		# Google sign-in's popup must be able to answer this page (#151).
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
 		-Server
 	}
+
+	# Content-Security-Policy (SEC-OPS-06), checked by scripts/check-caddy-headers.sh in CI.
+	# The web app: its own files; Google Identity Services (script, popup frame, its requests and
+	# button style); TMDB posters and logos; blob: for the photo crop; the WebSocket (CSP 3
+	# browsers count wss:// as 'self', older Safari needs it named). Profile photos come from the
+	# API, so 'self'. A new external host goes here and into the check script.
+	@app not path /api/docs
+	header @app Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self' blob: https://image.tmdb.org; font-src 'self'; connect-src 'self' wss://{hostport} https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	# Swagger UI at /api/docs (services/api/src/openapi.rs): its files from unpkg and its one inline
+	# script by hash. Changing that script or the version changes this line (the check says so).
+	@docs path /api/docs
+	header @docs Content-Security-Policy "default-src 'none'; script-src https://unpkg.com/swagger-ui-dist@5.32.15/ 'sha256-PeuO8YXy8VSqnp/GeEUjsdKmOB4W7x7YoQsBBRXnveg='; style-src https://unpkg.com/swagger-ui-dist@5.32.15/ 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 	# X-Real-IP is overwritten with the TCP peer, so a client cannot choose its own address; the
 	# API trusts it only from TRUSTED_PROXIES (ADR 0015). X-Forwarded-For is never read.

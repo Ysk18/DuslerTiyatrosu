@@ -1,8 +1,9 @@
 name: Dependency audit
 
-# Known vulnerabilities in our dependencies (SEC-50, plan Security NFR). Runs on every pull
-# request, on pushes to develop and main, and weekly, because new advisories appear without any
-# change in this repository.
+# Known vulnerabilities in our dependencies (SEC-50, plan Security NFR): Rust, the JS that ships
+# and the Flutter app (OSV-Scanner on pubspec.lock). Runs on every pull request, on pushes to
+# develop and main, and weekly, because new advisories appear without any change in this
+# repository.
 on:
   pull_request:
   push:
@@ -42,3 +43,17 @@ jobs:
       - name: Development dependencies (report only)
         continue-on-error: true
         run: yarn npm audit --all --recursive --environment development
+
+  dart:
+    name: Mobile dependencies (OSV-Scanner)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Google's OSV-Scanner against the OSV database (GitHub advisories for Pub included); no
+      # account or key. Every package in the app's lockfile must be clean, dev tools included:
+      # the lockfile does not separate them as reliably as Yarn does. To ignore a finding, add
+      # it with its reason to apps/mobile/osv-scanner.toml ([[IgnoredVulns]]).
+      - uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
+        with:
+          scan-args: |-
+            --lockfile=apps/mobile/pubspec.lock
