@@ -578,11 +578,13 @@ sequenceDiagram
   the app's refresh family.
 - **Where the code travels:** only in the URL fragment and a POST body. It never reaches server
   or proxy logs or the `Referer`. It is never logged (SEC-ID-05).
-- **Known vulnerability (review of auth-core, recorded for the final security review):** any
-  session can issue a code, so a stolen 15-minute web access token (XSS) can be turned into a new
-  90-day web session; the `Origin` check stops CSRF only, not a script outside a browser. Options
-  for later: issue codes only from mobile sessions, or cap the new session at the issuing one's
-  end.
+- **Only the app's sessions issue codes** (fixes the known vulnerability of the auth-core
+  review, SEC-ID-05; authz-hardening, section 28). Before, any session could issue a code, so a
+  stolen 15-minute web access token (XSS) could become a new 90-day web session; the `Origin`
+  check stops CSRF only, not a script outside a browser. Now every session records its client
+  (`sessions.client`), and a session that is not `mobile` gets `404 not_found`, the answer of
+  a missing route, before the limit counts. The browser's own session (from a redeemed code)
+  is `web`.
 - **Redeem route:**
   - It is for the web only. It answers the web transport (cookie, no `refresh_token` in the
     body) and requires `Origin` = `PUBLIC_BASE_URL`, like a cookie refresh, so a foreign page
@@ -959,6 +961,11 @@ cannot grow memory. The hourly job calls `retain_recent()` to drop idle keys.
 | username change                | user          | 5 / day                                                                                                                                                   |
 | account deletion               | user          | 5 attempts / 15 minutes (#67)                                                                                                                             |
 
+**Limits for every request** (authz-hardening, section 28, ADR 0028): on top of the rules above,
+`services/api` gives every client IP a budget of 1200 requests a minute for all of `/api` and the
+`/ws` upgrade (IPv6 per /64), limits request bodies to 64 KiB (`413`) and ends a request after 30 s
+(`503`). The per-route rules stay as they are.
+
 **Client IP:** Caddy sets `header_up X-Real-IP {remote_host}` on `/api/*` and `/ws`, which
 overwrites any value the client sent. The API reads `X-Real-IP` only when the TCP peer
 (`ConnectInfo<SocketAddr>`, so `main.rs` serves with `into_make_service_with_connect_info`) is
@@ -1032,14 +1039,17 @@ No default values in code. Missing or invalid → the API refuses to start with 
 Development values live in `.devcontainer/compose.yaml`, labelled dev-only; production values
 live in GitHub Actions secrets and the server environment.
 
-| Variable            | Required | Dev value                                 | Notes                                                                                                                       |
-| ------------------- | -------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `JWT_SECRET`        | yes      | a dev-only constant in compose            | **Secret.** At least 32 bytes; shorter → refuse to start.                                                                   |
-| `PUBLIC_BASE_URL`   | yes      | `http://localhost:8080`                   | Links in mails, `Origin` check, WebAuthn RP ID and origin.                                                                  |
-| `SMTP_URL`          | yes      | `smtp://mailpit:1025`                     | **Secret** in production (contains the password).                                                                           |
-| `MAIL_FROM`         | yes      | `no-reply@solaris.test`                   | A bare address; the display name "Solaris Team" is added by the code (#56 Q16). The project Gmail address until the domain. |
-| `GOOGLE_CLIENT_IDS` | no       | added by auth-google                      | Comma-separated web/iOS/Android client ids (not secret). Unset → Google sign-in disabled (`404`) with a startup warning.    |
-| `TRUSTED_PROXIES`   | no       | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | CIDRs whose `X-Real-IP` is trusted. Unset → trust none. Production: `127.0.0.1/32`.                                         |
+| Variable                    | Required | Dev value                                 | Notes                                                                                                                                       |
+| --------------------------- | -------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_SECRET`                | yes      | a dev-only constant in compose            | **Secret.** At least 32 bytes; shorter → refuse to start.                                                                                   |
+| `PUBLIC_BASE_URL`           | yes      | `http://localhost:8080`                   | Links in mails, `Origin` check, WebAuthn RP ID and origin.                                                                                  |
+| `SMTP_URL`                  | yes      | `smtp://mailpit:1025`                     | **Secret** in production (contains the password).                                                                                           |
+| `MAIL_FROM`                 | yes      | `no-reply@solaris.test`                   | A bare address; the display name "Solaris Team" is added by the code (#56 Q16). The project Gmail address until the domain.                 |
+| `GOOGLE_CLIENT_IDS`         | no       | added by auth-google                      | Comma-separated web/iOS/Android client ids (not secret). Unset → Google sign-in disabled (`404`) with a startup warning.                    |
+| `TRUSTED_PROXIES`           | no       | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | CIDRs whose `X-Real-IP` is trusted. Unset → trust none. Production: the compose network, `172.30.0.0/24` (Caddy runs in its own container). |
+| `API_RATE_LIMIT_PER_MINUTE` | no       | unset (1200)                              | Requests a minute per client IP, `/api` and `/ws` together (section 28).                                                                    |
+| `API_MAX_BODY_BYTES`        | no       | unset (65536)                             | Largest request body; a route's own limit wins (section 28).                                                                                |
+| `API_REQUEST_TIMEOUT_SECS`  | no       | unset (30)                                | Longest time one request may take (section 28).                                                                                             |
 
 `AppState::new(db)` becomes `AppState::new(db, &config)` (services/api). Tests build the state
 with a test config (random secret, `MemoryMailer`).
@@ -1134,14 +1144,14 @@ reaches `develop` without its limits.
 **Not in the implementation plan of this spec** (separate sessions, each with its own plan, all
 owned by @eemreyazc unless noted):
 
-| Session              | Builds                                                                                                                                                                                                                                                                              |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auth-web`           | login, register, verify-email, forgot/reset-password (`/login`, `/forgot-password`, `/reset-password`, `/verify-email`) and account settings pages incl. **Delete account**; the `/stats#code=` exchange on the web; the web refresh logic itself is in @cigdemahmet27's API client |
-| `auth-mobile`        | the same screens in Flutter after the Flutter shell, incl. Delete account and opening `/stats` with a hand-off code                                                                                                                                                                 |
-| `authz-policy`       | T-02: blocks, privacy settings (six sections incl. `Watchlist`), **"Use my ratings for film twins"** (`twin_opt_outs`, FR-02.12), real `AccessPolicy` rules and the table test, `RelationshipLookup` wiring                                                                         |
-| `authz-hardening`    | the rest of T-02 (formerly `authz-reports-hardening`; reports moved to moderation, #40): suspension API that moderation calls, global limits, security headers, dependency scanning with @akifdundar                                                                                |
-| `admin-api`          | T-04: role changes with the `role_changes` audit (incl. the operator rows of `grant_admin`), suspensions, statistics                                                                                                                                                                |
-| realtime (@tahacali) | `/ws` route: redeem the ticket, `Hub::connect`, then `ensure_session_active` (section 8.4); `SessionsRevoked` / `UserSuspended` wiring                                                                                                                                              |
+| Session              | Builds                                                                                                                                                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auth-web`           | login, register, verify-email, forgot/reset-password (`/login`, `/forgot-password`, `/reset-password`, `/verify-email`) and account settings pages incl. **Delete account**; the `/stats#code=` exchange on the web; the web refresh logic itself is in @cigdemahmet27's API client        |
+| `auth-mobile`        | the same screens in Flutter after the Flutter shell, incl. Delete account and opening `/stats` with a hand-off code                                                                                                                                                                        |
+| `authz-policy`       | T-02: blocks, privacy settings (six sections incl. `Watchlist`), **"Use my ratings for film twins"** (`twin_opt_outs`, FR-02.12), real `AccessPolicy` rules and the table test, `RelationshipLookup` wiring                                                                                |
+| `authz-hardening`    | the rest of T-02 (formerly `authz-reports-hardening`; reports moved to moderation, #40): global limits, security headers (CSP, COOP), the SEC-ID-05 fix, dependency scanning with @akifdundar, the register for the final review (section 28). The suspension API came with `authz-policy` |
+| `admin-api`          | T-04: role changes with the `role_changes` audit (incl. the operator rows of `grant_admin`), suspensions, statistics                                                                                                                                                                       |
+| realtime (@tahacali) | `/ws` route: redeem the ticket, `Hub::connect`, then `ensure_session_active` (section 8.4); `SessionsRevoked` / `UserSuspended` wiring                                                                                                                                                     |
 
 Details and order: [`../plans/2026-11-07-identity-auth.md`](../plans/2026-11-07-identity-auth.md).
 
@@ -1361,3 +1371,32 @@ Choices made in the web Privacy, Blocked users, Block and Report screens
 | Blocked users: dates as "3 Nov 2026" with fixed month names; Load more reads the page holding the first user not shown (rows shown ÷ 50), each user once                                                             | `Intl` writes "Sept"; the server pages by offset, so an unblock moves later users up a page                                                                              |
 | Report and block buttons only for a signed-in user, never on their own content                                                                                                                                       | Both routes need login; reporting one's own content is `422`                                                                                                             |
 | Not built: "Preview my cinema as" (W-PRIVACY-01), the phone settings list → detail (`.settings-phone-list`)                                                                                                          | No preview route; the settings layout shows the sections above the page on phones                                                                                        |
+
+## 28. Request limits, the browser policy and the hand-off fix (2026-12-03, authz-hardening)
+
+Choices of the `authz-hardening` session (ADR 0028; `docs/security.md` SEC-OPS-06, SEC-OPS-09,
+SEC-OPS-10, SEC-ID-05, SEC-ID-25). Section numbers are fixed since 2026-12-03: §24 auth-web
+and §25 authz-policy are on `develop`; §26 authz-web (#146), §27 auth-google (#151), §29
+admin-api (#148) and §30 admin-web (#150) stay as they are when they merge.
+
+| Choice                                                                                                                                                                          | Why                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One middleware in `services/api/src/limits.rs` around `/api` and `/ws`, using identity's `KeyedLimit` and `ClientIp`                                                            | One limiter for the whole API (ADR 0021); every route, including later ones, is covered without code in its crate                                                                                                    |
+| 1200 requests a minute per client IP, `/api` and the `/ws` upgrade together                                                                                                     | A page load fires several calls, a page of reviews loads each author's photo, and a classroom may share one address (campus NAT, the demo); a script from one address is still throttled                             |
+| IPv6 clients counted per /64; IPv4-mapped addresses as IPv4                                                                                                                     | One host usually owns a whole /64; single addresses would give it endless budgets                                                                                                                                    |
+| `TrustedProxies` added outside the middleware, so it reaches `/ws`                                                                                                              | `/ws` is outside the `/api` router: with the extension on `/api` only, every socket would count as Caddy's address                                                                                                   |
+| Idle addresses forgotten every minute (not hourly)                                                                                                                              | A flood from many addresses would otherwise stay in memory for an hour                                                                                                                                               |
+| Request bodies up to 64 KiB, `413 payload_too_large`; JSON is read through a limit when no `Content-Length` is sent                                                             | The longest text is a 5000-character review; a chunked body must not get around the limit                                                                                                                            |
+| Other bodies (refresh, logout) get the same cap through `DefaultBodyLimit`; a route's own wins; an extractor's plain-text `413` is answered in the error contract               | The photo upload (5 MB) sets its own; the review of this branch found refresh and logout reading 2 MB of any type                                                                                                    |
+| 30 s per request, body included, `503 timeout`                                                                                                                                  | Stops slow uploads and stuck handlers; a dropped handler is the same as a client that went away (transactions roll back). `/ws` answers its upgrade at once                                                          |
+| `payload_too_large` and `timeout` built in `limits.rs`, in the error contract                                                                                                   | `AppError` has neither, and the kernel is closed (ADR 0016)                                                                                                                                                          |
+| Unknown `/api` paths answer `404 not_found` in the error contract                                                                                                               | Clients always get the contract; a refused hand-off looks exactly like a missing route                                                                                                                               |
+| Hand-off codes only from `mobile` sessions; the client is stored on the session (`identity.sessions.client`, `web` by default)                                                  | The preferred fix of SEC-ID-05. Capping the new web session's lifetime would still turn a stolen token into a fresh session. Sessions from before the column count as `web` (fails closed; nothing is in production) |
+| A refused issue is `NotFound` before the limit counts                                                                                                                           | The limit is per user: a stolen web token's tries must not use up the app's 10 codes; the answer stays the same however often it asks                                                                                |
+| `LoginInput` unchanged; `login()` makes a web session, `login_from(client, input)` records the client                                                                           | The open PRs that build `LoginInput` keep compiling; `start_session` takes the client, so a new sign-in path (Google, #151) must choose one                                                                          |
+| CSP: `'self'`, Google Identity Services (`/gsi/client`, `/gsi/` frames and requests, `/gsi/style`), `https://image.tmdb.org`, `blob:`, `wss://{hostport}`; no `'unsafe-inline'` | The built app has no inline script or style, and Motion and React use the CSSOM. Profile photos come from the API. Older Safari does not count `wss:` as `'self'`                                                    |
+| `/api/docs` gets its own CSP with the inline script's `sha256`                                                                                                                  | Swagger UI needs unpkg and one inline script; the check script recomputes the hash from `openapi.rs`                                                                                                                 |
+| `Cross-Origin-Opener-Policy: same-origin-allow-popups`                                                                                                                          | Google's sign-in popup must answer the page (#151)                                                                                                                                                                   |
+| No CSP in `Caddyfile.dev`                                                                                                                                                       | Vite's hot reload injects inline scripts                                                                                                                                                                             |
+| The CSP check runs Caddy's image in CI, no browser                                                                                                                              | It catches a missing header, an unsafe source and a stale docs hash; a browser check on staging stays a manual step                                                                                                  |
+| OSV-Scanner (Google's action) on `pubspec.lock`; any finding fails                                                                                                              | No account or key; Dart dev tools are not separated reliably, so all packages must be clean                                                                                                                          |

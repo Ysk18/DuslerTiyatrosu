@@ -8,6 +8,7 @@ class ApiError implements Exception {
     required this.status,
     required this.code,
     required this.message,
+    this.retryAfter,
   });
 
   factory ApiError.from(DioException error) {
@@ -29,6 +30,7 @@ class ApiError implements Exception {
           status: response.statusCode,
           code: code,
           message: message,
+          retryAfter: _retryAfter(response),
         );
       }
     }
@@ -47,7 +49,15 @@ class ApiError implements Exception {
   final String code;
   final String message;
 
+  /// How long to wait before trying again: the `Retry-After` header of a `429` (whole seconds).
+  final Duration? retryAfter;
+
   bool get isNetwork => status == null;
+
+  static Duration? _retryAfter(Response<Object?> response) {
+    final seconds = int.tryParse(response.headers.value('retry-after') ?? '');
+    return seconds == null || seconds < 0 ? null : Duration(seconds: seconds);
+  }
 
   @override
   String toString() => 'ApiError($status, $code)';
