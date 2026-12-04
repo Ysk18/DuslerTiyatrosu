@@ -32,8 +32,11 @@ the routes only add the extractor. Until identity offers them:
 - _Public rooms (FR-03.6):_ only verified users may create one. Until verified accounts (#66)
   were on `develop`, `create_room` refused every public room (fail closed). Since the routes
   (D14) it asks `VerificationService::is_verified` and refuses the others with `Forbidden`.
-- _Blocks (FR-02.6, FR-11.9, FR-11.12):_ the history filter and the join and invite checks are
-  written as ignored tests in `tests/identity_pending.rs` and turn on with authz-policy.
+- _Blocks and suspensions (FR-02.6, FR-02.10, FR-11.9, FR-11.12, FR-11.13):_ since #135 the
+  history and the unread counters leave out users blocked with the reader and (except for
+  Moderators and Admins) suspended users; a private conversation is `NotFound` and missing from
+  the list while a block exists; a message is not delivered live to members blocked with its
+  author. Nothing is deleted. Tests: `tests/blocks.rs` (SEC-CHAT-08).
 
 **D2. One room lock for membership changes.** Join, leave, removal and role changes run in one
 transaction that first locks the room row (`SELECT … FOR UPDATE`). The 100-member limit
