@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/routes.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/session/session_controller.dart';
+import 'package:solaris/core/session/token_store.dart';
 
 import '../../support/accounts.dart';
 import '../../support/app.dart';
@@ -43,6 +45,14 @@ Future<TestApp> _signedIn(
   );
   await app.go(tester, at);
   return app;
+}
+
+/// An access token shaped like the API's (a JWT) that expires [after] from now.
+String _jwtExpiringIn(Duration after) {
+  String part(Object value) =>
+      base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
+  final exp = DateTime.now().add(after).millisecondsSinceEpoch ~/ 1000;
+  return '${part({'alg': 'HS256', 'typ': 'JWT'})}.${part({'sub': 'u', 'exp': exp})}.signature';
 }
 
 Future<void> _tap(WidgetTester tester, String id) async {
@@ -285,6 +295,41 @@ void main() {
         // Sent once: a refresh and a second try would use two of the five attempts.
         expect(app.to('/api/auth/password/change'), hasLength(1));
         expect(app.to('/api/auth/refresh'), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'a session that ended before the call goes to Log in, without a request or a wrong-password message',
+      (tester) async {
+        final app = await TestApp.pump(
+          tester,
+          handler: api(
+            routes: {
+              'POST /api/auth/refresh': (_) => apiError(401, 'unauthorized'),
+              'POST /api/auth/password/change': (_) =>
+                  apiError(401, 'unauthorized'),
+            },
+          ),
+          stored: Tokens(
+            accessToken: _jwtExpiringIn(const Duration(seconds: 30)),
+            refreshToken: 'refresh',
+          ),
+        );
+        await app.go(tester, Routes.changePassword);
+        await tester.enterText(
+          byId('$_password.current-password'),
+          'old-password-1',
+        );
+        await tester.enterText(
+          byId('$_password.new-password'),
+          'quiet-harbour-lantern-47',
+        );
+        await _tap(tester, '$_password.change-password');
+
+        expect(app.to('/api/auth/password/change'), isEmpty);
+        expect(find.text('Your current password is incorrect.'), findsNothing);
+        expect(app.session.status, SessionStatus.signedOut);
+        expect(byId(ScreenIds.logIn), findsOneWidget);
       },
     );
 
