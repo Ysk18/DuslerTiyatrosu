@@ -1,7 +1,9 @@
 import 'package:flutter/widgets.dart';
 
 import '../api/generated/solaris_api.dart';
+import '../core/live/live_connection.dart';
 import '../core/session/session_controller.dart';
+import '../features/notification/notification_center.dart';
 
 /// Gives every screen the session and the generated API client: `AppScope.of(context).api`.
 class AppScope extends InheritedWidget {
@@ -9,11 +11,26 @@ class AppScope extends InheritedWidget {
     super.key,
     required this.session,
     required this.api,
+    this.live,
+    this.notifications,
     required super.child,
   });
 
   final SessionController session;
   final SolarisApi api;
+
+  /// The app's one live connection (`/ws`); screens listen through `LiveUpdates`. Tests that do
+  /// not need it leave it out.
+  final LiveConnection? live;
+
+  /// The unread counter and arrivals for the bell, the banner and the notification center
+  /// (WBS-12.3). Tests that do not need it leave it out.
+  final NotificationCenter? notifications;
+
+  /// The scope, or `null` above it (the banner around the router, in tests that start the app
+  /// without one).
+  static AppScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppScope>();
 
   static AppScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
@@ -23,5 +40,8 @@ class AppScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(AppScope oldWidget) =>
-      session != oldWidget.session || api != oldWidget.api;
+      session != oldWidget.session ||
+      api != oldWidget.api ||
+      live != oldWidget.live ||
+      notifications != oldWidget.notifications;
 }

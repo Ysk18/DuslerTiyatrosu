@@ -174,3 +174,28 @@ FR-12.9 on the web, `apps/web/src/features/notification/` (W-NOTIF-01, W-NOTIF-0
 - **Live** through the web app's one connection (`src/api/live.ts`): the bell and the page
   follow `notification.*` frames; when the connection opens, the counter and the first page are
   read again. The counter is one store shared by the bell, the toast and the page.
+
+## 9. The app (added 2026-12-04)
+
+FR-12.3 and FR-12.9 in the Flutter app, `apps/mobile/lib/features/notification/` (M-NOTIF-01,
+M-NOTIF-02, WBS-12.3). Decided by @tahacali:
+
+- **One `NotificationCenter`** in `AppScope` holds the unread counter for the bell, the banner
+  and the center. It listens to the app's one live connection while the user is signed in, so
+  the bell counts on every screen; the connection still closes in the background. When the
+  connection opens it reads `GET /api/notifications/unread` again; signing out clears it.
+- **The bell** on the tab screens shows the counter as a badge ("99+" above 99) and reads
+  "Notifications, 4 unread".
+- **The center** follows the app design, not the web page: no All and Unread tabs, rows under
+  Today, This week and Earlier, the next 20 near the end, "Mark all as read", pull to refresh.
+  Live arrivals go to the top and reads on another device follow; after a reconnect the first
+  page is read again and the rows below stay. Opening a row marks it read and opens its
+  target; a notice that is gone since (`404`) leaves the list.
+- **Targets:** match notices open the film twins (`/twins`), messages and room moderator the
+  room (`/rooms/{id}`). Movie Night and Film Event notices open nothing yet: the app shows them
+  inside the room (#121) and has no page of their own. Removals open nothing, as on the web.
+- **The banner** shows an arrival over every screen except the center (where the row appears
+  instead): it slides down (fades with reduced motion), tapping opens the target and marks it
+  read, swiping it up or 5 s hide it and keep it unread. A newer arrival replaces it.
+- **Rows** show the person's initials or an icon per kind; notices carry no film, so there
+  are no posters.

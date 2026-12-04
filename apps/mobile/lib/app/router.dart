@@ -22,6 +22,7 @@ import '../features/catalog/search_screen.dart';
 import '../features/diary/diary_screen.dart';
 import '../features/diary/log_film_screen.dart';
 import '../features/diary/stats_screen.dart';
+import '../features/notification/notifications_screen.dart';
 import '../features/profile/my_cinema_screen.dart';
 import '../features/profile/profile_routes.dart';
 import '../features/system/launch_screen.dart';
@@ -134,11 +135,7 @@ GoRouter buildRouter(SessionController session) {
       GoRoute(
         path: Routes.notifications,
         parentNavigatorKey: root,
-        builder: (context, state) => const PlaceholderScreen(
-          id: ScreenIds.notifications,
-          title: 'Notifications',
-          workItem: 'WBS-12.3',
-        ),
+        builder: (context, state) => const NotificationsScreen(),
       ),
       above(Routes.settings, SettingsScreen.new),
       above(Routes.account, AccountScreen.new),
