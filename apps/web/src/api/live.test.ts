@@ -1,26 +1,44 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSockets } from '../test/fakeSocket.ts';
 import { type LiveFrame, listen } from './live.ts';
-import { getSession, signIn, signOutLocally } from './session.ts';
+import { getAccessToken, getSession, signIn, signOutLocally } from './session.ts';
 
 type Handler = () => Response | Promise<Response>;
 
-/** The ticket route answers `answers` in turn, then repeats the last one. */
-function ticketRoute(...answers: Handler[]) {
-  let served = 0;
+/**
+ * A fake API: each route ("METHOD /path") answers its handlers in turn, then repeats the last one.
+ * `count(route)` says how often it was called.
+ */
+function fakeServer(routes: Record<string, Handler[]>) {
+  const served: Record<string, number> = {};
   const fetch = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    if (`${init.method ?? 'GET'} ${String(input)}` !== 'POST /api/auth/ws-ticket') {
-      return new Response('no such route in the test', { status: 404 });
-    }
-    return answers[Math.min(served++, answers.length - 1)]();
+    const key = `${init.method ?? 'GET'} ${String(input)}`;
+    const answers = routes[key];
+    if (!answers) return new Response('no such route in the test', { status: 404 });
+    const index = served[key] ?? 0;
+    served[key] = index + 1;
+    return answers[Math.min(index, answers.length - 1)]();
   });
   vi.stubGlobal('fetch', fetch);
-  return { count: () => fetch.mock.calls.length };
+  return { count: (route: string) => served[route] ?? 0 };
+}
+
+const TICKET = 'POST /api/auth/ws-ticket';
+const REFRESH = 'POST /api/auth/refresh';
+
+/** Only the ticket route, answering `answers` in turn. */
+function ticketRoute(...answers: Handler[]) {
+  const server = fakeServer({ [TICKET]: answers });
+  return { count: () => server.count(TICKET) };
 }
 
 const ticket = (value: string) => () => Response.json({ ticket: value, expires_in: 30 });
-const failure = (status: number, code: string) => () =>
-  Response.json({ error: { code, message: code } }, { status });
+const failure =
+  (status: number, code: string, headers: Record<string, string> = {}) =>
+  () =>
+    Response.json({ error: { code, message: code } }, { status, headers });
+const newToken = (value: string) => () =>
+  Response.json({ access_token: value, token_type: 'Bearer', expires_in: 900 });
 
 const stops: (() => void)[] = [];
 /** Listens like a screen does, and stops at the end of the test. */
@@ -241,5 +259,101 @@ describe('the ticket', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(server.count()).toBe(2);
     expect(sockets.last().url).toContain('ticket=t-2');
+  });
+
+  test('an expired access token is refreshed once, then the ticket is asked again', async () => {
+    const server = fakeServer({
+      [TICKET]: [failure(401, 'unauthorized'), ticket('t-fresh')],
+      [REFRESH]: [newToken('access-token-2')],
+    });
+    const sockets = fakeSockets();
+
+    screen();
+    await settle();
+
+    expect(server.count(REFRESH)).toBe(1);
+    expect(server.count(TICKET)).toBe(2);
+    expect(getAccessToken()).toBe('access-token-2');
+    expect(sockets.all()).toHaveLength(1);
+    expect(sockets.last().url).toContain('ticket=t-fresh');
+  });
+
+  test('when the refresh fails the user is signed out and nothing tries again', async () => {
+    const server = fakeServer({
+      [TICKET]: [failure(401, 'unauthorized')],
+      [REFRESH]: [failure(401, 'unauthorized')],
+    });
+    const sockets = fakeSockets();
+
+    screen();
+    await settle();
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(getSession()).toEqual({ status: 'anonymous' });
+    expect(server.count(TICKET)).toBe(1);
+    expect(server.count(REFRESH)).toBe(1);
+    expect(sockets.all()).toHaveLength(0);
+  });
+
+  test('a refresh that is only rate limited keeps the session and tries again later', async () => {
+    const server = fakeServer({
+      [TICKET]: [failure(401, 'unauthorized'), failure(401, 'unauthorized'), ticket('t-3')],
+      [REFRESH]: [failure(429, 'rate_limited', { 'Retry-After': '1' }), newToken('access-token-2')],
+    });
+    const sockets = fakeSockets();
+
+    screen();
+    await settle();
+    expect(getSession().status).toBe('authenticated');
+    expect(sockets.all()).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(server.count(REFRESH)).toBe(2);
+    expect(sockets.last().url).toContain('ticket=t-3');
+  });
+
+  test('a 429 waits as long as Retry-After says, not only the usual 1 s', async () => {
+    const server = ticketRoute(
+      failure(429, 'rate_limited', { 'Retry-After': '30' }),
+      ticket('t-2'),
+    );
+    const sockets = fakeSockets();
+
+    screen();
+    await settle();
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(server.count()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(server.count()).toBe(2);
+    expect(sockets.last().url).toContain('ticket=t-2');
+  });
+});
+
+describe('listeners', () => {
+  test('a screen that throws does not keep the frame or the catch-up from the others', async () => {
+    ticketRoute(ticket('t-1'));
+    const sockets = fakeSockets();
+    const shown = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stops.push(
+      listen({
+        frame: () => {
+          throw new Error('broken screen');
+        },
+        resync: () => {
+          throw new Error('broken screen');
+        },
+      }),
+    );
+    const other = screen();
+    await settle();
+
+    sockets.last().open();
+    sockets.last().receive({ type: 'chat.message', data: { id: 'm-1' } });
+
+    expect(other.resync).toHaveBeenCalledTimes(1);
+    expect(other.frames).toEqual([{ type: 'chat.message', data: { id: 'm-1' } }]);
+    expect(shown).toHaveBeenCalledTimes(2);
+    shown.mockRestore();
   });
 });
