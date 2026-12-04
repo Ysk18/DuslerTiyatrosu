@@ -1666,7 +1666,8 @@ export interface components {
       reviews: number;
       /**
        * Format: int64
-       * @description Public and private rooms moderation has not removed (not private conversations).
+       * @description Open public and private rooms, not closed by their last member or by moderation (not
+       *     private conversations).
        */
       rooms: number;
       /**

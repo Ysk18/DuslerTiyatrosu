@@ -65,7 +65,7 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
 Planned: HTTP routes (after auth-core), `open_conversation(actor, other)` (after #44),
 the spoiler mark (#59).
 
-- `ChatCounts::new(db)`: public and private rooms not removed by moderation for the admin statistics (conversations are not rooms); implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
+- `ChatCounts::new(db)`: open public and private rooms (not closed by their last member or by moderation) for the admin statistics (conversations are not rooms); implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area
 

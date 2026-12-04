@@ -31,8 +31,9 @@ Option (b).
 - Every count must come from exactly one source. A missing or doubled count, or a failing source,
   fails the whole answer (`500`, logged): UC-04.4 E1 shows an error page, never partial numbers.
 - What each count means (records that exist now): users = verified accounts; logged films = diary
-  entries; reviews, rooms, Movie Nights and Film Events = rows moderation has not removed (rooms
-  without private conversations; cancelled and past nights and events included); reports = users'
+  entries; reviews, Movie Nights and Film Events = rows moderation has not removed (cancelled and
+  past nights and events included); rooms = open public and private rooms, not closed by their
+  last member or by moderation (private conversations are not rooms); reports = users'
   reports, open and reviewed. Each owner may change their own count's rule in their crate.
 
 ## Consequences
