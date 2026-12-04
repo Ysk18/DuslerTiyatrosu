@@ -350,3 +350,40 @@ async fn linking_without_google_configured_is_404(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// `POST /api/auth/web-handoff` with `access`.
+async fn issue_handoff(app: &TestApp, access: &str) -> (StatusCode, Value) {
+    let (status, _, body) = app
+        .send(
+            Request::post("/api/auth/web-handoff")
+                .header(header::AUTHORIZATION, format!("Bearer {access}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    (status, body)
+}
+
+/// SEC-ID-05 with Google: a session the app opened with Google is an app session, so "Stats on
+/// web" can issue a hand-off code from it, as after an e-mail login in the app.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_app_session_from_google_can_issue_a_web_handoff_code(db: PgPool) {
+    let app = TestApp::new(db);
+    let (status, _, body) = app
+        .sign_in(&[("x-client", "mobile")], app.token(SUB, "ece@gmail.test"))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, code) = issue_handoff(&app, body["access_token"].as_str().unwrap()).await;
+    assert_eq!(status, StatusCode::OK, "{code}");
+    assert!(code["code"].as_str().is_some_and(|c| !c.is_empty()));
+}
+
+/// SEC-ID-05 with Google: a web session from Google cannot issue a hand-off code.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_web_session_from_google_cannot_issue_a_web_handoff_code(db: PgPool) {
+    let app = TestApp::new(db);
+    let (status, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, answer) = issue_handoff(&app, body["access_token"].as_str().unwrap()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+}
