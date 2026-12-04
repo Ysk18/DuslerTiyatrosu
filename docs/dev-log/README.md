@@ -8,6 +8,7 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 
 | Date       | Entry                                                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-03 | [Identity admin API: a shared router tree and a shared generated client](2026-12-03-identity-admin-api.md)              |
 | 2026-12-03 | [Privacy, blocking and reporting in the app](2026-12-03-identity-authz-mobile.md)                                       |
 | 2026-12-03 | [Identity web: privacy, blocking and reporting](2026-12-03-identity-authz-web.md)                                       |
 | 2026-12-03 | [Identity in the app: log in, sign up, recovery and account settings](2026-12-03-identity-auth-mobile.md)               |

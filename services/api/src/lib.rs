@@ -35,6 +35,7 @@ pub fn app(state: AppState) -> Router {
         .merge(openapi::router())
         .merge(identity::router(state.identity))
         .merge(identity::verification_router(state.verification))
+        .merge(identity::admin_router(state.admin))
         .merge(catalog::router(state.catalog))
         .merge(profile::router(state.profile))
         .merge(moderation::router(state.moderation))
