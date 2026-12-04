@@ -79,6 +79,11 @@ assets/fonts/          bundled fonts with their OFL licenses
   may have been missed). `LiveConnection` (in `AppScope.live`) is open while the user is signed
   in, the app is in the foreground and a screen listens; it follows the close codes of
   `crates/realtime/CLAUDE.md` and shows its state in `live.state` for a "Reconnecting…" line.
+- **Notifications:** the unread counter lives in `AppScope.notifications` (`NotificationCenter`,
+  `features/notification/`); it listens to the live connection while signed in. The bell
+  (`BellButton`) shows it, and `NotificationBanner` around the router shows live arrivals over
+  every screen (M-NOTIF-02). Use `AppScope.maybeOf` in widgets that sit above or outside the
+  screens (the banner, the shell's bell), since some tests start the app without a scope.
 - **State:** `ChangeNotifier`/`ValueNotifier` with `AppScope`; propose a state library in a PR
   before adding one.
 
