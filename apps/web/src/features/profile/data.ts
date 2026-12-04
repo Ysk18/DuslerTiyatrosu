@@ -29,6 +29,7 @@ export const paths = {
   entry: (id: string) => `/api/diary/${encodeURIComponent(id)}`,
   review: (entry: string) => `/api/diary/${encodeURIComponent(entry)}/review`,
   watchlistFilm: (film: number) => `/api/watchlist/${film}`,
+  filmState: (film: number) => `/api/profiles/me/films/${film}`,
   favorites: '/api/profiles/me/favorites',
   photo: (username: string, version: string) =>
     `/api/profiles/${encodeURIComponent(username)}/photo?v=${encodeURIComponent(version)}`,
