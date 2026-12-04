@@ -261,11 +261,6 @@ void main() {
             routes: {
               'POST /api/auth/password/change': (_) =>
                   apiError(401, 'unauthorized'),
-              // The interceptor refreshes once on the 401, then retries.
-              'POST /api/auth/refresh': (_) => json(
-                200,
-                tokenJson(access: 'access-2', refresh: 'refresh-2'),
-              ),
             },
           ),
           at: Routes.changePassword,
@@ -287,8 +282,24 @@ void main() {
         );
         expect(app.session.status, SessionStatus.signedIn);
         expect(byId(_password), findsOneWidget);
+        // Sent once: a refresh and a second try would use two of the five attempts.
+        expect(app.to('/api/auth/password/change'), hasLength(1));
+        expect(app.to('/api/auth/refresh'), isEmpty);
       },
     );
+
+    testWidgets('an empty current password asks for it, without a request', (
+      tester,
+    ) async {
+      final app = await _signedIn(tester, api(), at: Routes.changePassword);
+      await tester.enterText(
+        byId('$_password.new-password'),
+        'quiet-harbour-lantern-47',
+      );
+      await _tap(tester, '$_password.change-password');
+      expect(find.text('Enter your current password.'), findsOneWidget);
+      expect(app.to('/api/auth/password/change'), isEmpty);
+    });
 
     testWidgets('a short new password is caught before any request', (
       tester,
