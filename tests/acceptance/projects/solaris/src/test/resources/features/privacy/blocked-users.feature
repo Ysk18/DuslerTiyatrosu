@@ -12,7 +12,8 @@ Feature: Blocked users
     And I tap on "LOG_IN"
     Then I should be on "BlockedUsersPage" page
 
-  @android @ios @FR-02.7
+  # Needs #147: the app's Profile tab (HomePage.PROFILE_TAB) and SettingsPage.
+  @android @ios @pending @FR-02.7
   Scenario: Someone who blocked no one sees where blocking lives
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"
