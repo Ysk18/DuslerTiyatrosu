@@ -59,3 +59,26 @@ test('shows nothing without tickets or without a session', async () => {
   signOutLocally();
   expect(screen.queryByTestId('C-TICKET-CARD')).not.toBeInTheDocument();
 });
+
+test('an answer that is not a list shows no cards and keeps the page', async () => {
+  // The home page stays useful without its ticket cards: an unreadable answer must not throw
+  // while rendering, which would take the whole page down.
+  const calls = fakeApi({ 'GET /api/film-events/tickets': json({ status: 'ok' }) });
+  const router = createMemoryRouter([
+    {
+      path: '/',
+      element: (
+        <main>
+          <h1>Home</h1>
+          <TicketCards />
+        </main>
+      ),
+    },
+  ]);
+  render(<RouterProvider router={router} />);
+
+  await vi.waitFor(() => expect(calls.keys()).toEqual(['GET /api/film-events/tickets']));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+  expect(screen.queryByTestId('C-TICKET-CARD')).not.toBeInTheDocument();
+});
