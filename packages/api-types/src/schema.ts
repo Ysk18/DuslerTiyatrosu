@@ -965,6 +965,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/movie-nights/{id}/pick': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Picks the film of a night that closed without a "yes" vote (FR-13.7, V5): the creator, or a
+     *     room moderator when the creator is no longer in the room, before the start.
+     */
+    post: operations['pick_film'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/movie-nights/{id}/votes/{film}': {
     parameters: {
       query?: never;
@@ -5546,6 +5566,66 @@ export interface operations {
       };
       /** @description `conflict`: voting closed or cancelled */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  pick_film: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CandidateInput'];
+      };
+    };
+    responses: {
+      /** @description Picked; the night is scheduled */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the creator, or a room moderator while the creator is in the room */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: not waiting for a pick, or the start has passed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not one of the candidates */
+      422: {
         headers: {
           [name: string]: unknown;
         };

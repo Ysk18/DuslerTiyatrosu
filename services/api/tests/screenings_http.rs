@@ -463,3 +463,79 @@ async fn errors_keep_the_error_contract(db: PgPool) {
         .await;
     assert_error(&response, StatusCode::CONFLICT, "conflict");
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_creator_picks_the_film_of_a_night_without_a_yes_vote(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let (status, night) = app
+        .call(
+            Method::POST,
+            "/api/movie-nights",
+            &ada_token,
+            Some(json!({
+                "room": room,
+                "starts_at": in_days(2),
+                "voting_deadline": in_days(1),
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{night}");
+    let id = night["id"].as_str().unwrap().to_owned();
+    let added = app
+        .call(
+            Method::POST,
+            &format!("/api/movie-nights/{id}/candidates"),
+            &ada_token,
+            Some(json!({ "film": MATRIX })),
+        )
+        .await;
+    assert_eq!(added.0, StatusCode::NO_CONTENT, "{}", added.1);
+    let pick = format!("/api/movie-nights/{id}/pick");
+
+    let early = app
+        .call(
+            Method::POST,
+            &pick,
+            &ada_token,
+            Some(json!({ "film": MATRIX })),
+        )
+        .await;
+    assert_error(&early, StatusCode::CONFLICT, "conflict");
+
+    // The deadline passes without a "yes" vote.
+    let deadline = OffsetDateTime::now_utc() + Duration::days(1) + Duration::minutes(1);
+    app.state.screenings.run_due(deadline).await.unwrap();
+
+    let not_creator = app
+        .call(
+            Method::POST,
+            &pick,
+            &bob_token,
+            Some(json!({ "film": MATRIX })),
+        )
+        .await;
+    assert_error(&not_creator, StatusCode::FORBIDDEN, "forbidden");
+    let picked = app
+        .call(
+            Method::POST,
+            &pick,
+            &ada_token,
+            Some(json!({ "film": MATRIX })),
+        )
+        .await;
+    assert_eq!(picked.0, StatusCode::NO_CONTENT, "{}", picked.1);
+
+    let (_, seen) = app
+        .call(
+            Method::GET,
+            &format!("/api/movie-nights/{id}"),
+            &bob_token,
+            None,
+        )
+        .await;
+    assert_eq!(seen["state"], "scheduled");
+    assert_eq!(seen["winner"]["id"], MATRIX);
+}

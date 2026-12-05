@@ -14,8 +14,9 @@ mod service;
 mod store;
 
 pub use counts::ScreeningsCounts;
-pub use domain::{MAX_PAGE, NightState, ROOM_LIST_PAGE, Source as CandidateSource};
+pub use domain::{MAX_PAGE, NightState, ROOM_LIST_PAGE, Source as CandidateSource, TieScore};
 pub use http::{ApiDoc, router};
+pub use service::due::DueReport;
 pub use service::events::{
     EventCancelReason, FilmEvent, FilmEventChange, FilmEventPage, MyAttendance, NewFilmEvent,
 };
