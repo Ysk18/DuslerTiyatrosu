@@ -22,7 +22,10 @@ pub use match_views::{
     TwinListStatus, UserCard,
 };
 pub use matches::{MatchLookup, MatchRequestOutcome};
-pub use recommendations::{FallbackReason, RecommendationSource, Recommendations};
+pub use recommendations::{
+    BecauseYouLiked, FallbackReason, ForYou, RecommendationSource, Recommendations,
+    RecommendedFilm, RecommendedFilms,
+};
 
 /// Where the recommender reads ratings from.
 ///
