@@ -1,0 +1,67 @@
+#cloud-config
+# First-boot setup of the staging VM on Azure (ADR 0025, docs/deployment.md).
+# infra/azure/create-vm.sh puts the public half of the GitHub Actions deploy key in place of
+# the placeholder under `deploy` and passes this file as the VM's custom data. Nothing secret
+# is in it.
+
+package_update: true
+package_upgrade: true
+packages:
+  # Ubuntu's own Docker Engine and Compose v2 plugin (`docker compose`), updated by
+  # unattended-upgrades like the rest of the system.
+  - docker.io
+  - docker-compose-v2
+  - unattended-upgrades
+
+users:
+  - default
+  # The account the deploy workflow logs in with (STAGING_USER). Key only, no password, no
+  # sudo. It joins the `docker` group in runcmd, which makes it able to control every
+  # container: keep its private key only in the STAGING_SSH_KEY secret.
+  - name: deploy
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - __DEPLOY_SSH_KEY__
+
+write_files:
+  # userland-proxy off: the API must see the visitor's address, not Docker's gateway, or every
+  # visitor shares one rate limit (ADR 0015, docs/deployment.md step 8). Log rotation keeps
+  # container logs from filling the disk.
+  - path: /etc/docker/daemon.json
+    permissions: '0644'
+    content: |
+      {
+        "userland-proxy": false,
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "10m", "max-file": "5" }
+      }
+  - path: /etc/ssh/sshd_config.d/10-solaris.conf
+    permissions: '0644'
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+  # Security updates install every night; a kernel update reboots at 04:30 (UTC), and the
+  # containers come back by themselves (restart: unless-stopped).
+  - path: /etc/apt/apt.conf.d/52solaris-reboot
+    permissions: '0644'
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+  # Every deploy pulls new image tags; old ones are removed after a week. An older tag for a
+  # rollback is pulled again from GHCR.
+  - path: /etc/cron.weekly/solaris-docker-prune
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      docker image prune --all --force --filter until=168h >/dev/null
+
+runcmd:
+  - [usermod, -aG, docker, deploy]
+  - [install, -d, -o, deploy, -g, deploy, -m, '0750', /opt/solaris]
+  - [systemctl, enable, --now, docker]
+  - [systemctl, restart, docker]
+  # Ubuntu 24.04 starts sshd on demand (ssh.socket), so the service may not be running yet;
+  # a plain reload would fail the setup then.
+  - [systemctl, try-reload-or-restart, ssh]
