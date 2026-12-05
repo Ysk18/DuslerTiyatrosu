@@ -80,7 +80,7 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
           ),
         );
         entryId = logged.id;
-      } on Exception catch (error) {
+      } catch (error) {
         if (!mounted) return;
         setState(() {
           _busy = false;
@@ -101,7 +101,7 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
           entryId: entryId,
           body: ReviewRequest(text: _review.text, spoiler: _spoiler),
         );
-      } on Exception catch (error) {
+      } catch (error) {
         if (!mounted) return;
         setState(() {
           _busy = false;
