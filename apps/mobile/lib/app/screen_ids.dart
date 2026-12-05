@@ -7,6 +7,7 @@ abstract final class ScreenIds {
   static const createAccount = 'M-AUTH-02';
   static const checkInbox = 'M-AUTH-03';
   static const logIn = 'M-AUTH-04';
+  static const chooseUsername = 'M-AUTH-06';
   static const forgotPassword = 'M-AUTH-07';
   static const suspended = 'M-AUTH-08';
   static const home = 'M-HOME-01';
@@ -56,6 +57,7 @@ abstract final class ScreenIds {
     createAccount,
     checkInbox,
     logIn,
+    chooseUsername,
     forgotPassword,
     suspended,
     home,

@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/app_scope.dart';
 import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/session/session_controller.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import 'google_parts.dart';
 
 /// M-AUTH-01: the first screen of a signed-out user (FR-01.17). The app has no guest browsing
-/// (#56, question 7) and no Google sign-in for now, so it offers e-mail only. After an account
-/// was deleted it says so once ("Your account was deleted.").
+/// (#56, question 7): it offers Continue with Google (when this phone can) and e-mail. After an
+/// account was deleted it says so once ("Your account was deleted.").
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key, required this.session});
 
@@ -20,7 +22,8 @@ class WelcomeScreen extends StatefulWidget {
   State<WelcomeScreen> createState() => _WelcomeScreenState();
 }
 
-class _WelcomeScreenState extends State<WelcomeScreen> {
+class _WelcomeScreenState extends State<WelcomeScreen>
+    with GoogleSignInFlow<WelcomeScreen> {
   @override
   void initState() {
     super.initState();
@@ -38,6 +41,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final google = AppScope.maybeOf(context)?.google.available ?? false;
+    final problem = googleProblem;
     return TestId(
       ScreenIds.welcome,
       child: Scaffold(
@@ -57,10 +62,26 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   ),
                 ),
                 const Spacer(),
+                if (problem != null)
+                  GoogleProblemBanner(
+                    screenId: ScreenIds.welcome,
+                    problem: problem,
+                  ),
+                if (google) ...[
+                  GoogleButton(
+                    id: '${ScreenIds.welcome}.google',
+                    busy: googleBusy,
+                    onPressed: () => continueWithGoogle(ScreenIds.welcome),
+                  ),
+                  const SizedBox(height: SolarisSpacing.s3),
+                ],
                 TestId(
                   '${ScreenIds.welcome}.log-in',
                   child: FilledButton(
-                    onPressed: () => context.push(Routes.logIn),
+                    // The other ways wait while Google works (M-AUTH-01.google-loading).
+                    onPressed: googleBusy
+                        ? null
+                        : () => context.push(Routes.logIn),
                     child: const Text('Log in with e-mail'),
                   ),
                 ),
@@ -68,7 +89,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 TestId(
                   '${ScreenIds.welcome}.create-account',
                   child: OutlinedButton(
-                    onPressed: () => context.push(Routes.createAccount),
+                    onPressed: googleBusy
+                        ? null
+                        : () => context.push(Routes.createAccount),
                     child: const Text('Create account'),
                   ),
                 ),
