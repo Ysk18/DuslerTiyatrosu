@@ -285,6 +285,9 @@ class _ReportSheetState extends State<_ReportSheet> {
           child: TextField(
             controller: _comment,
             enabled: !_busy,
+            // Flutter counts grapheme clusters here, the API counts characters (`chars()`), so a
+            // note full of combined emoji can pass this counter and still get the API's `422`,
+            // and `_send` then shows the API's sentence.
             maxLength: reportCommentLimit,
             minLines: 2,
             maxLines: 4,
