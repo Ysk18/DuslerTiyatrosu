@@ -2,8 +2,11 @@
 //! See `docs/superpowers/specs/2026-11-16-chat-room-contract-design.md`.
 //! Each test gets a fresh database with every migration applied.
 
+mod common;
+
 use chat::{ChatService, Membership, RoomCard, RoomKind, RoomRole, testing};
-use kernel::{AppError, FilmEventId, MovieNightId, RoomId, UserId};
+use kernel::{AppError, FilmEventId, MovieNightId, RoomId, SessionId, UserId};
+use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -95,6 +98,28 @@ async fn room_access_answers_like_ensure_member(db: PgPool) {
     assert_not_found(access.ensure_member(new_user(&db).await, room).await);
     testing::close(&chat, room).await;
     assert_not_found(access.ensure_member(member, room).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn room_access_sends_another_areas_frame_and_refuses_chat_kinds(db: PgPool) {
+    // Moderation sources hold `RoomAccess`, not a `ChatService`: removing a Movie Night must
+    // still tell the open room. The same rule as `ChatService::broadcast`: `chat.*` is chat's.
+    let h = common::harness(&db);
+    let (owner, member) = (new_user(&db).await, new_user(&db).await);
+    let room = private_room(&h.chat, owner, &[member]).await;
+    let mut phone = h.hub.connect(member, SessionId(Uuid::now_v7()));
+    h.hub.join_room(member, room);
+    let access = chat::RoomAccess::new(&h.chat);
+    let night = Uuid::now_v7();
+
+    access.broadcast(room, "screenings.night_updated", &json!({ "id": night }));
+    access.broadcast(room, "chat.message", &json!({ "id": night }));
+    h.chat
+        .broadcast(room, "chat.room_closed", &json!({ "id": night }));
+
+    let frames = common::frames(&mut phone);
+    assert_eq!(common::kinds(&frames), vec!["screenings.night_updated"]);
+    assert_eq!(frames[0].data, json!({ "id": night }));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

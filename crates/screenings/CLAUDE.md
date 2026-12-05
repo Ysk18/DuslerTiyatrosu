@@ -60,7 +60,8 @@ jobs, routes).
   `RoomMemberRemoved` and `RoomClosed` (design A3, A4); `services/api/src/jobs.rs` forwards them.
 - Moderation (`service/sources.rs`): `MovieNightSource::new(db, chat::RoomAccess)` and
   `FilmEventSource`, moderation's `ContentSource` for the two kinds (design M2). They hold no
-  service (reference cycle, dev log 2026-11-22).
+  service (reference cycle, dev log 2026-11-22); a removal tells the open room through
+  `RoomAccess::broadcast` (J3).
 - Live updates (design J3): after every change, `chat.broadcast` sends
   `screenings.night_updated` / `screenings.event_updated` with `{ id }` to the room; tests watch
   them on the `World`'s hub (`world.watch`, `frames`).

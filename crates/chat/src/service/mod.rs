@@ -89,11 +89,7 @@ impl ChatService {
     /// `chat.*` frames are chat's own and are refused. Nothing is checked or stored: send only
     /// data every member may see, such as an id the clients reload.
     pub fn broadcast(&self, room: RoomId, kind: &str, data: &impl Serialize) {
-        if kind.starts_with("chat.") {
-            tracing::error!(kind, "another area tried to send a chat frame");
-            return;
-        }
-        self.push(room, kind, data);
+        broadcast(&self.hub, room, kind, data);
     }
 
     /// Sends a frame to every connection subscribed to `room` (design D6). Delivery is best
@@ -155,13 +151,22 @@ fn unknown(what: &str, value: &str) -> AppError {
 #[derive(Clone)]
 pub struct RoomAccess {
     db: PgPool,
+    /// The hub holds no service, so a source holding it makes no reference cycle.
+    hub: Hub,
 }
 
 impl RoomAccess {
     pub fn new(chat: &ChatService) -> Self {
         Self {
             db: chat.db.clone(),
+            hub: chat.hub.clone(),
         }
+    }
+
+    /// The same as [`ChatService::broadcast`]: another area's live update to the members of
+    /// `room` who are online; `chat.*` kinds are refused. Send ids only.
+    pub fn broadcast(&self, room: RoomId, kind: &str, data: &impl Serialize) {
+        broadcast(&self.hub, room, kind, data);
     }
 
     /// The same answer as [`ChatService::ensure_member`].
@@ -181,6 +186,16 @@ async fn ensure_member(db: &PgPool, user: UserId, room: RoomId) -> Result<Member
         kind: parse_kind(&kind)?,
         role: parse_role(&role)?,
     })
+}
+
+/// [`ChatService::broadcast`] and [`RoomAccess::broadcast`]: another area's frame, never a
+/// `chat.*` one.
+fn broadcast(hub: &Hub, room: RoomId, kind: &str, data: &impl Serialize) {
+    if kind.starts_with("chat.") {
+        tracing::error!(kind, "another area tried to send a chat frame");
+        return;
+    }
+    push(hub, room, kind, data);
 }
 
 /// `ChatService::push`, shared with the moderation sources.
