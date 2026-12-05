@@ -17,7 +17,7 @@ fn frame() -> Envelope {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_new_connection_gets_the_open_rooms_and_conversations_of_its_user(db: PgPool) {
     let h = harness(&db);
-    let (ada, bob, cem) = (user(), user(), user());
+    let (ada, bob, cem) = (user(&db).await, user(&db).await, user(&db).await);
     let film_club = private_room(&h.chat, &ada, &[&bob]).await;
     let public = public_room(&h.chat, &bob, &[&ada]).await;
     let direct = testing::conversation(&h.chat, ada.id, bob.id).await;
@@ -42,7 +42,7 @@ async fn a_new_connection_gets_the_open_rooms_and_conversations_of_its_user(db: 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_room_left_after_subscribing_stops_at_once(db: PgPool) {
     let h = harness(&db);
-    let (ada, bob) = (user(), user());
+    let (ada, bob) = (user(&db).await, user(&db).await);
     let film_club = private_room(&h.chat, &bob, &[&ada]).await;
     let phone = h.connect(&ada);
     h.chat.subscribe_rooms(&ada, phone.id()).await.unwrap();

@@ -1,5 +1,6 @@
 import { Link, Outlet } from 'react-router';
 import SearchBox from '../features/catalog/SearchBox.tsx';
+import AccountMenu from '../features/identity/AccountMenu.tsx';
 
 /** The frame around every page: a skip link, the header with the navigation, and the page. */
 export default function Layout() {
@@ -17,7 +18,14 @@ export default function Layout() {
             Solaris
           </Link>
           {/* Feature owners add their top-level links here as their pages land. */}
+          <Link
+            to="/coming-soon"
+            className="text-sm font-semibold whitespace-nowrap hover:text-neutral-300"
+          >
+            Coming soon
+          </Link>
           <SearchBox />
+          <AccountMenu />
         </nav>
       </header>
       <main id="content" className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4">

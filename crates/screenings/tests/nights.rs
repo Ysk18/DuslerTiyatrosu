@@ -652,7 +652,6 @@ async fn a_suspended_participant_is_left_out_of_the_list_but_counted(db: PgPool)
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-#[ignore = "identity gelince: AccessPolicy::blocked_with returns nobody until authz-policy"]
 async fn a_blocked_user_is_hidden_from_participants_and_added_by(db: PgPool) {
     let r = Room::new(db).await;
     let screenings = &r.world.screenings;
@@ -662,7 +661,8 @@ async fn a_blocked_user_is_hidden_from_participants_and_added_by(db: PgPool) {
         .await
         .unwrap();
 
-    // Ada blocks Bob (FR-02.6), once identity has a way to block.
+    // Ada blocks Bob (FR-02.6).
+    identity::testing::block(&r.world.db, r.ada.id, r.bob.id).await;
     let seen = r.seen_by(&r.ada, night.id).await;
     assert!(seen.participants.is_empty());
     assert_eq!(seen.participant_count, 1);
