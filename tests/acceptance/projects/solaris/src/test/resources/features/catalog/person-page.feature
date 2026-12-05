@@ -31,7 +31,7 @@ Feature: The person page
       | NAME            |
       | ACTED_INCEPTION |
 
-  @web
+  @web @FR-05.4
   Scenario: A person who is not in the catalogue shows Nothing here
     Given I open "/person/999999999"
     Then I should be on "NotFoundPage" page
