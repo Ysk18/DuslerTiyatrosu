@@ -4,7 +4,6 @@
 
 use kernel::{AppError, FilmId, MovieNightId};
 use time::OffsetDateTime;
-use uuid::Uuid;
 
 use super::ScreeningsService;
 use crate::domain::{self, Leaders, NightState, Step, Tallied};
@@ -47,26 +46,37 @@ impl ScreeningsService {
     }
 
     /// The step due for the night at `now`, done under its row lock; `None` when nothing is due
-    /// (or another run did it first).
+    /// (or another run did it first). Closing the vote is prepared before the lock: a tie asks
+    /// identity and the recommender, the winner's runtime asks catalog, and none of them is asked
+    /// while the lock and its connection are held (#174).
     async fn next_step(
         &self,
         id: MovieNightId,
         now: OffsetDateTime,
     ) -> Result<Option<Done>, AppError> {
+        let prepared = match store::nights::find(&self.db, id.0).await? {
+            Some(row) if step_of(&row, now)? == Some(Step::CloseVoting) => {
+                Some(self.prepare_close(id).await?)
+            }
+            _ => None,
+        };
+
         let mut tx = self.db.begin().await?;
         let Some(row) = store::nights::lock(&mut tx, id.0).await? else {
             return Ok(None);
         };
-        let state = NightState::parse(&row.state)
-            .ok_or_else(|| AppError::internal(format!("unknown night state {:?}", row.state)))?;
-        let Some(step) =
-            domain::due_step(state, now, row.voting_deadline, row.starts_at, row.ends_at)
-        else {
+        let Some(step) = step_of(&row, now)? else {
             return Ok(None);
         };
         let done = match step {
             Step::CloseVoting => {
-                let decided = self.close_voting(&mut tx, id, row.starts_at).await?;
+                // Due only since the first read: the next run prepares it.
+                let Some(prepared) = prepared else {
+                    return Ok(None);
+                };
+                let decided = self
+                    .close_voting(&mut tx, id, row.starts_at, prepared)
+                    .await?;
                 decided.then_some(Done::Decided)
             }
             Step::CancelWithoutFilm => store::nights::cancel_unpicked(&mut tx, id.0)
@@ -83,28 +93,13 @@ impl ScreeningsService {
         Ok(done)
     }
 
-    /// V3–V6 under the night's row lock: the most "yes" votes win, a tie goes to the group
-    /// score of the final participants, no "yes" waits for a pick.
-    async fn close_voting(
-        &self,
-        tx: &mut sqlx::PgConnection,
-        id: MovieNightId,
-        starts_at: OffsetDateTime,
-    ) -> Result<bool, AppError> {
-        let tally: Vec<Tallied> = store::nights::tally(tx, id.0)
-            .await?
-            .into_iter()
-            .map(|(film, yes, added_at)| Tallied {
-                film: FilmId(film),
-                yes: u32::try_from(yes).unwrap_or(u32::MAX),
-                added_at,
-            })
-            .collect();
+    /// V3–V6 without the lock: the count, and what it decides. The most "yes" votes win, a tie
+    /// goes to the group score of the final participants, no "yes" waits for a pick.
+    async fn prepare_close(&self, id: MovieNightId) -> Result<Closing, AppError> {
+        let tally = tally(&mut *self.db.acquire().await?, id).await?;
         let winner = match domain::leaders(&tally) {
-            Leaders::NoYes => {
-                return Ok(store::nights::advance(tx, id.0, "voting", "awaiting_pick").await?);
-            }
-            Leaders::Winner(film) => film,
+            Leaders::NoYes => None,
+            Leaders::Winner(film) => Some(film),
             Leaders::Tie(tied) => {
                 let group = self.group(id).await?;
                 let films: Vec<FilmId> = tied.iter().map(|t| t.film).collect();
@@ -116,32 +111,93 @@ impl ScreeningsService {
                     .inspect_err(|error| tracing::warn!(%error, "group scores unavailable"))
                     .ok()
                     .flatten();
-                domain::break_tie(&tied, scores.as_ref())
+                Some(domain::break_tie(&tied, scores.as_ref()))
             }
         };
-        self.store_winner(tx, id.0, "voting", winner, starts_at)
-            .await
+        let outcome = match winner {
+            None => Outcome::AwaitPick,
+            Some(film) => Outcome::Winner {
+                film,
+                runtime: self.runtime_of(film).await?,
+            },
+        };
+        Ok(Closing { tally, outcome })
     }
 
-    /// V6: the winner with `ends_at = starts_at + runtime` (120 minutes when unknown).
-    pub(super) async fn store_winner(
+    /// Closes the vote under the night's row lock with what [`Self::prepare_close`] decided.
+    /// `false` when the count changed since (the next run prepares it again) or another run
+    /// closed it first.
+    async fn close_voting(
         &self,
         tx: &mut sqlx::PgConnection,
-        id: Uuid,
-        from: &str,
-        winner: FilmId,
+        id: MovieNightId,
         starts_at: OffsetDateTime,
+        prepared: Closing,
     ) -> Result<bool, AppError> {
-        let runtime = self
-            .catalog
-            .summaries(&[winner])
-            .await?
-            .remove(&winner)
-            .and_then(|film| film.runtime_minutes)
-            .and_then(|minutes| u32::try_from(minutes).ok());
-        let ends_at = domain::ends_at(starts_at, runtime);
-        Ok(store::nights::decide(tx, id, from, winner.0, ends_at).await?)
+        if tally(tx, id).await? != prepared.tally {
+            return Ok(false);
+        }
+        Ok(match prepared.outcome {
+            Outcome::AwaitPick => {
+                store::nights::advance(tx, id.0, "voting", "awaiting_pick").await?
+            }
+            Outcome::Winner { film, runtime } => {
+                let ends_at = domain::ends_at(starts_at, runtime);
+                store::nights::decide(tx, id.0, "voting", film.0, ends_at).await?
+            }
+        })
     }
+
+    /// The film's runtime in minutes for V6 (`ends_at`), from catalog. Asked before the night's
+    /// row is locked.
+    pub(super) async fn runtime_of(&self, film: FilmId) -> Result<Option<u32>, AppError> {
+        Ok(self
+            .catalog
+            .summaries(&[film])
+            .await?
+            .remove(&film)
+            .and_then(|film| film.runtime_minutes)
+            .and_then(|minutes| u32::try_from(minutes).ok()))
+    }
+}
+
+/// The step due for `row` at `now`.
+fn step_of(row: &store::nights::NightRow, now: OffsetDateTime) -> Result<Option<Step>, AppError> {
+    let state = NightState::parse(&row.state)
+        .ok_or_else(|| AppError::internal(format!("unknown night state {:?}", row.state)))?;
+    Ok(domain::due_step(
+        state,
+        now,
+        row.voting_deadline,
+        row.starts_at,
+        row.ends_at,
+    ))
+}
+
+/// The final count of a night (V4).
+async fn tally(conn: &mut sqlx::PgConnection, id: MovieNightId) -> Result<Vec<Tallied>, AppError> {
+    Ok(store::nights::tally(conn, id.0)
+        .await?
+        .into_iter()
+        .map(|(film, yes, added_at)| Tallied {
+            film: FilmId(film),
+            yes: u32::try_from(yes).unwrap_or(u32::MAX),
+            added_at,
+        })
+        .collect())
+}
+
+/// Closing the vote, prepared without the lock: the count it was decided on and the decision.
+struct Closing {
+    tally: Vec<Tallied>,
+    outcome: Outcome,
+}
+
+enum Outcome {
+    /// No "yes" vote: the night waits for a pick (V5).
+    AwaitPick,
+    /// The winner and its runtime (V3, V4, V6).
+    Winner { film: FilmId, runtime: Option<u32> },
 }
 
 /// A step that was done, for the report.
