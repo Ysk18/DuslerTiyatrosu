@@ -27,6 +27,7 @@ import '../features/profile/my_cinema_screen.dart';
 import '../features/profile/profile_routes.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
+import '../features/verification/verified_screen.dart';
 import 'app_shell.dart';
 import 'routes.dart';
 import 'screen_ids.dart';
@@ -186,6 +187,11 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state) => const ComingSoonScreen(),
       ),
       ...profileRoutes(root: root),
+      GoRoute(
+        path: Routes.verified,
+        parentNavigatorKey: root,
+        builder: (context, state) => const VerifiedScreen(),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [
