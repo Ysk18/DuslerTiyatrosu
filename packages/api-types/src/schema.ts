@@ -836,7 +836,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** The caller's rating of a film and whether it is on their watchlist, for a film page. */
+    /**
+     * The caller's rating of a film, whether it is on their watchlist and whether they logged it
+     *     before, for a film page and the Log dialog.
+     */
     get: operations['film_state'];
     put?: never;
     post?: never;
@@ -1580,6 +1583,8 @@ export interface components {
       reviews: components['schemas']['FilmReviewDto'][];
     };
     FilmStateDto: {
+      /** @description The caller has logged this film before: a new log is a rewatch (UC-08.1 A2). */
+      logged: boolean;
       on_watchlist: boolean;
       /**
        * Format: float

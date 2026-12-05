@@ -36,9 +36,6 @@ abstract final class ScreenIds {
   static const diaryEntry = 'M-DIARY-03';
   static const diary = 'M-DIARY-04';
 
-  /// Yearly statistics: the design has no app frame for it (only W-STATS-01), so the id is ours.
-  static const stats = 'M-STATS-01';
-
   static const all = [
     launch,
     notFound,
@@ -72,6 +69,5 @@ abstract final class ScreenIds {
     reviewEditor,
     diaryEntry,
     diary,
-    stats,
   ];
 }
