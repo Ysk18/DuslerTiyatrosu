@@ -104,4 +104,33 @@ void main() {
     expect(byId('M-EVENT-02.going'), findsNothing);
     expect(byId('M-EVENT-02.cancel'), findsNothing);
   });
+
+  testWidgets(
+    'a member reports it from the ⋯ menu; who manages it has no menu (FR-02.8)',
+    (tester) async {
+      await open(tester, {
+        event: [ok(festivalEvent(canManage: false)), ok(festivalEvent())],
+      });
+
+      await tester.tap(byId('M-EVENT-02.more'));
+      await tester.pumpAndSettle();
+      expect(find.text('Report Film Event'), findsOneWidget);
+      expect(
+        byId('M-EVENT-02.more.block'),
+        findsNothing,
+        reason: 'Report only',
+      );
+      await tester.tap(byId('M-EVENT-02.more.report'));
+      await tester.pumpAndSettle();
+      expect(byId('M-SAFETY-02'), findsOneWidget);
+    },
+  );
+
+  testWidgets('the creator or a room moderator sees no Report', (tester) async {
+    await open(tester, {
+      event: [ok(festivalEvent())],
+    });
+
+    expect(byId('M-EVENT-02.more'), findsNothing);
+  });
 }
