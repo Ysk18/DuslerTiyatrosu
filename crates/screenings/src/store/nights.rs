@@ -412,19 +412,20 @@ pub async fn snapshot(
 }
 
 /// Hides the night from everyone but staff. A night that is not live or over is cancelled
-/// (`moderation`); a live one stays live (D2). Removing twice changes nothing.
-pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
-    let done = sqlx::query(
+/// (`moderation`); a live one stays live (D2). Removing twice changes nothing. The night's room,
+/// or `None` when nothing was removed.
+pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
         "UPDATE screenings.movie_nights
             SET removed_at = clock_timestamp(),
                 state = CASE WHEN state IN ('voting', 'awaiting_pick', 'scheduled')
                              THEN 'cancelled' ELSE state END,
                 cancel_reason = CASE WHEN state IN ('voting', 'awaiting_pick', 'scheduled')
                                      THEN 'moderation' ELSE cancel_reason END
-          WHERE id = $1 AND removed_at IS NULL",
+          WHERE id = $1 AND removed_at IS NULL
+          RETURNING room_id",
     )
     .bind(id)
-    .execute(db)
-    .await?;
-    Ok(done.rows_affected() == 1)
+    .fetch_optional(db)
+    .await
 }
