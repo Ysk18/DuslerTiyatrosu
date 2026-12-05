@@ -58,6 +58,10 @@ jobs, routes).
 - Moderation (`service/sources.rs`): `MovieNightSource::new(db, chat::RoomAccess)` and
   `FilmEventSource`, moderation's `ContentSource` for the two kinds (design M2). They hold no
   service (reference cycle, dev log 2026-11-22).
+- What the viewer may do: `MyNightPart { participant, can_manage, can_pick }` and
+  `MyAttendance { going, has_ticket, can_manage }`, computed per view from the viewer's room
+  role (`memberships`) and, for a night waiting for a pick, whether the creator is still in the
+  room. The apps show only these actions; every use case checks again.
 - Live updates (design J3): after every change, `chat.broadcast` sends
   `screenings.night_updated` / `screenings.event_updated` with `{ id }` to the room; tests watch
   them on the `World`'s hub (`world.watch`, `frames`).

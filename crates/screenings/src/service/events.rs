@@ -79,11 +79,14 @@ impl EventCancelReason {
     }
 }
 
-/// The caller's own part in an event.
+/// The caller's own part in an event, and what they may do with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 pub struct MyAttendance {
     pub going: bool,
     pub has_ticket: bool,
+    /// May change or cancel (E4): the creator or a room moderator, before the start of an
+    /// event that is not cancelled.
+    pub can_manage: bool,
 }
 
 /// One page of a room's Film Events, latest date first (FR-14.2).
@@ -397,13 +400,22 @@ impl ScreeningsService {
                     .chain(rows.iter().filter_map(|row| row.created_by.map(UserId))),
             )
             .await?;
+        let rooms: Vec<RoomId> = rows.iter().map(|row| RoomId(row.room_id)).collect();
+        let memberships = self.memberships(actor, rooms).await?;
+        let now = self.now();
         let mut views = Vec::with_capacity(rows.len());
         for row in rows {
             let entries = going.remove(&row.id).unwrap_or_default();
             let mine = entries.iter().find(|entry| entry.user_id == actor.id.0);
+            let open = domain::is_event_open(now, row.starts_at, row.cancelled_at.is_some());
             let me = MyAttendance {
                 going: mine.is_some(),
                 has_ticket: mine.is_some_and(|entry| entry.has_ticket),
+                can_manage: open
+                    && memberships
+                        .get(&RoomId(row.room_id))
+                        .and_then(Option::as_ref)
+                        .is_some_and(|m| may_manage(actor, row.created_by, m)),
             };
             let going_count = i64::try_from(entries.len()).unwrap_or(i64::MAX);
             let shown = entries

@@ -1,6 +1,7 @@
 import type { Schemas } from '@solaris/api-types';
 import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
+import TicketCards from '../features/screenings/TicketCards.tsx';
 
 type HealthResponse = Schemas['HealthResponse'];
 
@@ -39,6 +40,7 @@ export default function HomePage() {
           </span>
         )}
       </p>
+      <TicketCards />
     </section>
   );
 }
