@@ -4,7 +4,9 @@
 
 mod hub;
 
-pub use hub::{CloseReason, Connection, ConnectionId, DEFAULT_BUFFER, Hub, Outgoing};
+pub use hub::{
+    CloseReason, Connection, ConnectionId, DEFAULT_BUFFER, Hub, MAX_CONNECTIONS_PER_USER, Outgoing,
+};
 use kernel::{RoomId, UserId};
 use serde::{Deserialize, Serialize};
 

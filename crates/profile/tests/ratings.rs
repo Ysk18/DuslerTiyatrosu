@@ -27,7 +27,7 @@ async fn setup(db: &PgPool) -> (ProfileService, EventBus) {
     .await
     .unwrap();
     let events = EventBus::default();
-    (ProfileService::new(db.clone(), events.clone()), events)
+    (common::profile_service(db, events.clone()), events)
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

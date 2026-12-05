@@ -16,27 +16,101 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile`. Tables: `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Planned: lobby_items, lists, list_items, reviews, photos. Migrations: `db/migrations/*_profile_*.sql`.
-- Routes: `/api/profiles/*`, `/api/diary/*`, `/api/lists/*`, `/api/watchlist/*`
-- Jobs: none
+- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`) and `list_films` (one row per film, ordered by `position`), `photos` (one per user: the stored object's key, type and size; the file itself is in the `PhotoStore`), `about` (one per user: display name 1–50 characters, bio up to 300 or none; no row until the user sets them). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Migrations: `db/migrations/*_profile_*.sql`.
+- Routes (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`): own data with a
+  login: `PUT|DELETE /api/ratings/{film_id}`, `PUT|DELETE /api/watchlist/{film_id}`,
+  `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT|DELETE /api/diary/{entry_id}/review`,
+  `PUT /api/profiles/me/favorites`, `PUT /api/profiles/me/about`, `PUT|DELETE /api/profiles/me/photo` (raw image body),
+  `GET /api/profiles/me/films/{film_id}`; visiting, login optional:
+  `GET /api/profiles/{username}`, `/diary`, `/shelves`, `/watchlist`, `/lists`, `/photo`,
+  `/stats?year=`; the film page, login optional: `GET /api/films/{film_id}/reviews?page=`. Lists:
+  `POST /api/lists`, `GET|PUT|DELETE /api/lists/{list_id}`, `POST /api/lists/{list_id}/films`,
+  `DELETE /api/lists/{list_id}/films/{film_id}`, `PUT /api/lists/{list_id}/order`.
+- Jobs: `ProfileService::retain_recent` (forget idle write- and photo-limit keys) and
+  `sweep_photos` (remove stored photo files no row names, older than an hour: replaced photos,
+  failed uploads, deleted accounts), run hourly by `services/api`
 - Events: publishes `RatingLogged` (after commit) whenever a user's rating of a film is set, replaced or removed; nothing is published when nothing changed
 
 ## Public API
 
+- `ProfileService::new(db, events, identity, catalog, screen)`: identity resolves usernames and
+  gives `AccessPolicy`; catalog gives the film cards (`summaries`); `screen` is the `TextScreen`
+  port. Tests: `tests/common::profile_service` (with `FakeScreen`, which blocks `BLOCKED_WORD`).
+- `ProfileService::write_review(user, entry, text, spoiler)`, `delete_review` (FR-08.3): own
+  entries only; the text is screened first; a review removed by a moderator is `Conflict`.
+  Diary entries carry `review`; visitors get it only with `Scope::Reviews`.
+- `ProfileService::review_source()` → `ReviewSource` (`snapshot`, `remove`): moderation's K5 for
+  reviews, adapted in `services/api` (`ProfileReviewSource`). It holds no `ProfileService`, so
+  registering it with moderation forms no cycle. The three sources' `snapshot` checks
+  `ensure_can_view_in_tools` (a staff tool): staff get any review, list or profile, others
+  only what they may browse (authz-policy). Every browsing read uses `ensure_can_view` /
+  `visible_owners`, where staff have no bypass (FR-02.4).
+- `ProfileService::lobby(viewer, username)`, `visible_diary(viewer, username, year, month, page)`,
+  `visible_watchlist(viewer, username, page)`: visiting (FR-07.8, FR-08.5), privacy checked with
+  `Scope::Profile` / `Diary` / `Watchlist`; `NotFound` for unknown and hidden alike; pages of 30,
+  pages 1–100, with `FilmCard`s.
+- `ProfileService::visible_shelves(viewer, username, ShelfSort, year, page)` (FR-07.6): each
+  logged film once with its latest watch date and current rating; `Diary` privacy. `Watched`
+  and `Rating` sort in SQL; `Release` sorts the owner's watched films in memory with catalog's
+  years.
+- Lists (FR-07.7): `create_list`, `change_list`, `delete_list`, `add_to_list` (a film twice is
+  `Conflict`), `remove_from_list`, `reorder_list` (exactly the list's films), `visible_lists`
+  and `visible_list` (`Scope::Lists`). At most 100 lists per user and 500 films per list; texts
+  pass `TextScreen` as `ProfileText::List(id)`. `list_source()` → `ListSource` for moderation,
+  like `review_source()`.
+- Photos (FR-07.4, SEC-PROF-06): `set_photo(user, bytes)` → the new `photo_version`
+  (`domain::photo::check_photo` judges the type by the bytes, limits 5 MB and 4096 px, refuses
+  animated files and strips EXIF/XMP/text metadata without decoding), `remove_photo(user)`,
+  `visible_photo(viewer, username)` (`Scope::Profile`, like the lobby). `Lobby::photo_version`
+  is `None` without a photo. Files go to a `PhotoStore` (`photos.rs`): `MemoryPhotoStore` by
+  default (a restart forgets the files, the `GET` then answers `404`), another store with
+  `with_photo_store` (`MemoryPhotoStore` is for development only: the S3 / Supabase Storage store
+  must be wired in `services/api` before staging, #52). Apps fetch the photo with their token (it
+  follows the privacy level), not with a bare `<img src>`, at `?v=<photo_version>`: the route
+  answers `private, no-cache` with the version as `ETag`, so every view is checked again and an
+  unchanged photo is a `304` (sent only after the privacy check). Tests: `profile::photo_samples` builds small JPEG/PNG/WebP files.
+- Display name and bio (FR-07.3, SEC-PROF-07): `set_about(user, display_name, bio)` → the
+  stored `About` (`domain::about_texts` trims both; name 1–50 characters on one line, bio at most
+  300 with line breaks, blank means none; both pass `TextScreen` as one text with
+  `ProfileText::Profile(user)`), `about(user)` (own data, `None` until set). The lobby carries
+  `display_name` (`None` until set: the apps show the username) and `bio`. Identity owns the
+  username only; never copy it here.
+- `ProfileService::about_source()` → `AboutSource` (`snapshot`, `remove`, SEC-PROF-08):
+  moderation's K5 for `ContentKind::User`, keyed by the `UserId`, adapted in `services/api`
+  (`ProfileAboutSource`). The snapshot is `domain::about_snapshot` (name, bio, whether a photo
+  is set) behind `Scope::Profile`; `remove` clears name, bio, photo row and file together and
+  leaves the account. It copies the photo store, so take it after `with_photo_store`.
+- `ProfileService::visible_stats(viewer, username, year)` → `YearStats` (FR-08.8, SEC-PROF-09):
+  `Scope::Stats`; films (distinct) and viewings, minutes (runtime × viewings), viewings per
+  month, films per current rating, top 10 genres and directors by films. Grouped in SQL over
+  the year's date range, film data from `CatalogService::summaries`; the counting rules are
+  pure in `domain::stats` (design §10).
+- `ProfileService::film_reviews(viewer, film, page)` → `FilmReviews` (FR-08.7, SEC-PROF-10,
+  SEC-PROF-11): the average of the current ratings without suspended users
+  (`AccessPolicy::suspended_now`, one query; privacy does not matter) and its count, and a
+  page of 30 reviews newest first with author username, spoiler mark, the log's watch date and
+  rating and rewatch mark. These three are diary data: `None` unless `visible_owners(Scope::Diary)`
+  (one call for the page's authors) allows the author or the viewer wrote the review
+  (`domain::shown_viewing`). Reads only the newest `domain::REVIEW_WINDOW` review ids, keeps the authors
+  `visible_owners(Scope::Reviews)` minus `blocked_with(viewer)` allows, and reads that page's
+  texts by id; removed reviews are missing for everyone; unknown film is `NotFound`.
+- `ProfileService::film_state(user, film)`: the caller's rating and watchlist mark.
+- `ProfileService::check_write_limit(user)`: every write route calls it first (SEC-PROF-01).
 - `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
 - `ProfileService::rate(user, film, stars)`, `remove_rating`, `rating_of` (FR-08.2)
 - `ProfileService::all_ratings()`: every user's ratings in stars, the bulk read for the recommender's matrix
 - `ProfileService::ratings_of(&[user])`: the ratings of those users only, for the recommender's fold-in of changed users (an empty slice reads nothing)
+- `ProfileService::watched_films(&[user])`: every film those users rated or logged in the diary, once (recommender D10); users who watched nothing are left out
+- The recommender reads these three through `ProfileRatingsSource` (`services/api/src/adapters.rs`), its `RatingsSource`
 - `ProfileService::add_to_watchlist`, `remove_from_watchlist` (both harmless when repeated), `watchlist(user)` newest first (FR-07.5, FR-08.6), `is_on_watchlist`
 - `ProfileService::log_film(user, LogFilm)` → entry id (FR-08.1): the rating becomes the current rating unless a newer viewing of the film has a rating (the same rule for `edit_entry`), the film leaves the watchlist, all or nothing; `edit_entry`, `delete_entry` (own entries only, otherwise `NotFound`); `diary(user, year, month)` newest first (FR-08.5). Watch dates are `YYYY-MM-DD` text checked in SQL (no date crate): a real day, at most tomorrow in UTC.
 - `ProfileService::watchers(&[film])`: every `(user, film)` pair waiting for those films, for catalog's release reminders (FR-06.7)
 
 Planned:
 
-- Reviews on diary entries (5000 characters, spoiler mark, through `TextScreen`)
-- `ProfileService::lobby(viewer, owner)`, shelves and lists
-- `stats(user, year)`: top genre, favourite director, total watch time
-- `PhotoStore` trait: S3 API, Supabase Storage in production
+- An S3 `PhotoStore` (SeaweedFS in development, a private Supabase Storage bucket in production,
+  issue #52, ADR 0004), wired with `with_photo_store`
+- `ProfileCounts::new(db)`: logged films (diary entries) and reviews not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area
 

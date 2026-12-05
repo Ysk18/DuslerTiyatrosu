@@ -1,10 +1,11 @@
-//! The logged-in user's own account: me, password change, username change (spec §6, §9.2).
+//! The logged-in user's own account: me, password change, username change, country (spec §6,
+//! §9.2).
 
 use kernel::{Actor, AppError};
 
 use super::{IdentityService, sessions::Me};
 use crate::{
-    domain::{Email, check_password, parse_email, parse_username},
+    domain::{Email, check_password, parse_country, parse_email, parse_username},
     mail::password_changed_mail,
     password::{hash_password, verify_password},
     rate_limit::Rule,
@@ -89,6 +90,20 @@ impl IdentityService {
                 None => error.into(),
             });
         }
+        let user = users::find_by_id(&mut tx, actor.id.0)
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+        tx.commit().await?;
+        Ok(Me::from(&user))
+    }
+
+    /// The country of "Where to watch" (FR-05.10, #75). Only one of the supported countries is
+    /// accepted (`Validation` otherwise, nothing changes). Set only here: register and Google
+    /// sign-up take no country, so every account starts with `TR`.
+    pub async fn change_country(&self, actor: &Actor, country: &str) -> Result<Me, AppError> {
+        let country = parse_country(country)?;
+        let mut tx = self.inner.db.begin().await?;
+        users::set_country(&mut tx, actor.id.0, country.as_str(), self.now()).await?;
         let user = users::find_by_id(&mut tx, actor.id.0)
             .await?
             .ok_or(AppError::Unauthorized)?;

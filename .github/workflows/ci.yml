@@ -39,6 +39,18 @@ jobs:
       - run: yarn install --immutable
       - run: yarn format:check
 
+  azure:
+    name: Azure VM setup (shellcheck, cloud-init schema)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck infra/azure/create-vm.sh
+      - name: The cloud-init file is valid
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq cloud-init
+          cloud-init schema --config-file infra/azure/cloud-init.yaml
+
   rust:
     name: Rust (fmt, clippy, test)
     runs-on: ubuntu-latest
@@ -73,6 +85,8 @@ jobs:
       - run: cargo fmt --all --check
       - name: Each crate queries only its own schema
         run: scripts/check-schema-boundaries.sh
+      - name: The seed refuses databases other than local ones
+        run: scripts/db-seed.test.sh
       - run: cargo clippy --all-targets -- -D warnings
       # Tests also apply every migration to a fresh database.
       - run: cargo test
@@ -104,6 +118,10 @@ jobs:
       - run: yarn typecheck
       - run: yarn workspace @solaris/web test
       - run: yarn workspace @solaris/web build
+      # The production Caddyfile's headers (CSP, COOP, ...) against the built app, without a
+      # browser: runs Caddy's image (SEC-OPS-04, SEC-OPS-06).
+      - name: Caddy security headers
+        run: scripts/check-caddy-headers.sh apps/web/dist
 
   mobile:
     name: Mobile (format, analyze, test)
@@ -136,3 +154,24 @@ jobs:
       - name: Theme tokens are up to date
         if: hashFiles('design/tokens/solaris.tokens.json') != ''
         run: dart run tool/generate_tokens.dart --check
+
+  acceptance:
+    name: Acceptance tests (framework, dry run)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tests/acceptance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          # The lowest Java the team needs (tests/acceptance/README.md); the code targets release 17.
+          distribution: temurin
+          java-version: 17
+          cache: maven
+          cache-dependency-path: tests/acceptance/**/pom.xml
+      # The framework's unit tests, then every scenario of projects/solaris without a browser or
+      # device: a dry run fails on a missing step or a broken .feature file (ADR 0024). Live runs
+      # need the app and a browser or device, so they run on members' computers.
+      - name: Framework unit tests and scenario dry run
+        run: ./mvnw -B test -Dcucumber.execution.dry-run=true
