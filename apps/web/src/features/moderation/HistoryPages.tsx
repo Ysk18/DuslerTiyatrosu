@@ -70,7 +70,7 @@ export function ContentHistoryPage() {
 }
 
 interface History {
-  decisions: Schemas['HistoryEntry'][];
+  decisions: Schemas['DecisionEntry'][];
   next: string | null;
 }
 
