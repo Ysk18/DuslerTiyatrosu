@@ -26,6 +26,7 @@ db/seed/             sample data loaded by `yarn db:reset`
 design/              the UI design: screens, e-mails, tokens, screen IDs (ADR 0019)
 infra/caddy/         reverse proxy (single entry point http://localhost:8080)
 infra/docker/        images for staging/production (api, web); infra/deploy/: the server stack
+infra/azure/         the Azure VM: create-vm.sh (Azure CLI) and cloud-init.yaml (ADR 0025)
 tests/acceptance/    acceptance tests: Cucumber + Selenium + Appium, run on the host (ADR 0024)
 .devcontainer/       the development environment every member uses
 docs/                architecture, decisions, specs/plans, dev log, security register
