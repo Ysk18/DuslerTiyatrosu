@@ -85,3 +85,14 @@ test('a skip link lets keyboard users jump to the page content', async () => {
     'W-SYSTEM-05.logo',
   );
 });
+
+test('the skip link target takes the focus but stays out of the Tab order', async () => {
+  renderAt('/');
+
+  await screen.findByRole('link', { name: 'Skip to content' });
+  const main = screen.getByRole('main');
+  // Without tabIndex the browser scrolls to #content but leaves the focus on <body> (found live).
+  expect(main).toHaveAttribute('tabindex', '-1');
+  main.focus();
+  expect(main).toHaveFocus();
+});
