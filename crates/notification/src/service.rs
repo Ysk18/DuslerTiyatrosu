@@ -6,14 +6,13 @@ use std::collections::{HashMap, HashSet};
 use identity::{IdentityService, VerificationService};
 use kernel::{Actor, AppError, DomainEvent, UserId};
 use realtime::{Envelope, Hub, Topic};
-use serde_json::json;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::domain::{
-    self, CONTENT_KINDS, KEEP_DAYS, NotificationKind, NotificationPage, NotificationUser,
-    NotificationView, PAGE, UnreadCount,
+    self, CONTENT_KINDS, KEEP_DAYS, NotificationFrame, NotificationKind, NotificationPage,
+    NotificationReadFrame, NotificationUser, NotificationView, PAGE, UnreadCount,
 };
 use crate::store::{self, NewRow, Row};
 
@@ -185,13 +184,32 @@ impl NotificationService {
     /// Page `page` (from 1) of `actor`'s notifications, newest first, with the unread counter
     /// (FR-12.4). Notifications caused by a user blocked with `actor` are left out (FR-12.5).
     pub async fn list(&self, actor: &Actor, page: u32) -> Result<NotificationPage, AppError> {
+        self.page(actor, page, false).await
+    }
+
+    /// Like `list`, with only the unread notifications: the "Unread" tab (W-NOTIF-02).
+    pub async fn list_unread(
+        &self,
+        actor: &Actor,
+        page: u32,
+    ) -> Result<NotificationPage, AppError> {
+        self.page(actor, page, true).await
+    }
+
+    async fn page(
+        &self,
+        actor: &Actor,
+        page: u32,
+        unread_only: bool,
+    ) -> Result<NotificationPage, AppError> {
         if !domain::valid_page(page) {
             return Err(AppError::Validation(PAGE_RULE.into()));
         }
         let hidden = self.hidden(actor.id).await?;
         let offset = i64::from(page - 1) * PAGE;
         // One more than a page tells whether another page follows.
-        let mut rows = store::page(&self.db, actor.id.0, &hidden, PAGE + 1, offset).await?;
+        let mut rows =
+            store::page(&self.db, actor.id.0, &hidden, unread_only, PAGE + 1, offset).await?;
         let has_more = rows.len() > PAGE as usize;
         rows.truncate(PAGE as usize);
         let unread = store::unread(&self.db, actor.id.0, &hidden).await?;
@@ -222,7 +240,10 @@ impl NotificationService {
         self.push(
             actor.id,
             "notification.read",
-            json!({ "id": id, "unread": unread }),
+            &NotificationReadFrame {
+                id: Some(id),
+                unread,
+            },
         );
         Ok(())
     }
@@ -233,7 +254,10 @@ impl NotificationService {
         self.push(
             actor.id,
             "notification.read",
-            json!({ "id": null, "unread": 0 }),
+            &NotificationReadFrame {
+                id: None,
+                unread: 0,
+            },
         );
         Ok(())
     }
@@ -293,7 +317,10 @@ impl NotificationService {
         self.push(
             notice.recipient,
             kind,
-            json!({ "notification": view, "unread": unread }),
+            &NotificationFrame {
+                notification: view,
+                unread,
+            },
         );
         Ok(())
     }
@@ -359,13 +386,18 @@ impl NotificationService {
             .collect()
     }
 
-    fn push(&self, user: UserId, kind: &str, data: serde_json::Value) {
-        self.hub.publish(
-            Topic::User(user),
-            Envelope {
-                kind: kind.into(),
-                data,
-            },
-        );
+    fn push(&self, user: UserId, kind: &str, data: &impl serde::Serialize) {
+        match serde_json::to_value(data) {
+            Ok(data) => {
+                self.hub.publish(
+                    Topic::User(user),
+                    Envelope {
+                        kind: kind.into(),
+                        data,
+                    },
+                );
+            }
+            Err(error) => tracing::error!(%error, kind, "could not serialize a notification frame"),
+        }
     }
 }

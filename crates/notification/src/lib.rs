@@ -8,7 +8,8 @@ mod service;
 mod store;
 
 pub use domain::{
-    NotificationKind, NotificationPage, NotificationUser, NotificationView, UnreadCount,
+    NotificationFrame, NotificationKind, NotificationPage, NotificationReadFrame, NotificationUser,
+    NotificationView, UnreadCount,
 };
 pub use http::{ApiDoc, router};
 pub use service::NotificationService;

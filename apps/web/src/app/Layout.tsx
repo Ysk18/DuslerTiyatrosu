@@ -1,5 +1,6 @@
 import { Link, Outlet } from 'react-router';
 import SearchBox from '../features/catalog/SearchBox.tsx';
+import Bell from '../features/notification/Bell.tsx';
 import AccountMenu from '../features/identity/AccountMenu.tsx';
 
 /** The frame around every page: a skip link, the header with the navigation, and the page. */
@@ -19,7 +20,10 @@ export default function Layout() {
           </Link>
           {/* Feature owners add their top-level links here as their pages land. */}
           <SearchBox />
-          <AccountMenu />
+          <div className="ml-auto flex items-center gap-4">
+            <Bell />
+            <AccountMenu />
+          </div>
         </nav>
       </header>
       <main id="content" className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4">
