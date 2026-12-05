@@ -15,4 +15,7 @@ public class AccountPage {
     public static final Locator LOG_OUT = Locator.testId("W-ACCOUNT-01.log-out");
     public static final Locator LOG_OUT_EVERYWHERE = Locator.testId("W-ACCOUNT-01.log-out-everywhere");
     public static final Locator DELETE_ACCOUNT = Locator.testId("W-ACCOUNT-01.delete-account");
+
+    /** The toast after a change on this page ("Password changed. Other devices were logged out."). */
+    public static final Locator TOAST = Locator.testId("W-ACCOUNT-01.toast");
 }
