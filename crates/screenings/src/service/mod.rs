@@ -17,6 +17,8 @@ pub mod events;
 pub mod films;
 pub mod nights;
 pub mod people;
+mod room_events;
+pub mod sources;
 
 use films::GroupFilms;
 
@@ -116,6 +118,26 @@ impl ScreeningsService {
             }
         }
         Ok(visible)
+    }
+}
+
+/// J3: the data of a live update, the id only, so no per-user data goes to the whole room.
+#[derive(serde::Serialize)]
+struct Updated {
+    id: uuid::Uuid,
+}
+
+impl ScreeningsService {
+    /// J3: tells the members who have the room open that the night changed; they reload it.
+    pub(crate) fn night_updated(&self, room: RoomId, id: kernel::MovieNightId) {
+        self.chat
+            .broadcast(room, "screenings.night_updated", &Updated { id: id.0 });
+    }
+
+    /// J3: the same for a Film Event.
+    pub(crate) fn event_updated(&self, room: RoomId, id: kernel::FilmEventId) {
+        self.chat
+            .broadcast(room, "screenings.event_updated", &Updated { id: id.0 });
     }
 }
 

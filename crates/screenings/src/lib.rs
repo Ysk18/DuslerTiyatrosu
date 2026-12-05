@@ -26,4 +26,5 @@ pub use service::nights::{
     NightTimeChange,
 };
 pub use service::people::ScreeningUser;
+pub use service::sources::{FilmEventSource, MovieNightSource};
 pub use service::{ScreeningsService, WRITES_PER_MINUTE};

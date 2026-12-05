@@ -149,8 +149,29 @@ fn unknown(what: &str, value: &str) -> AppError {
     AppError::internal(format!("unknown {what} {value:?} in the chat schema"))
 }
 
+/// Room membership without a `ChatService`, for other areas' moderation sources (screenings'
+/// `MovieNightSource`): a source registered with moderation must not hold a `ChatService`,
+/// which holds moderation (a reference cycle, dev log 2026-11-22). It holds only the pool.
+#[derive(Clone)]
+pub struct RoomAccess {
+    db: PgPool,
+}
+
+impl RoomAccess {
+    pub fn new(chat: &ChatService) -> Self {
+        Self {
+            db: chat.db.clone(),
+        }
+    }
+
+    /// The same answer as [`ChatService::ensure_member`].
+    pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
+        ensure_member(&self.db, user, room).await
+    }
+}
+
 /// `ChatService::ensure_member`, shared with the moderation sources (which hold no
-/// `ChatService`, see `sources.rs`).
+/// `ChatService`, see `sources.rs`) and [`RoomAccess`].
 async fn ensure_member(db: &PgPool, user: UserId, room: RoomId) -> Result<Membership, AppError> {
     let (kind, role) = store::membership(db, user.0, room.0)
         .await?

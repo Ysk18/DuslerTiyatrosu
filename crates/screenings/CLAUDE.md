@@ -53,8 +53,15 @@ jobs, routes).
   `GroupFilms::scores` (`TieScore`); a failing engine counts as no engine (V4).
 - The pick (V5, FR-13.7 as amended on #87): `pick_film`; the creator, or a room moderator once
   the creator is no longer in the room.
-- Planned: `MovieNightSource` / `FilmEventSource` (moderation's `ContentSource` for the two
-  kinds), room event handlers, notices and live updates (`--service`).
+- Room events (`service/room_events.rs`): `handle_event(&DomainEvent)` for `RoomMemberLeft`,
+  `RoomMemberRemoved` and `RoomClosed` (design A3, A4); `services/api/src/jobs.rs` forwards them.
+- Moderation (`service/sources.rs`): `MovieNightSource::new(db, chat::RoomAccess)` and
+  `FilmEventSource`, moderation's `ContentSource` for the two kinds (design M2). They hold no
+  service (reference cycle, dev log 2026-11-22).
+- Live updates (design J3): after every change, `chat.broadcast` sends
+  `screenings.night_updated` / `screenings.event_updated` with `{ id }` to the room; tests watch
+  them on the `World`'s hub (`world.watch`, `frames`).
+- Planned: the notices (`ScreeningNotice`, design J2) and the reminders (J1 steps 1 and 5).
 - `ScreeningsCounts::new(db)`: Movie Nights and Film Events not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area

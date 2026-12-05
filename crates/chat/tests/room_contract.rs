@@ -80,6 +80,24 @@ async fn a_private_room_does_not_exist_for_a_non_member(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn room_access_answers_like_ensure_member(db: PgPool) {
+    // For other areas' moderation sources, which must not hold a ChatService (dev log
+    // 2026-11-22).
+    let chat = testing::service(db.clone());
+    let (owner, member) = (new_user(&db).await, new_user(&db).await);
+    let room = private_room(&chat, owner, &[member]).await;
+    let access = chat::RoomAccess::new(&chat);
+
+    assert_eq!(
+        access.ensure_member(member, room).await.unwrap(),
+        chat.ensure_member(member, room).await.unwrap()
+    );
+    assert_not_found(access.ensure_member(new_user(&db).await, room).await);
+    testing::close(&chat, room).await;
+    assert_not_found(access.ensure_member(member, room).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn a_public_room_is_not_joined_by_asking(db: PgPool) {
     let chat = testing::service(db.clone());
     let room = testing::room(&chat, RoomKind::Public, new_user(&db).await, &[]).await;

@@ -62,7 +62,7 @@ impl EventCancelReason {
         Self::Moderation,
     ];
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Creator => "creator",
             Self::RoomModerator => "room_moderator",
@@ -174,6 +174,7 @@ impl ScreeningsService {
         {
             tracing::error!(%error, event = %id, "the Film Event card could not be posted");
         }
+        self.event_updated(input.room, id);
         self.film_event(actor, id).await
     }
 
@@ -226,6 +227,7 @@ impl ScreeningsService {
         self.lock_open(&mut tx, id).await?;
         store::events::update(&mut tx, id.0, &fields.as_fields(), self.now()).await?;
         tx.commit().await?;
+        self.event_updated(RoomId(row.room_id), id);
         self.film_event(actor, id).await
     }
 
@@ -250,28 +252,31 @@ impl ScreeningsService {
         self.lock_open(&mut tx, id).await?;
         store::events::cancel(&mut tx, id.0, reason.as_str(), self.now()).await?;
         tx.commit().await?;
+        self.event_updated(RoomId(row.room_id), id);
         self.film_event(actor, id).await
     }
 
     /// E2: a room member says "Going" until the start. Joining twice changes nothing.
     pub async fn join_event(&self, actor: &Actor, id: FilmEventId) -> Result<(), AppError> {
         self.count_write(actor)?;
-        self.visible_event(actor, id).await?;
+        let room = RoomId(self.visible_event(actor, id).await?.0.room_id);
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
         store::events::join(&mut tx, id.0, actor.id.0).await?;
         tx.commit().await?;
+        self.event_updated(room, id);
         Ok(())
     }
 
     /// E2: leaving until the start also drops the ticket mark. Leaving twice changes nothing.
     pub async fn leave_event(&self, actor: &Actor, id: FilmEventId) -> Result<(), AppError> {
         self.count_write(actor)?;
-        self.visible_event(actor, id).await?;
+        let room = RoomId(self.visible_event(actor, id).await?.0.room_id);
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
         store::events::leave(&mut tx, id.0, actor.id.0).await?;
         tx.commit().await?;
+        self.event_updated(room, id);
         Ok(())
     }
 
