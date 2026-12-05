@@ -4,6 +4,216 @@
  */
 
 export interface paths {
+  '/api/admin/statistics': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The platform's counts (FR-04.7, W-ADMIN-01): users, logged films, reviews, rooms, Movie
+     *     Nights, Film Events and reports, each from the area that owns the records.
+     */
+    get: operations['statistics'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Verified accounts page by page, with role, blue tick, suspension and registration date
+     *     (FR-04.2). Search and filters combine.
+     */
+    get: operations['users'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One user's page: the account and the active suspension with who gave it (W-ADMIN-03). The
+     *     history is `GET /api/admin/users/{id}/history`.
+     */
+    get: operations['user'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The user's role changes, suspensions and lifts with who decided and when, newest first, 50 a
+     *     page (FR-04.5).
+     */
+    get: operations['history'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/revoke-verification': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Removes a user's blue tick; they may apply again (FR-03.5, UC-03.2). Admins only. */
+    post: operations['revoke'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/role': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Gives another user a role (FR-04.3). It applies from their next request. Giving the role they
+     *     already have changes nothing and is also `204`.
+     */
+    put: operations['change_role'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/suspension': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Suspends another user directly (FR-04.4): from their next request they are refused with
+     *     `account_suspended`, their live connections close, and their profile and content are hidden
+     *     from everyone but staff (FR-02.10). Moderators suspend from the moderation queue instead.
+     */
+    post: operations['suspend'];
+    /**
+     * Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next
+     *     request. The body carries the reason, which the user's history shows.
+     */
+    delete: operations['lift_suspension'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Pending applications, oldest first, 50 per page (FR-04.6). Admins only. */
+    get: operations['pending'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One application, whatever its status. Admins only. */
+    get: operations['application'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications/{id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Approves a pending application: the applicant gets the blue tick (FR-03.3). Admins only. */
+    post: operations['approve'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications/{id}/reject': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Rejects a pending application; the applicant may apply again (FR-03.3). Admins only. */
+    post: operations['reject'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/account': {
     parameters: {
       query?: never;
@@ -1243,6 +1453,40 @@ export interface paths {
     patch: operations['change_username'];
     trace?: never;
   };
+  '/api/verification/applications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Sends a verification application (FR-03.1, UC-03.1). */
+    post: operations['apply'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/verification/me': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The caller's latest application and its status (FR-03.2). */
+    get: operations['my_status'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/watchlist/{film_id}': {
     parameters: {
       query?: never;
@@ -1277,18 +1521,98 @@ export interface components {
       /** @description 1–50 characters on one line, after surrounding spaces are removed. */
       display_name: string;
     };
+    /**
+     * @description What kind of account applies for the blue tick (FR-03.1).
+     * @enum {string}
+     */
+    AccountType: 'film_club' | 'independent_cinema' | 'festival' | 'critic';
     ActedFilmDto: {
       character?: string | null;
       film: components['schemas']['FilmCardDto'];
+    };
+    /** @description The active suspension on the user page. */
+    ActiveSuspension: {
+      by?: components['schemas']['Decider'] | null;
+      /**
+       * Format: date-time
+       * @description `null`: until an Admin lifts it.
+       */
+      ends_at?: string | null;
+      origin?: components['schemas']['SuspensionOrigin'] | null;
+      reason: string;
+      /** Format: date-time */
+      starts_at: string;
     };
     AddFilmRequest: {
       /** Format: int64 */
       film_id: number;
     };
+    /** @description One user in the admin panel. */
+    AdminUser: {
+      email: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      registered_at: string;
+      role: components['schemas']['UserRole'];
+      suspension?: components['schemas']['SuspensionSummary'] | null;
+      username: string;
+      /** @description The blue tick (T-03). */
+      verified: boolean;
+    };
+    /** @description The user page's header (W-ADMIN-03); the history is a separate route. */
+    AdminUserDetail: {
+      suspension?: components['schemas']['ActiveSuspension'] | null;
+      user: components['schemas']['AdminUser'];
+    };
     /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
     AlsoLikedFilms: {
       films: number[];
     };
+    /** @description A verification application with its current status. */
+    Application: {
+      account_type: components['schemas']['AccountType'];
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * Format: date-time
+       * @description When an admin approved or rejected it.
+       */
+      decided_at?: string | null;
+      /**
+       * Format: uuid
+       * @description The admin who approved or rejected it. Shown to admins only: `my_status` leaves it out,
+       *     so an applicant does not learn which admin decided.
+       */
+      decided_by?: string | null;
+      /**
+       * @description The deciding admin's username at decision time. It stays when that admin's account is
+       *     deleted (`decided_by` becomes `None`), so the screen can show "<name> (deleted)".
+       *     Admins only, like `decided_by`.
+       */
+      decided_by_name?: string | null;
+      description: string;
+      id: components['schemas']['ApplicationId'];
+      link: string;
+      /** @description The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7). */
+      rejection_reason?: string | null;
+      status: components['schemas']['VerificationStatus'];
+      /** Format: uuid */
+      user: string;
+    };
+    /** @description A verification application as the user sends it (FR-03.1). */
+    ApplicationForm: {
+      account_type: components['schemas']['AccountType'];
+      /** @description Who the account is and why it should be verified; 20–1000 characters. */
+      description: string;
+      /** @description A page that supports the application (website, festival page, published reviews). */
+      link: string;
+    };
+    /**
+     * Format: uuid
+     * @description Id of one verification application.
+     */
+    ApplicationId: string;
     /** @description One page of the caller's blocked users, newest block first. */
     BlockedPage: {
       has_more: boolean;
@@ -1340,6 +1664,10 @@ export interface components {
       current_password: string;
       new_password: string;
     };
+    /** @description The role to give. */
+    ChangeRoleRequest: {
+      role: components['schemas']['UserRole'];
+    };
     ChangeUsernameRequest: {
       username: string;
     };
@@ -1357,6 +1685,22 @@ export interface components {
     CreatedList: {
       /** Format: uuid */
       id: string;
+    };
+    /** @description The Admin or Moderator who made a decision, as the admin panel shows them (FR-04.5). */
+    Decider: {
+      /** @description Their account is deleted. */
+      deleted: boolean;
+      /**
+       * Format: uuid
+       * @description `null` once their account is deleted.
+       */
+      id?: string | null;
+      /**
+       * @description The username they had at that moment, ready to show: "<name> (deleted)" once their
+       *     account is gone (ADR 0020).
+       */
+      name: string;
+      role?: components['schemas']['UserRole'] | null;
     };
     DeleteAccountRequest: {
       /** @description The current password (accounts with a password). */
@@ -1595,6 +1939,44 @@ export interface components {
     };
     /** @enum {string} */
     HealthStatus: 'ok' | 'unavailable';
+    /** @description One entry of a user's history. The fields a kind does not have are `null`. */
+    HistoryEntry: {
+      /** Format: date-time */
+      at: string;
+      by?: components['schemas']['Decider'] | null;
+      /**
+       * Format: date-time
+       * @description When the suspension ends by itself; `null` on a suspension: until lifted.
+       */
+      ends_at?: string | null;
+      kind: components['schemas']['HistoryKind'];
+      new_role?: components['schemas']['UserRole'] | null;
+      old_role?: components['schemas']['UserRole'] | null;
+      origin?: components['schemas']['SuspensionOrigin'] | null;
+      /**
+       * @description On a suspension, its reason as the user saw it; on a lift, the Admin's reason for
+       *     lifting (`null` for lifts before the reason was asked).
+       */
+      reason?: string | null;
+    };
+    /**
+     * @description What happened.
+     * @enum {string}
+     */
+    HistoryKind: 'role_changed' | 'suspended' | 'suspension_lifted';
+    /** @description One page of a user's history, newest first. */
+    HistoryPage: {
+      entries: components['schemas']['HistoryEntry'][];
+      /** Format: int32 */
+      page: number;
+      /** Format: int32 */
+      page_size: number;
+    };
+    /** @description Why an Admin lifts a suspension (W-ADMIN-06). */
+    LiftSuspensionRequest: {
+      /** @description 1–1000 characters after surrounding spaces; shown in the user's history to staff only. */
+      reason: string;
+    };
     ListDto: {
       description?: string | null;
       /** @description One page of the films, in the owner's order. */
@@ -1756,6 +2138,26 @@ export interface components {
       /** Format: int32 */
       page: number;
     };
+    /**
+     * @description The applicant's own application. Without the applicant's id and the deciding admin: which
+     *     admin decided is for admins only.
+     */
+    MyApplication: {
+      account_type: components['schemas']['AccountType'];
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * Format: date-time
+       * @description When an admin approved or rejected it.
+       */
+      decided_at?: string | null;
+      description: string;
+      id: components['schemas']['ApplicationId'];
+      link: string;
+      /** @description The admin's optional note on a rejection (FR-03.2). */
+      rejection_reason?: string | null;
+      status: components['schemas']['VerificationStatus'];
+    };
     /** @description The caller's own part in an event. */
     MyAttendance: {
       going: boolean;
@@ -1764,6 +2166,10 @@ export interface components {
     /** @description The caller's own part in a night. */
     MyNightPart: {
       participant: boolean;
+    };
+    /** @description The caller's latest application, `null` if they never applied. */
+    MyVerification: {
+      application?: components['schemas']['MyApplication'] | null;
     };
     /** @description A new Film Event (E1, FR-14.1). Times carry their UTC offset (NFR-34). */
     NewFilmEvent: {
@@ -1814,6 +2220,15 @@ export interface components {
       /** Format: date-time */
       voting_deadline?: string | null;
     };
+    /** @description One page of pending applications, oldest first. */
+    PendingApplications: {
+      applications: components['schemas']['Application'][];
+      /**
+       * Format: int32
+       * @description Applications per page; a shorter page is the last one.
+       */
+      page_size: number;
+    };
     PersonCardDto: {
       /** Format: int64 */
       id: number;
@@ -1853,6 +2268,45 @@ export interface components {
        *     platform's app on it where it can (FR-05.9).
        */
       search_url: string;
+    };
+    /** @description The admin home's counts (W-ADMIN-01). Every count is of records that exist now. */
+    PlatformStatistics: {
+      /**
+       * Format: int64
+       * @description Film Events moderation has not removed, cancelled and past ones included.
+       */
+      film_events: number;
+      /**
+       * Format: int64
+       * @description Diary entries (every log of a film, rewatches included).
+       */
+      logged_films: number;
+      /**
+       * Format: int64
+       * @description Movie Nights moderation has not removed, cancelled and ended ones included.
+       */
+      movie_nights: number;
+      /**
+       * Format: int64
+       * @description Users' reports, open and reviewed.
+       */
+      reports: number;
+      /**
+       * Format: int64
+       * @description Reviews moderation has not removed.
+       */
+      reviews: number;
+      /**
+       * Format: int64
+       * @description Open public and private rooms, not closed by their last member or by moderation (not
+       *     private conversations).
+       */
+      rooms: number;
+      /**
+       * Format: int64
+       * @description Verified accounts, any role, suspended ones included.
+       */
+      users: number;
     };
     /** @description A change of privacy settings: only the fields given change. */
     PrivacyChange: {
@@ -2017,6 +2471,15 @@ export interface components {
       username: string;
     };
     /**
+     * @description Order by registration date.
+     * @enum {string}
+     */
+    RegisteredSort: 'newest' | 'oldest';
+    RejectRequest: {
+      /** @description Optional note the applicant sees; at most 500 characters. */
+      reason?: string | null;
+    };
+    /**
      * @description Why a user reports something.
      * @enum {string}
      */
@@ -2089,6 +2552,30 @@ export interface components {
       /** Format: int32 */
       page: number;
     };
+    /** @description A suspension given from the admin panel. */
+    SuspendRequest: {
+      /**
+       * Format: date-time
+       * @description When it ends by itself, in the future (RFC 3339). Required: `null` means until an Admin
+       *     lifts it, so leaving the field out cannot suspend someone forever by mistake.
+       */
+      ends_at: string | null;
+      /** @description 1–1000 characters after surrounding spaces; the user sees it on the suspended screen. */
+      reason: string;
+    };
+    /**
+     * @description Where a suspension was given (W-ADMIN-03: "from the moderation queue").
+     * @enum {string}
+     */
+    SuspensionOrigin: 'moderation_queue' | 'admin_panel';
+    /** @description A suspension as the list shows it. */
+    SuspensionSummary: {
+      /**
+       * Format: date-time
+       * @description When it ends by itself; `null`: until an Admin lifts it.
+       */
+      ends_at?: string | null;
+    };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
       access_token: string;
@@ -2129,11 +2616,35 @@ export interface components {
       /** Format: int32 */
       page: number;
     };
+    /** @description One page of users. */
+    UserPage: {
+      /** Format: int32 */
+      page: number;
+      /** Format: int32 */
+      per_page: number;
+      /**
+       * Format: int64
+       * @description Users matching the query on every page.
+       */
+      total: number;
+      users: components['schemas']['AdminUser'][];
+    };
     /**
-     * @description The role as clients see it (`Me.role`).
+     * @description The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
+     *     /api/admin/users/{id}/role`).
      * @enum {string}
      */
     UserRole: 'user' | 'moderator' | 'admin';
+    /**
+     * @description Account status filter.
+     * @enum {string}
+     */
+    UserStatus: 'active' | 'suspended';
+    /**
+     * @description The status of an application as the applicant and the admin see it (FR-03.2, V6).
+     * @enum {string}
+     */
+    VerificationStatus: 'pending' | 'approved' | 'rejected' | 'revoked';
     VerifyEmailRequest: {
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
@@ -2211,6 +2722,643 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  statistics: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The counts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlatformStatistics'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `internal`: a count could not be read; no partial numbers */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  users: {
+    parameters: {
+      query?: {
+        /** @description Part of a username or an e-mail address, any case; at most 254 characters. */
+        q?: string;
+        role?: components['schemas']['UserRole'];
+        /** @description The blue tick. */
+        verified?: boolean;
+        status?: components['schemas']['UserStatus'];
+        /** @description By registration date; `newest` when left out. */
+        sort?: components['schemas']['RegisteredSort'];
+        /** @description 1 to 10 000; 1 when left out. */
+        page?: number;
+        /** @description 1 to 100; 25 when left out. */
+        per_page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of users */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UserPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: an unknown filter value, a page or page size out of range, or a search over 254 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The user */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdminUserDetail'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  history: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000; 1 when left out. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the history */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HistoryPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: page out of range */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  revoke: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Revoked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or not verified */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_role: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangeRoleRequest'];
+      };
+    };
+    responses: {
+      /** @description The user has the role */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, or the Admin's own role */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: a staff role for a suspended user */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: unknown role or malformed body */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  suspend: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SuspendRequest'];
+      };
+    };
+    responses: {
+      /** @description Suspended */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, oneself, or a Moderator or Admin (demote them first) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already suspended */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: empty or too long reason, an end in the past, or a malformed body */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  lift_suspension: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LiftSuspensionRequest'];
+      };
+    };
+    responses: {
+      /** @description Lifted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: not suspended (never, lifted, or ended by itself) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no body, or an empty or too long reason */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  pending: {
+    parameters: {
+      query?: {
+        /** @description Page number, from 0. */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PendingApplications'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `page` is not a number */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  application: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Application id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The application */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Application'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  approve: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Application id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Approved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Application'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, or the admin's own application */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already decided (names the admin and the time), or the applicant is already verified */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  reject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Application id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RejectRequest'];
+      };
+    };
+    responses: {
+      /** @description Rejected */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Application'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, or the admin's own application */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already decided */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: reason over 500 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   delete_account: {
     parameters: {
       query?: never;
@@ -5686,6 +6834,85 @@ export interface operations {
       };
       /** @description `rate_limited`, with `Retry-After` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  apply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ApplicationForm'];
+      };
+    };
+    responses: {
+      /** @description Stored as pending */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyApplication'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already verified, or an application is pending */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a field is invalid; the message names it */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`: more than 3 applications in a day, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  my_status: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The latest application, or `null` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyVerification'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
         headers: {
           [name: string]: unknown;
         };
