@@ -24,7 +24,9 @@ types and forward the call, with no rules of their own.
   `AccountDeletion` with identity (`with_deletion_step`, ADR 0023; every clone of
   `IdentityService`, such as moderation's, runs it). It binds `recommender.match_lookup()`
   into identity (`bind_relationships`) for the `matches_only` privacy level;
-  `tests/match_privacy.rs` checks it. A port, source or step
+  `tests/match_privacy.rs` checks it. It builds `AppState::admin` (`identity::AdminService`)
+  with every area's statistics source (`with_stats_source`, ADR 0026;
+  `tests/admin_stats_http.rs`); `lib.rs` mounts `identity::admin_router`. A port, source or step
   registered after construction must not hold a service that holds the registry (a cycle
   keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
@@ -68,8 +70,8 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
 - The request log (`TraceLayer`) records method and **path only**, never the query string
   (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
 - `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly`,
-  `screenings::jobs::hourly` and `ProfileService::retain_recent` (forget idle write-limit keys)
-  every hour.
+  `screenings::jobs::hourly`, `AdminService::retain_recent` and `ProfileService::retain_recent`
+  (forget idle write-limit keys) every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
 - `/ws` (`src/ws.rs`): redeem the ticket through `state.identity` before the upgrade, hand over

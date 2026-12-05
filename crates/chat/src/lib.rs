@@ -2,6 +2,7 @@
 //!
 //! Plan tasks: T-11. See `CLAUDE.md` in this crate for the rules.
 
+mod counts;
 mod domain;
 mod http;
 mod service;
@@ -9,6 +10,7 @@ mod store;
 #[cfg(feature = "test-util")]
 pub mod testing;
 
+pub use counts::ChatCounts;
 pub use domain::{
     HISTORY_PAGE, INVITE_VALID_DAYS, Invite, ItemContent, MESSAGE_MAX, Member, Membership, MyRoom,
     NewMessage, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT, RoomCard, RoomDetails,

@@ -55,6 +55,7 @@ jobs, routes).
   the creator is no longer in the room.
 - Planned: `MovieNightSource` / `FilmEventSource` (moderation's `ContentSource` for the two
   kinds), room event handlers, notices and live updates (`--service`).
+- `ScreeningsCounts::new(db)`: Movie Nights and Film Events not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area
 
