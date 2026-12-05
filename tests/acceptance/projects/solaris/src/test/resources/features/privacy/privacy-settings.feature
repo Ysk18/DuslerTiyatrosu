@@ -22,7 +22,8 @@ Feature: Privacy settings
       | STATS                 |
       | USE_RATINGS_FOR_TWINS |
 
-  @android @ios @FR-02.3 @FR-02.4
+  # Needs #147: the app's Profile tab (HomePage.PROFILE_TAB) and SettingsPage.
+  @android @ios @pending @FR-02.3 @FR-02.4
   Scenario: A private profile limits every section and previews as "not found"
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"

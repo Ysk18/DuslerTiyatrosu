@@ -10,7 +10,7 @@ const itemStyle =
 /**
  * The account corner of the header (W-SYSTEM-05): "Log in" and "Create account" for guests
  * (section D, guest browsing), the user menu for a logged-in user (W-NOTIF-01 avatar menu:
- * My cinema, Settings, Log out). Nothing while the session is still unknown.
+ * My cinema, Settings, Log out; Admin for Admins, T-04). Nothing while the session is still unknown.
  */
 export default function AccountMenu() {
   const session = useSession();
@@ -38,10 +38,10 @@ export default function AccountMenu() {
       </div>
     );
   }
-  return <UserMenu username={user?.username ?? null} />;
+  return <UserMenu username={user?.username ?? null} isAdmin={user?.role === 'admin'} />;
 }
 
-function UserMenu({ username }: { username: string | null }) {
+function UserMenu({ username, isAdmin }: { username: string | null; isAdmin: boolean }) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -108,6 +108,14 @@ function UserMenu({ username }: { username: string | null }) {
                   className={itemStyle}
                 >
                   My cinema
+                </Link>
+              </li>
+            )}
+            {isAdmin && (
+              <li>
+                {/* The admin panel (T-04); desktop only, W-SYSTEM-04 answers on phones. */}
+                <Link to="/admin" data-testid="W-SYSTEM-05.admin" className={itemStyle}>
+                  Admin
                 </Link>
               </li>
             )}
