@@ -407,12 +407,54 @@ impl ScreeningsService {
     }
 
     async fn try_refresh(&self, id: MovieNightId) -> Result<(), AppError> {
+        // First, without the lock: who is in the group and what the recommender suggests.
+        // Identity and the recommender take connections of their own; asking them while holding
+        // the night's row lock and a connection starved a busy pool (#100 report): every holder
+        // waited for a connection until the acquire timeout. The suggestions are fetched for the
+        // candidates as they are now; under the lock `take_suggestions` drops any film that
+        // became a candidate meanwhile.
+        let unlocked = self
+            .candidate_states(&mut *self.db.acquire().await?, id)
+            .await?;
+        let wanted = domain::plan_refresh(&unlocked);
+        let answers = if wanted.ask > 0 {
+            let group = self.group(id).await?;
+            self.films
+                .suggestions(&group, &wanted.keep, domain::MAX_SUGGESTED)
+                .await?
+        } else {
+            Vec::new()
+        };
+
         let mut tx = self.db.begin().await?;
         let row = self.lock(&mut tx, id).await?;
         if parse_state(&row.state)? != NightState::Voting {
             return Ok(());
         }
-        let states = store::nights::candidates(&mut tx, &[id.0])
+        let plan = domain::plan_refresh(&self.candidate_states(&mut tx, id).await?);
+        let removed: Vec<i64> = plan.remove.iter().map(|film| film.0).collect();
+        store::nights::remove_candidates(&mut tx, id.0, &removed).await?;
+        for film in domain::take_suggestions(&plan, &answers) {
+            let row = NewCandidate {
+                night: id.0,
+                film: film.0,
+                source: Source::Suggested.as_str(),
+                added_by: None,
+                added_by_name: None,
+            };
+            store::nights::add_candidate(&mut tx, &row).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The night's candidates as C3 sees them: source and whether anyone voted on them.
+    async fn candidate_states(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: MovieNightId,
+    ) -> Result<Vec<CandidateState>, AppError> {
+        store::nights::candidates(conn, &[id.0])
             .await?
             .into_iter()
             .map(|c| {
@@ -422,38 +464,17 @@ impl ScreeningsService {
                     has_votes: c.has_votes,
                 })
             })
-            .collect::<Result<Vec<_>, AppError>>()?;
-        let plan = domain::plan_refresh(&states);
-        let removed: Vec<i64> = plan.remove.iter().map(|film| film.0).collect();
-        store::nights::remove_candidates(&mut tx, id.0, &removed).await?;
-        if plan.ask > 0 {
-            let group = self.group(&mut tx, id).await?;
-            let answers = self.films.suggestions(&group, &plan.keep, plan.ask).await?;
-            for film in domain::take_suggestions(&plan, &answers) {
-                let row = NewCandidate {
-                    night: id.0,
-                    film: film.0,
-                    source: Source::Suggested.as_str(),
-                    added_by: None,
-                    added_by_name: None,
-                };
-                store::nights::add_candidate(&mut tx, &row).await?;
-            }
-        }
-        tx.commit().await?;
-        Ok(())
+            .collect()
     }
 
     /// The participants passed to the recommender: already members, suspended users left out
     /// (C3, A2).
-    async fn group(
-        &self,
-        conn: &mut sqlx::PgConnection,
-        id: MovieNightId,
-    ) -> Result<Vec<UserId>, AppError> {
+    async fn group(&self, id: MovieNightId) -> Result<Vec<UserId>, AppError> {
+        // The connection goes back to the pool before identity is asked (see `try_refresh`).
+        let rows = store::nights::participants(&mut *self.db.acquire().await?, &[id.0]).await?;
         let policy = self.identity.policy();
         let mut group = Vec::new();
-        for row in store::nights::participants(conn, &[id.0]).await? {
+        for row in rows {
             let user = UserId(row.user_id);
             if !policy.is_suspended(user).await? {
                 group.push(user);
