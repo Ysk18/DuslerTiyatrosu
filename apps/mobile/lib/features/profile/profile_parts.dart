@@ -215,7 +215,10 @@ class _PagedSectionState<T> extends State<PagedSection<T>> {
   @override
   Widget build(BuildContext context) => switch (_status) {
     _Status.loading => const LoadingLine(),
-    _Status.hidden => EmptyState(title: widget.hiddenText),
+    _Status.hidden => TestId(
+      '${widget.screen}.section-private',
+      child: EmptyState(title: widget.hiddenText),
+    ),
     _Status.failed => FailedLoad(
       id: '${widget.screen}.try-again',
       retry: _loadFirst,

@@ -45,11 +45,12 @@ test('W-LISTS-02: the owner creates a list and lands on it', async () => {
   const user = userEvent.setup();
   const router = open('/u/deniz?tab=lists');
 
-  await user.click(await screen.findByRole('button', { name: 'New list' }));
+  await user.click(await screen.findByTestId('W-LISTS-02.new-list'));
   const dialog = screen.getByRole('dialog', { name: 'New list' });
-  await user.type(within(dialog).getByLabelText('Title'), 'Rainy Sunday films');
-  await user.type(within(dialog).getByLabelText('Description · optional'), 'Calm ones.');
-  await user.click(within(dialog).getByRole('button', { name: 'Save list' }));
+  expect(dialog).toHaveAttribute('data-testid', 'W-LISTS-04');
+  await user.type(within(dialog).getByTestId('W-LISTS-04.title'), 'Rainy Sunday films');
+  await user.type(within(dialog).getByTestId('W-LISTS-04.description'), 'Calm ones.');
+  await user.click(within(dialog).getByTestId('W-LISTS-04.save'));
 
   expect(await screen.findByRole('heading', { name: 'Rainy Sunday films' })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/lists/l1');
@@ -69,10 +70,11 @@ test('W-LISTS-04: the owner adds a film, and a film already there is refused', a
   const user = userEvent.setup();
   open('/lists/l1');
 
-  await user.click(await screen.findByRole('button', { name: 'Add films' }));
+  await user.click(await screen.findByTestId('W-LISTS-03.add-films'));
   let dialog = screen.getByRole('dialog', { name: 'Add films' });
-  await user.type(within(dialog).getByLabelText('Film'), 'Stalker');
-  await user.click(await within(dialog).findByRole('button', { name: 'Stalker · 1979' }));
+  expect(dialog).toHaveAttribute('data-testid', 'W-LISTS-03.add-dialog');
+  await user.type(within(dialog).getByTestId('W-LISTS-03.add-dialog.search'), 'Stalker');
+  await user.click(await within(dialog).findByTestId('W-LISTS-03.add-dialog.result-1398'));
 
   expect(await screen.findByRole('status')).toHaveTextContent('Added to Rainy Sunday films');
   expect(sentBody(fetchMock, 'POST /api/lists/l1/films')).toEqual({ film_id: 1398 });
@@ -138,7 +140,9 @@ test('the owner renames the list, and deletes it after confirming', async () => 
   const user = userEvent.setup();
   const router = open('/lists/l1');
 
-  await user.click(await screen.findByRole('button', { name: 'Edit list' }));
+  expect(await screen.findByTestId('W-LISTS-03')).toBeInTheDocument();
+  // The owner's buttons wait for /api/auth/me, which can answer after the list.
+  await user.click(await screen.findByTestId('W-LISTS-03.edit'));
   const edit = screen.getByRole('dialog', { name: 'Edit list' });
   await user.clear(within(edit).getByLabelText('Title'));
   await user.type(within(edit).getByLabelText('Title'), 'Sunday films');
@@ -148,12 +152,13 @@ test('the owner renames the list, and deletes it after confirming', async () => 
     description: 'Calm ones.',
   });
 
-  await user.click(await screen.findByRole('button', { name: 'Delete list' }));
+  await user.click(await screen.findByTestId('W-LISTS-03.delete'));
   const confirm = screen.getByRole('dialog', { name: 'Delete this list?' });
+  expect(confirm).toHaveAttribute('data-testid', 'W-LISTS-03.delete-dialog');
   expect(confirm).toHaveTextContent(
     '“Rainy Sunday films” and its order will be gone. The films stay in your diary and watchlist.',
   );
-  await user.click(within(confirm).getByRole('button', { name: 'Delete list' }));
+  await user.click(within(confirm).getByTestId('W-LISTS-03.delete-dialog.confirm'));
 
   expect(await screen.findByText('No lists yet')).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/u/deniz');
@@ -179,12 +184,13 @@ test('W-PROFILE-03: the owner picks, orders and saves the four favorites', async
   const user = userEvent.setup();
   open('/u/deniz');
 
-  await user.click(await screen.findByRole('button', { name: 'Edit favorites' }));
+  await user.click(await screen.findByTestId('W-PROFILE-05.edit-favorites'));
   const dialog = screen.getByRole('dialog', { name: 'Favorite films' });
-  await user.type(within(dialog).getByLabelText('Add a favorite'), 'Arrival');
-  await user.click(await within(dialog).findByRole('button', { name: 'Arrival · 2016' }));
+  expect(dialog).toHaveAttribute('data-testid', 'W-PROFILE-03');
+  await user.type(within(dialog).getByTestId('W-PROFILE-03.search'), 'Arrival');
+  await user.click(await within(dialog).findByTestId('W-PROFILE-03.result-329865'));
   await user.click(within(dialog).getByRole('button', { name: 'Move up: Arrival' }));
-  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await user.click(within(dialog).getByTestId('W-PROFILE-03.save'));
 
   expect(await screen.findByRole('status')).toHaveTextContent('Your lobby is saved');
   expect(sentBody(fetchMock, 'PUT /api/profiles/me/favorites')).toEqual({
