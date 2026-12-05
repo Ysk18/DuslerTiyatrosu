@@ -495,6 +495,9 @@ impl ScreeningsService {
         if !may_pick(actor, row.created_by, creator_is_member, &membership) {
             return Err(AppError::Forbidden);
         }
+        // Catalog is asked before the row lock (#174); a film that is not a candidate is
+        // refused under the lock.
+        let runtime = self.runtime_of(film).await?;
 
         let mut tx = self.db.begin().await?;
         let row = store::nights::lock(&mut tx, id.0)
@@ -519,10 +522,8 @@ impl ScreeningsService {
             .map(|c| FilmId(c.film_id))
             .collect();
         domain::check_pick(state, &candidates, film)?;
-        if !self
-            .store_winner(&mut tx, id.0, "awaiting_pick", film, row.starts_at)
-            .await?
-        {
+        let ends_at = domain::ends_at(row.starts_at, runtime);
+        if !store::nights::decide(&mut tx, id.0, "awaiting_pick", film.0, ends_at).await? {
             return Err(AppError::Conflict(
                 "This Movie Night is not waiting for a pick.".into(),
             ));

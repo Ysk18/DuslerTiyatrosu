@@ -50,7 +50,10 @@ jobs, routes).
   `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
 - HTTP (`http.rs`): every route of design section 12; tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
 - Minute job (`service/due.rs`): `run_due(now) -> DueReport`. A tie asks
-  `GroupFilms::scores` (`TieScore`); a failing engine counts as no engine (V4).
+  `GroupFilms::scores` (`TieScore`); a failing engine counts as no engine (V4). Closing the
+  vote is prepared before the row lock (the tie, the winner's runtime) and applied only if the
+  count is unchanged; `pick_film` asks the runtime first too. Never ask another area while
+  holding a transaction or a connection (#174, `tests/pool.rs`).
 - The pick (V5, FR-13.7 as amended on #87): `pick_film`; the creator, or a room moderator once
   the creator is no longer in the room.
 - Room events (`service/room_events.rs`): `handle_event(&DomainEvent)` for `RoomMemberLeft`,
