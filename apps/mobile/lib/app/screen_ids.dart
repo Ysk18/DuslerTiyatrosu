@@ -34,6 +34,7 @@ abstract final class ScreenIds {
   static const nightResult = 'M-NIGHT-05';
   static const createEvent = 'M-EVENT-01';
   static const filmEvent = 'M-EVENT-02';
+  static const comingSoon = 'M-SOON-01';
 
   // Diary (WBS-8.3).
   static const logFilm = 'M-DIARY-01';
@@ -72,6 +73,7 @@ abstract final class ScreenIds {
     film,
     searchFilters,
     person,
+    comingSoon,
     logFilm,
     reviewEditor,
     diaryEntry,

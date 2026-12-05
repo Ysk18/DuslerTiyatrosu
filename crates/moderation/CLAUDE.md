@@ -32,7 +32,8 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 - `ModerationService::new(db, identity)`: identity gives the usernames stored next to user ids.
 - `ModerationService::screen(author, target, text)`: every user text, before it is stored.
   Block → `Validation`; flag → stored and queued.
-- `ModerationService::check_link(url)`: URL fields (Film Event links).
+- `ModerationService::check_link(url)`: URL fields (Film Event links). Also implements
+  `identity::LinkCheck` for verification links (identity SEC-VER-02).
 - `ModerationService::report(reporter, NewReport)`: FR-02.8. Stored with a copy of the content;
   20 per hour per reporter (SEC-MOD-01).
 - `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
@@ -41,6 +42,7 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   with `set_source` in `services/api/src/state.rs`.
 - Planned (backend): decisions and history (FR-15.6–FR-15.8), word lists and blocked domains in
   the database (FR-15.2, FR-15.9), linked content and its job (FR-15.4).
+- `ModerationCounts::new(db)`: users' reports for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area
 
