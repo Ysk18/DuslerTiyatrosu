@@ -23,6 +23,7 @@ import '../features/catalog/search_screen.dart';
 import '../features/diary/diary_screen.dart';
 import '../features/diary/log_film_screen.dart';
 import '../features/diary/stats_screen.dart';
+import '../features/home/home_screen.dart';
 import '../features/profile/my_cinema_screen.dart';
 import '../features/profile/profile_routes.dart';
 import '../features/system/launch_screen.dart';
@@ -190,7 +191,12 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [
           StatefulShellBranch(
-            routes: [tab(Routes.home, ScreenIds.home, 'Home', 'WBS-10.3')],
+            routes: [
+              GoRoute(
+                path: Routes.home,
+                builder: (context, state) => const HomeScreen(),
+              ),
+            ],
           ),
           StatefulShellBranch(
             routes: [
