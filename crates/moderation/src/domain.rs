@@ -713,6 +713,96 @@ mod tests {
         )
     }
 
+    // Phrases and list entries (word lists design W1, W2)
+
+    #[test]
+    fn a_phrase_matches_consecutive_words_in_any_case_and_punctuation() {
+        let filter = Filter::new([("free tickets", WordAction::Flag)], [] as [&str; 0]);
+        assert_eq!(
+            filter.check("Get FREE-Tickets! now"),
+            Verdict::Flag(vec![Reason::FlaggedWord])
+        );
+        assert_eq!(filter.check("free and tickets"), Verdict::Allow);
+        assert_eq!(filter.check("tickets free"), Verdict::Allow);
+        assert_eq!(filter.check("free"), Verdict::Allow);
+    }
+
+    #[test]
+    fn a_phrase_of_four_words_and_a_turkish_phrase_match() {
+        let filter = Filter::new(
+            [
+                ("win a free ticket", WordAction::Block),
+                ("bedava bilet", WordAction::Flag),
+            ],
+            [] as [&str; 0],
+        );
+        assert_eq!(
+            filter.check("click to Win A Free Ticket"),
+            Verdict::Block(Reason::BlockedWord)
+        );
+        assert_eq!(
+            filter.check("BEDAVA BİLET burada"),
+            Verdict::Flag(vec![Reason::FlaggedWord])
+        );
+    }
+
+    #[test]
+    fn an_entry_key_lowers_the_lists_way() {
+        assert_eq!(word_key(WordList::En, "  Casino ").unwrap(), "casino");
+        assert_eq!(word_key(WordList::Tr, "IŞIK").unwrap(), "ışık");
+        assert_eq!(word_key(WordList::En, "IŞIK").unwrap(), "işik");
+        assert_eq!(
+            word_key(WordList::En, "Free-Tickets").unwrap(),
+            "free tickets"
+        );
+        assert_eq!(
+            word_key(WordList::Tr, "Bedava   Bilet").unwrap(),
+            "bedava bilet"
+        );
+    }
+
+    #[test]
+    fn an_entry_is_one_to_four_words_of_at_most_60_characters() {
+        for bad in ["", "   ", "!!!", "one two three four five", "a\u{7}b"] {
+            assert!(word_key(WordList::En, bad).is_err(), "{bad:?}");
+        }
+        assert!(word_key(WordList::En, &"a".repeat(61)).is_err());
+        assert!(word_key(WordList::En, &"a".repeat(60)).is_ok());
+        assert!(word_key(WordList::En, "one two three four").is_ok());
+    }
+
+    // Blocked domains (W3)
+
+    #[test]
+    fn a_domain_is_entered_without_scheme_path_or_port() {
+        assert_eq!(parse_domain(" Example.COM ").unwrap(), "example.com");
+        assert_eq!(
+            parse_domain("*.tix-free.example").unwrap(),
+            "tix-free.example"
+        );
+        assert_eq!(parse_domain("example.com.").unwrap(), "example.com");
+        assert_eq!(
+            parse_domain("xn--bcher-kva.example").unwrap(),
+            "xn--bcher-kva.example"
+        );
+        for bad in [
+            "",
+            "localhost",
+            "https://betking.example/promo",
+            "betking.example/promo",
+            "example.com:8080",
+            "user@example.com",
+            "exa mple.com",
+            "a..b",
+            "-bad.example",
+            "bad-.example",
+            "bad_label.example",
+        ] {
+            assert!(parse_domain(bad).is_err(), "{bad:?}");
+        }
+        assert!(parse_domain(&format!("{}.example", "a".repeat(64))).is_err());
+    }
+
     // Words (FR-15.1)
 
     #[test]
