@@ -1,4 +1,5 @@
 import type { RouteObject } from 'react-router';
+import { adminRoutes } from '../features/admin/routes.tsx';
 import { catalogRoutes } from '../features/catalog/routes.tsx';
 import HomeOrLanding from '../features/identity/HomeOrLanding.tsx';
 import { identityRoutes } from '../features/identity/routes.tsx';
@@ -13,7 +14,12 @@ import NotFoundPage from './NotFoundPage.tsx';
  * Pages of each feature, owned by that feature's owner (see `src/features/README.md`). Add an
  * area's routes here, e.g. `...profileRoutes` from `../features/profile/routes.tsx`.
  */
-const featureRoutes: RouteObject[] = [...catalogRoutes, ...profileRoutes, ...identityRoutes];
+const featureRoutes: RouteObject[] = [
+  ...catalogRoutes,
+  ...profileRoutes,
+  ...identityRoutes,
+  ...adminRoutes,
+];
 
 /**
  * Every page of the web app. `main.tsx` serves them with a browser router; tests use a memory

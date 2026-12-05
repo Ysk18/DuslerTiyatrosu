@@ -47,7 +47,16 @@ VALUES
     (128, 'Princess Mononoke', 'もののけ姫', '1997-07-12', '{12,14,16}', 46.0, 7.35, 2300),
     (8587, 'The Lion King', 'The Lion King', '1994-06-15', '{10751,16,18}', 38.0, 8.25, 1900),
     (2062, 'Ratatouille', 'Ratatouille', '2007-06-28', '{16,35,10751}', 30.0, 7.65, 1500),
-    (150540, 'Inside Out', 'Inside Out', '2015-06-09', '{16,10751,12,18,35}', 22.0, 7.05, 1100)
+    (150540, 'Inside Out', 'Inside Out', '2015-06-09', '{16,10751,12,18,35}', 22.0, 7.05, 1100),
+    (843, 'In the Mood for Love', '花樣年華', '2000-05-20', '{18,10749}', 20.0, 8.4, 1000),
+    (531428, 'Portrait of a Lady on Fire', 'Portrait de la jeune fille en feu', '2019-05-19', '{18,10749}', 18.0, 8.25, 900),
+    (376867, 'Moonlight', 'Moonlight', '2016-09-02', '{18}', 16.0, 8.1, 800),
+    (153, 'Lost in Translation', 'Lost in Translation', '2003-08-29', '{18,35,10749}', 14.0, 7.95, 700),
+    (1398, 'Stalker', 'Сталкер', '1979-05-25', '{878,18}', 12.0, 7.8, 600),
+    (155, 'The Dark Knight', 'The Dark Knight', '2008-07-18', '{28,53,80}', 10.0, 7.65, 500),
+    (245891, 'John Wick', 'John Wick', '2014-10-24', '{28,53}', 8.0, 7.5, 400),
+    (98, 'Gladiator', 'Gladiator', '2000-05-05', '{28,18,12}', 6.0, 7.35, 300),
+    (680, 'Pulp Fiction', 'Pulp Fiction', '1994-05-21', '{53,80,35}', 4.0, 7.2, 200)
 ON CONFLICT (id) DO UPDATE SET
     popularity = EXCLUDED.popularity,
     vote_average = EXCLUDED.vote_average,
