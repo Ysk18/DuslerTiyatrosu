@@ -64,7 +64,13 @@ class _TicketCardsState extends State<TicketCards> {
     if (shown.isEmpty) return const SizedBox.shrink();
     final text = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: SolarisSpacing.s4),
+      // The gap below keeps the next section of Home apart; no tickets, no gap.
+      padding: const EdgeInsets.fromLTRB(
+        SolarisSpacing.s4,
+        0,
+        SolarisSpacing.s4,
+        SolarisSpacing.s6,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
