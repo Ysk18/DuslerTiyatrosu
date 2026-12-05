@@ -19,6 +19,8 @@ In this file, paths are relative to `tests/acceptance/` (the framework root).
   elements by text or XPath when a test id can be added to the screen.
 - **Platform tags**: a scenario tagged `@web`, `@android` or `@ios` runs only there
   (`projects/solaris/.../hooks/PlatformTagHook`); untagged runs everywhere.
+- **`@pending` is skipped by default in Solaris** (`cucumber.filter.tags=not @pending` in its
+  `junit-platform.properties`, not in core); `-Dcucumber.filter.tags=...` replaces it, so add `and not @pending`.
 - **Runs on the host, not in the dev container**: it drives a real browser and devices; the app under test is
   `yarn dev` in the container (http://localhost:8080; the Android emulator reaches it at 10.0.2.2:8080).
 
