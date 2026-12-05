@@ -19,6 +19,8 @@ abstract final class ScreenIds {
   static const listEditor = 'M-LISTS-03';
   static const listDetail = 'M-LISTS-04';
   static const notifications = 'M-NOTIF-01';
+  static const twins = 'M-TWINS-02';
+  static const twinDetail = 'M-TWINS-01';
   static const settings = 'M-SETTINGS-01';
   static const region = 'M-SETTINGS-02';
   static const account = 'M-ACCOUNT-01';
@@ -44,6 +46,9 @@ abstract final class ScreenIds {
 
   /// Yearly statistics: the design has no app frame for it (only W-STATS-01), so the id is ours.
   static const stats = 'M-STATS-01';
+  static const verifiedIntro = 'M-VERIFIED-02';
+  static const verifiedForm = 'M-VERIFIED-03';
+  static const verifiedStatus = 'M-VERIFIED-04';
 
   static const all = [
     launch,
@@ -64,6 +69,8 @@ abstract final class ScreenIds {
     listEditor,
     listDetail,
     notifications,
+    twins,
+    twinDetail,
     settings,
     region,
     account,
@@ -85,5 +92,8 @@ abstract final class ScreenIds {
     nightResult,
     createEvent,
     filmEvent,
+    verifiedIntro,
+    verifiedForm,
+    verifiedStatus,
   ];
 }

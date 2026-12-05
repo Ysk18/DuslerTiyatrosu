@@ -5,6 +5,7 @@ import HomeOrLanding from '../features/identity/HomeOrLanding.tsx';
 import { identityRoutes } from '../features/identity/routes.tsx';
 import SuspendedGate from '../features/identity/SuspendedGate.tsx';
 import { profileRoutes } from '../features/profile/routes.tsx';
+import { recommenderRoutes } from '../features/recommender/routes.tsx';
 import ErrorPage from './ErrorPage.tsx';
 import HomePage from './HomePage.tsx';
 import Layout from './Layout.tsx';
@@ -20,6 +21,7 @@ const featureRoutes: RouteObject[] = [
   ...profileRoutes,
   ...identityRoutes,
   ...screeningsRoutes,
+  ...recommenderRoutes,
   ...adminRoutes,
 ];
 

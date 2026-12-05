@@ -832,6 +832,139 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/matches': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Everyone the caller is matched with, newest first. */
+    get: operations['match_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/requests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The caller's received (pending) and sent match requests, newest first. */
+    get: operations['match_requests'];
+    put?: never;
+    /**
+     * Sends a match request (FR-09.4). If the other user already asked the caller, the two are
+     *     matched at once. At most 30 new requests per day.
+     */
+    post: operations['send_request'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/requests/{user_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Withdraws the caller's request to `user_id`. The other user is not told. */
+    delete: operations['withdraw_request'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/requests/{user_id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Approves the pending request from `user_id`: the two users are matched (FR-09.4). */
+    post: operations['approve_request'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/requests/{user_id}/decline': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Declines the pending request from `user_id`. The sender is not told: they keep seeing
+     *     "request sent" for 30 days.
+     */
+    post: operations['decline_request'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/twins': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * "Find your film twin" (FR-09.2, W-TWINS-02): the caller's closest matches by taste, best
+     *     first, at most 20. Blocked, opted-out and suspended users are never listed (FR-09.6,
+     *     FR-02.12).
+     */
+    get: operations['twin_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/twins/{user_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A twin's detail (FR-09.3): shared favorites and the films they loved that the caller has not
+     *     watched, following the twin's privacy level. Only for users on the caller's twin list.
+     */
+    get: operations['twin_detail'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/moderation/queue': {
     parameters: {
       query?: never;
@@ -1259,6 +1392,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/recommendations/because-you-liked': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Home's "People who liked X also liked" (M-HOME-01.for-you, FR-10.2): X is a film the caller
+     *     rated highly, a different one each day, and the list leaves out the films they watched. Both
+     *     are empty before the first model and for a caller without such a film.
+     */
+    get: operations['because_you_liked'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/recommendations/films/{film_id}/also-liked': {
     parameters: {
       query?: never;
@@ -1269,7 +1423,7 @@ export interface paths {
     /**
      * Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same
      *     list for every viewer; login is optional. Empty before the first model and for a film
-     *     without enough raters.
+     *     without enough raters; `404` for a film the catalog does not know.
      */
     get: operations['also_liked'];
     put?: never;
@@ -1288,7 +1442,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The caller's "For you" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too
+     * The caller's "For you" list (FR-10.1, UC-10.1): film cards, best first, at most 20. With too
      *     few ratings, or while the engine cannot answer, popular films the caller has not watched
      *     (FR-10.4); `reason` says why.
      */
@@ -1585,9 +1739,9 @@ export interface components {
       suspension?: components['schemas']['ActiveSuspension'] | null;
       user: components['schemas']['AdminUser'];
     };
-    /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
+    /** @description "People who liked this also liked" (FR-10.2): film cards, best first. */
     AlsoLikedFilms: {
-      films: number[];
+      films: components['schemas']['FilmCard'][];
     };
     /** @description A verification application with its current status. */
     Application: {
@@ -1633,6 +1787,15 @@ export interface components {
      * @description Id of one verification application.
      */
     ApplicationId: string;
+    /**
+     * @description Home's "People who liked X also liked" (M-HOME-01.for-you): `film` is X, one the caller rated
+     *     highly, and `films` its "also liked" list without the films the caller watched. Both empty
+     *     when there is none.
+     */
+    BecauseYouLiked: {
+      film?: components['schemas']['FilmCard'] | null;
+      films: components['schemas']['FilmCard'][];
+    };
     /** @description One page of the caller's blocked users, newest block first. */
     BlockedPage: {
       has_more: boolean;
@@ -1787,6 +1950,16 @@ export interface components {
     FavoritesRequest: {
       /** @description The whole new list in order: at most four films, none twice. */
       films: number[];
+    };
+    /** @description A film with what a poster tile needs. */
+    FilmCard: {
+      /** Format: int64 */
+      id: number;
+      /** @description TMDB image path (`/abc.jpg`); clients build the image URL. */
+      poster_path?: string | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      title: string;
     };
     /** @description A film in a list. Image paths are TMDB paths (`/abc.jpg`); clients build the CDN URL. */
     FilmCardDto: {
@@ -2076,6 +2249,32 @@ export interface components {
       email: string;
       password: string;
     };
+    /** @description A match on the Matches tab. */
+    MatchEntry: {
+      /** Format: date-time */
+      matched_at: string;
+      user: components['schemas']['UserCard'];
+    };
+    /** @description Everyone the actor is matched with, newest first, at most 200. */
+    MatchList: {
+      matches: components['schemas']['MatchEntry'][];
+    };
+    /**
+     * @description What sending a match request did.
+     * @enum {string}
+     */
+    MatchRequestResult: 'requested' | 'matched';
+    /** @description Answer of `POST /api/matches/requests`. */
+    MatchRequestSent: {
+      outcome: components['schemas']['MatchRequestResult'];
+    };
+    /** @description The Requests tab, newest first, at most 100 each. */
+    MatchRequests: {
+      /** @description Pending requests to the actor. */
+      received: components['schemas']['RequestEntry'][];
+      /** @description The actor's requests that show as "request sent". */
+      sent: components['schemas']['RequestEntry'][];
+    };
     /** @description The logged-in user's own account (spec §9.1). */
     Me: {
       /**
@@ -2219,6 +2418,11 @@ export interface components {
       ticket_url?: string | null;
       venue_address: string;
       venue_name: string;
+    };
+    /** @description Body of `POST /api/matches/requests`. */
+    NewMatchRequest: {
+      /** Format: uuid */
+      user_id: string;
     };
     /** @description A new Movie Night (N1, N2, FR-13.1). Times carry their UTC offset (NFR-34). */
     NewMovieNight: {
@@ -2486,9 +2690,39 @@ export interface components {
      * @enum {string}
      */
     RecommendationSource: 'personal' | 'popular';
-    /** @description A list of recommended films, best first. Film details come from `catalog`. */
-    Recommendations: {
-      films: number[];
+    /** @description A film of the "For you" list with what a poster tile needs (W-HOME-01, M-HOME-01.for-you). */
+    RecommendedFilm: {
+      /** Format: int64 */
+      id: number;
+      /** @description TMDB image path (`/abc.jpg`); clients build the image URL. */
+      poster_path?: string | null;
+      /**
+       * Format: float
+       * @description The caller's own predicted rating (0.5–5 stars, one decimal); `null` for popular films.
+       *     Never another user's (SEC-REC-02).
+       */
+      predicted_rating?: number | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      title: string;
+    };
+    /**
+     * @description The "For you" list as the screens show it (WBS-10.2, WBS-10.3): a card per film, best first,
+     *     with the caller's own predicted ratings and rating count. Nothing about another user
+     *     (SEC-REC-02).
+     */
+    RecommendedFilms: {
+      films: components['schemas']['RecommendedFilm'][];
+      /**
+       * Format: int32
+       * @description How many films the caller rated.
+       */
+      ratings: number;
+      /**
+       * Format: int32
+       * @description With `reason` `too_few_ratings`: how many more ratings the model needs; otherwise 0.
+       */
+      ratings_needed: number;
       reason?: components['schemas']['FallbackReason'] | null;
       source: components['schemas']['RecommendationSource'];
     };
@@ -2515,10 +2749,21 @@ export interface components {
       reason?: string | null;
     };
     /**
+     * @description One user's view of their relation to another user.
+     * @enum {string}
+     */
+    Relation: 'none' | 'request_sent' | 'request_received' | 'matched';
+    /**
      * @description Why a user reports something.
      * @enum {string}
      */
     ReportReason: 'spam' | 'harassment' | 'hate_speech' | 'sexual_content' | 'spoiler' | 'other';
+    /** @description A match request on the Requests tab. */
+    RequestEntry: {
+      /** Format: date-time */
+      sent_at: string;
+      user: components['schemas']['UserCard'];
+    };
     ResendRequest: {
       email: string;
     };
@@ -2625,6 +2870,51 @@ export interface components {
       token_type: string;
       user: components['schemas']['Me'];
     };
+    /** @description One twin on the list. */
+    TwinCard: {
+      /**
+       * Format: int32
+       * @description `round(score × 100)`, 1–100 (`C-MATCH-BADGE`).
+       */
+      match_percent: number;
+      relation: components['schemas']['Relation'];
+      /**
+       * @description The first shared favorites (at most 3), for the posters; empty when the twin's diary is
+       *     hidden from the actor.
+       */
+      shared_favorites: components['schemas']['FilmCard'][];
+      /** Format: int32 */
+      shared_favorites_count: number;
+      user: components['schemas']['UserCard'];
+    };
+    /** @description A twin's detail (FR-09.3, UC-09.1 step 4). */
+    TwinDetail: {
+      /** @description The twin's privacy level hides their diary from the actor: both lists are empty. */
+      films_hidden: boolean;
+      /** @description Films the twin rated highly that the actor has not watched, at most 20. */
+      loved_unseen: components['schemas']['FilmCard'][];
+      /** Format: int32 */
+      match_percent: number;
+      relation: components['schemas']['Relation'];
+      /** @description Films both rated highly, at most 20. */
+      shared_favorites: components['schemas']['FilmCard'][];
+      user: components['schemas']['UserCard'];
+    };
+    /** @description "Find your film twin" (FR-09.2): best match first, at most 20. */
+    TwinList: {
+      /**
+       * Format: int32
+       * @description Films still to rate before the list is computed; 0 unless `too_few_ratings`.
+       */
+      ratings_needed: number;
+      status: components['schemas']['TwinListStatus'];
+      twins: components['schemas']['TwinCard'][];
+    };
+    /**
+     * @description Why a twin list is empty, or that it is not.
+     * @enum {string}
+     */
+    TwinListStatus: 'ready' | 'too_few_ratings' | 'unavailable';
     /**
      * @description A film on "Coming Soon". Show `release_date` with a "not the Turkish date" note when
      *     `turkish_date` is `false` (FR-06.3).
@@ -2650,6 +2940,14 @@ export interface components {
       has_more: boolean;
       /** Format: int32 */
       page: number;
+    };
+    /** @description A user as every match screen shows them (`C-USER-CHIP`). */
+    UserCard: {
+      /** Format: uuid */
+      id: string;
+      username: string;
+      /** @description The blue tick (FR-03.4). */
+      verified: boolean;
     };
     /** @description One page of users. */
     UserPage: {
@@ -5159,6 +5457,295 @@ export interface operations {
       };
     };
   };
+  match_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's matches */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MatchList'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  match_requests: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Received and sent requests */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MatchRequests'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  send_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewMatchRequest'];
+      };
+    };
+    responses: {
+      /** @description Sent, or matched */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MatchRequestSent'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or hidden from the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already sent or already matched */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a request to yourself */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  withdraw_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user the caller asked */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Withdrawn */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: the caller never asked this user */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  approve_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user who sent the request */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Matched */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no pending request from this user */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  decline_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user who sent the request */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Declined */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no pending request from this user */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  twin_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list, or why it is empty (`status`) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TwinList'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  twin_detail: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A user on the caller's twin list */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The detail */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TwinDetail'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not on the caller's twin list */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   queue: {
     parameters: {
       query?: {
@@ -6406,6 +6993,40 @@ export interface operations {
       };
     };
   };
+  because_you_liked: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The film and its list, with what a poster tile needs */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BecauseYouLiked'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   also_liked: {
     parameters: {
       query?: never;
@@ -6418,7 +7039,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The list; film details come from the catalog routes */
+      /** @description The list, with what a poster tile needs */
       200: {
         headers: {
           [name: string]: unknown;
@@ -6434,7 +7055,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `not_found`: not a film id */
+      /** @description `not_found`: not a film id, or a film the catalog does not know */
       404: {
         headers: {
           [name: string]: unknown;
@@ -6452,13 +7073,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The list; film details come from the catalog routes */
+      /** @description The list, with what a poster tile needs */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['Recommendations'];
+          'application/json': components['schemas']['RecommendedFilms'];
         };
       };
       /** @description `unauthorized` */
