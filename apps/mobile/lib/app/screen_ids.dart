@@ -28,6 +28,12 @@ abstract final class ScreenIds {
   static const film = 'M-FILM-01';
   static const searchFilters = 'M-SEARCH-01';
   static const person = 'M-PERSON-01';
+  static const createNight = 'M-NIGHT-02';
+  static const movieNight = 'M-NIGHT-03';
+  static const swipeVoting = 'M-NIGHT-04';
+  static const nightResult = 'M-NIGHT-05';
+  static const createEvent = 'M-EVENT-01';
+  static const filmEvent = 'M-EVENT-02';
   static const comingSoon = 'M-SOON-01';
 
   // Diary (WBS-8.3).
@@ -73,5 +79,11 @@ abstract final class ScreenIds {
     diaryEntry,
     diary,
     stats,
+    createNight,
+    movieNight,
+    swipeVoting,
+    nightResult,
+    createEvent,
+    filmEvent,
   ];
 }
