@@ -141,7 +141,8 @@ test('the owner renames the list, and deletes it after confirming', async () => 
   const router = open('/lists/l1');
 
   expect(await screen.findByTestId('W-LISTS-03')).toBeInTheDocument();
-  await user.click(screen.getByTestId('W-LISTS-03.edit'));
+  // The owner's buttons wait for /api/auth/me, which can answer after the list.
+  await user.click(await screen.findByTestId('W-LISTS-03.edit'));
   const edit = screen.getByRole('dialog', { name: 'Edit list' });
   await user.clear(within(edit).getByLabelText('Title'));
   await user.type(within(edit).getByLabelText('Title'), 'Sunday films');
