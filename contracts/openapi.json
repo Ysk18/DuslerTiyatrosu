@@ -3058,10 +3058,40 @@
         ]
       }
     },
+    "/api/recommendations/because-you-liked": {
+      "get": {
+        "tags": ["recommendations"],
+        "summary": "Home's \"People who liked X also liked\" (M-HOME-01.for-you, FR-10.2): X is a film the caller\nrated highly, a different one each day, and the list leaves out the films they watched. Both\nare empty before the first model and for a caller without such a film.",
+        "operationId": "because_you_liked",
+        "responses": {
+          "200": {
+            "description": "The film and its list, with what a poster tile needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BecauseYouLiked"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/recommendations/films/{film_id}/also-liked": {
       "get": {
         "tags": ["recommendations"],
-        "summary": "Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same\nlist for every viewer; login is optional. Empty before the first model and for a film\nwithout enough raters.",
+        "summary": "Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same\nlist for every viewer; login is optional. Empty before the first model and for a film\nwithout enough raters; `404` for a film the catalog does not know.",
         "operationId": "also_liked",
         "parameters": [
           {
@@ -3077,7 +3107,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The list; film details come from the catalog routes",
+            "description": "The list, with what a poster tile needs",
             "content": {
               "application/json": {
                 "schema": {
@@ -3090,7 +3120,7 @@
             "description": "`unauthorized`: an invalid token (no token is fine)"
           },
           "404": {
-            "description": "`not_found`: not a film id"
+            "description": "`not_found`: not a film id, or a film the catalog does not know"
           }
         }
       }
@@ -3098,15 +3128,15 @@
     "/api/recommendations/for-you": {
       "get": {
         "tags": ["recommendations"],
-        "summary": "The caller's \"For you\" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too\nfew ratings, or while the engine cannot answer, popular films the caller has not watched\n(FR-10.4); `reason` says why.",
+        "summary": "The caller's \"For you\" list (FR-10.1, UC-10.1): film cards, best first, at most 20. With too\nfew ratings, or while the engine cannot answer, popular films the caller has not watched\n(FR-10.4); `reason` says why.",
         "operationId": "for_you",
         "responses": {
           "200": {
-            "description": "The list; film details come from the catalog routes",
+            "description": "The list, with what a poster tile needs",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Recommendations"
+                  "$ref": "#/components/schemas/RecommendedFilms"
                 }
               }
             }
@@ -3787,14 +3817,13 @@
       },
       "AlsoLikedFilms": {
         "type": "object",
-        "description": "\"People who liked this also liked\" (FR-10.2): film ids only, best first.",
+        "description": "\"People who liked this also liked\" (FR-10.2): film cards, best first.",
         "required": ["films"],
         "properties": {
           "films": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/FilmCard"
             }
           }
         }
@@ -3869,6 +3898,29 @@
         "type": "string",
         "format": "uuid",
         "description": "Id of one verification application."
+      },
+      "BecauseYouLiked": {
+        "type": "object",
+        "description": "Home's \"People who liked X also liked\" (M-HOME-01.for-you): `film` is X, one the caller rated\nhighly, and `films` its \"also liked\" list without the films the caller watched. Both empty\nwhen there is none.",
+        "required": ["films"],
+        "properties": {
+          "film": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FilmCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCard"
+            }
+          }
+        }
       },
       "BlockedPage": {
         "type": "object",
@@ -5464,17 +5516,55 @@
         "description": "Which list a [`Recommendations`] answer is.",
         "enum": ["personal", "popular"]
       },
-      "Recommendations": {
+      "RecommendedFilm": {
         "type": "object",
-        "description": "A list of recommended films, best first. Film details come from `catalog`.",
-        "required": ["source", "films"],
+        "description": "A film of the \"For you\" list with what a poster tile needs (W-HOME-01, M-HOME-01.for-you).",
+        "required": ["id", "title"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "poster_path": {
+            "type": ["string", "null"],
+            "description": "TMDB image path (`/abc.jpg`); clients build the image URL."
+          },
+          "predicted_rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The caller's own predicted rating (0.5–5 stars, one decimal); `null` for popular films.\nNever another user's (SEC-REC-02)."
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "RecommendedFilms": {
+        "type": "object",
+        "description": "The \"For you\" list as the screens show it (WBS-10.2, WBS-10.3): a card per film, best first,\nwith the caller's own predicted ratings and rating count. Nothing about another user\n(SEC-REC-02).",
+        "required": ["source", "ratings", "ratings_needed", "films"],
         "properties": {
           "films": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/RecommendedFilm"
             }
+          },
+          "ratings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many films the caller rated.",
+            "minimum": 0
+          },
+          "ratings_needed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "With `reason` `too_few_ratings`: how many more ratings the model needs; otherwise 0.",
+            "minimum": 0
           },
           "reason": {
             "oneOf": [

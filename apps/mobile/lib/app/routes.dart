@@ -17,6 +17,7 @@ abstract final class Routes {
   static const profile = '/profile';
   static const notifications = '/notifications';
   static const twins = '/twins';
+  static const verified = '/settings/verified';
 
   /// Settings (M-SETTINGS-01) and its screens, above the tabs.
   static const settings = '/settings';

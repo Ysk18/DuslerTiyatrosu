@@ -40,6 +40,9 @@ abstract final class ScreenIds {
 
   /// Yearly statistics: the design has no app frame for it (only W-STATS-01), so the id is ours.
   static const stats = 'M-STATS-01';
+  static const verifiedIntro = 'M-VERIFIED-02';
+  static const verifiedForm = 'M-VERIFIED-03';
+  static const verifiedStatus = 'M-VERIFIED-04';
 
   static const all = [
     launch,
@@ -77,5 +80,8 @@ abstract final class ScreenIds {
     diaryEntry,
     diary,
     stats,
+    verifiedIntro,
+    verifiedForm,
+    verifiedStatus,
   ];
 }
