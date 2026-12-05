@@ -854,6 +854,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/moderation/content/{kind}/{id}/history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Every queue item of one content item, newest first, with its decision (W-MOD-05). Moderators
+     *     and Admins only.
+     */
+    get: operations['content_history'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/moderation/queue': {
     parameters: {
       query?: never;
@@ -883,6 +903,46 @@ export interface paths {
     };
     /** One queue item with its reports, reporters and flags. Moderators and Admins only. */
     get: operations['queue_item'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/queue/{id}/decision': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Closes a queue item: dismiss or remove, with a reason the author sees (FR-15.6, FR-15.8).
+     *     Moderators and Admins only; the role is checked before the body is read.
+     */
+    post: operations['decide'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/users/{id}/decisions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The decisions about a user's content, newest first, 50 a page (FR-15.8, W-MOD-04).
+     *     Moderators and Admins only.
+     */
+    get: operations['user_history'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1248,6 +1308,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/reports/mine': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The caller's own reports, newest first, 50 a page: each `open` or `reviewed`, never the
+     *     decision (FR-15.8).
+     */
+    get: operations['my_reports'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/users/me/blocks': {
     parameters: {
       query?: never;
@@ -1589,6 +1669,61 @@ export interface components {
       name: string;
       role?: components['schemas']['UserRole'] | null;
     };
+    /** @description A recorded decision (FR-15.8). Staff see it; the author sees the reason with the notice. */
+    Decision: {
+      action: components['schemas']['DecisionAction'];
+      /** Format: date-time */
+      decided_at: string;
+      /**
+       * Format: uuid
+       * @description `null` after the staff member's account was deleted; the name stays (ADR 0020).
+       */
+      decided_by?: string | null;
+      decided_by_name: string;
+      details?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      item_id: string;
+      reason?: components['schemas']['ReportReason'] | null;
+      /** Format: date-time */
+      suspended_until?: string | null;
+    };
+    /**
+     * @description What a decision does with a queue item (FR-15.6, design D2).
+     * @enum {string}
+     */
+    DecisionAction: 'dismiss' | 'remove';
+    /** @description A decision with the content it was about, as staff read it in a user's history (W-MOD-04). */
+    DecisionEntry: {
+      /** @description The author's name when the item was opened; it outlives the account (ADR 0020). */
+      author_name: string;
+      decision: components['schemas']['Decision'];
+      target: components['schemas']['ContentRef'];
+      /** @description The content as it was when staff decided. */
+      text: string;
+    };
+    /** @description A staff member's decision on a queue item (`POST /api/moderation/queue/{id}/decision`). */
+    DecisionInput: {
+      action: components['schemas']['DecisionAction'];
+      /** @description Optional explanation for the author, at most 500 characters. */
+      details?: string | null;
+      reason?: components['schemas']['ReportReason'] | null;
+      /**
+       * Format: int32
+       * @description Also suspends the author for this many days (1–30, FR-15.7).
+       */
+      suspend_days?: number | null;
+    };
+    /** @description One page of a user's history, newest first. */
+    DecisionPage: {
+      decisions: components['schemas']['DecisionEntry'][];
+      /**
+       * Format: uuid
+       * @description Pass as `before` for the next (older) page; `null` on the last page.
+       */
+      next?: string | null;
+    };
     DeleteAccountRequest: {
       /** @description The current password (accounts with a password). */
       password?: string | null;
@@ -1812,6 +1947,13 @@ export interface components {
       /** Format: int32 */
       page_size: number;
     };
+    /** @description One queue item of a content item, open or closed, with its decision (W-MOD-05). */
+    ItemHistory: {
+      /** Format: date-time */
+      closed_at?: string | null;
+      decision?: components['schemas']['Decision'] | null;
+      item: components['schemas']['QueueItem'];
+    };
     /** @description Why an Admin lifts a suspension (W-ADMIN-06). */
     LiftSuspensionRequest: {
       /** @description 1–1000 characters after surrounding spaces; shown in the user's history to staff only. */
@@ -1976,6 +2118,27 @@ export interface components {
       /** @description The admin's optional note on a rejection (FR-03.2). */
       rejection_reason?: string | null;
       status: components['schemas']['VerificationStatus'];
+    };
+    /** @description One of the caller's own reports. */
+    MyReport: {
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      reason: components['schemas']['ReportReason'];
+      status: components['schemas']['ReportStatus'];
+      target: components['schemas']['ContentRef'];
+      /** @description The content as the reporter saw it. */
+      text: string;
+    };
+    /** @description One page of the caller's reports, newest first. */
+    MyReportPage: {
+      /**
+       * Format: uuid
+       * @description Pass as `before` for the next (older) page; `null` on the last page.
+       */
+      next?: string | null;
+      reports: components['schemas']['MyReport'][];
     };
     /** @description The caller's latest application, `null` if they never applied. */
     MyVerification: {
@@ -2292,6 +2455,11 @@ export interface components {
      * @enum {string}
      */
     ReportReason: 'spam' | 'harassment' | 'hate_speech' | 'sexual_content' | 'spoiler' | 'other';
+    /**
+     * @description Where a report stands for its reporter (FR-15.8): never the decision itself (D7).
+     * @enum {string}
+     */
+    ReportStatus: 'open' | 'reviewed';
     /** @description A match request on the Requests tab. */
     RequestEntry: {
       /** Format: date-time */
@@ -4859,6 +5027,52 @@ export interface operations {
       };
     };
   };
+  content_history: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Content kind */
+        kind: components['schemas']['ContentKind'];
+        /** @description The owner area's id of the content */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The items, newest first (at most 50) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ItemHistory'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: unknown kind or an id that is not one */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   queue: {
     parameters: {
       query?: {
@@ -4942,6 +5156,121 @@ export interface operations {
       };
       /** @description `not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  decide: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Queue item id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DecisionInput'];
+      };
+    };
+    responses: {
+      /** @description The recorded decision */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Decision'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin, or the item is about the caller's own content (D9) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already closed; the message names that decision */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a reason is missing, details are too long */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  user_history: {
+    parameters: {
+      query?: {
+        before?: string;
+      };
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of decisions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DecisionPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `before` is not an id */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -5825,6 +6154,42 @@ export interface operations {
       };
       /** @description `rate_limited`: more than 20 reports in an hour, with `Retry-After` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  my_reports: {
+    parameters: {
+      query?: {
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the caller's reports */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyReportPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `before` is not an id */
+      422: {
         headers: {
           [name: string]: unknown;
         };
