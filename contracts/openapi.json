@@ -2601,6 +2601,63 @@
         ]
       }
     },
+    "/api/moderation/content/{kind}/{id}/history": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "Every queue item of one content item, newest first, with its decision (W-MOD-05). Moderators\nand Admins only.",
+        "operationId": "content_history",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "Content kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContentKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The owner area's id of the content",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The items, newest first (at most 50)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemHistory"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "422": {
+            "description": "`validation`: unknown kind or an id that is not one"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/moderation/queue": {
       "get": {
         "tags": ["moderation"],
@@ -2691,6 +2748,124 @@
           },
           "404": {
             "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/queue/{id}/decision": {
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Closes a queue item: dismiss or remove, with a reason the author sees (FR-15.6, FR-15.8).\nModerators and Admins only; the role is checked before the body is read.",
+        "operationId": "decide",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Queue item id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The recorded decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin, or the item is about the caller's own content (D9)"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: already closed; the message names that decision"
+          },
+          "422": {
+            "description": "`validation`: a reason is missing, details are too long"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/users/{id}/decisions": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "The decisions about a user's content, newest first, 50 a page (FR-15.8, W-MOD-04).\nModerators and Admins only.",
+        "operationId": "user_history",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of decisions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such account"
+          },
+          "422": {
+            "description": "`validation`: `before` is not an id"
           }
         },
         "security": [
@@ -3993,6 +4168,47 @@
         ]
       }
     },
+    "/api/reports/mine": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "The caller's own reports, newest first, 50 a page: each `open` or `reviewed`, never the\ndecision (FR-15.8).",
+        "operationId": "my_reports",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the caller's reports",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyReportPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: `before` is not an id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/rooms/{room}/film-events": {
       "get": {
         "tags": ["screenings"],
@@ -4990,6 +5206,128 @@
           }
         }
       },
+      "Decision": {
+        "type": "object",
+        "description": "A recorded decision (FR-15.8). Staff see it; the author sees the reason with the notice.",
+        "required": ["id", "item_id", "action", "decided_by_name", "decided_at"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DecisionAction"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` after the staff member's account was deleted; the name stays (ADR 0020)."
+          },
+          "decided_by_name": {
+            "type": "string"
+          },
+          "details": {
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReportReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suspended_until": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        }
+      },
+      "DecisionAction": {
+        "type": "string",
+        "description": "What a decision does with a queue item (FR-15.6, design D2).",
+        "enum": ["dismiss", "remove"]
+      },
+      "DecisionEntry": {
+        "type": "object",
+        "description": "A decision with the content it was about, as staff read it in a user's history (W-MOD-04).",
+        "required": ["decision", "target", "author_name", "text"],
+        "properties": {
+          "author_name": {
+            "type": "string",
+            "description": "The author's name when the item was opened; it outlives the account (ADR 0020)."
+          },
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ContentRef"
+          },
+          "text": {
+            "type": "string",
+            "description": "The content as it was when staff decided."
+          }
+        }
+      },
+      "DecisionInput": {
+        "type": "object",
+        "description": "A staff member's decision on a queue item (`POST /api/moderation/queue/{id}/decision`).",
+        "required": ["action"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DecisionAction"
+          },
+          "details": {
+            "type": ["string", "null"],
+            "description": "Optional explanation for the author, at most 500 characters."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReportReason",
+                "description": "Required to remove or to suspend; the author sees it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suspend_days": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Also suspends the author for this many days (1–30, FR-15.7).",
+            "minimum": 0
+          }
+        }
+      },
+      "DecisionPage": {
+        "type": "object",
+        "description": "One page of a user's history, newest first.",
+        "required": ["decisions"],
+        "properties": {
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DecisionEntry"
+            }
+          },
+          "next": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Pass as `before` for the next (older) page; `null` on the last page."
+          }
+        }
+      },
       "DeleteAccountRequest": {
         "type": "object",
         "properties": {
@@ -5654,6 +5992,31 @@
           }
         }
       },
+      "ItemHistory": {
+        "type": "object",
+        "description": "One queue item of a content item, open or closed, with its decision (W-MOD-05).",
+        "required": ["item"],
+        "properties": {
+          "closed_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Decision",
+                "description": "`null` while the item is open."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "$ref": "#/components/schemas/QueueItem"
+          }
+        }
+      },
       "LiftSuspensionRequest": {
         "type": "object",
         "description": "Why an Admin lifts a suspension (W-ADMIN-06).",
@@ -6161,6 +6524,52 @@
         "properties": {
           "participant": {
             "type": "boolean"
+          }
+        }
+      },
+      "MyReport": {
+        "type": "object",
+        "description": "One of the caller's own reports.",
+        "required": ["id", "target", "reason", "text", "created_at", "status"],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReportStatus"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ContentRef"
+          },
+          "text": {
+            "type": "string",
+            "description": "The content as the reporter saw it."
+          }
+        }
+      },
+      "MyReportPage": {
+        "type": "object",
+        "description": "One page of the caller's reports, newest first.",
+        "required": ["reports"],
+        "properties": {
+          "next": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Pass as `before` for the next (older) page; `null` on the last page."
+          },
+          "reports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyReport"
+            }
           }
         }
       },
@@ -6921,6 +7330,11 @@
         "type": "string",
         "description": "Why a user reports something.",
         "enum": ["spam", "harassment", "hate_speech", "sexual_content", "spoiler", "other"]
+      },
+      "ReportStatus": {
+        "type": "string",
+        "description": "Where a report stands for its reporter (FR-15.8): never the decision itself (D7).",
+        "enum": ["open", "reviewed"]
       },
       "RequestEntry": {
         "type": "object",
