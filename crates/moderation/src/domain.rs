@@ -643,7 +643,7 @@ pub struct HistoryQuery {
 
 /// A decision with the content it was about, as staff read it in a user's history (W-MOD-04).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-pub struct HistoryEntry {
+pub struct DecisionEntry {
     pub decision: Decision,
     pub target: ContentRef,
     /// The author's name when the item was opened; it outlives the account (ADR 0020).
@@ -655,7 +655,7 @@ pub struct HistoryEntry {
 /// One page of a user's history, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct DecisionPage {
-    pub decisions: Vec<HistoryEntry>,
+    pub decisions: Vec<DecisionEntry>,
     /// Pass as `before` for the next (older) page; `null` on the last page.
     pub next: Option<Uuid>,
 }

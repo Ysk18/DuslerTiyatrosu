@@ -12,8 +12,8 @@ mod store;
 
 pub use counts::ModerationCounts;
 pub use domain::{
-    ContentKind, ContentRef, DECISION_DETAILS_MAX, Decision, DecisionAction, DecisionInput,
-    DecisionPage, Filter, HISTORY_PAGE, HistoryEntry, HistoryQuery, ItemHistory, MyReport,
+    ContentKind, ContentRef, DECISION_DETAILS_MAX, Decision, DecisionAction, DecisionEntry,
+    DecisionInput, DecisionPage, Filter, HISTORY_PAGE, HistoryQuery, ItemHistory, MyReport,
     MyReportPage, NewReport, QUEUE_PAGE, QUEUE_SUSPENSION_MAX_DAYS, QueueFlag, QueueItem,
     QueueItemDetail, QueuePage, QueueQuery, QueueReport, REPORT_COMMENT_MAX, REPORTS_PER_HOUR,
     Reason, ReportReason, ReportStatus, Verdict, WordAction,

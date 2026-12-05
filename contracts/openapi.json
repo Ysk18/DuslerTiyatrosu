@@ -4021,6 +4021,27 @@
         "description": "What a decision does with a queue item (FR-15.6, design D2).",
         "enum": ["dismiss", "remove"]
       },
+      "DecisionEntry": {
+        "type": "object",
+        "description": "A decision with the content it was about, as staff read it in a user's history (W-MOD-04).",
+        "required": ["decision", "target", "author_name", "text"],
+        "properties": {
+          "author_name": {
+            "type": "string",
+            "description": "The author's name when the item was opened; it outlives the account (ADR 0020)."
+          },
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ContentRef"
+          },
+          "text": {
+            "type": "string",
+            "description": "The content as it was when staff decided."
+          }
+        }
+      },
       "DecisionInput": {
         "type": "object",
         "description": "A staff member's decision on a queue item (`POST /api/moderation/queue/{id}/decision`).",
@@ -4060,7 +4081,7 @@
           "decisions": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/HistoryEntry"
+              "$ref": "#/components/schemas/DecisionEntry"
             }
           },
           "next": {

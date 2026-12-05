@@ -12,9 +12,9 @@ use uuid::Uuid;
 
 use crate::{
     domain::{
-        ContentKind, ContentRef, Decision, DecisionAction, DecisionInput, DecisionPage, Filter,
-        HISTORY_PAGE, HistoryEntry, ItemHistory, MyReport, MyReportPage, NewReport, QUEUE_PAGE,
-        QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
+        ContentKind, ContentRef, Decision, DecisionAction, DecisionEntry, DecisionInput,
+        DecisionPage, Filter, HISTORY_PAGE, ItemHistory, MyReport, MyReportPage, NewReport,
+        QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
         REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, ReportStatus, Verdict,
         check_decision, distinct_in_order, removal_notice,
     },
@@ -417,7 +417,7 @@ impl ModerationService {
         let decisions = rows
             .into_iter()
             .map(|row| {
-                Ok(HistoryEntry {
+                Ok(DecisionEntry {
                     target: content_ref(&row.kind, row.target_id)?,
                     author_name: row.author_name,
                     text: row.text,
