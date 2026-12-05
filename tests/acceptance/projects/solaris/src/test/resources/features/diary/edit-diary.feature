@@ -76,6 +76,7 @@ Feature: Edit the diary
     Then I should be on "DiaryPage" page
     And I verify page for following items
       | WRITE_REVIEW |
+    And "REVIEW_TEXT" should not be visible
     When I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
     Then I should be on "DiaryPage" page
@@ -103,9 +104,11 @@ Feature: Edit the diary
     When I tap on "CANCEL_DELETE"
     Then I verify page for following items
       | EDIT_ENTRY |
+    And "CONFIRM_DELETE" should not be visible
     When I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
     Then I should be on "DiaryPage" page
+    And "EDIT_ENTRY" should not be visible
 
   # Needs #163 (app: "Edit in your diary" on the film page is the way into the diary).
   @android @ios @pending @FR-08.4 @FR-08.2 @FR-08.3
@@ -154,6 +157,7 @@ Feature: Edit the diary
     Then I should be on "DiaryPage" page
     And I verify page for following items
       | WRITE_REVIEW |
+    And "REVIEW_TEXT" should not be visible
     When I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
     Then I should be on "DiaryPage" page

@@ -2,11 +2,12 @@
 Feature: Page not found
   An address that matches no page shows "Page not found" with a way back to the lobby.
 
-  Scenario: An unknown address leads back to the lobby
+  # "Back to the lobby" opens "/", which a guest sees as the landing page (Home needs a login).
+  Scenario: An unknown address leads a guest back to the landing page
     Given I open "/this-screening-does-not-exist"
     Then I should be on "NotFoundPage" page
     When I tap on "BACK"
-    Then I should be on "HomePage" page
+    Then I should be on "WelcomePage" page
 
   @WBS-16.3
   Scenario: The page-not-found message is shown inside the app shell and its header still works

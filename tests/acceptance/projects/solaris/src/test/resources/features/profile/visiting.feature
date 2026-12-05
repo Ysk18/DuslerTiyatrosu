@@ -17,6 +17,9 @@ Feature: Visiting a cinema
       | WATCHED_TAB        |
       | LISTS_TAB          |
       | HeaderMenu.LOG_IN  |
+    And "HeaderMenu.USER_MENU" should not be visible
+    And "MyCinemaPage.EDIT_ABOUT" should not be visible
+    And "MyCinemaPage.CHANGE_PHOTO" should not be visible
 
   @FR-07.8
   Scenario: A signed-in user who opens someone else's cinema gets the visitor's view
@@ -31,11 +34,14 @@ Feature: Visiting a cinema
     And I verify page for following items
       | NAME     |
       | USERNAME |
+    And "MyCinemaPage.EDIT_ABOUT" should not be visible
+    And "MyCinemaPage.CHANGE_PHOTO" should not be visible
 
   @FR-07.8 @FR-02.5
   Scenario: An unknown username answers "Cinema not found"
     Given I open "/u/${profile.unknownUsername}"
     Then I should be on "CinemaNotFoundPage" page
+    And "VisitedCinemaPage.NAME" should not be visible
 
   @FR-07.8 @FR-02.4 @FR-02.5
   Scenario: A private cinema answers "Cinema not found" to a guest
@@ -55,6 +61,7 @@ Feature: Visiting a cinema
     Then I should be on "WelcomePage" page
     When I open "/u/${profile.privateOwnerUsername}"
     Then I should be on "CinemaNotFoundPage" page
+    And "VisitedCinemaPage.NAME" should not be visible
     When I open "/login"
     Then I should be on "LogInPage" page
     When I send "${profile.privateOwnerEmail}" to "EMAIL"

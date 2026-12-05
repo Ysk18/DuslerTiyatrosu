@@ -32,6 +32,8 @@ In this file, paths are relative to `tests/acceptance/` (the framework root).
 ./mvnw test -pl projects/solaris -am                          # run a project; -am is REQUIRED (core is not installed)
 ./mvnw test -pl projects/solaris -am -Dcucumber.filter.tags="@smoke"
 ./mvnw test -pl projects/solaris -am -Dcucumber.execution.dry-run=true   # all steps defined, no device (CI)
+./mvnw test -pl projects/solaris -am -Dcucumber.features=classpath:features/shell -Dsurefire.excludeJUnit5Engines=cucumber
+#   ^ some files/lines only; without the exclude every scenario runs twice (suite runner + Cucumber engine)
 ./mvnw test -pl projects/solaris -am -Dplatform=android -Dappium.autoStart=true   # framework starts/stops Appium
 ./mvnw test -pl projects/solaris -am -Dplatform=web -Dweb.headless=true          # web: headless Chrome, no Appium
 ```
@@ -72,6 +74,11 @@ Testing download needs it on Ubuntu, where AppArmor blocks its sandbox). Snap Fi
   (default `projects/<project>/testdata.properties`) → config. Log the placeholder, never the resolved value.
 - **Failure evidence:** `Hooks` saves a screenshot + page source (XML on mobile, HTML on web) to `evidence.dir`
   and attaches them to the report.
+- **Absence and keyboard steps:** `"KEY" should not be visible` (web + app) passes at once when nothing matches,
+  else waits `timeout.explicit` for it to go; an empty placeholder locator still fails. `I press "<key>"`
+  (`actions.KeyPress`: Selenium `Keys` names, aliases, `Shift+Tab`), `"KEY" should have the keyboard focus`
+  and `I go back/forward in the browser` are web only (`StepGuards.requireWeb`): the app has no keyboard focus
+  WebDriver reads the same way on Android and iOS.
 - **Web typing:** `ElementActions.type` clears with select-all + Backspace on web (plain `clear()` fires no input
   event, so React-style JS form state kept the old text; found in the live check).
 
@@ -119,3 +126,6 @@ Non-obvious rules (covered by `FrameworkConfigTest`):
 - `${key}` reads environment variables before `testdata.properties`: `${user}` became `$USER`. Solaris test
   data keys are always prefixed (`login.email`).
 - A Gherkin description line starting with `@` is parsed as a tag and breaks the whole feature file.
+- Solaris login is limited to 10 per minute per IP (`identity` `Rule::LoginPerIp`, not configurable). A live web
+  run of many logging-in scenarios hits it ("Too many attempts", then `HomePage` not visible): rerun the
+  failed ones a minute later.

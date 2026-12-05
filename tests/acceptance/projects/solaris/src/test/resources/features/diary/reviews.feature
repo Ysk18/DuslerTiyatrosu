@@ -35,6 +35,7 @@ Feature: Reviews
     And I verify page for following items
       | SHOW_SPOILER |
       | EDIT_REVIEW  |
+    And "REVIEW_TEXT" should not be visible
     When I tap on "SHOW_SPOILER"
     Then I verify page for following items
       | REVIEW_TEXT |
@@ -72,6 +73,7 @@ Feature: Reviews
       | AVERAGE       |
       | SHOW_SPOILER  |
       | EDIT_IN_DIARY |
+    And "REVIEW_TEXT" should not be visible
     When I tap on "SHOW_SPOILER"
     Then I verify page for following items
       | REVIEW_TEXT |
@@ -117,6 +119,7 @@ Feature: Reviews
       | AVERAGE       |
       | SHOW_SPOILER  |
       | EDIT_IN_DIARY |
+    And "REVIEW_TEXT" should not be visible
     When I tap on "SHOW_SPOILER"
     Then I verify page for following items
       | REVIEW_TEXT |
