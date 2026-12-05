@@ -24,6 +24,12 @@ export default function Layout() {
           >
             Coming soon
           </Link>
+          <Link
+            to="/twins"
+            className="text-sm font-semibold whitespace-nowrap hover:text-neutral-300"
+          >
+            Film twins
+          </Link>
           <SearchBox />
           <AccountMenu />
         </nav>

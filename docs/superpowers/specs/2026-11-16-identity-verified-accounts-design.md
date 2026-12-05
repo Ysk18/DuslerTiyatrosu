@@ -15,8 +15,10 @@ the conversation that produced it.
 
 ## 1. What is built now and what waits
 
-Identity's auth-core (WBS-1.1) is not on `develop` yet. Everything below that needs only
-`kernel::Actor` is built now; the rest follows when auth-core lands.
+When this spec was written, identity's auth-core (WBS-1.1) was not on `develop`, so the work
+was split as below. auth-core has been on `develop` since then: the HTTP routes and the
+`401` test came with #114, and the table references `identity.users(id)`. The verified demo
+users in `db/seed/` are still to do.
 
 | Now                                                                                 | After auth-core                                                      |
 | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
