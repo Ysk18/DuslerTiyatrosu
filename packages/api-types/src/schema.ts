@@ -1460,6 +1460,7 @@ export interface components {
     AdminUserDetail: {
       suspension?: components['schemas']['ActiveSuspension'] | null;
       user: components['schemas']['AdminUser'];
+      verification?: components['schemas']['UserVerification'] | null;
     };
     /** @description "People who liked this also liked" (FR-10.2): film cards, best first. */
     AlsoLikedFilms: {
@@ -1490,11 +1491,18 @@ export interface components {
       description: string;
       id: components['schemas']['ApplicationId'];
       link: string;
+      /**
+       * Format: date-time
+       * @description When the applicant's account was created ("Joined" on W-ADMIN-08).
+       */
+      registered_at: string;
       /** @description The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7). */
       rejection_reason?: string | null;
       status: components['schemas']['VerificationStatus'];
       /** Format: uuid */
       user: string;
+      /** @description The applicant's current username (W-ADMIN-08 lists applications by applicant). */
+      username: string;
     };
     /** @description A verification application as the user sends it (FR-03.1). */
     ApplicationForm: {
@@ -1781,6 +1789,7 @@ export interface components {
     HealthStatus: 'ok' | 'unavailable';
     /** @description One entry of a user's history. The fields a kind does not have are `null`. */
     HistoryEntry: {
+      account_type?: components['schemas']['AccountType'] | null;
       /** Format: date-time */
       at: string;
       by?: components['schemas']['Decider'] | null;
@@ -1803,7 +1812,13 @@ export interface components {
      * @description What happened.
      * @enum {string}
      */
-    HistoryKind: 'role_changed' | 'suspended' | 'suspension_lifted';
+    HistoryKind:
+      | 'role_changed'
+      | 'suspended'
+      | 'suspension_lifted'
+      | 'verification_approved'
+      | 'verification_rejected'
+      | 'verification_revoked';
     /** @description One page of a user's history, newest first. */
     HistoryPage: {
       entries: components['schemas']['HistoryEntry'][];
@@ -2480,6 +2495,15 @@ export interface components {
      * @enum {string}
      */
     UserStatus: 'active' | 'suspended';
+    /** @description A verified user's blue tick on their admin page (W-ADMIN-03, T-03). */
+    UserVerification: {
+      account_type: components['schemas']['AccountType'];
+      /**
+       * Format: date-time
+       * @description When an Admin approved the application.
+       */
+      since: string;
+    };
     /**
      * @description The status of an application as the applicant and the admin see it (FR-03.2, V6).
      * @enum {string}

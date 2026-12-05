@@ -268,7 +268,11 @@ async fn verification_decisions_are_in_the_history(db: PgPool) {
         .await
         .unwrap();
     let rejected = verification
-        .reject(&admin, second.id, Some("The link does not mention the club."))
+        .reject(
+            &admin,
+            second.id,
+            Some("The link does not mention the club."),
+        )
         .await
         .unwrap();
 
