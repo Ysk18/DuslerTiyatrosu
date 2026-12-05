@@ -418,3 +418,10 @@ pub(crate) async fn live_reporters(
     .fetch_all(conn)
     .await
 }
+
+/// The admin statistics' reports (FR-04.7, ADR 0026): users' reports, open and reviewed.
+pub(crate) async fn count_reports(conn: &mut PgConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM moderation.reports")
+        .fetch_one(conn)
+        .await
+}

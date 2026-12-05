@@ -4,8 +4,8 @@ import 'content_ref.dart';
 import 'decision.dart';
 
 /// A decision with the content it was about, as staff read it in a user's history (W-MOD-04).
-class HistoryEntry {
-  const HistoryEntry({
+class DecisionEntry {
+  const DecisionEntry({
     /// The author's name when the item was opened; it outlives the account (ADR 0020).
     required this.authorName,
 
@@ -20,7 +20,7 @@ class HistoryEntry {
     this.additionalProperties = const {},
   });
 
-  factory HistoryEntry.fromJson(Map<String, Object?> json) => HistoryEntry(
+  factory DecisionEntry.fromJson(Map<String, Object?> json) => DecisionEntry(
     authorName: json["author_name"] as String,
     decision: Decision.fromJson(json["decision"] as Map<String, Object?>),
     target: ContentRef.fromJson(json["target"] as Map<String, Object?>),

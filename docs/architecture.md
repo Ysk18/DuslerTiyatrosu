@@ -79,11 +79,11 @@ service.
 
 ## 5. Communication between areas
 
-| Mechanism                | Use when                                        | Example                                                           |
-| ------------------------ | ----------------------------------------------- | ----------------------------------------------------------------- |
-| Direct call (downward)   | the answer is needed now; all security checks   | `chat` → `identity` block check, `profile` → `catalog::summaries` |
-| Trait inversion (upward) | a lower crate needs an answer from a higher one | `identity::RelationshipLookup`, implemented by `recommender`      |
-| `kernel::EventBus` event | something happened and others react later       | `RatingLogged` → `recommender` marks the user for recompute       |
+| Mechanism                | Use when                                        | Example                                                                                                                     |
+| ------------------------ | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Direct call (downward)   | the answer is needed now; all security checks   | `chat` → `identity` block check, `profile` → `catalog::summaries`                                                           |
+| Trait inversion (upward) | a lower crate needs an answer from a higher one | `identity::RelationshipLookup`, implemented by `recommender`; `identity::StatsSource`, implemented by four areas (ADR 0026) |
+| `kernel::EventBus` event | something happened and others react later       | `RatingLogged` → `recommender` marks the user for recompute                                                                 |
 
 Events are published after the transaction commits. Handlers are idempotent. An event lost on
 restart is caught up by the next scheduled job; if that is ever not good enough, the same
