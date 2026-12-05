@@ -72,6 +72,11 @@ Testing download needs it on Ubuntu, where AppArmor blocks its sandbox). Snap Fi
   (default `projects/<project>/testdata.properties`) → config. Log the placeholder, never the resolved value.
 - **Failure evidence:** `Hooks` saves a screenshot + page source (XML on mobile, HTML on web) to `evidence.dir`
   and attaches them to the report.
+- **Absence and keyboard steps:** `"KEY" should not be visible` (web + app) passes at once when nothing matches,
+  else waits `timeout.explicit` for it to go; an empty placeholder locator still fails. `I press "<key>"`
+  (`actions.KeyPress`: Selenium `Keys` names, aliases, `Shift+Tab`), `"KEY" should have the keyboard focus`
+  and `I go back/forward in the browser` are web only (`StepGuards.requireWeb`): the app has no keyboard focus
+  WebDriver reads the same way on Android and iOS.
 - **Web typing:** `ElementActions.type` clears with select-all + Backspace on web (plain `clear()` fires no input
   event, so React-style JS form state kept the old text; found in the live check).
 
