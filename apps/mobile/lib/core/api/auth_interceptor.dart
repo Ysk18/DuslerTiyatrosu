@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../session/session_controller.dart';
@@ -11,15 +13,25 @@ import 'token_refresher.dart';
 ///   refresh.
 /// - A 401 for a token that is no longer the stored one (another request refreshed meanwhile)
 ///   is retried with the stored token, without a refresh.
-/// - A rejected refresh ends the session; `403 account_suspended` shows the suspended screen.
+/// - A rejected refresh ends the session (Log in then says so, M-AUTH-04.session-expired); `403 account_suspended` shows the suspended screen.
 ///   A network error keeps the session, so the user is not logged out offline.
 /// - Each request is retried at most once.
+/// - A request marked [sendOnce] is never sent again after a `401` (SEC-MOB-06): password
+///   change answers `401` for a wrong current password, and a second try would use another of
+///   its five attempts. Its access token is refreshed before the call instead when it expires
+///   within a minute, like the web's `callWithFreshToken` (spec §24).
 class AuthInterceptor extends Interceptor {
   AuthInterceptor({
     required this.session,
     required this.refresher,
     required this.dio,
   });
+
+  /// `Options.extra` key: send the request once, refreshing first if the token expires soon.
+  static const sendOnce = 'solaris.send_once';
+
+  /// How close to its expiry a [sendOnce] request refreshes the access token first.
+  static const _refreshAhead = Duration(minutes: 1);
 
   final SessionController session;
   final TokenRefresher refresher;
@@ -35,7 +47,21 @@ class AuthInterceptor extends Interceptor {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    final tokens = await session.tokens.read();
+    var tokens = await session.tokens.read();
+    if (tokens != null &&
+        options.extra[sendOnce] == true &&
+        _expiresSoon(tokens.accessToken)) {
+      try {
+        tokens = await _refreshOnce(tokens.refreshToken);
+      } on RefreshRejected {
+        await session.expire();
+      } on AccountSuspended {
+        await session.markSuspended();
+      } on Object {
+        // Offline or a server error: send with the current token; the API decides.
+      }
+      tokens = await session.tokens.read();
+    }
     if (tokens != null) {
       options.headers['Authorization'] = 'Bearer ${tokens.accessToken}';
     }
@@ -54,7 +80,9 @@ class AuthInterceptor extends Interceptor {
       return handler.next(err);
     }
     final request = err.requestOptions;
-    if (response?.statusCode != 401 || request.extra[_retried] == true) {
+    if (response?.statusCode != 401 ||
+        request.extra[_retried] == true ||
+        request.extra[sendOnce] == true) {
       return handler.next(err);
     }
 
@@ -64,7 +92,7 @@ class AuthInterceptor extends Interceptor {
       try {
         tokens = await _refreshOnce(tokens.refreshToken);
       } on RefreshRejected {
-        await session.signOut();
+        await session.expire();
         return handler.next(err);
       } on AccountSuspended {
         await session.markSuspended();
@@ -94,6 +122,25 @@ class AuthInterceptor extends Interceptor {
       _refreshing = null;
     }
   }();
+
+  /// Whether the access token (a JWT) expires within [_refreshAhead]. Reads only its `exp`;
+  /// the phone does not check the signature. A token it cannot read counts as not expiring,
+  /// so the API decides.
+  static bool _expiresSoon(String accessToken) {
+    final parts = accessToken.split('.');
+    if (parts.length != 3) return false;
+    try {
+      final payload = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+      );
+      final exp = payload is Map ? payload['exp'] : null;
+      if (exp is! int) return false;
+      final expiresAt = DateTime.fromMillisecondsSinceEpoch(exp * 1000);
+      return expiresAt.difference(DateTime.now()) < _refreshAhead;
+    } on FormatException {
+      return false;
+    }
+  }
 
   static String? _bearer(RequestOptions request) {
     final header = request.headers['Authorization'];

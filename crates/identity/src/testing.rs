@@ -80,7 +80,7 @@ pub fn service_with_mailer(db: PgPool, mailer: Arc<MemoryMailer>) -> IdentitySer
     IdentityService::new(db, test_config(), mailer, EventBus::default())
 }
 
-/// Logs in (a real session) and returns the `Actor` a handler would get for that token.
+/// Logs in (a real web session) and returns the `Actor` a handler would get for that token.
 pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor {
     let tokens = svc
         .login(crate::LoginInput {
@@ -96,8 +96,28 @@ pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor
         .expect("the new token resolves")
 }
 
-/// Suspends `user` indefinitely, as a moderator would, until authz-hardening and admin-api add
-/// the routes. The suspension starts a minute ago, so it is active for the system clock at once.
+/// Logs in as the mobile app does (`X-Client: mobile`): the session may issue web hand-off codes.
+pub async fn log_in_mobile(svc: &IdentityService, email: &str, password: &str) -> Actor {
+    let tokens = svc
+        .login_from(
+            crate::SessionClient::Mobile,
+            crate::LoginInput {
+                email: email.to_owned(),
+                password: password.to_owned(),
+                user_agent: None,
+                ip: IpAddr::from([10, 0, 0, 1]),
+            },
+        )
+        .await
+        .expect("login succeeds");
+    svc.resolve(&tokens.access_token)
+        .await
+        .expect("the new token resolves")
+}
+
+/// Suspends `user` indefinitely by SQL, without the rules or a decider (the admin panel and the
+/// moderation queue use `AdminService::suspend` / `IdentityService::suspend`). The suspension
+/// starts a minute ago, so it is active for the system clock at once.
 pub async fn suspend(db: &PgPool, user: UserId) {
     sqlx::query(
         "INSERT INTO identity.suspensions (id, user_id, reason, starts_at)
@@ -207,7 +227,8 @@ impl RelationshipLookup for Matches {
     }
 }
 
-/// Gives `user` a role directly, until admin-api adds the route. Takes effect on the next request.
+/// Gives `user` a role directly by SQL, without the audit row `AdminService::change_role`
+/// writes. Takes effect on the next request.
 pub async fn set_role(db: &PgPool, user: UserId, role: Role) {
     let role = match role {
         Role::User => "user",

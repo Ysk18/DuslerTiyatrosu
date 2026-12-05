@@ -29,7 +29,7 @@ test('W-PROFILE-01: a visited cinema shows its name, favorites and the watched s
 
   open('/u/deniz');
 
-  expect(await screen.findByRole('heading', { name: 'deniz’s cinema' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'deniz' })).toBeInTheDocument();
   const favorites = screen.getByRole('region', { name: 'Now showing · Favorites' });
   expect(within(favorites).getByRole('img', { name: 'Dune' })).toBeInTheDocument();
   expect(within(favorites).getByRole('img', { name: 'Arrival' })).toBeInTheDocument();
@@ -122,7 +122,7 @@ test('a private section says it is private and the rest of the cinema still work
   await user.click(await screen.findByRole('tab', { name: 'Diary' }));
 
   expect(await screen.findByText('deniz keeps this section private.')).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'deniz’s cinema' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1, name: 'deniz' })).toBeInTheDocument();
 });
 
 test('long lists load more pages on request', async () => {
