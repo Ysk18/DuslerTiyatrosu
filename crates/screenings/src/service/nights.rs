@@ -11,6 +11,8 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::films::{FilmCards, ScreeningFilm};
+use super::people::ScreeningUser;
 use super::{ScreeningsService, acts_as_creator, may_manage};
 use crate::domain::{self, CandidateState, NightState, ROOM_LIST_PAGE, Source};
 use crate::store::{self, nights::NewCandidate, nights::NewNightRow, nights::NightRow};
@@ -80,13 +82,11 @@ impl NightCancelReason {
 /// One candidate film. Votes stay private: only the caller's own vote is shown (V2).
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Candidate {
-    #[schema(value_type = i64)]
-    pub film: FilmId,
+    pub film: ScreeningFilm,
     pub source: Source,
     /// Who added it; `None` for a suggestion, a deleted account, or a user the caller may not
     /// see (A2).
-    #[schema(value_type = Option<Uuid>)]
-    pub added_by: Option<UserId>,
+    pub added_by: Option<ScreeningUser>,
     pub added_by_name: Option<String>,
     pub my_vote: Option<bool>,
 }
@@ -114,8 +114,7 @@ pub struct MovieNight {
     #[schema(value_type = Uuid)]
     pub room: RoomId,
     /// `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
-    #[schema(value_type = Option<Uuid>)]
-    pub created_by: Option<UserId>,
+    pub created_by: Option<ScreeningUser>,
     pub created_by_name: String,
     pub title: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
@@ -123,8 +122,7 @@ pub struct MovieNight {
     #[serde(with = "time::serde::rfc3339")]
     pub voting_deadline: OffsetDateTime,
     pub state: NightState,
-    #[schema(value_type = Option<i64>)]
-    pub winner: Option<FilmId>,
+    pub winner: Option<ScreeningFilm>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub ends_at: Option<OffsetDateTime>,
     /// The card's "time changed" flag (FR-13.10).
@@ -134,8 +132,7 @@ pub struct MovieNight {
     pub participant_count: i64,
     /// Participants in the order they joined, without users blocked with the caller or
     /// suspended (FR-13.11).
-    #[schema(value_type = Vec<Uuid>)]
-    pub participants: Vec<UserId>,
+    pub participants: Vec<ScreeningUser>,
     /// Participants who voted on every candidate: "6 of 7 voted" (V2).
     pub finished_voters: i64,
     /// Added first first (FR-13.7).
@@ -546,6 +543,16 @@ impl ScreeningsService {
         }
         drop(conn);
 
+        let cards = FilmCards::of(
+            &self.catalog,
+            candidates
+                .values()
+                .flatten()
+                .map(|c| FilmId(c.film_id))
+                .chain(rows.iter().filter_map(|row| row.winner_film_id.map(FilmId))),
+        )
+        .await?;
+
         // Everyone a list could name, checked once (A2).
         let named: HashSet<UserId> = participants
             .values()
@@ -563,6 +570,14 @@ impl ScreeningsService {
             .await?
             .into_iter()
             .collect();
+        let people = self
+            .people(
+                visible
+                    .iter()
+                    .copied()
+                    .chain(rows.iter().filter_map(|row| row.created_by.map(UserId))),
+            )
+            .await?;
 
         let mut views = Vec::with_capacity(rows.len());
         for row in rows {
@@ -585,9 +600,9 @@ impl ScreeningsService {
                 .map(|c| {
                     let shown = c.added_by.map(UserId).filter(|user| visible.contains(user));
                     Ok(Candidate {
-                        film: FilmId(c.film_id),
+                        film: cards.get(FilmId(c.film_id))?,
                         source: parse_source(&c.source)?,
-                        added_by: shown,
+                        added_by: shown.and_then(|user| people.get(user)),
                         added_by_name: if c.added_by.is_some() && shown.is_none() {
                             None
                         } else {
@@ -600,13 +615,16 @@ impl ScreeningsService {
             views.push(MovieNight {
                 id: MovieNightId(row.id),
                 room: RoomId(row.room_id),
-                created_by: row.created_by.map(UserId),
+                created_by: row.created_by.and_then(|user| people.get(UserId(user))),
                 created_by_name: row.created_by_name,
                 title: row.title,
                 starts_at: row.starts_at,
                 voting_deadline: row.voting_deadline,
                 state: parse_state(&row.state)?,
-                winner: row.winner_film_id.map(FilmId),
+                winner: row
+                    .winner_film_id
+                    .map(|film| cards.get(FilmId(film)))
+                    .transpose()?,
                 ends_at: row.ends_at,
                 time_changed: row.time_changed_at.is_some(),
                 cancelled: row
@@ -621,6 +639,7 @@ impl ScreeningsService {
                 participants: taking_part
                     .into_iter()
                     .filter(|user| visible.contains(user))
+                    .filter_map(|user| people.get(user))
                     .collect(),
                 finished_voters: count(finished),
                 candidates,

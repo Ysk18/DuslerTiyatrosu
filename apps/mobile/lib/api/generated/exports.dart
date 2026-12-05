@@ -114,6 +114,8 @@ export 'screenings/models/new_movie_night.dart';
 export 'screenings/models/night_cancel_reason.dart';
 export 'screenings/models/night_state.dart';
 export 'screenings/models/night_time_change.dart';
+export 'screenings/models/screening_film.dart';
+export 'screenings/models/screening_user.dart';
 export 'screenings/models/vote_input.dart';
 export 'screenings/screenings_client.dart';
 export 'system/models/health_response.dart';

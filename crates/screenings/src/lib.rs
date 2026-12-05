@@ -19,9 +19,10 @@ pub use http::{ApiDoc, router};
 pub use service::events::{
     EventCancelReason, FilmEvent, FilmEventChange, FilmEventPage, MyAttendance, NewFilmEvent,
 };
-pub use service::films::{GroupFilms, PopularFilms};
+pub use service::films::{GroupFilms, RecommendedFilms, ScreeningFilm};
 pub use service::nights::{
     Candidate, MovieNight, MovieNightPage, MyNightPart, NewMovieNight, NightCancelReason,
     NightTimeChange,
 };
+pub use service::people::ScreeningUser;
 pub use service::{ScreeningsService, WRITES_PER_MINUTE};

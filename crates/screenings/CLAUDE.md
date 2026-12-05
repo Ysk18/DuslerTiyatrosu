@@ -32,10 +32,13 @@ jobs, routes).
 
 ## Public API
 
-- `ScreeningsService::new(db, identity, chat, moderation, films)`, `.with_clock(clock)`
+- `ScreeningsService::new(db, identity, verification, catalog, chat, moderation, films)`,
+  `.with_clock(clock)`
   (tests: `identity::testing::FixedClock`). `films: Arc<dyn GroupFilms>` gives the group
-  suggestions: `PopularFilms` (catalog) until recommender has `group_suggestions`; tests use
-  `FakeFilms` from `tests/common`.
+  suggestions: `RecommendedFilms` (recommender's `group_suggestions`, which falls back to
+  popular films itself); tests use `FakeFilms` from `tests/common`. Every film in an answer
+  is a `ScreeningFilm` (title, year, poster, runtime from catalog's `summaries`); every person
+  is a `ScreeningUser` (current username and blue tick, FR-03.4).
 - Movie Nights (`service/nights.rs`): `create_night`, `movie_night`, `room_nights`,
   `join_night`, `leave_night`, `add_candidate`, `vote`, `change_night_time`, `cancel_night`;
   DTOs `NewMovieNight`, `NightTimeChange`, `MovieNight`, `Candidate`, `CandidateSource`,

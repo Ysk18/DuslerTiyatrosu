@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 
 use chat::{ChatService, RoomKind, testing as rooms};
-use identity::IdentityService;
 use identity::testing::{FixedClock, register_and_verify, test_service};
+use identity::{AccountType, ApplicationForm, IdentityService, VerificationService};
 use kernel::{Actor, AppError, FilmId, Role, RoomId, SessionId, UserId};
 use moderation::ModerationService;
-use screenings::{GroupFilms, ScreeningsService};
+use screenings::{GroupFilms, ScreeningUser, ScreeningsService};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -95,6 +95,8 @@ impl World {
         let screenings = ScreeningsService::new(
             db.clone(),
             identity.clone(),
+            VerificationService::new(db.clone()),
+            catalog::CatalogService::new(db.clone()),
             chat.clone(),
             moderation,
             films.clone(),
@@ -153,6 +155,33 @@ impl World {
         rooms::room(&self.chat, RoomKind::Private, owner.id, &members).await
     }
 
+    /// Gives `who` the blue tick through an application an admin approves (T-03).
+    pub async fn verify(&self, who: &Actor) {
+        let verification = VerificationService::new(self.db.clone());
+        let application = verification
+            .apply(
+                who,
+                ApplicationForm {
+                    account_type: AccountType::FilmClub,
+                    description: "A film club that meets every Friday night.".into(),
+                    link: "https://example.org/club".into(),
+                },
+            )
+            .await
+            .expect("apply for the blue tick");
+        let suffix = &Uuid::now_v7().simple().to_string()[20..];
+        let admin = self.user(&format!("admin{suffix}")).await;
+        identity::testing::set_role(&self.db, admin.id, Role::Admin).await;
+        let admin = Actor {
+            role: Role::Admin,
+            ..admin
+        };
+        verification
+            .approve(&admin, application.id)
+            .await
+            .expect("approve the blue tick");
+    }
+
     pub fn advance(&self, duration: time::Duration) {
         self.clock.advance(duration.whole_seconds());
     }
@@ -193,4 +222,20 @@ pub fn validation<T: std::fmt::Debug>(result: Result<T, AppError>) -> String {
         Err(AppError::Validation(message)) => message,
         other => panic!("expected Validation, got {other:?}"),
     }
+}
+
+/// Gives `film` a release date and a poster, as the catalogue import would.
+pub async fn describe_film(db: &PgPool, film: FilmId, released: &str, poster: &str) {
+    sqlx::query("UPDATE catalog.films SET release_date = $2::date, poster_path = $3 WHERE id = $1")
+        .bind(film.0)
+        .bind(released)
+        .bind(poster)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
+/// The user ids of a participant or going list, in its order.
+pub fn ids(users: &[ScreeningUser]) -> Vec<UserId> {
+    users.iter().map(|user| user.id).collect()
 }

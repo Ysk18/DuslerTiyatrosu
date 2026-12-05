@@ -1630,15 +1630,9 @@ export interface components {
     };
     /** @description One candidate film. Votes stay private: only the caller's own vote is shown (V2). */
     Candidate: {
-      /**
-       * Format: uuid
-       * @description Who added it; `None` for a suggestion, a deleted account, or a user the caller may not
-       *     see (A2).
-       */
-      added_by?: string | null;
+      added_by?: components['schemas']['ScreeningUser'] | null;
       added_by_name?: string | null;
-      /** Format: int64 */
-      film: number;
+      film: components['schemas']['ScreeningFilm'];
       my_vote?: boolean | null;
       source: components['schemas']['CandidateSource'];
     };
@@ -1811,20 +1805,15 @@ export interface components {
       cancelled?: components['schemas']['EventCancelReason'] | null;
       /** @description Shown as "changed" on the card and the ticket card (FR-14.6). */
       changed: boolean;
-      /**
-       * Format: uuid
-       * @description `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
-       */
-      created_by?: string | null;
+      created_by?: components['schemas']['ScreeningUser'] | null;
       created_by_name: string;
       festival_url?: string | null;
-      /** Format: int64 */
-      film: number;
+      film: components['schemas']['ScreeningFilm'];
       /**
        * @description Who is going, in the order they joined, without users blocked with the caller or
        *     suspended (FR-14.7).
        */
-      going: string[];
+      going: components['schemas']['ScreeningUser'][];
       /**
        * Format: int64
        * @description Everyone going, the same number for every viewer (A2).
@@ -2107,11 +2096,7 @@ export interface components {
       cancelled?: components['schemas']['NightCancelReason'] | null;
       /** @description Added first first (FR-13.7). */
       candidates: components['schemas']['Candidate'][];
-      /**
-       * Format: uuid
-       * @description `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
-       */
-      created_by?: string | null;
+      created_by?: components['schemas']['ScreeningUser'] | null;
       created_by_name: string;
       /** Format: date-time */
       ends_at?: string | null;
@@ -2132,7 +2117,7 @@ export interface components {
        * @description Participants in the order they joined, without users blocked with the caller or
        *     suspended (FR-13.11).
        */
-      participants: string[];
+      participants: components['schemas']['ScreeningUser'][];
       /** Format: uuid */
       room: string;
       /** Format: date-time */
@@ -2143,8 +2128,7 @@ export interface components {
       title?: string | null;
       /** Format: date-time */
       voting_deadline: string;
-      /** Format: int64 */
-      winner?: number | null;
+      winner?: components['schemas']['ScreeningFilm'] | null;
     };
     /** @description One page of a room's Movie Nights, newest first (FR-13.11). */
     MovieNightPage: {
@@ -2520,6 +2504,33 @@ export interface components {
       spoiler?: boolean;
       /** @description 1 to 5000 characters after trimming; it passes the content filter. */
       text: string;
+    };
+    /**
+     * @description A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the
+     *     catalogue's summaries. `runtime_minutes` is `None` until the film's details are stored
+     *     (FR-05.14); the overview is on the film page (`GET /api/films/{id}`).
+     */
+    ScreeningFilm: {
+      /** Format: int64 */
+      id: number;
+      original_title: string;
+      /** @description TMDB image path (`/abc.jpg`); clients build the image URL. */
+      poster_path?: string | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      /** Format: int32 */
+      runtime_minutes?: number | null;
+      title: string;
+    };
+    /**
+     * @description A user as a night or event shows them: a creator, a participant, someone going or who added
+     *     a candidate. The blue tick shows wherever the name does (FR-03.4).
+     */
+    ScreeningUser: {
+      /** Format: uuid */
+      id: string;
+      username: string;
+      verified: boolean;
     };
     /** @description A film on the shelves: watched at least once. */
     ShelfFilmDto: {
