@@ -338,6 +338,9 @@ never the value.
 they can use `ElementActions`, `ElementRef`, `TestData` and `CurrentPage` from the framework.
 
 **Tags:** `mvn test -pl projects/my-app -am -Dcucumber.filter.tags="@smoke and not @wip"`.
+**Some files or lines only:** `-Dcucumber.features=classpath:features/shell/app-shell.feature:12,classpath:features/system`
+plus `-Dsurefire.excludeJUnit5Engines=cucumber`; without it every scenario runs twice (once by the suite
+runner, once by the Cucumber engine itself).
 Scenarios tagged `@no-driver` run without opening a driver session. Tag web-only and mobile-only
 scenarios (e.g. `@web`, `@mobile`) and filter by tag when one feature file serves both.
 
