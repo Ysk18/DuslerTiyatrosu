@@ -12,6 +12,7 @@ use moderation::{ContentSnapshot, ContentSource};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::Updated;
 use crate::store;
 
 /// Movie Nights (`ContentKind::MovieNight`): the title.
@@ -70,7 +71,11 @@ impl ContentSource for MovieNightSource {
     /// Cancels the night (`moderation`) unless it is live or over, and hides it from everyone
     /// but staff. The participants' notice comes with the notifications (J2).
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
-        store::nights::remove(&self.db, id).await?;
+        if let Some(room) = store::nights::remove(&self.db, id).await? {
+            // The open room reloads and finds it gone (J3).
+            self.rooms
+                .broadcast(RoomId(room), "screenings.night_updated", &Updated { id });
+        }
         Ok(())
     }
 }
@@ -99,7 +104,10 @@ impl ContentSource for FilmEventSource {
 
     /// Cancels the event (`moderation`) and hides it from everyone but staff.
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
-        store::events::remove(&self.db, id).await?;
+        if let Some(room) = store::events::remove(&self.db, id).await? {
+            self.rooms
+                .broadcast(RoomId(room), "screenings.event_updated", &Updated { id });
+        }
         Ok(())
     }
 }

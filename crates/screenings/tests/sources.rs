@@ -157,6 +157,36 @@ async fn a_removed_night_is_cancelled_and_hidden(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn removing_a_night_or_an_event_tells_the_open_room(db: PgPool) {
+    // Design J3: the members who have the room open reload it, with the id only. Removing
+    // twice or something unknown tells nobody.
+    let r = Room::new(db).await;
+    let night = r.night(Some("Spam spam")).await;
+    let event = r.event().await;
+    let mut phone = r.world.watch(&r.ada, r.room);
+
+    r.nights().remove(night.0).await.unwrap();
+    r.events().remove(event.0).await.unwrap();
+    r.nights().remove(night.0).await.unwrap();
+    r.events().remove(event.0).await.unwrap();
+    r.nights().remove(uuid::Uuid::now_v7()).await.unwrap();
+
+    assert_eq!(
+        frames(&mut phone),
+        vec![
+            (
+                "screenings.night_updated".to_owned(),
+                serde_json::json!({ "id": night.0 })
+            ),
+            (
+                "screenings.event_updated".to_owned(),
+                serde_json::json!({ "id": event.0 })
+            ),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn a_removed_live_night_is_hidden_and_stays_live(db: PgPool) {
     // D2: a live night is never cancelled; moderation only hides it.
     let r = Room::new(db).await;
