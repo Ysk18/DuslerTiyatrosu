@@ -11,4 +11,7 @@ public class HomePage {
 
     /** Web only for now: whether the API and its database answer ("ok (database: ok)"). */
     public static final Locator API_STATUS = Locator.testId("W-HOME-01.api-status");
+
+    /** Mobile only: the Profile tab of the bottom navigation (C-BOTTOM-NAV). */
+    public static final Locator PROFILE_TAB = Locator.testId("C-BOTTOM-NAV.profile");
 }

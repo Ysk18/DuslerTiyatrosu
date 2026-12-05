@@ -27,6 +27,14 @@ abstract final class Routes {
   static const setPassword = '/settings/account/set-password';
   static const region = '/settings/region';
 
+  /// M-PRIVACY-01 and its preview M-PRIVACY-02 (the settings and viewer come as `extra`, a
+  /// `PrivacyPreview`).
+  static const privacy = '/settings/privacy';
+  static const privacyPreview = '/settings/privacy/preview';
+
+  /// M-SAFETY-03.
+  static const blockedUsers = '/settings/blocked';
+
   /// Anyone's cinema (T-07); the signed-in user's own is also [profile].
   static String cinema(String username) =>
       '/u/${Uri.encodeComponent(username)}';

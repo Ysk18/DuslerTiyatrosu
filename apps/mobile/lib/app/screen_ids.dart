@@ -30,6 +30,11 @@ abstract final class ScreenIds {
   static const film = 'M-FILM-01';
   static const searchFilters = 'M-SEARCH-01';
   static const person = 'M-PERSON-01';
+  static const privacy = 'M-PRIVACY-01';
+  static const privacyPreview = 'M-PRIVACY-02';
+  static const blockSheet = 'M-SAFETY-01';
+  static const reportSheet = 'M-SAFETY-02';
+  static const blockedUsers = 'M-SAFETY-03';
   static const comingSoon = 'M-SOON-01';
 
   // Diary (WBS-8.3).
@@ -74,6 +79,11 @@ abstract final class ScreenIds {
     film,
     searchFilters,
     person,
+    privacy,
+    privacyPreview,
+    blockSheet,
+    reportSheet,
+    blockedUsers,
     comingSoon,
     logFilm,
     reviewEditor,
