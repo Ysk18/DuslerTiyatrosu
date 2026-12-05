@@ -33,6 +33,7 @@ abstract final class ScreenIds {
   static const blockSheet = 'M-SAFETY-01';
   static const reportSheet = 'M-SAFETY-02';
   static const blockedUsers = 'M-SAFETY-03';
+  static const comingSoon = 'M-SOON-01';
 
   // Diary (WBS-8.3).
   static const logFilm = 'M-DIARY-01';
@@ -76,6 +77,7 @@ abstract final class ScreenIds {
     blockSheet,
     reportSheet,
     blockedUsers,
+    comingSoon,
     logFilm,
     reviewEditor,
     diaryEntry,

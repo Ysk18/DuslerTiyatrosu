@@ -16,6 +16,7 @@ import '../features/auth/forgot_password_screen.dart';
 import '../features/auth/log_in_screen.dart';
 import '../features/auth/suspended_screen.dart';
 import '../features/auth/welcome_screen.dart';
+import '../features/catalog/coming_soon_screen.dart';
 import '../features/catalog/film_screen.dart';
 import '../features/catalog/person_screen.dart';
 import '../features/catalog/search_screen.dart';
@@ -192,6 +193,11 @@ GoRouter buildRouter(SessionController session) {
         parentNavigatorKey: root,
         builder: (context, state) =>
             PersonScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.comingSoon,
+        parentNavigatorKey: root,
+        builder: (context, state) => const ComingSoonScreen(),
       ),
       ...profileRoutes(root: root),
       StatefulShellRoute.indexedStack(
