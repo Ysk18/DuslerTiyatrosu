@@ -5,6 +5,9 @@ abstract final class Routes {
   static const logIn = '/login';
   static const createAccount = '/register';
 
+  /// M-AUTH-06, after a first Google sign-in (`SessionController.choosingUsername`).
+  static const chooseUsername = '/welcome/username';
+
   /// M-AUTH-07; the e-mail typed on Log in comes as `extra` (a `String`).
   static const forgotPassword = '/login/forgot';
 
