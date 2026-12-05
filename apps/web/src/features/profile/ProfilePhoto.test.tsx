@@ -221,7 +221,7 @@ test('the owner removes the photo and gets the default image back', async () => 
   const user = userEvent.setup();
   open('/u/deniz');
 
-  await user.click(await screen.findByRole('button', { name: 'Remove photo' }));
+  await user.click(await screen.findByTestId('W-PROFILE-02.remove'));
 
   expect(await screen.findByRole('status')).toHaveTextContent('Photo removed');
   expect(

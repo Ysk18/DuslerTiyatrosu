@@ -60,7 +60,9 @@ test('W-FILM-01: the film page shows the Solaris average with its count and the 
   open();
 
   const section = await screen.findByRole('region', { name: 'Reviews' });
+  expect(section).toHaveAttribute('data-testid', 'W-FILM-01.reviews');
   expect(await within(section).findByText('4.25')).toBeInTheDocument();
+  expect(within(section).getByTestId('W-FILM-01.average')).toHaveTextContent('4.25');
   expect(within(section).getByText('12 ratings')).toBeInTheDocument();
   expect(within(section).getByText('Solaris average')).toBeInTheDocument();
 

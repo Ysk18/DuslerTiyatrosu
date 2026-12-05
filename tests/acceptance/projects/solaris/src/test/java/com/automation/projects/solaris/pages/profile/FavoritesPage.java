@@ -12,30 +12,26 @@ import com.automation.core.pages.annotations.PageAnchor;
  */
 public class FavoritesPage {
 
-    // TODO(locator): the web dialog has no test id; suggested W-PROFILE-03 on its content.
     @PageAnchor
-    public static final Locator SCREEN = Locator.testId("M-PROFILE-05").web(Locator.testId(""));
+    public static final Locator SCREEN = Locator.testId("M-PROFILE-05").web(Locator.testId("W-PROFILE-03"));
 
-    // TODO(locator): the web dialog's Save button has no test id; suggested W-PROFILE-03.save.
-    public static final Locator SAVE = Locator.testId("M-PROFILE-05.save").web(Locator.testId(""));
+    public static final Locator SAVE = Locator.testId("M-PROFILE-05.save").web(Locator.testId("W-PROFILE-03.save"));
 
     /** Mobile only: opens the film search sheet. On the web the search field is always in the dialog. */
     public static final Locator ADD = Locator.testId("M-PROFILE-05.add");
 
     /** The film search field ("Add a favorite"). */
-    public static final Locator SEARCH_FIELD = Locator.testId("M-PROFILE-05.add-sheet.query")
-            .web(Locator.css("[role=\"dialog\"] input[type=\"search\"]"));
+    public static final Locator SEARCH_FIELD =
+            Locator.testId("M-PROFILE-05.add-sheet.query").web(Locator.testId("W-PROFILE-03.search"));
 
     /** Mobile only: the search button of the sheet; the web searches while typing. */
     public static final Locator SEARCH = Locator.testId("M-PROFILE-05.add-sheet.search");
 
-    // TODO(locator): web search results (FilmSearch.tsx) are buttons without test ids; suggested
-    // W-PROFILE-03.result-<filmId>, like the app.
-    public static final Locator RESULT_INCEPTION =
-            Locator.testId("M-PROFILE-05.add-sheet.result-27205").web(Locator.testId(""));
+    public static final Locator RESULT_INCEPTION = Locator.testId("M-PROFILE-05.add-sheet.result-27205")
+            .web(Locator.testId("W-PROFILE-03.result-27205"));
 
-    public static final Locator RESULT_INTERSTELLAR =
-            Locator.testId("M-PROFILE-05.add-sheet.result-157336").web(Locator.testId(""));
+    public static final Locator RESULT_INTERSTELLAR = Locator.testId("M-PROFILE-05.add-sheet.result-157336")
+            .web(Locator.testId("W-PROFILE-03.result-157336"));
 
     /** Mobile: the chosen film's row. Web: its "Remove favorite" button, which is there only for a chosen film. */
     public static final Locator INCEPTION = Locator.testId("M-PROFILE-05.favorite-27205")

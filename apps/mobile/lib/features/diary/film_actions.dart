@@ -166,11 +166,16 @@ class _RatingControlState extends State<RatingControl> {
             onChanged: _set,
             onClear: () => _set(null),
           ),
-          Text(
-            rating == null
-                ? 'Not rated'
-                : 'Your rating: ${starsNumber(rating)}',
-            style: Theme.of(context).textTheme.bodyMedium,
+          // `.value.stars-3-5` or `.value.not-rated`, so a test can check the rating shown.
+          TestId(
+            '${RatingControl.id}.value.'
+            '${rating == null ? 'not-rated' : starsElement(rating)}',
+            child: Text(
+              rating == null
+                  ? 'Not rated'
+                  : 'Your rating: ${starsNumber(rating)}',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
           ),
         ],
       ),

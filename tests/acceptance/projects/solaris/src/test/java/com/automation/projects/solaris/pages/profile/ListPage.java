@@ -11,9 +11,8 @@ import com.automation.core.pages.annotations.PageAnchor;
  */
 public class ListPage {
 
-    // TODO(locator): the web list page (<article> in ListPage.tsx) has no test id; suggested W-LISTS-03.
     @PageAnchor
-    public static final Locator SCREEN = Locator.testId("M-LISTS-04").web(Locator.testId(""));
+    public static final Locator SCREEN = Locator.testId("M-LISTS-04").web(Locator.testId("W-LISTS-03"));
 
     /** Mobile only: "A list by <username>", which opens the owner's cinema. */
     public static final Locator OWNER = Locator.testId("M-LISTS-04.owner");
@@ -21,29 +20,28 @@ public class ListPage {
     /** Web only: "Report list", shown to a signed-in visitor (not the owner). */
     public static final Locator REPORT = Locator.testId("W-LISTS-03.report");
 
-    // TODO(locator): web "Add films", "Edit list", "Delete list" (ListPage.tsx) have no test ids; suggested
-    // W-LISTS-03.add-films, W-LISTS-03.edit, W-LISTS-03.delete like the app.
-    public static final Locator ADD_FILMS = Locator.testId("M-LISTS-04.add-films").web(Locator.testId(""));
+    /** "Add films", "Edit list", "Delete list": the owner only. */
+    public static final Locator ADD_FILMS =
+            Locator.testId("M-LISTS-04.add-films").web(Locator.testId("W-LISTS-03.add-films"));
 
-    public static final Locator EDIT = Locator.testId("M-LISTS-04.edit").web(Locator.testId(""));
-    public static final Locator DELETE = Locator.testId("M-LISTS-04.delete").web(Locator.testId(""));
+    public static final Locator EDIT = Locator.testId("M-LISTS-04.edit").web(Locator.testId("W-LISTS-03.edit"));
+    public static final Locator DELETE = Locator.testId("M-LISTS-04.delete").web(Locator.testId("W-LISTS-03.delete"));
 
     /** The film search field of the add-films sheet (web: "Add films" dialog). */
     public static final Locator SEARCH_FIELD = Locator.testId("M-LISTS-04.add-sheet.query")
-            .web(Locator.css("[role=\"dialog\"] input[type=\"search\"]"));
+            .web(Locator.testId("W-LISTS-03.add-dialog.search"));
 
     /** Mobile only: the search button of the sheet; the web searches while typing. */
     public static final Locator SEARCH = Locator.testId("M-LISTS-04.add-sheet.search");
 
-    // TODO(locator): web search results (FilmSearch.tsx) have no test ids; suggested W-LISTS-03.result-<filmId>.
-    public static final Locator RESULT_INCEPTION =
-            Locator.testId("M-LISTS-04.add-sheet.result-27205").web(Locator.testId(""));
+    public static final Locator RESULT_INCEPTION = Locator.testId("M-LISTS-04.add-sheet.result-27205")
+            .web(Locator.testId("W-LISTS-03.add-dialog.result-27205"));
 
-    public static final Locator RESULT_INTERSTELLAR =
-            Locator.testId("M-LISTS-04.add-sheet.result-157336").web(Locator.testId(""));
+    public static final Locator RESULT_INTERSTELLAR = Locator.testId("M-LISTS-04.add-sheet.result-157336")
+            .web(Locator.testId("W-LISTS-03.add-dialog.result-157336"));
 
-    /** Web only: "Done", the add-films dialog's only data-close button. */
-    public static final Locator DONE_ADDING = Locator.css("[role=\"dialog\"] button[data-close]");
+    /** Web only: "Done" of the add-films dialog. */
+    public static final Locator DONE_ADDING = Locator.testId("W-LISTS-03.add-dialog.done");
 
     /** A film of the list: the app's row, the web's poster (image, or title frame). */
     public static final Locator INCEPTION = Locator.testId("M-LISTS-04.film-27205")
@@ -59,11 +57,10 @@ public class ListPage {
             .web(Locator.css("[aria-label=\"Remove from list: Inception\"]"));
 
     /** "Delete this list?" → "Delete list". */
-    // TODO(locator): web DeleteListDialog's delete button has no test id; suggested W-LISTS-03.delete-dialog.confirm.
-    public static final Locator DELETE_CONFIRM =
-            Locator.testId("M-LISTS-04.delete-dialog.confirm").web(Locator.testId(""));
+    public static final Locator DELETE_CONFIRM = Locator.testId("M-LISTS-04.delete-dialog.confirm")
+            .web(Locator.testId("W-LISTS-03.delete-dialog.confirm"));
 
-    /** "Delete this list?" → "Cancel" (web: the dialog's only data-close button). */
+    /** "Delete this list?" → "Cancel". */
     public static final Locator DELETE_CANCEL = Locator.testId("M-LISTS-04.delete-dialog.cancel")
-            .web(Locator.css("[role=\"dialog\"] button[data-close]"));
+            .web(Locator.testId("W-LISTS-03.delete-dialog.cancel"));
 }

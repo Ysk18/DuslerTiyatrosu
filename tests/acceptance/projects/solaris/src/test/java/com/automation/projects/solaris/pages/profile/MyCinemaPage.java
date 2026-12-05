@@ -7,7 +7,6 @@ import com.automation.core.pages.annotations.PageAnchor;
  * My cinema, the Profile tab (mobile M-PROFILE-02, web W-PROFILE-05): the owner's own lobby. Web locators come from
  * {@code apps/web/src/features/profile/CinemaPage.tsx} and {@code ProfilePhoto.tsx}, mobile ones from
  * {@code apps/mobile/lib/features/profile/cinema_screen.dart}, {@code photo_editor.dart} and {@code cinema_tabs.dart}.
- * Elements whose screen has no test id yet are marked {@code TODO(locator)} and have an empty value.
  */
 public class MyCinemaPage {
 
@@ -42,13 +41,11 @@ public class MyCinemaPage {
     public static final Locator DEFAULT_PHOTO =
             Locator.css("[role=\"img\"][aria-label$=\" has no profile photo\"]");
 
-    // TODO(locator): web "Remove photo" (ProfilePhoto.tsx PhotoEditor) has no test id; suggested W-PROFILE-02.remove.
-    // In the app it is a row of the photo sheet (ProfilePhotoPage.REMOVE).
-    public static final Locator REMOVE_PHOTO = Locator.testId("");
+    /** Web only: "Remove photo" under the photo. In the app it is a row of the photo sheet (ProfilePhotoPage.REMOVE). */
+    public static final Locator REMOVE_PHOTO = Locator.testId("W-PROFILE-02.remove");
 
-    // TODO(locator): web "Edit favorites" (CinemaPage.tsx) has no test id; suggested W-PROFILE-05.edit-favorites.
     public static final Locator EDIT_FAVORITES =
-            Locator.testId("M-PROFILE-02.edit-favorites").web(Locator.testId(""));
+            Locator.testId("M-PROFILE-02.edit-favorites").web(Locator.testId("W-PROFILE-05.edit-favorites"));
 
     /** Mobile only: the four favorite frames, filled or "Empty frame". */
     public static final Locator FAVORITE_1 = Locator.testId("M-PROFILE-02.favorite-1");
@@ -70,8 +67,8 @@ public class MyCinemaPage {
             Locator.testId("M-PROFILE-02.tab-watchlist").web(Locator.css("#tab-watchlist"));
     public static final Locator LISTS_TAB = Locator.testId("M-PROFILE-02.tab-lists").web(Locator.css("#tab-lists"));
 
-    // TODO(locator): web "New list" (CinemaTabs.tsx ListsTab) has no test id; suggested W-LISTS-02.new-list.
-    public static final Locator NEW_LIST = Locator.testId("M-PROFILE-02.new-list").web(Locator.testId(""));
+    public static final Locator NEW_LIST =
+            Locator.testId("M-PROFILE-02.new-list").web(Locator.testId("W-LISTS-02.new-list"));
 
     /** Web only: the first list card of the open Lists tab. The app keys each card by list id (.list-<id>). */
     public static final Locator FIRST_LIST = Locator.css("#panel-lists a[href^=\"/lists/\"]");

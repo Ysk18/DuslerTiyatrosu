@@ -38,7 +38,7 @@ public class VisitedCinemaPage {
     /** Web only: the first list card of the open Lists tab. */
     public static final Locator FIRST_LIST = Locator.css("#panel-lists a[href^=\"/lists/\"]");
 
-    // TODO(locator): "<username> keeps this section private." (web LoadState/EmptyState in parts.tsx, mobile
-    // PagedSection in profile_parts.dart) has no test id; suggested W-PROFILE-01.section-private / M-PROFILE-01.….
-    public static final Locator SECTION_PRIVATE = Locator.testId("");
+    /** "<username> keeps this section private." in the open tab. */
+    public static final Locator SECTION_PRIVATE =
+            Locator.testId("M-PROFILE-01.section-private").web(Locator.testId("W-PROFILE-01.section-private"));
 }

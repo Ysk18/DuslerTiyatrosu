@@ -56,15 +56,28 @@ test('W-DIARY-01: the owner finds a film and logs it with a rating', async () =>
   open('/u/deniz');
 
   expect(await screen.findByText('My cinema')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Log a film' })).toHaveAttribute(
+    'data-testid',
+    'W-PROFILE-05.log-film',
+  );
   await user.click(screen.getByRole('button', { name: 'Log a film' }));
   const dialog = screen.getByRole('dialog', { name: 'Log a film' });
-  await user.type(within(dialog).getByLabelText('Film'), 'Dune');
-  await user.click(await within(dialog).findByRole('button', { name: 'Dune · 2021' }));
+  expect(dialog).toHaveAttribute('data-testid', 'W-DIARY-01');
+  await user.type(within(dialog).getByTestId('W-DIARY-01.search'), 'Dune');
+  expect(await within(dialog).findByRole('button', { name: 'Dune · 2021' })).toHaveAttribute(
+    'data-testid',
+    'W-DIARY-01.result-438631',
+  );
+  await user.click(within(dialog).getByRole('button', { name: 'Dune · 2021' }));
   await user.clear(within(dialog).getByLabelText('Date watched'));
   await user.type(within(dialog).getByLabelText('Date watched'), '2026-11-20');
   await user.selectOptions(within(dialog).getByLabelText('Rating'), '4.5');
-  await user.click(within(dialog).getByLabelText('Rewatch'));
-  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  expect(within(dialog).getByTestId('W-DIARY-01.rating.stars-4-5')).toHaveProperty(
+    'selected',
+    true,
+  );
+  await user.click(within(dialog).getByTestId('W-DIARY-01.rewatch'));
+  await user.click(within(dialog).getByTestId('W-DIARY-01.save'));
 
   expect(await screen.findByRole('status')).toHaveTextContent('Logged.');
   expect(sentBody(fetchMock, 'POST /api/diary')).toEqual({
@@ -143,9 +156,14 @@ test('the owner edits an entry', async () => {
 
   await user.click(await screen.findByRole('button', { name: 'Edit entry: Dune' }));
   const dialog = screen.getByRole('dialog', { name: 'Edit entry' });
-  expect(within(dialog).getByLabelText('Date watched')).toHaveValue('2026-11-02');
+  expect(dialog).toHaveAttribute('data-testid', 'W-DIARY-03.edit-dialog');
+  expect(within(dialog).getByTestId('W-DIARY-03.edit-dialog.date')).toHaveValue('2026-11-02');
   await user.selectOptions(within(dialog).getByLabelText('Rating'), '');
-  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  expect(within(dialog).getByTestId('W-DIARY-03.edit-dialog.rating.clear')).toHaveProperty(
+    'selected',
+    true,
+  );
+  await user.click(within(dialog).getByTestId('W-DIARY-03.edit-dialog.save'));
 
   expect(await screen.findByRole('status')).toHaveTextContent('Saved');
   expect(sentBody(fetchMock, 'PUT /api/diary/e1')).toEqual({
@@ -169,10 +187,11 @@ test('W-DIARY-02: a review is saved with its spoiler mark; a refusal keeps the t
 
   await user.click(await screen.findByRole('button', { name: 'Write review: Dune' }));
   const dialog = screen.getByRole('dialog', { name: 'Review of Dune' });
-  await user.type(within(dialog).getByLabelText('Review'), 'Watch at http://x.example');
+  expect(dialog).toHaveAttribute('data-testid', 'W-DIARY-02');
+  await user.type(within(dialog).getByTestId('W-DIARY-02.text'), 'Watch at http://x.example');
   expect(within(dialog).getByText('25 / 5000')).toBeInTheDocument();
-  await user.click(within(dialog).getByLabelText('Contains spoilers'));
-  await user.click(within(dialog).getByRole('button', { name: 'Save review' }));
+  await user.click(within(dialog).getByTestId('W-DIARY-02.spoiler'));
+  await user.click(within(dialog).getByTestId('W-DIARY-02.save'));
 
   expect(await within(dialog).findByRole('alert')).toHaveTextContent(
     "This review can't be saved yet: It contains a link to a blocked site. Your text is still here.",
