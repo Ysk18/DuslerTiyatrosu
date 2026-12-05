@@ -61,6 +61,10 @@ Future<void> _reveal(WidgetTester tester, String id) async {
     );
   }
   await tester.ensureVisible(byId(id));
+  // The list's length is an estimate until the rows near the end are built, so the first
+  // scroll can stop short of the last rows; a second one, after the layout, reaches them.
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(byId(id));
 }
 
 Future<void> _tap(WidgetTester tester, String id) async {
