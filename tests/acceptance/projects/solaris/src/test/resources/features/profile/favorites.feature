@@ -35,6 +35,7 @@ Feature: Favorite films
     And I tap on "INTERSTELLAR_REMOVE"
     And I tap on "SAVE"
     Then I should be on "MyCinemaPage" page
+    And "FAVORITE_INCEPTION" should not be visible
 
   @android @ios @FR-07.2
   Scenario: The owner picks two favorites in the app, puts the second first, and removes them again
@@ -72,5 +73,7 @@ Feature: Favorite films
     Then I should be on "FavoritesPage" page
     When I tap on "INCEPTION_REMOVE"
     And I tap on "INTERSTELLAR_REMOVE"
-    And I tap on "SAVE"
+    Then "INCEPTION" should not be visible
+    And "INTERSTELLAR" should not be visible
+    When I tap on "SAVE"
     Then I should be on "MyCinemaPage" page

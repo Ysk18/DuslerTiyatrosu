@@ -57,6 +57,7 @@ Feature: Custom lists
     And I tap on "INCEPTION_REMOVE"
     Then I verify page for following items
       | INTERSTELLAR |
+    And "INCEPTION" should not be visible
     When I tap on "DELETE"
     And I tap on "DELETE_CONFIRM"
     Then I should be on "MyCinemaPage" page
@@ -198,6 +199,7 @@ Feature: Custom lists
     And I tap on "INCEPTION_REMOVE"
     Then I verify page for following items
       | INTERSTELLAR |
+    And "INCEPTION" should not be visible
     When I tap on "DELETE"
     And I tap on "DELETE_CONFIRM"
     Then I should be on "MyCinemaPage" page

@@ -95,8 +95,6 @@ Feature: The web app shell
       | search results   | ShellSearchPage   | ${shell.searchPath}    |
 
   # ---- 7. Guest and member header ----
-  # The framework has no step that checks an element is absent, so the scenario checks what is
-  # shown (Log in for a guest, the account menu for a member), not what is hidden.
 
   @WBS-16.3
   Scenario: The header shows Log in to a guest, the account menu to a member, and Log in again after logging out
@@ -105,6 +103,7 @@ Feature: The web app shell
     And I verify page for following items
       | AppShell.LOG_IN         |
       | AppShell.CREATE_ACCOUNT |
+    And "AppShell.USER_MENU" should not be visible
     When I tap on "AppShell.LOG_IN"
     Then I should be on "LogInPage" page
     When I send "${login.email}" to "EMAIL"
@@ -113,49 +112,47 @@ Feature: The web app shell
     Then I should be on "HomePage" page
     And I verify page for following items
       | AppShell.USER_MENU |
+    And "AppShell.LOG_IN" should not be visible
+    And "AppShell.CREATE_ACCOUNT" should not be visible
     When I tap on "AppShell.USER_MENU"
     And I tap on "AppShell.LOG_OUT"
     Then I should be on "WelcomePage" page
     And I verify page for following items
       | AppShell.LOG_IN         |
       | AppShell.CREATE_ACCOUNT |
+    And "AppShell.USER_MENU" should not be visible
 
-  # ---- 5. Skip link: NOT AUTOMATED YET ----
-  # Missing framework step: there is no step that presses a key (Tab, Enter) on the page, and none
-  # that checks which element has keyboard focus. The scenario is kept as a comment so the dry run
-  # (CI) stays green; enable it once framework-core has steps like the ones below.
-  #
-  # @WBS-16.3
-  # Scenario: The first Tab shows "Skip to content" and Enter moves to the page content
-  #   Given I open "${shell.filmPath}"
-  #   Then I should be on "ShellFilmPage" page
-  #   When I press "Tab"
-  #   Then I verify page for following items
-  #     | AppShell.SKIP_TO_CONTENT |
-  #   When I press "Enter"
-  #   Then "AppShell.CONTENT" should have the keyboard focus
+  # ---- 5. Skip link (keyboard) ----
 
-  # ---- 6. Browser back and forward: NOT AUTOMATED YET ----
-  # Missing framework step: there is no step for the browser's Back and Forward buttons
-  # (WebDriver navigate().back() / forward()). Kept as a comment so the dry run stays green.
-  #
-  # @WBS-16.3
-  # Scenario: Back and Forward move between Home, a film page and a cinema
-  #   Given I open "/login"
-  #   Then I should be on "LogInPage" page
-  #   When I send "${login.email}" to "EMAIL"
-  #   And I send "${login.password}" to "PASSWORD"
-  #   And I tap on "LOG_IN"
-  #   Then I should be on "HomePage" page
-  #   When I open "${shell.filmPath}"
-  #   Then I should be on "ShellFilmPage" page
-  #   When I open "${shell.ownCinemaPath}"
-  #   Then I should be on "ShellMyCinemaPage" page
-  #   When I go back in the browser
-  #   Then I should be on "ShellFilmPage" page
-  #   When I go back in the browser
-  #   Then I should be on "HomePage" page
-  #   When I go forward in the browser
-  #   Then I should be on "ShellFilmPage" page
-  #   When I go forward in the browser
-  #   Then I should be on "ShellMyCinemaPage" page
+  @WBS-16.3
+  Scenario: The first Tab shows "Skip to content" and Enter moves to the page content
+    Given I open "${shell.filmPath}"
+    Then I should be on "ShellFilmPage" page
+    When I press "Tab"
+    Then I verify page for following items
+      | AppShell.SKIP_TO_CONTENT |
+    When I press "Enter"
+    Then "AppShell.CONTENT" should have the keyboard focus
+
+  # ---- 6. Browser back and forward ----
+
+  @WBS-16.3
+  Scenario: Back and Forward move between Home, a film page and a cinema
+    Given I open "/login"
+    Then I should be on "LogInPage" page
+    When I send "${login.email}" to "EMAIL"
+    And I send "${login.password}" to "PASSWORD"
+    And I tap on "LOG_IN"
+    Then I should be on "HomePage" page
+    When I open "${shell.filmPath}"
+    Then I should be on "ShellFilmPage" page
+    When I open "${shell.ownCinemaPath}"
+    Then I should be on "ShellMyCinemaPage" page
+    When I go back in the browser
+    Then I should be on "ShellFilmPage" page
+    When I go back in the browser
+    Then I should be on "HomePage" page
+    When I go forward in the browser
+    Then I should be on "ShellFilmPage" page
+    When I go forward in the browser
+    Then I should be on "ShellMyCinemaPage" page
