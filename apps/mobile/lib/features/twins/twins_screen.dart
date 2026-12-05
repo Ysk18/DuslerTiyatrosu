@@ -432,8 +432,8 @@ class _Message extends StatelessWidget {
   }
 }
 
-/// Opens Film twins from Home's app bar until Home is built (WBS-10.3); then M-HOME-01's
-/// requests and twins section leads there.
+/// Opens Film twins from Home's app bar, until M-HOME-01's requests and twins section is built
+/// (Home has the For you shelves so far).
 class FilmTwinsButton extends StatelessWidget {
   const FilmTwinsButton({super.key});
 

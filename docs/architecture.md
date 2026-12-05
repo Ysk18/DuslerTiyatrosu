@@ -100,6 +100,7 @@ restart is caught up by the next scheduled job; if that is ever not good enough,
 | `MovieNightCreated` (later `VoteCast`, `MovieNightStarting`) | screenings    | notification, chat                             |
 | `ReleaseUpcoming`                                            | catalog (job) | notification                                   |
 | `ContentRemoved`                                             | moderation    | notification (hiding is a direct call)         |
+| `ReportsReviewed`                                            | moderation    | notification ("your report was reviewed")      |
 
 ## 6. Security
 
