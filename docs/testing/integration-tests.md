@@ -1,7 +1,7 @@
 # Cross-feature integration tests (WBS-17.3)
 
-Owner: @cigdemahmet27 (quality owner). This page describes `develop` at `b69f03d` (2026-12-04)
-plus the tests of PR #162.
+Owner: @cigdemahmet27 (quality owner). This page describes `develop` at `a6ae700` (2026-12-04, with #145, #148,
+#114 and #118 merged) plus the tests of PR #162 (#167 merged into it).
 
 ## Read this first
 
@@ -30,14 +30,14 @@ questions for its flows:
 - **Q-c:** Are your name, time and platform in the
   [regression schedule](#final-regression-2026-12-10-and-2026-12-11) right?
 
-| Teammate              | Areas                                           | Read                                                                                                                                         | Also check                                                                                       |
-| --------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| @eemreyazc            | `identity` (+ admin)                            | F3, F4, F5; #148 admin row in [Flows still to land](#flows-still-to-land); `integration_account_deletion.rs`, `integration_block_privacy.rs` | Is the admin flow (suspend over HTTP, role change → queue access) the right first test for #148? |
-| @Ysk18                | `recommender`, verified accounts; Product Owner | F1; #94 matches row; `integration_ratings_recommender.rs`                                                                                    | Product-owner read of the whole page: do F1–F7 cover the flows a user would notice?              |
-| @tahacali             | `chat`, `notification`, `realtime`              | F7 (notification side), F5 (socket close); #100 and #105 rows                                                                                | Are the chat and notification flows to land the right ones?                                      |
-| @akifdundar           | `catalog`, `db/`, CI/CD, deployment             | F6, F7; [Running](#running); `integration_catalog_references.rs`                                                                             | Can staging (#133) run these flows after each deploy? Does the CI Rust job need any change?      |
-| @itu-itis23-ciftcia22 | `moderation`, `screenings`, Flutter shell       | F2; #124 and #80 rows; `integration_moderation_reports.rs`; Day 2 10:00 iOS row                                                              | Answered: the 12-10 Android run moves to the quality owner; iOS on 12-11 (Q2).                   |
-| @cigdemahmet27        | `profile`; quality owner                        | Every flow (all touch profile except F7's notification side); the whole regression                                                           | Answers every comment; keeps this page true.                                                     |
+| Teammate              | Areas                                           | Read                                                                                                                                              | Also check                                                                                  |
+| --------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| @eemreyazc            | `identity` (+ admin)                            | F3, F4, F5, F9; `integration_account_deletion.rs`, `integration_block_privacy.rs`, `integration_identity_rules.rs`, `integration_admin.rs` (#148) | Answered: #148 landed with `integration_admin.rs` (F5 end to end, F9).                      |
+| @Ysk18                | `recommender`, verified accounts; Product Owner | F1, F8; #94 matches row; `integration_ratings_recommender.rs`                                                                                     | Product-owner read of the whole page: do F1–F9 cover the flows a user would notice?         |
+| @tahacali             | `chat`, `notification`, `realtime`              | F7 (notification side), F5 (socket close); #100 and #105 rows                                                                                     | Are the chat and notification flows to land the right ones?                                 |
+| @akifdundar           | `catalog`, `db/`, CI/CD, deployment             | F6, F7; [Running](#running); `integration_catalog_references.rs`                                                                                  | Can staging (#133) run these flows after each deploy? Does the CI Rust job need any change? |
+| @itu-itis23-ciftcia22 | `moderation`, `screenings`, Flutter shell       | F2; #124 and #80 rows; `integration_moderation_reports.rs`; Day 2 10:00 iOS row                                                                   | Answered: the 12-10 Android run moves to the quality owner; iOS on 12-11 (Q2).              |
+| @cigdemahmet27        | `profile`; quality owner                        | Every flow (all touch profile except F7's notification side); the whole regression                                                                | Answers every comment; keeps this page true.                                                |
 
 ## The flows
 
@@ -50,7 +50,8 @@ Words used below:
 - **`404` for hidden things**: a blocked, private or suspended resource answers `404 Not Found`,
   never `403`, so nobody learns that it exists.
 - **Status words**: **covered** = an earlier test checks it end to end; **partial** = each side
-  is tested, but not both together over HTTP; **added** = one of the 11 tests of PR #162;
+  is tested, but not both together over HTTP; **added** = one of the 19 tests of PR #162 (#167's
+  `integration_identity_rules.rs` included);
   **gap / later** = nothing checks it yet (usually waiting for a PR).
 
 ```mermaid
@@ -73,10 +74,12 @@ flowchart LR
   identity -- "F5 close socket 4003" --> realtime
   profile -- "F6 film_id must exist" --> catalog
   catalog -. "F7 ReleaseUpcoming (follow-up after #105)" .-> notification
+  identity -- "F9 role change" --> moderation
+  identity -. "F8 blue tick (to land: #166, #100, #94)" .-> profile
   identity -. "to land: #100" .-> chat
 ```
 
-All 11 added tests are in `services/api/tests/`. Run one file with
+All added tests, and `integration_admin.rs` of #148, are in `services/api/tests/`. Run one file with
 `cargo test -p api --test <file name without .rs>`.
 
 ### F1. Ratings and diary feed the recommender
@@ -152,7 +155,7 @@ All 11 added tests are in `services/api/tests/`. Run one file with
     `author_id` `null` (ADR 0020, SEC-ID-04; see Q1).
 - **Tests:**
   - added: `integration_account_deletion.rs::a_deleted_account_leaves_no_data_in_any_area`
-  - on #167 (into this branch): `integration_identity_rules.rs::a_refused_deletion_keeps_every_areas_data`
+  - added (#167): `integration_identity_rules.rs::a_refused_deletion_keeps_every_areas_data`
     (wrong password, an Admin)
   - covered: `crates/identity/tests/delete_account.rs` (identity rows, sessions, tokens,
     suspensions; username and e-mail freed); `account_deletion.rs` and
@@ -183,7 +186,7 @@ All 11 added tests are in `services/api/tests/`. Run one file with
   - covered: `blocks_http.rs` (self-block `422`, unknown user `404`); `privacy_http.rs`;
     `profile_http.rs::a_hidden_cinema_is_not_found_for_visitors`; `match_privacy.rs`
     (`matches_only` sections)
-  - on #167 (into this branch): `integration_identity_rules.rs`: staff browse like anyone and
+  - added (#167): `integration_identity_rules.rs`: staff browse like anyone and
     see hidden content only in the queue; a `private` profile hides every section and the film
     page review; the diary and reviews sections hide each other's parts; an unverified account
     has no cinema and cannot be blocked or reported; a block follows the account across a
@@ -196,7 +199,8 @@ All 11 added tests are in `services/api/tests/`. Run one file with
 
 ### F5. Suspension hides the user everywhere
 
-- **Trigger:** staff suspend a user (today through a test helper; over HTTP once #148 lands).
+- **Trigger:** staff suspend a user over HTTP (`POST /api/admin/users/{id}/suspension`, #148),
+  or, once #124 lands, a moderator removes content with `suspend_days`.
 - **Areas:** identity → profile, realtime.
 - **Expected:**
   - the suspended user's own next request is `403` (SEC-02); their sockets close with code
@@ -207,15 +211,17 @@ All 11 added tests are in `services/api/tests/`. Run one file with
     login.
 - **Tests:**
   - added: `integration_block_privacy.rs::a_suspended_users_cinema_review_and_rating_disappear`
-  - on #167 (into this branch):
+  - added (#167):
     `integration_identity_rules.rs::a_suspended_user_writes_nothing_and_comes_back_when_the_suspension_ends`
+  - covered (#148): `integration_admin.rs::a_suspension_over_http_hides_the_user_everywhere_until_lifted`
+    (suspend over HTTP, the open socket closes with `4003`, the next request is `403`, cinema
+    `404`, review and rating leave the film page; lifting restores all with the same token)
   - covered: `suspension_http.rs`;
     `profile_http.rs::a_suspended_authors_review_is_missing_from_the_film_page`
-  - partial: the `4003` close. `crates/identity/tests/suspend.rs` checks that the service
-    publishes `UserSuspended`, and `ws.rs` publishes it by hand and checks that the hub closes;
-    `identity::testing::suspend` (used by the added test) is plain SQL and publishes nothing.
-    End to end: `integration_admin.rs` on #148.
-- **Status:** added; partial: socket close (end to end with #148).
+  - also: `crates/identity/tests/suspend.rs` (the service publishes `UserSuspended`), `ws.rs`
+    (the hub closes on it). `identity::testing::suspend`, used by the tests above, is plain SQL
+    and publishes nothing, so the socket close is proved by `integration_admin.rs` only.
+- **Status:** covered + added, socket close included.
 - **Owner to confirm:** @eemreyazc (socket side: @tahacali)
 
 ### F6. Profile refers to catalogue films
@@ -255,6 +261,39 @@ All 11 added tests are in `services/api/tests/`. Run one file with
   not #105).
 - **Owner to confirm:** @akifdundar (notification side: @tahacali)
 
+### F8. Verified accounts show the blue tick
+
+- **Trigger:** a user applies (`POST /api/verification/applications`), an Admin approves
+  (`/api/admin/verification/applications/{id}/approve`) or revokes (#114).
+- **Areas:** identity → profile (cinema, #166), chat (#100), recommender (twin lists, #94).
+- **Expected:**
+  - approval gives the blue tick; revocation removes it and the user may apply again;
+  - _later:_ the tick shows in the cinema (#166), chat (#100) and twin lists (#94), and a
+    verified user may open a public room (#100); revocation removes both.
+- **Tests:**
+  - covered (identity side only): `verification_http.rs::an_admin_approves_and_the_applicant_gets_the_blue_tick`,
+    `::a_revoked_blue_tick_shows_as_revoked_and_the_user_may_apply_again`,
+    `::only_admins_reach_the_admin_routes`
+  - gap / later: the tick in the other areas; @Ysk18 writes this test once #166, #100 and #94
+    land.
+- **Status:** covered (identity only); gap: cross-area tick.
+- **Owner to confirm:** @Ysk18
+
+### F9. A role change moves the staff tools and nothing else
+
+- **Trigger:** an Admin changes a role over `PUT /api/admin/users/{id}/role` (#148).
+- **Areas:** identity → moderation (queue, reports of hidden content), profile (browsing).
+- **Expected:**
+  - from the next request, with the same token, a new Moderator reaches the queue and may
+    report content hidden from users, whose text reaches the queue;
+  - browsing follows the same rules as before (FR-02.4); demoting takes the tools away;
+  - a suspended user cannot be given a staff role; a Moderator cannot be suspended.
+- **Tests:**
+  - covered (#148): `integration_admin.rs::a_role_change_over_http_moves_the_staff_tools_and_nothing_else`
+  - covered: `crates/identity/tests/admin_roles.rs`, `admin_http.rs`
+- **Status:** covered.
+- **Owner to confirm:** @eemreyazc
+
 ## Flows still to land
 
 **Who writes the test:** the quality owner (@cigdemahmet27) drafts each test from the PR's
@@ -271,9 +310,7 @@ moves it onto `common/mod.rs` after both PRs land.
 | Screenings         | #80     | @itu-itis23-ciftcia22 | A candidate or event film outside the catalogue is `422` `validation` (a form field, not F6's `404`); participant lists, "added by" names and the going list leave out users blocked with the viewer and suspended users, counts stay the same for every viewer, and `created_by` always names the creator (also to someone they are blocked with); room left → its nights and events `404`, and the user is out of its open nights and upcoming events; titles, venues and notes go through the filter and links through `check_link` (an `http://` festival link is `422`); a reported night or event reaches the queue, and after #124 removing one cancels it and hides it from the members; suggestions leave out films any participant watched, a tie goes to the best group score (recommender, #89, #90) |
 | Notifications      | #105    | @tahacali             | Match request / approval notices; `ContentRemoved` → notice to the author. A block hides notifications both ways (FR-12.5): no new notice from a blocked user, and the old ones leave `list` and `unread`, `mark_read` on one is `404`. A private message creates one combined notice ("{n} new messages from {name}"); a room message creates none (FR-11.14). Removed from a room, made a room moderator, and the Movie Night and Film Event notices (`ScreeningNotice`) reach the right people. A notice arrives live as a `notification.new` frame; a read on one device reaches the others as `notification.read`. **Not in #105:** `ReleaseUpcoming` → watchlist reminder (FR-06.7) waits for a follow-up (F7)                                                                                             |
 | Matches            | #94     | @Ysk18                | Match request to a hidden or blocked user is `404` and not announced; while a block exists, an existing match or pending request is hidden (`404`), and it comes back on unblock (identity spec §25); approval → `matches_only` sections visible; "Use my ratings for film twins" off → missing from others' twin lists and new requests, matches kept (FR-02.12, FR-09.6); a declined request is never announced (the sender sees "Request sent" for 30 days); a new rating changes the twin list at once (fold-in)                                                                                                                                                                                                                                                                                             |
-| Admin              | #148    | @eemreyazc            | **Test on the PR branch:** `integration_admin.rs`. Suspend over HTTP → the F5 checks incl. the socket `4003` close, lift → everything back with the same token; role change → the staff tools (queue, reports of hidden content) and nothing else (browsing stays FR-02.4), demoting takes them away                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Google sign-in     | #151    | @eemreyazc            | **Test on the PR branch:** `integration_google_account_deletion.rs`. Deleting a Google-only account → the F3 checks; a token of another Google account deletes nothing; the same Google account comes back as a new, empty account                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Verified accounts  | #114    | @Ysk18                | Approval brings the tick to the cinema (#166), chat (#100) and twin lists, and allows a public room; revocation removes both. @Ysk18 writes this test (candidate F8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ## How to add a test for your flow
 
@@ -372,7 +409,7 @@ the affected part.
 | 09:30 | Automated checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (incl. `integration_*`), `scripts/check-schema-boundaries.sh`, `yarn api:generate` (no diff), `yarn lint`, `yarn typecheck`, `yarn workspace @solaris/web test`, `flutter analyze`, `flutter test` | quality owner                                     |
 | 11:00 | Acceptance suite on **web**: `./mvnw test -pl projects/solaris -am -Dplatform=web -Dweb.headless=true`                                                                                                                                                                                              | quality owner                                     |
 | 11:00 | Acceptance suite on **Android** (emulator, debug APK of the tag): `-Dplatform=android -Dappium.autoStart=true`                                                                                                                                                                                      | @cigdemahmet27 (quality owner)                    |
-| 13:00 | Manual cross-feature pass on each platform with two accounts: F1–F7 and the merged "still to land" flows. Admin steps are **web only** (admin is desktop-only by design). Identity's steps: `docs/testing/regression-identity.md` (#167)                                                            | each owner on their own flows, on web and Android |
+| 13:00 | Manual cross-feature pass on each platform with two accounts: F1–F9 and the merged "still to land" flows. Admin steps are **web only** (admin is desktop-only by design). Identity's steps: `docs/testing/regression-identity.md` (#167)                                                            | each owner on their own flows, on web and Android |
 | 15:00 | Triage: each failure becomes an issue labelled `regression` with the platform, steps and severity; blockers assigned to the area owner                                                                                                                                                              | quality owner                                     |
 
 ### Day 2: 2026-12-11
@@ -397,8 +434,8 @@ steps, `demo01`–`demo24` for matching and recommendations.
   `regression-1` tag, or every twin list is empty.
 - Expected first twins for the manual pass: `ada` → `deniz`, `baran` → `cem`
   (`services/api/tests/demo_seed.rs` checks both).
-- The seed has no verified account yet, so the blue tick steps have nothing to show until
-  @Ysk18 adds one with #114.
+- #114 has merged, but the seed still has no verified account: before the pass, `ada` applies
+  and `admin` approves (F8), or @Ysk18 adds one to the seed.
 
 | Who                            | Prepare                                                                                                                                                                                                                                                                                              |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
