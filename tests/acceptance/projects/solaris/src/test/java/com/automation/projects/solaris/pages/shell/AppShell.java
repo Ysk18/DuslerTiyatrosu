@@ -12,13 +12,11 @@ import com.automation.core.pages.annotations.PageAnchor;
 public class AppShell {
 
     /** The header's main navigation ({@code <nav aria-label="Main">}). */
-    // TODO(locator): no test id in Layout.tsx; ask for data-testid="W-SYSTEM-05.header" on the <nav>.
     @PageAnchor
-    public static final Locator HEADER = Locator.css("header nav[aria-label='Main']");
+    public static final Locator HEADER = Locator.testId("W-SYSTEM-05.header");
 
     /** "Solaris" logo link to "/" (landing for a guest, Home for a member). */
-    // TODO(locator): no test id in Layout.tsx; ask for data-testid="W-SYSTEM-05.logo" on the logo <Link>.
-    public static final Locator LOGO = Locator.css("header a[aria-label='Solaris home']");
+    public static final Locator LOGO = Locator.testId("W-SYSTEM-05.logo");
 
     /** The header search field (W-SEARCH-01, catalog's SearchBox.tsx). */
     // TODO(locator): no test id in SearchBox.tsx; ask for data-testid="W-SEARCH-01.field" on the <input>.
@@ -36,10 +34,8 @@ public class AppShell {
     public static final Locator LOG_OUT = Locator.testId("W-SYSTEM-05.log-out");
 
     /** "Skip to content": hidden until it has keyboard focus, then the first thing on the page. */
-    // TODO(locator): no test id in Layout.tsx; ask for data-testid="W-SYSTEM-05.skip-to-content".
-    public static final Locator SKIP_TO_CONTENT = Locator.css("a[href='#content']");
+    public static final Locator SKIP_TO_CONTENT = Locator.testId("W-SYSTEM-05.skip-to-content");
 
     /** The page area the skip link jumps to ({@code <main id="content">}). */
-    // TODO(locator): no test id in Layout.tsx; ask for data-testid="W-SYSTEM-05.content" on <main>.
-    public static final Locator CONTENT = Locator.css("main#content");
+    public static final Locator CONTENT = Locator.testId("W-SYSTEM-05.content");
 }

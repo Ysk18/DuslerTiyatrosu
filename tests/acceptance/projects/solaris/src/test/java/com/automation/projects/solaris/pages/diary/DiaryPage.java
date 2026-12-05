@@ -23,12 +23,8 @@ public class DiaryPage {
     /** Web: the tab itself, to open the diary from another tab of the cinema. */
     public static final Locator DIARY_TAB = Locator.css("#tab-diary");
 
-    /**
-     * "Log a film": the app's floating button; on the web the button in the header of one's own cinema.
-     * TODO(locator): web has no test id on it (proposed {@code W-PROFILE-05.log-film}).
-     */
-    public static final Locator LOG = Locator.testId("M-DIARY-04.log")
-            .web(Locator.xpath("//*[@data-testid='W-PROFILE-05']//header//button[normalize-space()='Log a film']"));
+    /** "Log a film": the app's floating button; on the web the button in the header of one's own cinema. */
+    public static final Locator LOG = Locator.testId("M-DIARY-04.log").web(Locator.testId("W-PROFILE-05.log-film"));
 
     // ---- The diary film's entry (diary.film.title = Arrival) ----
 
@@ -55,14 +51,11 @@ public class DiaryPage {
     public static final Locator THREE_AND_A_HALF_STARS =
             Locator.accessibilityId("3.5 stars").web(Locator.css("#panel-diary [aria-label='3.5 stars']"));
 
-    /**
-     * The "Rewatch" mark of an entry. TODO(locator): no test id in either app (proposed
-     * {@code M-DIARY-04.entry-<id>.rewatch} / a {@code data-testid} on the web badge).
-     */
-    public static final Locator REWATCH_MARK = Locator.xpath(
-                    "//*[@text='Rewatch' or @content-desc='Rewatch']")
-            .ios(Locator.iosPredicate("label == 'Rewatch'"))
-            .web(Locator.xpath("//*[@id='panel-diary']//span[normalize-space()='Rewatch']"));
+    /** The "Rewatch" mark of an entry ({@code M-DIARY-04.entry-<id>.rewatch}, {@code W-DIARY-03.entry-<id>.rewatch}). */
+    public static final Locator REWATCH_MARK = Locator.androidUiAutomator(
+                    "new UiSelector().resourceIdMatches(\"M-DIARY-04\\.entry-.+\\.rewatch\")")
+            .ios(Locator.iosPredicate("name BEGINSWITH 'M-DIARY-04.entry-' AND name ENDSWITH '.rewatch'"))
+            .web(Locator.css("#panel-diary [data-testid^='W-DIARY-03.entry-'][data-testid$='.rewatch']"));
 
     /** "Show spoiler" of a spoiler review, which stays hidden until it is chosen (FR-08.3). */
     public static final Locator SHOW_SPOILER = Locator.androidUiAutomator(
@@ -71,24 +64,21 @@ public class DiaryPage {
             .web(Locator.xpath("//*[@id='panel-diary']//button[normalize-space()='Show spoiler']"));
 
     /**
-     * The text of the diary scenarios' review: every review in {@code testdata.properties}
-     * ({@code diary.review*}) starts with "Acceptance check". TODO(locator): the review text has no
-     * test id in either app.
+     * The text of an entry's review, once shown ({@code M-DIARY-04.entry-<id>.text},
+     * {@code W-DIARY-03.entry-<id>.text}); a spoiler review has none until "Show spoiler".
      */
-    public static final Locator REVIEW_TEXT = Locator.xpath(
-                    "//*[contains(@text,'Acceptance check') or contains(@content-desc,'Acceptance check')]")
-            .ios(Locator.iosPredicate("label CONTAINS 'Acceptance check'"))
-            .web(Locator.xpath("//*[@id='panel-diary']//p[contains(.,'Acceptance check')]"));
+    public static final Locator REVIEW_TEXT = Locator.androidUiAutomator(
+                    "new UiSelector().resourceIdMatches(\"M-DIARY-04\\.entry-.+\\.text\")")
+            .ios(Locator.iosPredicate("name BEGINSWITH 'M-DIARY-04.entry-' AND name ENDSWITH '.text'"))
+            .web(Locator.css("#panel-diary [data-testid^='W-DIARY-03.entry-'][data-testid$='.text']"));
 
     // ---- "Delete this entry?" ----
 
     public static final Locator CONFIRM_DELETE = Locator.testId("M-DIARY-04.delete-dialog.confirm")
-            .web(Locator.xpath("//div[@role='dialog'][.//h2[normalize-space()='Delete this entry?']]"
-                    + "//button[normalize-space()='Delete']"));
+            .web(Locator.testId("W-DIARY-03.delete-dialog.confirm"));
 
     public static final Locator CANCEL_DELETE = Locator.testId("M-DIARY-04.delete-dialog.cancel")
-            .web(Locator.xpath("//div[@role='dialog'][.//h2[normalize-space()='Delete this entry?']]"
-                    + "//button[normalize-space()='Cancel']"));
+            .web(Locator.testId("W-DIARY-03.delete-dialog.cancel"));
 
     // ---- Month filter (app only: the web diary has no year or month filter yet, FR-08.5) ----
 

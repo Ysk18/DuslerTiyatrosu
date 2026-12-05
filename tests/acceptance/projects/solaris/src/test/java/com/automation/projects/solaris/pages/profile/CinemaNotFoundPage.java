@@ -10,8 +10,7 @@ import com.automation.core.pages.annotations.PageAnchor;
  */
 public class CinemaNotFoundPage {
 
-    // TODO(locator): the web "Cinema not found" section (CinemaPage.tsx, lobby.status === 'hidden') has no test id;
-    // suggested W-SYSTEM-01, the id of the web's other not-found page.
+    /** Web: the "Cinema not found" section carries W-SYSTEM-01, the id of the web's other not-found page. */
     @PageAnchor
-    public static final Locator SCREEN = Locator.testId("M-SYSTEM-01").web(Locator.testId(""));
+    public static final Locator SCREEN = Locator.testId("M-SYSTEM-01").web(Locator.testId("W-SYSTEM-01"));
 }
