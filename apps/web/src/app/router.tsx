@@ -1,4 +1,5 @@
 import type { RouteObject } from 'react-router';
+import { adminRoutes } from '../features/admin/routes.tsx';
 import { catalogRoutes } from '../features/catalog/routes.tsx';
 import HomeOrLanding from '../features/identity/HomeOrLanding.tsx';
 import { identityRoutes } from '../features/identity/routes.tsx';
@@ -19,6 +20,7 @@ const featureRoutes: RouteObject[] = [
   ...profileRoutes,
   ...identityRoutes,
   ...screeningsRoutes,
+  ...adminRoutes,
 ];
 
 /**
