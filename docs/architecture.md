@@ -102,7 +102,7 @@ restart is caught up by the next scheduled job; if that is ever not good enough,
 | `RoomMemberLeft`, `RoomClosed`                              | chat                         | screenings, notification (hide the room's notices)                          |
 | `ScreeningNotice` (recipients in the event, screenings J2)  | screenings                   | notification                                                                |
 | `MovieNightCreated`                                         | none (unused, screenings J2) | none                                                                        |
-| `ReleaseUpcoming`                                           | catalog (job)                | notification                                                                |
+| `ReleaseUpcoming`                                           | catalog (job)                | none yet (notification's release reminders come after #105, design B4)      |
 | `ContentRemoved`                                            | moderation                   | notification (the author's notice; hiding is a direct call)                 |
 
 ## 6. Security
