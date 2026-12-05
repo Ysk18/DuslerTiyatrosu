@@ -61,6 +61,14 @@ pub struct ModerationService {
     events: EventBus,
 }
 
+/// Verification links meet the same link rule as Film Event links (identity SEC-VER-02): only
+/// `https://`, and the domain is not on the blocked list.
+impl identity::LinkCheck for ModerationService {
+    fn check_link(&self, url: &str) -> Result<(), AppError> {
+        ModerationService::check_link(self, url)
+    }
+}
+
 impl ModerationService {
     pub fn new(db: PgPool, identity: IdentityService) -> Self {
         Self {

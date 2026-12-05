@@ -3,12 +3,14 @@
 //!
 //! Plan task: T-15. See `CLAUDE.md` in this crate for the rules.
 
+mod counts;
 mod domain;
 mod http;
 pub mod jobs;
 mod service;
 mod store;
 
+pub use counts::ModerationCounts;
 pub use domain::{
     ContentKind, ContentRef, DECISION_DETAILS_MAX, Decision, DecisionAction, DecisionInput,
     DecisionPage, Filter, HISTORY_PAGE, HistoryEntry, HistoryQuery, ItemHistory, MyReport,
