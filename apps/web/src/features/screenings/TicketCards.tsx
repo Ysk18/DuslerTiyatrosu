@@ -23,7 +23,8 @@ export default function TicketCards() {
     if (!signedIn) return;
     const controller = new AbortController();
     api<Schemas['FilmEvent'][]>('/api/film-events/tickets', { signal: controller.signal })
-      .then(setEvents)
+      // An answer that is not a list counts as no tickets.
+      .then((answer) => setEvents(Array.isArray(answer) ? answer : []))
       .catch(() => {
         // The home page stays useful without its ticket cards.
       });
