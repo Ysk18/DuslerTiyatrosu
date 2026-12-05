@@ -287,17 +287,17 @@ pub async fn snapshot(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventSnapsho
 }
 
 /// Hides the event from everyone but staff and cancels it (`moderation`) unless it already
-/// was. Removing twice changes nothing.
-pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
-    let done = sqlx::query(
+/// was. Removing twice changes nothing. The event's room, or `None` when nothing was removed.
+pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
         "UPDATE screenings.film_events
             SET removed_at = clock_timestamp(),
                 cancelled_at = coalesce(cancelled_at, clock_timestamp()),
                 cancel_reason = coalesce(cancel_reason, 'moderation')
-          WHERE id = $1 AND removed_at IS NULL",
+          WHERE id = $1 AND removed_at IS NULL
+          RETURNING room_id",
     )
     .bind(id)
-    .execute(db)
-    .await?;
-    Ok(done.rows_affected() == 1)
+    .fetch_optional(db)
+    .await
 }
