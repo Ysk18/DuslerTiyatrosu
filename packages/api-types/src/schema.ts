@@ -1148,6 +1148,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/recommendations/because-you-liked': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Home's "People who liked X also liked" (M-HOME-01.for-you, FR-10.2): X is a film the caller
+     *     rated highly, a different one each day, and the list leaves out the films they watched. Both
+     *     are empty before the first model and for a caller without such a film.
+     */
+    get: operations['because_you_liked'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/recommendations/films/{film_id}/also-liked': {
     parameters: {
       query?: never;
@@ -1158,7 +1179,7 @@ export interface paths {
     /**
      * Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same
      *     list for every viewer; login is optional. Empty before the first model and for a film
-     *     without enough raters.
+     *     without enough raters; `404` for a film the catalog does not know.
      */
     get: operations['also_liked'];
     put?: never;
@@ -1177,7 +1198,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The caller's "For you" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too
+     * The caller's "For you" list (FR-10.1, UC-10.1): film cards, best first, at most 20. With too
      *     few ratings, or while the engine cannot answer, popular films the caller has not watched
      *     (FR-10.4); `reason` says why.
      */
@@ -1440,9 +1461,9 @@ export interface components {
       suspension?: components['schemas']['ActiveSuspension'] | null;
       user: components['schemas']['AdminUser'];
     };
-    /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
+    /** @description "People who liked this also liked" (FR-10.2): film cards, best first. */
     AlsoLikedFilms: {
-      films: number[];
+      films: components['schemas']['FilmCard'][];
     };
     /** @description A verification application with its current status. */
     Application: {
@@ -1488,6 +1509,15 @@ export interface components {
      * @description Id of one verification application.
      */
     ApplicationId: string;
+    /**
+     * @description Home's "People who liked X also liked" (M-HOME-01.for-you): `film` is X, one the caller rated
+     *     highly, and `films` its "also liked" list without the films the caller watched. Both empty
+     *     when there is none.
+     */
+    BecauseYouLiked: {
+      film?: components['schemas']['FilmCard'] | null;
+      films: components['schemas']['FilmCard'][];
+    };
     /** @description One page of the caller's blocked users, newest block first. */
     BlockedPage: {
       has_more: boolean;
@@ -2194,9 +2224,39 @@ export interface components {
      * @enum {string}
      */
     RecommendationSource: 'personal' | 'popular';
-    /** @description A list of recommended films, best first. Film details come from `catalog`. */
-    Recommendations: {
-      films: number[];
+    /** @description A film of the "For you" list with what a poster tile needs (W-HOME-01, M-HOME-01.for-you). */
+    RecommendedFilm: {
+      /** Format: int64 */
+      id: number;
+      /** @description TMDB image path (`/abc.jpg`); clients build the image URL. */
+      poster_path?: string | null;
+      /**
+       * Format: float
+       * @description The caller's own predicted rating (0.5–5 stars, one decimal); `null` for popular films.
+       *     Never another user's (SEC-REC-02).
+       */
+      predicted_rating?: number | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      title: string;
+    };
+    /**
+     * @description The "For you" list as the screens show it (WBS-10.2, WBS-10.3): a card per film, best first,
+     *     with the caller's own predicted ratings and rating count. Nothing about another user
+     *     (SEC-REC-02).
+     */
+    RecommendedFilms: {
+      films: components['schemas']['RecommendedFilm'][];
+      /**
+       * Format: int32
+       * @description How many films the caller rated.
+       */
+      ratings: number;
+      /**
+       * Format: int32
+       * @description With `reason` `too_few_ratings`: how many more ratings the model needs; otherwise 0.
+       */
+      ratings_needed: number;
       reason?: components['schemas']['FallbackReason'] | null;
       source: components['schemas']['RecommendationSource'];
     };
@@ -5585,6 +5645,40 @@ export interface operations {
       };
     };
   };
+  because_you_liked: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The film and its list, with what a poster tile needs */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BecauseYouLiked'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   also_liked: {
     parameters: {
       query?: never;
@@ -5597,7 +5691,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The list; film details come from the catalog routes */
+      /** @description The list, with what a poster tile needs */
       200: {
         headers: {
           [name: string]: unknown;
@@ -5613,7 +5707,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `not_found`: not a film id */
+      /** @description `not_found`: not a film id, or a film the catalog does not know */
       404: {
         headers: {
           [name: string]: unknown;
@@ -5631,13 +5725,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The list; film details come from the catalog routes */
+      /** @description The list, with what a poster tile needs */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['Recommendations'];
+          'application/json': components['schemas']['RecommendedFilms'];
         };
       };
       /** @description `unauthorized` */

@@ -309,7 +309,10 @@ impl RecommenderService {
     }
 
     /// Titles and posters of `films`; none without [`Self::with_film_summaries`].
-    async fn film_cards(&self, films: &[FilmId]) -> Result<HashMap<FilmId, FilmCard>, AppError> {
+    pub(super) async fn film_cards(
+        &self,
+        films: &[FilmId],
+    ) -> Result<HashMap<FilmId, FilmCard>, AppError> {
         let Some(catalog) = &self.films else {
             return Ok(HashMap::new());
         };
@@ -381,7 +384,11 @@ fn shared_of(mine: &Ratings, theirs: Option<&Ratings>) -> Vec<FilmId> {
 }
 
 /// The cards of `ids` in order, at most `limit`; films the catalog does not know are left out.
-fn pick(films: &HashMap<FilmId, FilmCard>, ids: &[FilmId], limit: usize) -> Vec<FilmCard> {
+pub(super) fn pick(
+    films: &HashMap<FilmId, FilmCard>,
+    ids: &[FilmId],
+    limit: usize,
+) -> Vec<FilmCard> {
     ids.iter()
         .filter_map(|id| films.get(id).cloned())
         .take(limit)

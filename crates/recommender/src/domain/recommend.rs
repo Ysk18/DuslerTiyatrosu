@@ -25,6 +25,19 @@ pub fn for_you(
     watched: &HashSet<FilmId>,
     len: usize,
 ) -> Vec<FilmId> {
+    for_you_scored(space, ratings, watched, len)
+        .into_iter()
+        .map(|(film, _)| film)
+        .collect()
+}
+
+/// [`for_you`] with each film's predicted rating (0.5–5 stars), best first.
+pub fn for_you_scored(
+    space: &FilmSpace,
+    ratings: &Ratings,
+    watched: &HashSet<FilmId>,
+    len: usize,
+) -> Vec<(FilmId, f32)> {
     let predictor = space.predictor(ratings);
     let mut scored: Vec<(FilmId, f32)> = space
         .films()
@@ -34,7 +47,7 @@ pub fn for_you(
         .collect();
     scored.sort_unstable_by(|a, b| by_score_then_id(*a, *b));
     scored.truncate(len);
-    scored.into_iter().map(|(film, _)| film).collect()
+    scored
 }
 
 /// "People who liked this also liked" (FR-10.2, D5): for each film X, the films Y ≠ X most often
@@ -164,6 +177,18 @@ pub fn group_scores(members: &[UserPredictor<'_>], films: &[FilmId]) -> Vec<(Fil
 /// Best group score first, then lower film id.
 fn sort_best_first(scored: &mut [(FilmId, GroupScore)]) {
     scored.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+}
+
+/// The film of `candidates` for `day` (days since 1970-01-01, UTC): each day the next one in
+/// film-id order, so Home's "People who liked X also liked" changes daily, the same all day
+/// (product owner, 2026-12-01). `None` without a candidate.
+pub fn anchor_of_day(candidates: &[FilmId], day: i64) -> Option<FilmId> {
+    let mut sorted = candidates.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let len = i64::try_from(sorted.len()).ok().filter(|len| *len > 0)?;
+    let index = usize::try_from(day.rem_euclid(len)).ok()?;
+    sorted.get(index).copied()
 }
 
 /// Higher score first, then lower film id.
@@ -423,5 +448,36 @@ mod tests {
             by_score_then_id((FilmId(2), 4.5), (FilmId(1), 4.0)),
             Ordering::Less
         );
+    }
+
+    #[test]
+    fn the_anchor_of_the_day_turns_through_every_candidate() {
+        let candidates = [FilmId(3), FilmId(7), FilmId(9)];
+        let mut shown: Vec<FilmId> = (0..3)
+            .map(|day| anchor_of_day(&candidates, day).unwrap())
+            .collect();
+        shown.sort_unstable();
+        assert_eq!(shown, candidates.to_vec(), "three days show three films");
+        assert_eq!(
+            anchor_of_day(&candidates, 0),
+            anchor_of_day(&candidates, 3),
+            "then it starts over"
+        );
+    }
+
+    #[test]
+    fn the_anchor_does_not_depend_on_the_order_of_the_candidates() {
+        for day in [-1, 0, 5, 20_000] {
+            assert_eq!(
+                anchor_of_day(&[FilmId(9), FilmId(3), FilmId(3)], day),
+                anchor_of_day(&[FilmId(3), FilmId(9)], day),
+                "day {day}"
+            );
+        }
+    }
+
+    #[test]
+    fn without_a_candidate_there_is_no_anchor() {
+        assert_eq!(anchor_of_day(&[], 4), None);
     }
 }
