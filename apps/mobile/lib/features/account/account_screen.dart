@@ -15,6 +15,7 @@ import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
 import '../catalog/parts.dart' show LoadFailed;
+import '../verification/verified_entry_row.dart';
 import 'account_parts.dart';
 import 'delete_account_sheet.dart';
 
@@ -248,6 +249,8 @@ class _AccountScreenState extends State<AccountScreen> {
                   ),
           ),
         ],
+        const SettingsSection('VERIFICATION'),
+        const VerifiedEntryRow(),
         const SettingsSection('SESSIONS'),
         SettingsRow(
           id: '$_id.log-out',

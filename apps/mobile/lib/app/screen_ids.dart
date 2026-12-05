@@ -20,6 +20,8 @@ abstract final class ScreenIds {
   static const listEditor = 'M-LISTS-03';
   static const listDetail = 'M-LISTS-04';
   static const notifications = 'M-NOTIF-01';
+  static const twins = 'M-TWINS-02';
+  static const twinDetail = 'M-TWINS-01';
   static const settings = 'M-SETTINGS-01';
   static const region = 'M-SETTINGS-02';
   static const account = 'M-ACCOUNT-01';
@@ -29,6 +31,11 @@ abstract final class ScreenIds {
   static const film = 'M-FILM-01';
   static const searchFilters = 'M-SEARCH-01';
   static const person = 'M-PERSON-01';
+  static const privacy = 'M-PRIVACY-01';
+  static const privacyPreview = 'M-PRIVACY-02';
+  static const blockSheet = 'M-SAFETY-01';
+  static const reportSheet = 'M-SAFETY-02';
+  static const blockedUsers = 'M-SAFETY-03';
   static const comingSoon = 'M-SOON-01';
 
   // Diary (WBS-8.3).
@@ -39,6 +46,9 @@ abstract final class ScreenIds {
 
   /// Yearly statistics: the design has no app frame for it (only W-STATS-01), so the id is ours.
   static const stats = 'M-STATS-01';
+  static const verifiedIntro = 'M-VERIFIED-02';
+  static const verifiedForm = 'M-VERIFIED-03';
+  static const verifiedStatus = 'M-VERIFIED-04';
 
   static const all = [
     launch,
@@ -60,6 +70,8 @@ abstract final class ScreenIds {
     listEditor,
     listDetail,
     notifications,
+    twins,
+    twinDetail,
     settings,
     region,
     account,
@@ -69,11 +81,19 @@ abstract final class ScreenIds {
     film,
     searchFilters,
     person,
+    privacy,
+    privacyPreview,
+    blockSheet,
+    reportSheet,
+    blockedUsers,
     comingSoon,
     logFilm,
     reviewEditor,
     diaryEntry,
     diary,
     stats,
+    verifiedIntro,
+    verifiedForm,
+    verifiedStatus,
   ];
 }
