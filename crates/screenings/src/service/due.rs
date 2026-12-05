@@ -106,7 +106,7 @@ impl ScreeningsService {
             }
             Leaders::Winner(film) => film,
             Leaders::Tie(tied) => {
-                let group = self.group(tx, id).await?;
+                let group = self.group(id).await?;
                 let films: Vec<FilmId> = tied.iter().map(|t| t.film).collect();
                 // An engine that fails is an engine that is unavailable (V4, C4).
                 let scores = self
