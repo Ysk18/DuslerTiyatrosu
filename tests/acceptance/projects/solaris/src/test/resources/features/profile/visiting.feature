@@ -43,7 +43,7 @@ Feature: Visiting a cinema
     Then I should be on "CinemaNotFoundPage" page
     And "VisitedCinemaPage.NAME" should not be visible
 
-  @FR-07.8 @FR-02.4 @FR-02.5
+  @FR-07.8 @FR-02.4 @FR-02.5 @resets-privacy
   Scenario: A private cinema answers "Cinema not found" to a guest
     Given I open "/login"
     Then I should be on "LogInPage" page
