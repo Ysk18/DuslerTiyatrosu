@@ -1,0 +1,21 @@
+package com.automation.projects.solaris.pages.auth;
+
+import com.automation.core.pages.Locator;
+import com.automation.core.pages.annotations.PageAnchor;
+
+/** Settings → Account (web W-ACCOUNT-01). Web only for now; the app's screen is M-ACCOUNT-01. */
+public class AccountPage {
+
+    @PageAnchor
+    public static final Locator SCREEN = Locator.testId("W-ACCOUNT-01");
+
+    public static final Locator EMAIL = Locator.testId("W-ACCOUNT-01.email");
+    public static final Locator USERNAME = Locator.testId("W-ACCOUNT-01.username");
+    public static final Locator CHANGE_PASSWORD = Locator.testId("W-ACCOUNT-01.change-password");
+    public static final Locator LOG_OUT = Locator.testId("W-ACCOUNT-01.log-out");
+    public static final Locator LOG_OUT_EVERYWHERE = Locator.testId("W-ACCOUNT-01.log-out-everywhere");
+    public static final Locator DELETE_ACCOUNT = Locator.testId("W-ACCOUNT-01.delete-account");
+
+    /** The toast after a change on this page ("Password changed. Other devices were logged out."). */
+    public static final Locator TOAST = Locator.testId("W-ACCOUNT-01.toast");
+}

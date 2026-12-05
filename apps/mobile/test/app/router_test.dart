@@ -1,9 +1,15 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/app/app.dart';
+import 'package:solaris/app/app_scope.dart';
+import 'package:solaris/app/router.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
+
+import '../core/api/fake_http.dart';
 
 const _tokens = Tokens(accessToken: 'access', refreshToken: 'refresh');
 
@@ -15,7 +21,16 @@ Future<SessionController> pumpApp(
   bool restore = true,
 }) async {
   final session = SessionController(MemoryTokenStore(stored));
-  await tester.pumpWidget(SolarisApp(session: session));
+  // As in main.dart; Home's calls get `404` (the screens have their own tests).
+  final dio = Dio(BaseOptions(baseUrl: 'http://solaris.test'))
+    ..httpClientAdapter = FakeAdapter((_) => apiError(404, 'not_found'));
+  await tester.pumpWidget(
+    AppScope(
+      session: session,
+      api: SolarisApi(dio),
+      child: SolarisApp(session: session),
+    ),
+  );
   if (restore) await session.restore();
   await tester.pumpAndSettle();
   return session;
@@ -130,5 +145,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(byId(ScreenIds.notFound), findsOneWidget);
     expect(find.text('Nothing here'), findsOneWidget);
+  });
+
+  group('redirectFor after a session ended', () {
+    test('an expired session sends protected screens to Log in', () {
+      expect(
+        redirectFor(
+          SessionStatus.signedOut,
+          '/home',
+          ended: SessionEnd.expired,
+        ),
+        '/login',
+      );
+    });
+
+    test('logging out everywhere also returns to Log in', () {
+      expect(
+        redirectFor(
+          SessionStatus.signedOut,
+          '/home',
+          ended: SessionEnd.loggedOutEverywhere,
+        ),
+        '/login',
+      );
+    });
+
+    test('logging out on this phone returns to Welcome', () {
+      expect(
+        redirectFor(
+          SessionStatus.signedOut,
+          '/home',
+          ended: SessionEnd.loggedOut,
+        ),
+        '/welcome',
+      );
+    });
+
+    test('a deleted account returns to Welcome', () {
+      expect(
+        redirectFor(
+          SessionStatus.signedOut,
+          '/home',
+          ended: SessionEnd.deleted,
+        ),
+        '/welcome',
+      );
+    });
+  });
+
+  testWidgets('an expired session lands on Log in', (tester) async {
+    final session = await pumpApp(tester, stored: _tokens);
+    await session.expire();
+    await tester.pumpAndSettle();
+    expect(byId(ScreenIds.logIn), findsOneWidget);
   });
 }

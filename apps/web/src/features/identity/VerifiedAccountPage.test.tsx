@@ -50,6 +50,7 @@ const me = (app: MyApplication | null) => json({ application: app });
 function renderPage() {
   const router = createMemoryRouter(identityRoutes, { initialEntries: ['/settings/verified'] });
   render(<RouterProvider router={router} />);
+  return router;
 }
 
 const description = () => screen.getByRole('textbox', { name: 'Description' });
@@ -65,14 +66,15 @@ async function fillForm() {
 beforeEach(() => signIn('token'));
 afterEach(() => signOutLocally());
 
-test('signed out, the page asks to log in and calls nothing', async () => {
+test('signed out, Settings sends to Log in and the page calls nothing', async () => {
   signOutLocally();
   const api = fakeApi({});
 
-  renderPage();
+  const router = renderPage();
 
-  expect(await screen.findByText('Log in to apply for the blue tick.')).toBeInTheDocument();
-  expect(api.calls).toHaveLength(0);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+  expect(router.state.location.search).toBe('?next=%2Fsettings%2Fverified');
+  expect(api.calls.filter((call) => call.key.includes('/api/verification'))).toHaveLength(0);
 });
 
 test('without an application it explains the blue tick and opens the form (W-VERIFIED-01)', async () => {

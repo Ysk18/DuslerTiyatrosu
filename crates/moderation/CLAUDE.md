@@ -42,6 +42,7 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   with `set_source` in `services/api/src/state.rs`.
 - Planned (backend): decisions and history (FR-15.6–FR-15.8), word lists and blocked domains in
   the database (FR-15.2, FR-15.9), linked content and its job (FR-15.4).
+- `ModerationCounts::new(db)`: users' reports for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area
 
@@ -66,7 +67,11 @@ available once identity's auth-core is on `develop`.
 - Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
 - Tests: create users with `identity::testing::register_and_verify` (dev-dependency
   `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
-- Moderator routes: `actor.require(Role::Moderator)?` at the top. Staff bypass privacy and
-  blocks in `AccessPolicy`, so moderators can see reported content.
+- Moderator routes: `actor.require(Role::Moderator)?` at the top. Staff see reported content
+  whatever its privacy, block or suspension only in the tools: content sources check
+  `AccessPolicy::ensure_can_view_in_tools` (profile's sources do). Browsing the site, staff
+  follow privacy and blocks like anyone (FR-02.4, authz-policy).
+- Suspending: `IdentityService::suspend(by, user, reason, ends_at)` (Moderator: at most 30
+  days ahead, an end required; Admin: any; `Conflict` when already suspended).
 - Suspension is stored by `identity` (`identity.suspensions`); ask identity to suspend.
 - Reports live in `moderation` (spec §16 option A, agreed on PR #23).

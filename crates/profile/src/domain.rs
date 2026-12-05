@@ -4,6 +4,9 @@ use std::collections::HashSet;
 
 use kernel::{AppError, FilmId};
 
+pub mod photo;
+pub mod stats;
+
 /// A rating from 0.5 to 5 stars in half-star steps (FR-08.2), kept as a number of half stars
 /// (1–10) so that it is stored and compared without rounding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +36,24 @@ impl Stars {
 /// Stars from the stored number of half stars.
 pub fn stars_from_half(half_stars: i16) -> f32 {
     f32::from(half_stars) / 2.0
+}
+
+/// The diary data of the log a review belongs to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Viewing {
+    /// `YYYY-MM-DD`.
+    pub watched_on: String,
+    /// The rating given in that log, in stars.
+    pub rating: Option<f32>,
+    pub rewatch: bool,
+}
+
+/// What a film page shows of the viewing a review belongs to (FR-08.7, SEC-PROF-10): the watch
+/// date, the log's rating and the rewatch mark are diary data, so they are shown only when the
+/// viewer may see the author's diary (`diary_visible`) or wrote the review (`own`); otherwise
+/// none of them. The review's text is governed by the reviews level instead.
+pub fn shown_viewing(diary_visible: bool, own: bool, viewing: Viewing) -> Option<Viewing> {
+    (diary_visible || own).then_some(viewing)
 }
 
 /// A watch date must be written as `YYYY-MM-DD`. Whether the day exists (`2026-02-30`) and
@@ -72,6 +93,12 @@ pub fn check_period(year: Option<i32>, month: Option<u32>) -> Result<(), AppErro
     }
 }
 
+/// A film's average rating in stars from the average number of half stars, rounded to two
+/// decimals (FR-08.7).
+pub fn average_stars(average_half_stars: f64) -> f32 {
+    ((average_half_stars / 2.0) * 100.0).round() as f32 / 100.0
+}
+
 /// The lobby shows at most this many favorite films (FR-07.2): the four poster slots of the
 /// lobby design. The table does not check it, so changing it needs no migration.
 pub const MAX_FAVORITES: usize = 4;
@@ -92,9 +119,411 @@ pub fn check_favorites(films: &[FilmId]) -> Result<(), AppError> {
     Ok(())
 }
 
+/// SEC-PROF-01: profile writes per user per minute, all write routes together. A user logging a
+/// long watch history by hand stays far below it.
+pub const WRITES_PER_MINUTE: u32 = 60;
+
+/// SEC-PROF-06: photo uploads per user per hour, on top of the write limit. An upload is up to
+/// 5 MB, so it gets its own, smaller budget.
+///
+/// Provisional — to be reconsidered later.
+pub const PHOTO_UPLOADS_PER_HOUR: u32 = 10;
+
+/// Items per page of a profile list (diary, watchlist).
+pub const PAGE_SIZE: i64 = 30;
+
+/// The last page a list answers, so a request cannot ask the database to skip without end.
+pub const MAX_PAGE: u32 = 100;
+
+/// A page number from 1 to [`MAX_PAGE`].
+pub fn check_page(page: u32) -> Result<(), AppError> {
+    if (1..=MAX_PAGE).contains(&page) {
+        Ok(())
+    } else {
+        Err(AppError::Validation(format!(
+            "The page must be from 1 to {MAX_PAGE}."
+        )))
+    }
+}
+
+/// The film page reads at most this many of a film's newest reviews (FR-08.7): every page a
+/// request can ask for, plus one to tell whether more follow. Reviews hidden from the viewer
+/// inside it are skipped, so a viewer reaches the newest 3000 reviews, fewer when some are
+/// hidden. It bounds the read for a film with many reviews.
+pub const REVIEW_WINDOW: i64 = MAX_PAGE as i64 * PAGE_SIZE + 1;
+
+/// Rows to skip before `page` (1-based).
+pub fn offset(page: u32) -> i64 {
+    i64::from(page.saturating_sub(1)) * PAGE_SIZE
+}
+
+/// Splits rows read with one more than [`PAGE_SIZE`] into the page and whether another page
+/// follows.
+pub fn split_page<T>(mut rows: Vec<T>) -> (Vec<T>, bool) {
+    let has_more = rows.len() as i64 > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE as usize);
+    (rows, has_more)
+}
+
+/// The longest review (FR-08.3), in characters.
+pub const MAX_REVIEW_CHARS: usize = 5000;
+
+/// A review without surrounding spaces: 1 to [`MAX_REVIEW_CHARS`] characters.
+pub fn review_text(text: &str) -> Result<&str, AppError> {
+    let text = text.trim();
+    let chars = text.chars().count();
+    if chars == 0 {
+        Err(AppError::Validation(
+            "Write the review, or delete it instead.".to_owned(),
+        ))
+    } else if chars > MAX_REVIEW_CHARS {
+        Err(AppError::Validation(format!(
+            "A review can be at most {MAX_REVIEW_CHARS} characters."
+        )))
+    } else {
+        Ok(text)
+    }
+}
+
+/// How the shelves are sorted (FR-07.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShelfSort {
+    /// Most recently watched first.
+    #[default]
+    Watched,
+    /// Highest current rating first; unrated films last.
+    Rating,
+    /// Newest release first; films without a release year last.
+    Release,
+}
+
+impl ShelfSort {
+    /// `watched`, `rating` or `release`; nothing means `watched`.
+    pub fn parse(value: Option<&str>) -> Result<Self, AppError> {
+        match value.map(str::trim) {
+            None | Some("") | Some("watched") => Ok(Self::Watched),
+            Some("rating") => Ok(Self::Rating),
+            Some("release") => Ok(Self::Release),
+            Some(_) => Err(AppError::Validation(
+                "Sort the shelves by `watched`, `rating` or `release`.".to_owned(),
+            )),
+        }
+    }
+}
+
+/// Lists one user can have (abuse limit of FR-07.7).
+pub const MAX_LISTS: i64 = 100;
+
+/// Films one list can hold.
+pub const MAX_LIST_FILMS: i64 = 500;
+
+/// A list's title and optional description, trimmed: a title of 1–100 characters and a
+/// description of at most 1000 (empty means none).
+pub fn list_texts<'a>(
+    title: &'a str,
+    description: Option<&'a str>,
+) -> Result<(&'a str, Option<&'a str>), AppError> {
+    let title = title.trim();
+    if !(1..=100).contains(&title.chars().count()) {
+        return Err(AppError::Validation(
+            "A list title has 1 to 100 characters.".to_owned(),
+        ));
+    }
+    let description = description.map(str::trim).filter(|text| !text.is_empty());
+    if description.is_some_and(|text| text.chars().count() > 1000) {
+        return Err(AppError::Validation(
+            "A list description can be at most 1000 characters.".to_owned(),
+        ));
+    }
+    Ok((title, description))
+}
+
+/// The longest display name (FR-07.3), in characters.
+pub const MAX_DISPLAY_NAME_CHARS: usize = 50;
+
+/// The longest bio (FR-07.3), in characters.
+pub const MAX_BIO_CHARS: usize = 300;
+
+/// A display name and bio, trimmed (FR-07.3, UC-07.1 E4): a display name of 1–50 characters
+/// on one line, and a bio of at most 300 characters (empty means none). Control characters are
+/// refused (the name also refuses line breaks), so a text cannot break the layout of a lobby,
+/// a chat or a notification.
+pub fn about_texts<'a>(
+    display_name: &'a str,
+    bio: Option<&'a str>,
+) -> Result<(&'a str, Option<&'a str>), AppError> {
+    let display_name = display_name.trim();
+    let chars = display_name.chars().count();
+    if chars == 0 {
+        return Err(AppError::Validation("Write a display name.".to_owned()));
+    }
+    if chars > MAX_DISPLAY_NAME_CHARS {
+        return Err(AppError::Validation(format!(
+            "A display name can be at most {MAX_DISPLAY_NAME_CHARS} characters."
+        )));
+    }
+    if display_name.chars().any(char::is_control) {
+        return Err(AppError::Validation(
+            "A display name is one line without special characters.".to_owned(),
+        ));
+    }
+    let bio = bio.map(str::trim).filter(|text| !text.is_empty());
+    if let Some(bio) = bio {
+        if bio.chars().count() > MAX_BIO_CHARS {
+            return Err(AppError::Validation(format!(
+                "A bio can be at most {MAX_BIO_CHARS} characters."
+            )));
+        }
+        if bio.chars().any(|c| c.is_control() && c != '\n') {
+            return Err(AppError::Validation(
+                "A bio can hold line breaks but no other special characters.".to_owned(),
+            ));
+        }
+    }
+    Ok((display_name, bio))
+}
+
+/// The text moderators see for a reported or flagged profile (moderation contract K5,
+/// `ContentKind::User`): the display name, the bio and whether a photo is set. The photo itself
+/// is not text; the moderator opens it from the lobby.
+pub fn about_snapshot(display_name: Option<&str>, bio: Option<&str>, has_photo: bool) -> String {
+    format!(
+        "Display name: {}\nBio: {}\nPhoto: {}",
+        display_name.unwrap_or("(none)"),
+        bio.unwrap_or("(none)"),
+        if has_photo { "set" } else { "(none)" }
+    )
+}
+
+/// A new order of a list is valid when it holds exactly the list's films, each once.
+pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), AppError> {
+    let current: HashSet<&FilmId> = current.iter().collect();
+    let mut seen = HashSet::new();
+    let same = new_order.len() == current.len()
+        && new_order
+            .iter()
+            .all(|film| current.contains(film) && seen.insert(film));
+    if same {
+        Ok(())
+    } else {
+        Err(AppError::Validation(
+            "Send every film of the list exactly once, in the new order.".to_owned(),
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_review_shows_its_viewing_only_with_the_authors_diary() {
+        let viewing = |rating: Option<f32>, rewatch: bool| Viewing {
+            watched_on: "2026-11-01".to_owned(),
+            rating,
+            rewatch,
+        };
+        // SEC-PROF-10: the date, the log's rating and the rewatch mark belong to the diary.
+        assert_eq!(shown_viewing(false, false, viewing(Some(4.5), true)), None);
+        assert_eq!(
+            shown_viewing(true, false, viewing(Some(4.5), true)),
+            Some(viewing(Some(4.5), true))
+        );
+        assert_eq!(
+            shown_viewing(true, false, viewing(None, false)),
+            Some(viewing(None, false))
+        );
+        // The author always sees their own.
+        assert_eq!(
+            shown_viewing(false, true, viewing(Some(2.0), true)),
+            Some(viewing(Some(2.0), true))
+        );
+    }
+
+    #[test]
+    fn the_review_window_covers_the_last_page_and_one_more() {
+        assert_eq!(REVIEW_WINDOW, i64::from(MAX_PAGE) * PAGE_SIZE + 1);
+        assert_eq!(offset(MAX_PAGE) + PAGE_SIZE + 1, REVIEW_WINDOW);
+    }
+
+    #[test]
+    fn the_average_is_in_stars_with_two_decimals() {
+        assert_eq!(average_stars(10.0), 5.0);
+        assert_eq!(average_stars(1.0), 0.5);
+        // (9 + 6 + 4) / 3 half stars = 3.1666… stars.
+        assert_eq!(average_stars(19.0 / 3.0), 3.17);
+    }
+
+    #[test]
+    fn list_texts_are_trimmed_and_bounded() {
+        assert_eq!(
+            list_texts("  Rainy Sunday  ", Some("  ")).unwrap(),
+            ("Rainy Sunday", None)
+        );
+        assert_eq!(
+            list_texts("T", Some(" Calm films ")).unwrap(),
+            ("T", Some("Calm films"))
+        );
+        assert!(list_texts(&"ç".repeat(100), Some(&"ş".repeat(1000))).is_ok());
+        for (title, description) in [
+            ("  ".to_owned(), None),
+            ("a".repeat(101), None),
+            ("Fine".to_owned(), Some("d".repeat(1001))),
+        ] {
+            assert!(matches!(
+                list_texts(&title, description.as_deref()),
+                Err(AppError::Validation(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn a_display_name_has_1_to_50_characters_and_a_bio_at_most_300() {
+        assert_eq!(
+            about_texts("  Ada Lovelace  ", Some("  ")).unwrap(),
+            ("Ada Lovelace", None)
+        );
+        assert_eq!(
+            about_texts("Ada", Some(" Films at night.\nTea after. ")).unwrap(),
+            ("Ada", Some("Films at night.\nTea after."))
+        );
+        assert_eq!(about_texts("Ada", None).unwrap(), ("Ada", None));
+        // Characters, not bytes: two-byte Turkish letters at the limits are fine.
+        let name = "ç".repeat(MAX_DISPLAY_NAME_CHARS);
+        let bio = "ş".repeat(MAX_BIO_CHARS);
+        assert_eq!(
+            about_texts(&name, Some(&bio)).unwrap(),
+            (name.as_str(), Some(bio.as_str()))
+        );
+        for (name, bio) in [
+            ("".to_owned(), None),
+            ("   ".to_owned(), Some("A bio".to_owned())),
+            ("a".repeat(MAX_DISPLAY_NAME_CHARS + 1), None),
+            ("Ada".to_owned(), Some("b".repeat(MAX_BIO_CHARS + 1))),
+            ("Ada\nLovelace".to_owned(), None),
+            ("Ada\u{7}".to_owned(), None),
+            ("Ada".to_owned(), Some("Tab\there".to_owned())),
+        ] {
+            assert!(
+                matches!(
+                    about_texts(&name, bio.as_deref()),
+                    Err(AppError::Validation(_))
+                ),
+                "{name:?} {bio:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_profile_snapshot_names_each_part_and_what_is_missing() {
+        assert_eq!(
+            about_snapshot(Some("Ada"), Some("Night films.\nTea."), true),
+            "Display name: Ada\nBio: Night films.\nTea.\nPhoto: set"
+        );
+        assert_eq!(
+            about_snapshot(None, None, false),
+            "Display name: (none)\nBio: (none)\nPhoto: (none)"
+        );
+    }
+
+    #[test]
+    fn a_reorder_holds_every_film_of_the_list_once() {
+        let list = [FilmId(1), FilmId(2), FilmId(3)];
+        assert!(check_reorder(&list, &[FilmId(3), FilmId(1), FilmId(2)]).is_ok());
+        assert!(check_reorder(&[], &[]).is_ok());
+        for order in [
+            vec![FilmId(1), FilmId(2)],
+            vec![FilmId(1), FilmId(2), FilmId(2)],
+            vec![FilmId(1), FilmId(2), FilmId(4)],
+            vec![FilmId(1), FilmId(2), FilmId(3), FilmId(3)],
+        ] {
+            assert!(
+                matches!(check_reorder(&list, &order), Err(AppError::Validation(_))),
+                "{order:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn shelves_sort_by_watch_date_unless_told_otherwise() {
+        assert_eq!(ShelfSort::parse(None).unwrap(), ShelfSort::Watched);
+        assert_eq!(ShelfSort::parse(Some("")).unwrap(), ShelfSort::Watched);
+        assert_eq!(ShelfSort::parse(Some("rating")).unwrap(), ShelfSort::Rating);
+        assert_eq!(
+            ShelfSort::parse(Some(" release ")).unwrap(),
+            ShelfSort::Release
+        );
+        assert!(matches!(
+            ShelfSort::parse(Some("title")),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn a_review_is_trimmed_and_holds_1_to_5000_characters() {
+        assert_eq!(review_text("  Great.  ").unwrap(), "Great.");
+        // Characters, not bytes: 5000 Turkish letters of two bytes each are fine.
+        assert!(review_text(&"ğ".repeat(MAX_REVIEW_CHARS)).is_ok());
+        for text in ["", "   ", &"a".repeat(MAX_REVIEW_CHARS + 1)] {
+            assert!(
+                matches!(review_text(text), Err(AppError::Validation(_))),
+                "{} characters",
+                text.len()
+            );
+        }
+    }
+
+    #[test]
+    fn pages_run_from_one_to_the_last_page() {
+        assert!(check_page(1).is_ok());
+        assert!(check_page(MAX_PAGE).is_ok());
+        for page in [0, MAX_PAGE + 1] {
+            assert!(
+                matches!(check_page(page), Err(AppError::Validation(_))),
+                "{page}"
+            );
+        }
+        assert_eq!(offset(1), 0);
+        assert_eq!(offset(3), 2 * PAGE_SIZE);
+    }
+
+    #[test]
+    fn one_row_more_than_a_page_means_another_page_follows() {
+        let full: Vec<i64> = (0..PAGE_SIZE).collect();
+        assert_eq!(split_page(full.clone()), (full.clone(), false));
+        let mut more = full.clone();
+        more.push(PAGE_SIZE);
+        assert_eq!(split_page(more), (full, true));
+    }
+
+    const A: FilmId = FilmId(1);
+    const B: FilmId = FilmId(2);
+    const C: FilmId = FilmId(3);
+    const D: FilmId = FilmId(4);
+    const E: FilmId = FilmId(5);
+
+    #[test]
+    fn up_to_four_different_films_are_valid() {
+        for films in [&[][..], &[A], &[A, B, C, D]] {
+            assert!(check_favorites(films).is_ok(), "{films:?}");
+        }
+    }
+
+    #[test]
+    fn five_films_are_too_many() {
+        assert!(matches!(
+            check_favorites(&[A, B, C, D, E]),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn a_film_cannot_be_a_favorite_twice() {
+        assert!(matches!(
+            check_favorites(&[A, B, A]),
+            Err(AppError::Validation(_))
+        ));
+    }
 
     #[test]
     fn every_half_star_from_half_to_five_is_a_rating() {
@@ -164,34 +593,5 @@ mod tests {
                 "{year:?} {month:?} must be refused"
             );
         }
-    }
-
-    const A: FilmId = FilmId(1);
-    const B: FilmId = FilmId(2);
-    const C: FilmId = FilmId(3);
-    const D: FilmId = FilmId(4);
-    const E: FilmId = FilmId(5);
-
-    #[test]
-    fn up_to_four_different_films_are_valid() {
-        for films in [&[][..], &[A], &[A, B, C, D]] {
-            assert!(check_favorites(films).is_ok(), "{films:?}");
-        }
-    }
-
-    #[test]
-    fn five_films_are_too_many() {
-        assert!(matches!(
-            check_favorites(&[A, B, C, D, E]),
-            Err(AppError::Validation(_))
-        ));
-    }
-
-    #[test]
-    fn a_film_cannot_be_a_favorite_twice() {
-        assert!(matches!(
-            check_favorites(&[A, B, A]),
-            Err(AppError::Validation(_))
-        ));
     }
 }
