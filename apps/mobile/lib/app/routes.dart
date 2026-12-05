@@ -49,6 +49,9 @@ abstract final class Routes {
   static const person = '/person/:id';
   static String personOf(int id) => '/person/$id';
 
+  /// Upcoming films by release date (M-SOON-01).
+  static const comingSoon = '/coming-soon';
+
   /// Reachable without a session.
   static const public = {
     welcome,

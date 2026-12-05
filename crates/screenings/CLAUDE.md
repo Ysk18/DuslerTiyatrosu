@@ -66,6 +66,7 @@ jobs, routes).
   `screenings.night_updated` / `screenings.event_updated` with `{ id }` to the room; tests watch
   them on the `World`'s hub (`world.watch`, `frames`).
 - Planned: the notices (`ScreeningNotice`, design J2) and the reminders (J1 steps 1 and 5).
+- `ScreeningsCounts::new(db)`: Movie Nights and Film Events not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area
 
