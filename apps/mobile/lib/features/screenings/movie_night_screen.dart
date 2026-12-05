@@ -18,6 +18,8 @@ import '../../theme/tokens.g.dart';
 import 'create_rules.dart';
 import 'date_time_field.dart';
 import 'screenings_parts.dart';
+import '../safety/report_sheet.dart';
+import '../safety/safety_menu.dart';
 
 const _cancelReasons = {
   NightCancelReason.creator: 'Cancelled by its creator.',
@@ -101,7 +103,20 @@ class _MovieNightScreenState extends State<MovieNightScreen> {
     return TestId(
       id,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Movie Night')),
+        appBar: AppBar(
+          title: const Text('Movie Night'),
+          actions: [
+            // Report only, for members who do not manage it: never on one's own (FR-02.11).
+            if (!night.me.canManage)
+              SafetyMenuButton(
+                id: '${ScreenIds.movieNight}.more',
+                target: ReportTarget.movieNight(
+                  id: night.id,
+                  subtitle: night.title ?? 'Movie Night',
+                ),
+              ),
+          ],
+        ),
         body: ListView(
           padding: const EdgeInsets.all(SolarisSpacing.s4),
           children: [
