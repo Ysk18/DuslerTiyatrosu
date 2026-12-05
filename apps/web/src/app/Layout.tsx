@@ -38,10 +38,12 @@ export default function Layout() {
           <AccountMenu />
         </nav>
       </header>
+      {/* tabIndex -1: the skip link's target must take the focus, or the next Tab starts at the top again. */}
       <main
         id="content"
+        tabIndex={-1}
         data-testid="W-SYSTEM-05.content"
-        className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4"
+        className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 focus:outline-none"
       >
         <Outlet />
       </main>
