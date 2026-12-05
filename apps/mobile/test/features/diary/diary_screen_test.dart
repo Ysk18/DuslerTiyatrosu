@@ -74,7 +74,10 @@ void main() {
     expect(find.text('1 Dec 2026'), findsOneWidget);
     expect(find.text('★★★★½'), findsOneWidget);
     expect(find.text('Rewatch'), findsOneWidget);
+    expect(byId('$_id.entry-e1.rewatch'), findsOneWidget);
+    expect(byId('$_id.entry-e2.rewatch'), findsNothing);
     expect(find.text('Red pill, every time.'), findsOneWidget);
+    expect(byId('$_id.entry-e1.text'), findsOneWidget);
     expect(byId('$_id.log'), findsOneWidget);
     expect(byId('$_id.entry-e1.edit'), findsOneWidget);
   });
@@ -84,9 +87,11 @@ void main() {
     await _pumpDiary(tester, api);
 
     expect(find.text('The ferry scene!'), findsNothing);
+    expect(byId('$_id.entry-e2.text'), findsNothing);
     expect(find.text('Contains spoilers'), findsOneWidget);
     await _tapEntryAction(tester, 'e2', 'show-spoiler');
     expect(find.text('The ferry scene!'), findsOneWidget);
+    expect(byId('$_id.entry-e2.text'), findsOneWidget);
   });
 
   testWidgets('a first diary invites the first log', (tester) async {
