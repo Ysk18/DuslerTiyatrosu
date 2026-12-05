@@ -8,6 +8,8 @@ import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
 import 'screenings_parts.dart';
+import '../safety/report_sheet.dart';
+import '../safety/safety_menu.dart';
 
 const _cancelReasons = {
   EventCancelReason.creator: 'This event was cancelled.',
@@ -93,7 +95,20 @@ class _FilmEventScreenState extends State<FilmEventScreen> {
     return TestId(
       id,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Film Event')),
+        appBar: AppBar(
+          title: const Text('Film Event'),
+          actions: [
+            // Report only, for members who do not manage it: never on one's own (FR-02.11).
+            if (!event.me.canManage)
+              SafetyMenuButton(
+                id: '${ScreenIds.filmEvent}.more',
+                target: ReportTarget.filmEvent(
+                  id: event.id,
+                  subtitle: '${event.film.title} at ${event.venueName}',
+                ),
+              ),
+          ],
+        ),
         body: ListView(
           padding: const EdgeInsets.all(SolarisSpacing.s4),
           children: [
