@@ -1531,6 +1531,15 @@ export interface components {
      * @enum {string}
      */
     DecisionAction: 'dismiss' | 'remove';
+    /** @description A decision with the content it was about, as staff read it in a user's history (W-MOD-04). */
+    DecisionEntry: {
+      /** @description The author's name when the item was opened; it outlives the account (ADR 0020). */
+      author_name: string;
+      decision: components['schemas']['Decision'];
+      target: components['schemas']['ContentRef'];
+      /** @description The content as it was when staff decided. */
+      text: string;
+    };
     /** @description A staff member's decision on a queue item (`POST /api/moderation/queue/{id}/decision`). */
     DecisionInput: {
       action: components['schemas']['DecisionAction'];
@@ -1545,7 +1554,7 @@ export interface components {
     };
     /** @description One page of a user's history, newest first. */
     DecisionPage: {
-      decisions: components['schemas']['HistoryEntry'][];
+      decisions: components['schemas']['DecisionEntry'][];
       /**
        * Format: uuid
        * @description Pass as `before` for the next (older) page; `null` on the last page.

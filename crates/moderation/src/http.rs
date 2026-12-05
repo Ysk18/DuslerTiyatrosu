@@ -14,7 +14,7 @@ use kernel::{Actor, AppError, JsonBody};
 use uuid::Uuid;
 
 use crate::{
-    ContentKind, ContentRef, Decision, DecisionAction, DecisionInput, DecisionPage, HistoryEntry,
+    ContentKind, ContentRef, Decision, DecisionAction, DecisionEntry, DecisionInput, DecisionPage,
     HistoryQuery, ItemHistory, ModerationService, MyReport, MyReportPage, NewReport, QueueFlag,
     QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport, Reason, ReportReason,
     ReportStatus,
@@ -48,7 +48,7 @@ use crate::{
         DecisionAction,
         Decision,
         DecisionPage,
-        HistoryEntry,
+        DecisionEntry,
         ItemHistory,
         MyReportPage,
         MyReport,

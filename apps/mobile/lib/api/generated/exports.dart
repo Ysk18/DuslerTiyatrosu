@@ -52,6 +52,7 @@ export 'moderation/models/content_kind.dart';
 export 'moderation/models/content_ref.dart';
 export 'moderation/models/decision.dart';
 export 'moderation/models/decision_action.dart';
+export 'moderation/models/decision_entry.dart';
 export 'moderation/models/decision_input.dart';
 export 'moderation/models/decision_page.dart';
 export 'moderation/models/item_history.dart';
