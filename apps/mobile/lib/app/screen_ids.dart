@@ -29,6 +29,7 @@ abstract final class ScreenIds {
   static const film = 'M-FILM-01';
   static const searchFilters = 'M-SEARCH-01';
   static const person = 'M-PERSON-01';
+  static const comingSoon = 'M-SOON-01';
 
   // Diary (WBS-8.3).
   static const logFilm = 'M-DIARY-01';
@@ -68,6 +69,7 @@ abstract final class ScreenIds {
     film,
     searchFilters,
     person,
+    comingSoon,
     logFilm,
     reviewEditor,
     diaryEntry,

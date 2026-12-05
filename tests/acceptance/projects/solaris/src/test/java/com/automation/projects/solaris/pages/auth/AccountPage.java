@@ -26,7 +26,7 @@ public class AccountPage {
     public static final Locator CHANGE_USERNAME =
             Locator.testId("M-ACCOUNT-01.username").web(Locator.testId("W-ACCOUNT-01.change-username"));
 
-    /** Web only: the toast after a change on this page ("Username changed."). */
+    /** Web only: the toast after a change on this page ("Password changed. …", "Username changed."). */
     public static final Locator TOAST = Locator.testId("W-ACCOUNT-01.toast");
 
     /** CONNECTED ACCOUNTS: the Google row ("Connected · address" or "Not connected"). */

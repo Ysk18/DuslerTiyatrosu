@@ -6,10 +6,10 @@ Caddy, the API and the web app; PostgreSQL and file storage are on Supabase (ADR
 
 ## Status
 
-**Staging is ready to deploy but has no server yet.** WBS-16.2 was due on 2026-11-16; the images,
-the server stack and the deploy workflow are in the repository, and only the VM is missing
-(issue #65). Until it exists, pull requests are tested only by CI, and every push to `develop`
-still builds and pushes the images.
+**Staging runs on an Azure VM (ADR 0025) that is not created yet.** WBS-16.2 was due on
+2026-11-16; the images, the server stack, the deploy workflow and the VM setup
+(`infra/azure/`) are in the repository. Until the VM exists, pull requests are tested only by
+CI, and every push to `develop` still builds and pushes the images.
 
 ## How it works
 
@@ -37,48 +37,93 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
 
 ## Setting up the server (once)
 
-1. **VM:** Ubuntu 24.04 LTS (or Debian 12), about 1 GB of memory, ports 22, 80 and 443 open.
-   Point a DNS name at it (or use the provider's own name, for example
-   `<label>.westeurope.cloudapp.azure.com`).
-2. **Docker:** install Docker Engine with the Compose plugin
-   (<https://docs.docker.com/engine/install/>). Create a `deploy` user in the `docker` group,
-   and `sudo install -d -o deploy /opt/solaris`.
-3. **Settings:** copy `infra/deploy/.env.example` to `/opt/solaris/.env`, fill it in and
-   `chmod 600` it. It never goes into the repository.
-4. **Deploy key:** make a new SSH key pair only for GitHub Actions
-   (`ssh-keygen -t ed25519 -f solaris-deploy -N ''`) and add the public key to
-   `~deploy/.ssh/authorized_keys`.
+1. **Keys:** make a new SSH key pair only for GitHub Actions, outside the repository
+   (`ssh-keygen -t ed25519 -f solaris-deploy -N '' -C solaris-deploy`). Your own key
+   (`~/.ssh/id_ed25519.pub`) is for the admin account; the script refuses the same key twice.
+2. **VM:** run the script in **Azure Cloud Shell** (portal → the `>_` button → Bash), which
+   is already logged in and has the Azure CLI; on Windows, PowerShell cannot run it, and Git
+   Bash can change the Linux paths it sends. Upload `solaris-deploy.pub` and your own public
+   key there (Manage files → Upload), `git clone` the repository, choose the paying
+   subscription (`az account set --subscription <name>`), then from the repository root:
+
+   ```sh
+   DNS_LABEL=solaris-staging DEPLOY_KEY=~/solaris-deploy.pub ADMIN_KEY=~/my-key.pub      infra/azure/create-vm.sh
+   ```
+
+   It creates the resource group `solaris-staging` with the VM (`Standard_B2als_v2`, Ubuntu
+   24.04), a static IP named `<DNS_LABEL>.<region>.cloudapp.azure.com` and a firewall with
+   only 22, 80 and 443 open. On first boot `infra/azure/cloud-init.yaml` installs Docker and
+   Compose, creates the `deploy` user (in the `docker` group, no sudo, the deploy key only) and
+   `/opt/solaris`, turns SSH passwords and root login off, turns Docker's userland proxy off
+   (step 8) and sets nightly security updates. The script waits for that and prints the
+   GitHub values of step 5. Set `LOCATION` to the Azure region nearest the Supabase project
+   (`westeurope` for Supabase's Frankfurt or Ireland, for example); other settings are at the
+   top of the script. Before creating anything it checks that the size can be used in that
+   region on this subscription. If it stops halfway, delete what it made with
+   `az group delete --name solaris-staging` and run it again.
+
+3. **Settings:** log in as the admin (`ssh solaris-admin@<host>`), create the file with
+   `sudo install -m 600 -o deploy -g deploy /dev/null /opt/solaris/.env`, and fill it in from
+   `infra/deploy/.env.example` with `sudoedit /opt/solaris/.env`. It never goes into the
+   repository, and `SMTP_URL` must use port 465 or 587: Azure blocks outgoing port 25.
+4. **Deploy key:** done in steps 1 and 2; the public half is in
+   `~deploy/.ssh/authorized_keys`. Keep the private half only in the `STAGING_SSH_KEY` secret
+   and delete the local copy after step 5.
 5. **GitHub** (repository settings; the `staging` environment, with "Deployment branches"
    limited to `develop`, so no other branch can deploy):
    - variables `STAGING_HOST` (the DNS name) and `STAGING_USER` (`deploy`);
-   - secrets `STAGING_SSH_KEY` (the private key) and `STAGING_KNOWN_HOSTS` (the output of
-     `ssh-keyscan -t ed25519 <host>`, so the workflow refuses a different server).
+   - secrets `STAGING_SSH_KEY` (the private key) and `STAGING_KNOWN_HOSTS` (the line the
+     script prints, so the workflow refuses a different server; the script reads the host key
+     through Azure, not with `ssh-keyscan` over the network).
 6. **First deploy:** run the Deploy workflow (Actions → Deploy → Run workflow) and check
    `https://<host>/api/health`.
-7. **First catalogue:** on the server,
-   `docker compose run --rm api catalog_import` (needs `TMDB_ACCESS_TOKEN` in `.env`), and
-   `docker compose run --rm api grant_admin <email>` for the first Admin (ADR 0021).
-8. **Check the client address:** after logging in once, the API log must show your own IP,
+7. **First catalogue:** as the admin, in `/opt/solaris` (the admin is not in the `docker`
+   group and the folder belongs to `deploy`, so every command takes `sudo`). Use the image tag
+   that is running: the deploy pulls only `sha-<commit>` and logs out of GHCR, so the default
+   `develop` tag is not on the server.
+
+   ```sh
+   cd /opt/solaris
+   tag=$(sudo docker inspect --format '{{.Config.Image}}' solaris-api-1 | cut -d: -f2)
+   sudo IMAGE_TAG="$tag" docker compose run --rm api catalog_import
+   sudo IMAGE_TAG="$tag" docker compose run --rm api grant_admin <email>
+   ```
+
+   `catalog_import` needs `TMDB_ACCESS_TOKEN` in `.env`; `grant_admin` makes the first Admin
+   (ADR 0021).
+
+8. **Check the client address:** after logging in once, the API log
+   (`sudo docker logs solaris-api-1`) must show your own IP,
    not `172.30.0.1`. If it shows the Docker gateway, Docker's userland proxy is in the way (for
-   example on IPv6): set `"userland-proxy": false` in `/etc/docker/daemon.json`, restart Docker,
-   and check again. Otherwise every visitor shares one rate limit (ADR 0015).
+   example on IPv6):
+   check that `/etc/docker/daemon.json` has `"userland-proxy": false` (cloud-init writes it),
+   restart Docker, and check again. Otherwise every visitor shares one rate limit (ADR 0015).
 9. **Before the address is shared:** check that the request limits fit the audience ("Request
    limits" below). Everyone behind one address, a campus network or the demo room, shares one
    budget. Also open the site once in a browser and look at the console for blocked content
    ("Content security policy" below).
 
-## Choosing the host
+## The host
 
-The VM must:
+Azure, paid as you go (ADR 0025). The VM must:
 
 - accept HTTPS (ports 80 and 443) from outside the campus network, for the web and mobile apps;
 - keep WebSocket connections open for minutes (chat, Movie Nights, `/ws`);
 - reach Supabase's PostgreSQL pooler, Supabase Storage, TMDB and an SMTP server (ADR 0014);
 - run Docker, with an administrator account for us;
-- serve the project's domain with TLS (ADR 0013, ADR 0014);
+- serve a host name with TLS (ADR 0013, ADR 0014): Azure's own name for staging (ADR 0025);
 - stay up until the codebase deadline (2026-12-25) and the demo.
 
-The choice gets an ADR once it is made.
+**Cost:** under USD 40 a month (`Standard_B2als_v2`, the IP and the disk; prices in ADR
+0025). The VM costs money every hour it exists, whether anyone uses it or not.
+
+- **Budget alert:** in the Azure portal, Cost Management → Budgets → Add, on the subscription:
+  USD 50 a month, with e-mail alerts at 80 % and 100 % to the subscription owner. A budget only
+  warns; it does not stop anything.
+- **Changing the size:** `az vm resize -g solaris-staging -n solaris-staging --size <size>`
+  (the VM restarts; the IP, the host key and the certificates stay).
+- **After the demo:** `az group delete --name solaris-staging` deletes the VM, the disk and the
+  IP, and the cost stops. Supabase is not affected.
 
 ## Checklist for staging
 
