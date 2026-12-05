@@ -104,3 +104,16 @@ its generated types; otherwise a leftover in the PR.
 `SEC-WEB-` rows, `design/copy.md` new texts, dev log, acceptance scenarios if owners add theirs.
 
 ### Task 7: `--review-fixes` after a fresh whole-branch review.
+
+## Leftovers after #150
+
+- W-ADMIN-07 (Revoke blue tick), W-ADMIN-08 (Verification requests), the pending-requests link on
+  Statistics and verification decisions in the history: @Ysk18 builds them on top of this branch
+  (T-03, #114's routes).
+- The staff nav links to `/moderation` (`AdminLayout.tsx`), which is not found until #141 lands.
+  Check the link once both are on `develop`.
+- Focus after a successful lift or suspension: the opener button is replaced, so the focus is not
+  moved anywhere.
+- A demoted Admin who gets a `403` sees "Page not found" inside the staff layout instead of the
+  plain one. Cosmetic: they already knew the area exists.
+- `features/admin/admin-panel.feature` has passed only the dry run; it still needs a live web run.
