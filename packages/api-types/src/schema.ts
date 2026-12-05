@@ -874,6 +874,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/moderation/domains': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every blocked domain, newest first (W-MOD-07). Moderators and Admins only. */
+    get: operations['blocked_domains'];
+    put?: never;
+    /** Blocks a domain and its subdomains in new content (FR-15.3). */
+    post: operations['block_domain'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/domains/{domain}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Allows a domain again in new content; removed content stays removed. */
+    delete: operations['unblock_domain'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/moderation/queue': {
     parameters: {
       query?: never;
@@ -931,6 +966,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/moderation/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Flag-only mode and who changed it last (W-MOD-08). Moderators and Admins read it. */
+    get: operations['settings'];
+    /** Turns flag-only mode on or off (FR-15.2). Admins only. */
+    put: operations['set_settings'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/moderation/users/{id}/decisions': {
     parameters: {
       query?: never;
@@ -949,6 +1002,42 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/words': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One word list, newest first (W-MOD-06). Moderators and Admins only. */
+    get: operations['word_list'];
+    put?: never;
+    /** Adds a word or phrase to a list; new content meets it at once (FR-15.9). */
+    post: operations['add_word'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/words/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Removes an entry; items already in the queue stay. Removing twice is `204`. */
+    delete: operations['remove_word'];
+    options?: never;
+    head?: never;
+    /** Changes what an entry does (block or flag). */
+    patch: operations['change_word'];
     trace?: never;
   };
   '/api/people': {
@@ -1598,6 +1687,19 @@ export interface components {
       film?: components['schemas']['FilmCard'] | null;
       films: components['schemas']['FilmCard'][];
     };
+    /** @description One blocked domain. */
+    BlockedDomain: {
+      /** Format: date-time */
+      added_at: string;
+      /** Format: uuid */
+      added_by?: string | null;
+      added_by_name: string;
+      domain: string;
+    };
+    /** @description Every blocked domain, newest first (at most [`LIST_MAX_ENTRIES`]). */
+    BlockedDomainList: {
+      entries: components['schemas']['BlockedDomain'][];
+    };
     /** @description One page of the caller's blocked users, newest block first. */
     BlockedPage: {
       has_more: boolean;
@@ -2089,6 +2191,15 @@ export interface components {
       role: components['schemas']['UserRole'];
       username: string;
     };
+    /** @description The filter's mode (W-MOD-08). */
+    ModerationSettings: {
+      /** Format: date-time */
+      changed_at?: string | null;
+      /** @description Who changed the mode last; `null` before anyone did. */
+      changed_by_name?: string | null;
+      /** @description Nothing is refused; every match is flagged instead (FR-15.2). */
+      flag_only: boolean;
+    };
     /** @description Viewings in one month. */
     MonthCountDto: {
       /**
@@ -2144,6 +2255,11 @@ export interface components {
     MyVerification: {
       application?: components['schemas']['MyApplication'] | null;
     };
+    /** @description A domain staff block (W-MOD-07). */
+    NewBlockedDomain: {
+      /** @description `example.com`, without `https://` or a path; subdomains are included (design W3). */
+      domain: string;
+    };
     /** @description Body of `POST /api/matches/requests`. */
     NewMatchRequest: {
       /** Format: uuid */
@@ -2155,6 +2271,13 @@ export interface components {
       comment?: string | null;
       reason: components['schemas']['ReportReason'];
       target: components['schemas']['ContentRef'];
+    };
+    /** @description A word or phrase staff add to a list (W-MOD-06). */
+    NewWord: {
+      action: components['schemas']['WordAction'];
+      list: components['schemas']['WordList'];
+      /** @description One to four words, at most 60 characters (design W1). */
+      word: string;
     };
     /** @description One page of pending applications, oldest first. */
     PendingApplications: {
@@ -2487,6 +2610,10 @@ export interface components {
       /** @description 1 to 5000 characters after trimming; it passes the content filter. */
       text: string;
     };
+    /** @description An Admin's change of the mode. */
+    SettingsChange: {
+      flag_only: boolean;
+    };
     /** @description A film on the shelves: watched at least once. */
     ShelfFilmDto: {
       film: components['schemas']['ProfileFilmCard'];
@@ -2669,6 +2796,42 @@ export interface components {
       code: string;
       /** Format: int64 */
       expires_in: number;
+    };
+    /**
+     * @description What a word list entry does when it matches. In JSON and in the database: `block`, `flag`.
+     * @enum {string}
+     */
+    WordAction: 'block' | 'flag';
+    /** @description A new action for a list entry. */
+    WordChange: {
+      action: components['schemas']['WordAction'];
+    };
+    /** @description One word list entry. */
+    WordEntry: {
+      action: components['schemas']['WordAction'];
+      /** Format: date-time */
+      added_at: string;
+      /**
+       * Format: uuid
+       * @description `null` after that account was deleted; the name stays (ADR 0020).
+       */
+      added_by?: string | null;
+      added_by_name: string;
+      /** Format: uuid */
+      id: string;
+      list: components['schemas']['WordList'];
+      /** @description As staff typed it. */
+      word: string;
+    };
+    /**
+     * @description The word lists (W-MOD-06 tabs). In JSON and in the database: `en`, `tr`.
+     * @enum {string}
+     */
+    WordList: 'en' | 'tr';
+    /** @description A whole word list, newest first (at most [`LIST_MAX_ENTRIES`]). */
+    WordListPage: {
+      entries: components['schemas']['WordEntry'][];
+      list: components['schemas']['WordList'];
     };
     /** @description `POST /api/auth/ws-ticket`: connect with `/ws?ticket=…` within 30 seconds. */
     WsTicket: {
@@ -5073,6 +5236,127 @@ export interface operations {
       };
     };
   };
+  blocked_domains: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list (at most 2,000 domains) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BlockedDomainList'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  block_domain: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewBlockedDomain'];
+      };
+    };
+    responses: {
+      /** @description Blocked */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BlockedDomain'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already blocked, or the list is full */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not a domain like example.com */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unblock_domain: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The blocked domain, e.g. example.com */
+        domain: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Allowed again (also when it was not blocked) */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   queue: {
     parameters: {
       query?: {
@@ -5225,6 +5509,85 @@ export interface operations {
       };
     };
   };
+  settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The mode */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ModerationSettings'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  set_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SettingsChange'];
+      };
+    };
+    responses: {
+      /** @description The new mode */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ModerationSettings'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `flag_only` is missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   user_history: {
     parameters: {
       query?: {
@@ -5270,6 +5633,192 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: `before` is not an id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  word_list: {
+    parameters: {
+      query: {
+        /** @description `en` or `tr`. */
+        list: components['schemas']['WordList'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The whole list (at most 2,000 entries) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WordListPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `list` is not `en` or `tr` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  add_word: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewWord'];
+      };
+    };
+    responses: {
+      /** @description Added */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WordEntry'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already on the list (the message names the entry), or the list is full */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not one to four words of at most 60 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  remove_word: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Entry id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_word: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Entry id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['WordChange'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WordEntry'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `action` is not `block` or `flag` */
       422: {
         headers: {
           [name: string]: unknown;

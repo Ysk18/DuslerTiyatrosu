@@ -425,3 +425,205 @@ pub(crate) async fn count_reports(conn: &mut PgConnection) -> Result<i64, sqlx::
         .fetch_one(conn)
         .await
 }
+
+// Word lists, blocked domains and the mode (word lists design).
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct WordRow {
+    pub(crate) id: Uuid,
+    pub(crate) list: String,
+    pub(crate) word: String,
+    pub(crate) action: String,
+    pub(crate) added_by: Option<Uuid>,
+    pub(crate) added_by_name: String,
+    pub(crate) created_at: OffsetDateTime,
+}
+
+const WORD_COLUMNS: &str = "id, list, word, action, added_by, added_by_name, created_at";
+
+/// Every entry of every list, for the filter.
+pub(crate) async fn all_words(
+    conn: &mut PgConnection,
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT word, action FROM moderation.word_entries")
+        .fetch_all(conn)
+        .await
+}
+
+/// One list, newest first.
+pub(crate) async fn word_list(
+    conn: &mut PgConnection,
+    list: &str,
+) -> Result<Vec<WordRow>, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {WORD_COLUMNS} FROM moderation.word_entries
+          WHERE list = $1 ORDER BY created_at DESC, id DESC"
+    )))
+    .bind(list)
+    .fetch_all(conn)
+    .await
+}
+
+pub(crate) async fn count_words(conn: &mut PgConnection, list: &str) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM moderation.word_entries WHERE list = $1")
+        .bind(list)
+        .fetch_one(conn)
+        .await
+}
+
+pub(crate) struct NewWordRow<'a> {
+    pub(crate) list: &'a str,
+    pub(crate) word: &'a str,
+    pub(crate) key: &'a str,
+    pub(crate) action: &'a str,
+    pub(crate) added_by: Uuid,
+    pub(crate) added_by_name: &'a str,
+}
+
+/// The new entry, or `None` when the list already has one with the same key.
+pub(crate) async fn insert_word(
+    conn: &mut PgConnection,
+    row: &NewWordRow<'_>,
+) -> Result<Option<WordRow>, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO moderation.word_entries
+                (id, list, word, word_key, action, added_by, added_by_name)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (list, word_key) DO NOTHING
+         RETURNING {WORD_COLUMNS}"
+    )))
+    .bind(Uuid::now_v7())
+    .bind(row.list)
+    .bind(row.word)
+    .bind(row.key)
+    .bind(row.action)
+    .bind(row.added_by)
+    .bind(row.added_by_name)
+    .fetch_optional(conn)
+    .await
+}
+
+pub(crate) async fn word_by_key(
+    conn: &mut PgConnection,
+    list: &str,
+    key: &str,
+) -> Result<Option<WordRow>, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {WORD_COLUMNS} FROM moderation.word_entries WHERE list = $1 AND word_key = $2"
+    )))
+    .bind(list)
+    .bind(key)
+    .fetch_optional(conn)
+    .await
+}
+
+pub(crate) async fn set_word_action(
+    conn: &mut PgConnection,
+    id: Uuid,
+    action: &str,
+) -> Result<Option<WordRow>, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE moderation.word_entries SET action = $2 WHERE id = $1 RETURNING {WORD_COLUMNS}"
+    )))
+    .bind(id)
+    .bind(action)
+    .fetch_optional(conn)
+    .await
+}
+
+pub(crate) async fn delete_word(conn: &mut PgConnection, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM moderation.word_entries WHERE id = $1")
+        .bind(id)
+        .execute(conn)
+        .await
+        .map(|_| ())
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct DomainRow {
+    pub(crate) domain: String,
+    pub(crate) added_by: Option<Uuid>,
+    pub(crate) added_by_name: String,
+    pub(crate) created_at: OffsetDateTime,
+}
+
+/// Every blocked domain, newest first.
+pub(crate) async fn blocked_domains(
+    conn: &mut PgConnection,
+) -> Result<Vec<DomainRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT domain, added_by, added_by_name, created_at
+           FROM moderation.blocked_domains ORDER BY created_at DESC, domain",
+    )
+    .fetch_all(conn)
+    .await
+}
+
+pub(crate) async fn count_domains(conn: &mut PgConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM moderation.blocked_domains")
+        .fetch_one(conn)
+        .await
+}
+
+/// The new row, or `None` when the domain is already blocked.
+pub(crate) async fn insert_domain(
+    conn: &mut PgConnection,
+    domain: &str,
+    added_by: Uuid,
+    added_by_name: &str,
+) -> Result<Option<DomainRow>, sqlx::Error> {
+    sqlx::query_as(
+        "INSERT INTO moderation.blocked_domains (domain, added_by, added_by_name)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (domain) DO NOTHING
+         RETURNING domain, added_by, added_by_name, created_at",
+    )
+    .bind(domain)
+    .bind(added_by)
+    .bind(added_by_name)
+    .fetch_optional(conn)
+    .await
+}
+
+pub(crate) async fn delete_domain(
+    conn: &mut PgConnection,
+    domain: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM moderation.blocked_domains WHERE domain = $1")
+        .bind(domain)
+        .execute(conn)
+        .await
+        .map(|_| ())
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct SettingsRow {
+    pub(crate) flag_only: bool,
+    pub(crate) changed_by_name: Option<String>,
+    pub(crate) changed_at: Option<OffsetDateTime>,
+}
+
+pub(crate) async fn settings(conn: &mut PgConnection) -> Result<SettingsRow, sqlx::Error> {
+    sqlx::query_as("SELECT flag_only, changed_by_name, changed_at FROM moderation.settings")
+        .fetch_one(conn)
+        .await
+}
+
+pub(crate) async fn set_flag_only(
+    conn: &mut PgConnection,
+    on: bool,
+    by: Uuid,
+    by_name: &str,
+) -> Result<SettingsRow, sqlx::Error> {
+    sqlx::query_as(
+        "UPDATE moderation.settings
+            SET flag_only = $1, changed_by = $2, changed_by_name = $3,
+                changed_at = clock_timestamp()
+          RETURNING flag_only, changed_by_name, changed_at",
+    )
+    .bind(on)
+    .bind(by)
+    .bind(by_name)
+    .fetch_one(conn)
+    .await
+}
