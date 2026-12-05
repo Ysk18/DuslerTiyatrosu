@@ -21,7 +21,7 @@ Feature: Sessions
     Then I should be on "LogInPage" page
 
   # Needs SettingsPage.ACCOUNT (#147's SettingsPage) and the app ids of AccountPage (#151's AccountPage).
-  @android @ios @FR-01.11
+  @android @ios @pending @FR-01.11
   Scenario: Log out of all devices in the app returns to Welcome
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"
