@@ -35,7 +35,9 @@ async fn main() -> anyhow::Result<()> {
 
     let mailer = SmtpMailer::new(&config.smtp_url, &config.mail_from)
         .map_err(|error| anyhow::anyhow!("mail settings: {error}"))?;
+    let request_limits = config.request_limits;
     let mut state = AppState::new(db, config.identity, Arc::new(mailer));
+    state.request_limits = api::limits::RequestLimits::new(request_limits);
     // Film and person pages fetch missing details from TMDB when they are opened (FR-05.14).
     // Without a token they show only what is stored, as when TMDB is down (NFR-21).
     match api::config::tmdb_access_token() {
@@ -52,6 +54,7 @@ async fn main() -> anyhow::Result<()> {
     }
     api::jobs::spawn(&state);
     spawn_hourly_jobs(&state);
+    spawn_limit_sweep(&state);
 
     // Connect info lets `identity::ClientIp` see the TCP peer (ADR 0015).
     axum::serve(
@@ -69,6 +72,8 @@ fn spawn_hourly_jobs(state: &AppState) {
     let identity = state.identity.clone();
     let moderation = state.moderation.clone();
     let verification = state.verification.clone();
+    let admin = state.admin.clone();
+    let profile = state.profile.clone();
     tokio::spawn(async move {
         let mut every_hour = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
         loop {
@@ -79,6 +84,26 @@ fn spawn_hourly_jobs(state: &AppState) {
             }
             moderation::jobs::hourly(&moderation);
             verification.retain_recent();
+            admin.retain_recent();
+            profile.retain_recent();
+            // Photo files no profile names (replaced, failed, deleted accounts; SEC-ID-09).
+            match profile.sweep_photos().await {
+                Ok(removed) => tracing::info!(removed, "profile photo clean-up"),
+                Err(error) => tracing::warn!(%error, "profile photo clean-up failed"),
+            }
+        }
+    });
+}
+
+/// Forgets client addresses idle for a minute (the per-IP budget of `limits.rs`), so a flood
+/// from many addresses does not stay in memory for an hour.
+fn spawn_limit_sweep(state: &AppState) {
+    let limits = state.request_limits.clone();
+    tokio::spawn(async move {
+        let mut every_minute = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            every_minute.tick().await;
+            limits.retain_recent();
         }
     });
 }

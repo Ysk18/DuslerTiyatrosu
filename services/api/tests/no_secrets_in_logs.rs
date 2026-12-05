@@ -116,21 +116,35 @@ async fn secrets_never_reach_the_logs(db: PgPool) {
     let (ticket, _) = call(&app, ticket).await;
     let ticket = ticket["ticket"].as_str().unwrap().to_owned();
     secrets.push(ticket.clone());
-    // `/ws?ticket=…` will carry the ticket in the URL: the request log must not record queries.
+    // `/ws?ticket=…` carries the ticket in the URL: the request log must not record queries.
     call(
         &app,
-        Request::get(format!("/api/health?ticket={ticket}"))
+        Request::get(format!("/ws?ticket={ticket}"))
             .body(Body::empty())
             .unwrap(),
     )
     .await;
 
+    // Only the app's sessions issue hand-off codes; the first app session ended with the reuse.
+    let mut app_login = post(
+        "/api/auth/login",
+        json!({"email": "ada@solaris.test", "password": PASSWORD}),
+    );
+    app_login
+        .headers_mut()
+        .insert("x-client", "mobile".parse().unwrap());
+    let (app_tokens, _) = call(&app, app_login).await;
+    let app_access = app_tokens["access_token"].as_str().unwrap().to_owned();
+    secrets.extend([
+        app_access.clone(),
+        app_tokens["refresh_token"].as_str().unwrap().to_owned(),
+    ]);
     let mut handoff = Request::post("/api/auth/web-handoff")
         .body(Body::empty())
         .unwrap();
     handoff
         .headers_mut()
-        .insert("authorization", bearer(&web_access).parse().unwrap());
+        .insert("authorization", bearer(&app_access).parse().unwrap());
     let (code, _) = call(&app, handoff).await;
     let code = code["code"].as_str().unwrap().to_owned();
     secrets.push(code.clone());

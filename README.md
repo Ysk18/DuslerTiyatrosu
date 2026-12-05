@@ -89,6 +89,9 @@ Run these in the VS Code terminal (inside the container).
 | `yarn admin:grant <email>`         | Make a verified account Admin on a server database (first Admin, FR-04.9) |
 | `cargo test`                       | Rust tests (each `#[sqlx::test]` gets its own throwaway database)         |
 
+Acceptance tests (Cucumber + Selenium + Appium) run on your own computer, not in the container,
+against `yarn dev`: setup and commands in [`tests/acceptance/README.md`](tests/acceptance/README.md).
+
 ## Logs
 
 - `yarn dev` prints API (`[api]`, every request included) and web (`[web]`) logs in its terminal.
@@ -113,6 +116,7 @@ packages/        shared TypeScript packages (api-types is generated from the con
 db/migrations/   sqlx migrations, the only place the schema changes
 db/seed/         sample data loaded by db:reset
 infra/           reverse proxy and deployment config
+tests/acceptance/ acceptance tests (Cucumber + Selenium + Appium), run on the host
 ```
 
 ## Shared database (Supabase)
