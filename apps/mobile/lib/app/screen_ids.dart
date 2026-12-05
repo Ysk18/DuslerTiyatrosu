@@ -19,6 +19,8 @@ abstract final class ScreenIds {
   static const listEditor = 'M-LISTS-03';
   static const listDetail = 'M-LISTS-04';
   static const notifications = 'M-NOTIF-01';
+  static const twins = 'M-TWINS-02';
+  static const twinDetail = 'M-TWINS-01';
   static const settings = 'M-SETTINGS-01';
   static const region = 'M-SETTINGS-02';
   static const account = 'M-ACCOUNT-01';
@@ -58,6 +60,8 @@ abstract final class ScreenIds {
     listEditor,
     listDetail,
     notifications,
+    twins,
+    twinDetail,
     settings,
     region,
     account,
