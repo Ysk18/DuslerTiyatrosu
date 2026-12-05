@@ -46,7 +46,7 @@ Feature: Delete account
       | PASSWORD_ERROR |
 
   # Needs SettingsPage.ACCOUNT (#147's SettingsPage) and the app ids of AccountPage (#151's AccountPage).
-  @android @ios @FR-01.19
+  @android @ios @pending @FR-01.19
   Scenario: A wrong password deletes nothing in the app
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"
@@ -71,7 +71,7 @@ Feature: Delete account
     Then I should be on "AccountPage" page
 
   # Needs SettingsPage.ACCOUNT (#147's SettingsPage) and the app ids of AccountPage (#151's AccountPage).
-  @android @ios @FR-01.19
+  @android @ios @pending @FR-01.19
   Scenario: A deleted account returns to Welcome and cannot log in again
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"
