@@ -28,6 +28,8 @@ import '../features/profile/my_cinema_screen.dart';
 import '../features/profile/profile_routes.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
+import '../features/twins/twins_screen.dart';
+import '../features/verification/verified_screen.dart';
 import 'app_shell.dart';
 import 'routes.dart';
 import 'screen_ids.dart';
@@ -72,6 +74,7 @@ GoRouter buildRouter(SessionController session) {
     String id,
     String title,
     String workItem, {
+    List<Widget> actions = const [],
     bool settings = false,
   }) => GoRoute(
     path: path,
@@ -80,6 +83,7 @@ GoRouter buildRouter(SessionController session) {
       title: title,
       workItem: workItem,
       actions: [
+        ...actions,
         if (settings) SettingsButton(screenId: id),
         BellButton(screenId: id),
       ],
@@ -132,6 +136,14 @@ GoRouter buildRouter(SessionController session) {
       GoRoute(
         path: Routes.suspended,
         builder: (context, state) => SuspendedScreen(session: session),
+      ),
+      GoRoute(
+        path: Routes.twins,
+        parentNavigatorKey: root,
+        // `?tab=requests` or `?tab=matches` opens that tab (match notifications, as on the web).
+        builder: (context, state) => TwinsScreen(
+          initialTab: TwinsTab.fromQuery(state.uri.queryParameters['tab']),
+        ),
       ),
       GoRoute(
         path: Routes.notifications,
@@ -187,6 +199,11 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state) => const ComingSoonScreen(),
       ),
       ...profileRoutes(root: root),
+      GoRoute(
+        path: Routes.verified,
+        parentNavigatorKey: root,
+        builder: (context, state) => const VerifiedScreen(),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [

@@ -4,6 +4,7 @@ import '../../app/app_shell.dart';
 import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/tokens.g.dart';
+import '../twins/twins_screen.dart';
 import 'because_you_liked_shelf.dart';
 import 'for_you_shelf.dart';
 
@@ -25,7 +26,10 @@ class HomeScreen extends StatelessWidget {
             style: Theme.of(context).textTheme.headlineMedium,
           ),
         ),
-        actions: const [BellButton(screenId: ScreenIds.home)],
+        actions: const [
+          FilmTwinsButton(),
+          BellButton(screenId: ScreenIds.home),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: SolarisSpacing.s4),

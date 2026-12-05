@@ -1,0 +1,149 @@
+//! The demo seed (WBS-17.4, R-05): `db/seed/*.sql` loads on a fresh database after the
+//! migrations, as `yarn db:reset` does, and its ratings give the film twins the demo is built
+//! around: the named accounts keep the taste groups of the recommender's demo ratings
+//! (`crates/recommender/fixtures/demo_ratings.json`), and demo01..demo24 find their twins in
+//! their own group.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use std::sync::Arc;
+
+use api::AppState;
+use identity::{mail::MemoryMailer, testing};
+use kernel::{FilmId, UserId};
+use profile::ProfileService;
+use recommender::taste::TasteModel;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+/// Loads every seed file in name order, like `scripts/db-seed.sh`.
+async fn load_seed(db: &PgPool) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../db/seed");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .expect("db/seed exists")
+        .map(|entry| entry.expect("readable").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
+        .collect();
+    files.sort();
+    for file in files {
+        let sql = std::fs::read_to_string(&file).expect("readable seed file");
+        // The seed files are fixed text from the repository, not input.
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(db)
+            .await
+            .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+    }
+}
+
+fn id(text: &str) -> UserId {
+    UserId(Uuid::parse_str(text).expect("valid id"))
+}
+
+/// The six accounts of `010_identity_users.sql` that have ratings.
+fn named(username: &str) -> UserId {
+    let n = ["ada", "baran", "cem", "deniz", "ece", "firat"]
+        .iter()
+        .position(|name| *name == username)
+        .expect("a named demo account")
+        + 3;
+    id(&format!("01900000-0000-7000-8000-{n:012}"))
+}
+
+/// demo01..demo24: six per taste group (sci-fi, drama, horror, animation).
+fn demo(n: usize) -> UserId {
+    id(&format!("01900000-0000-7000-8000-{:012}", 100 + n))
+}
+
+fn group_of(user: UserId) -> Option<usize> {
+    (1..=24).find(|&n| demo(n) == user).map(|n| (n - 1) / 6)
+}
+
+fn everyone() -> Vec<UserId> {
+    let names = ["ada", "baran", "cem", "deniz", "ece", "firat"];
+    names
+        .iter()
+        .map(|name| named(name))
+        .chain((1..=24).map(demo))
+        .collect()
+}
+
+/// The profile service as the app builds it.
+fn profile(db: &PgPool) -> ProfileService {
+    AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    )
+    .profile
+}
+
+async fn ratings(db: &PgPool) -> HashMap<UserId, HashMap<FilmId, f32>> {
+    profile(db).all_ratings().await.expect("ratings")
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn every_demo_account_has_ratings(db: PgPool) {
+    load_seed(&db).await;
+    let ratings = ratings(&db).await;
+    for user in everyone() {
+        let count = ratings.get(&user).map_or(0, HashMap::len);
+        assert!(count >= 8, "{user:?} has {count} ratings");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn every_rated_film_is_in_the_diary_and_the_watchlist_is_unwatched(db: PgPool) {
+    load_seed(&db).await;
+    let profile = profile(&db);
+    let ratings = ratings(&db).await;
+    for user in everyone() {
+        let rated: HashSet<FilmId> = ratings[&user].keys().copied().collect();
+        let diary = profile.diary(user, None, None).await.expect("diary");
+        let logged: HashSet<FilmId> = diary.iter().map(|entry| entry.film).collect();
+        assert_eq!(logged, rated, "{user:?}: the diary logs the rated films");
+        for entry in diary.iter().filter(|entry| !entry.rewatch) {
+            assert_eq!(entry.rating, Some(ratings[&user][&entry.film]), "{user:?}");
+        }
+
+        let watchlist = profile.watchlist(user).await.expect("watchlist");
+        assert!(!watchlist.is_empty(), "{user:?} has an empty watchlist");
+        assert!(
+            watchlist.iter().all(|film| !rated.contains(film)),
+            "{user:?}: a watchlist film is already rated"
+        );
+    }
+}
+
+/// The pairs `crates/recommender/tests/demo_twins.rs` checks on the recommender's demo ratings
+/// stay the same with the 24 extra accounts.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_named_accounts_keep_their_first_twins(db: PgPool) {
+    load_seed(&db).await;
+    let model = TasteModel::fit(&ratings(&db).await);
+    for (user, twin) in [
+        ("ada", "deniz"),
+        ("deniz", "ada"),
+        ("baran", "cem"),
+        ("cem", "baran"),
+    ] {
+        let first = model.twins(named(user))[0].user;
+        assert_eq!(first, named(twin), "{user}'s first twin");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn demo_accounts_find_their_first_twin_in_their_own_group(db: PgPool) {
+    load_seed(&db).await;
+    let model = TasteModel::fit(&ratings(&db).await);
+    for n in 1..=24 {
+        let user = demo(n);
+        let twins = model.twins(user);
+        assert!(!twins.is_empty(), "demo{n:02} has no twin");
+        assert_eq!(
+            group_of(twins[0].user),
+            group_of(user),
+            "demo{n:02}'s first twin is in another group"
+        );
+    }
+}
