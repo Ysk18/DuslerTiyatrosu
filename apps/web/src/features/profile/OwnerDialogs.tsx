@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../../api/client.ts';
 import { failureText, paths, watchDate } from './data.ts';
 import { FilmSearch, type FilmResult } from './FilmSearch.tsx';
@@ -88,7 +88,8 @@ function Actions({ busy, onCancel, save }: { busy: boolean; onCancel: () => void
 
 /**
  * W-DIARY-01: find a film and log a viewing (FR-08.1, FR-08.2, FR-08.6). Opened from a film's
- * page, `initialFilm` is that film, already chosen.
+ * page, `initialFilm` is that film, already chosen. A film the user logged before starts as a
+ * rewatch (UC-08.1 A2).
  */
 export function LogDialog({
   initialFilm = null,
@@ -103,8 +104,23 @@ export function LogDialog({
   const [date, setDate] = useState(localToday);
   const [rating, setRating] = useState('');
   const [rewatch, setRewatch] = useState(false);
+  // Once the user sets "Rewatch" themselves, the film's state no longer changes it.
+  const [rewatchChosen, setRewatchChosen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // A film logged before is a rewatch (UC-08.1 A2): pre-select the mark.
+  const filmId = film?.id;
+  useEffect(() => {
+    if (filmId === undefined || rewatchChosen) return;
+    const controller = new AbortController();
+    api<Schemas['FilmStateDto']>(paths.filmState(filmId), { signal: controller.signal })
+      .then((state) => setRewatch(state.logged))
+      .catch(() => {
+        // Without it the mark stays as it is; the user can still set it.
+      });
+    return () => controller.abort();
+  }, [filmId, rewatchChosen]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -153,7 +169,10 @@ export function LogDialog({
           rating={rating}
           setRating={setRating}
           rewatch={rewatch}
-          setRewatch={setRewatch}
+          setRewatch={(value) => {
+            setRewatchChosen(true);
+            setRewatch(value);
+          }}
         />
         <ErrorLine text={error} />
         <Actions busy={busy} onCancel={onClose} save="Save" />
