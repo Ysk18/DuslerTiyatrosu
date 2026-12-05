@@ -2,6 +2,12 @@
 
 Monorepo for the Solaris social film platform: web app, mobile app, Rust backend and database.
 
+Solaris turns every profile into a small cinema. Users log and review films, keep a diary,
+lists and a watchlist, get matched with people of similar taste ("film twins"), chat in rooms
+and private messages, and plan Movie Nights and Film Events together. A React web app and a
+Flutter app for iOS and Android share one Rust backend (a modular monolith on PostgreSQL); film
+data comes from TMDB. BLG 411E Software Engineering course project.
+
 ## Development environment
 
 Everyone develops inside the same Linux container, whatever their OS. You only need:
@@ -57,12 +63,12 @@ installed. Run all `git`, `yarn` and `cargo` commands from this terminal.
 
 ### Services
 
-| Service    | Where                                                                                                    |
-| ---------- | -------------------------------------------------------------------------------------------------------- |
-| App entry  | http://localhost:8080 (Caddy reverse proxy: `/` → web, `/api` and `/ws` → API)                           |
-| API docs   | http://localhost:8080/api/docs (Swagger UI), contract in `contracts/openapi.json`                        |
-| PostgreSQL | `postgres:5432` from inside the container (Postgres 17, as on Supabase), user / password / db: `solaris` |
-| Mailpit    | http://localhost:8025: every e-mail the API sends in development (verification links, notices)           |
+| Service    | Where                                                                                                     |
+| ---------- | --------------------------------------------------------------------------------------------------------- |
+| App entry  | http://localhost:8080 (Caddy reverse proxy: `/` → web, `/api` and `/ws` → API)                            |
+| API docs   | http://localhost:8080/api/docs (Swagger UI), contract in `contracts/openapi.json`, guide in `docs/api.md` |
+| PostgreSQL | `postgres:5432` from inside the container (Postgres 17, as on Supabase), user / password / db: `solaris`  |
+| Mailpit    | http://localhost:8025: every e-mail the API sends in development (verification links, notices)            |
 
 The database is your own local copy. Nothing you do there affects anyone else.
 
@@ -76,18 +82,18 @@ Connect with `psql "$DATABASE_URL"` or the PostgreSQL extension in VS Code.
 
 Run these in the VS Code terminal (inside the container).
 
-| Command                            | What it does                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------- |
-| `yarn dev`                         | Start API and web with hot reload, open http://localhost:8080             |
-| `yarn db:reset`                    | Recreate your local database: all migrations, then `db/seed/*.sql`        |
-| `yarn db:migrate`                  | Apply new migrations only                                                 |
-| `yarn logs:db`                     | Follow PostgreSQL logs (`logs:proxy` for Caddy)                           |
-| `yarn lint`                        | Lint all JS/TS workspaces                                                 |
-| `yarn typecheck`                   | Type-check all JS/TS workspaces                                           |
-| `yarn workspace @solaris/web test` | Web unit tests (Vitest), `test:watch` while coding                        |
-| `yarn api:generate`                | Regenerate `contracts/openapi.json` and the TypeScript types from Rust    |
-| `yarn admin:grant <email>`         | Make a verified account Admin on a server database (first Admin, FR-04.9) |
-| `cargo test`                       | Rust tests (each `#[sqlx::test]` gets its own throwaway database)         |
+| Command                            | What it does                                                                            |
+| ---------------------------------- | --------------------------------------------------------------------------------------- |
+| `yarn dev`                         | Start API and web with hot reload, open http://localhost:8080                           |
+| `yarn db:reset`                    | Recreate your local database: all migrations, then `db/seed/*.sql`                      |
+| `yarn db:migrate`                  | Apply new migrations only                                                               |
+| `yarn logs:db`                     | Follow PostgreSQL logs (`logs:proxy` for Caddy)                                         |
+| `yarn lint`                        | Lint all JS/TS workspaces                                                               |
+| `yarn typecheck`                   | Type-check all JS/TS workspaces                                                         |
+| `yarn workspace @solaris/web test` | Web unit tests (Vitest), `test:watch` while coding                                      |
+| `yarn api:generate`                | Regenerate `contracts/openapi.json`, the TypeScript types and the Dart client from Rust |
+| `yarn admin:grant <email>`         | Make a verified account Admin on a server database (first Admin, FR-04.9)               |
+| `cargo test`                       | Rust tests (each `#[sqlx::test]` gets its own throwaway database)                       |
 
 Acceptance tests (Cucumber + Selenium + Appium) run on your own computer, not in the container,
 against `yarn dev`: setup and commands in [`tests/acceptance/README.md`](tests/acceptance/README.md).
@@ -102,13 +108,15 @@ against `yarn dev`: setup and commands in [`tests/acceptance/README.md`](tests/a
 
 ## Mobile app
 
-The Flutter app has not been scaffolded yet (see `apps/mobile/README.md`).
+The Flutter app is in `apps/mobile`. Its tests and lints run in the dev container
+(`flutter test`, `flutter analyze` in `apps/mobile`); simulators and phones need Flutter on your
+own machine. Setup and how to point the app at your local API: [`apps/mobile/README.md`](apps/mobile/README.md).
 
 ## Repository layout
 
 ```
 apps/web/        React + Vite + Tailwind + Motion
-apps/mobile/     Flutter app (not scaffolded yet)
+apps/mobile/     Flutter app (go_router, generated Dart client)
 services/api/    the backend program: wires all crates, routes under /api, migrations
 crates/          one crate per area (identity, catalog, profile, chat, ...) + kernel, realtime
 contracts/       openapi.json: the API contract, generated from Rust
@@ -130,7 +138,12 @@ to use: [`docs/decisions/0004-supabase.md`](docs/decisions/0004-supabase.md).
 ## Documentation
 
 - [`CLAUDE.md`](CLAUDE.md): project rules and architecture summary (every app and crate has its own)
+- [`docs/api.md`](docs/api.md): using the API: logging in, errors, paging, limits and the live
+  connection (the routes are in the Swagger UI)
 - [`docs/architecture.md`](docs/architecture.md): how the system is built
+- [`docs/security.md`](docs/security.md): the security register (OWASP Top 10)
+- [`docs/deployment.md`](docs/deployment.md): staging and production
+- [`design/`](design/): the screens, texts and design tokens
 - [`docs/decisions/`](docs/decisions/): why it is built that way
 - [`docs/dev-log/`](docs/dev-log/): what happened in past working sessions
 
