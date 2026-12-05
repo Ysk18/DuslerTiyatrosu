@@ -30,6 +30,9 @@ type OpenDialog = { kind: 'edit' | 'delete' | 'review'; entry: Entry } | null;
 
 const privateText = (username: string) => `${username} keeps this section private.`;
 
+/** Test id of that text: on the cinema's own design ID (W-PROFILE-05 own, W-PROFILE-01 visited). */
+const privateId = (own: boolean) => `${own ? 'W-PROFILE-05' : 'W-PROFILE-01'}.section-private`;
+
 /** The years a shelf can be filtered by: this year and the fifteen before it. */
 function recentYears(): string[] {
   const now = new Date().getFullYear();
@@ -37,7 +40,7 @@ function recentYears(): string[] {
 }
 
 /** W-PROFILE-04: each watched film once (FR-07.6), sorted and filtered. */
-export function ShelvesTab({ username }: TabProps) {
+export function ShelvesTab({ username, own }: TabProps) {
   const [sort, setSort] = useState('watched');
   const [year, setYear] = useState('');
   const list = usePaged(
@@ -75,7 +78,12 @@ export function ShelvesTab({ username }: TabProps) {
           </select>
         </label>
       </div>
-      <LoadState loaded={list.state} hiddenText={privateText(username)} retry={list.retry}>
+      <LoadState
+        loaded={list.state}
+        hiddenText={privateText(username)}
+        hiddenTestId={privateId(own)}
+        retry={list.retry}
+      >
         {({ items, hasMore }) =>
           items.length === 0 ? (
             <EmptyState
@@ -110,7 +118,12 @@ export function DiaryTab({ username, own, changed }: TabProps) {
     (answer: Schemas['DiaryPageDto']) => answer.entries,
   );
   return (
-    <LoadState loaded={list.state} hiddenText={privateText(username)} retry={list.retry}>
+    <LoadState
+      loaded={list.state}
+      hiddenText={privateText(username)}
+      hiddenTestId={privateId(own)}
+      retry={list.retry}
+    >
       {({ items, hasMore }) =>
         items.length === 0 ? (
           <EmptyState title="No diary entries yet" />
@@ -136,10 +149,20 @@ export function DiaryTab({ username, own, changed }: TabProps) {
                       <time dateTime={entry.watched_on}>{watchDate(entry.watched_on)}</time>
                       {entry.rating != null && <Stars rating={entry.rating} />}
                       {entry.rewatch && (
-                        <span className="rounded bg-neutral-800 px-1.5 text-xs">Rewatch</span>
+                        <span
+                          data-testid={`W-DIARY-03.entry-${entry.id}.rewatch`}
+                          className="rounded bg-neutral-800 px-1.5 text-xs"
+                        >
+                          Rewatch
+                        </span>
                       )}
                     </p>
-                    {entry.review && <ReviewText review={entry.review} />}
+                    {entry.review && (
+                      <ReviewText
+                        review={entry.review}
+                        testId={`W-DIARY-03.entry-${entry.id}.text`}
+                      />
+                    )}
                     {own && (
                       <p className="flex flex-wrap gap-1 pt-1">
                         <button
@@ -209,7 +232,12 @@ export function WatchlistTab({ username, own, changed }: TabProps) {
     (answer: Schemas['WatchlistPageDto']) => answer.films,
   );
   return (
-    <LoadState loaded={list.state} hiddenText={privateText(username)} retry={list.retry}>
+    <LoadState
+      loaded={list.state}
+      hiddenText={privateText(username)}
+      hiddenTestId={privateId(own)}
+      retry={list.retry}
+    >
       {({ items, hasMore }) =>
         items.length === 0 ? (
           <EmptyState title="Add films you want to watch" />
@@ -264,7 +292,12 @@ export function ListsTab({ username, own }: TabProps) {
   return (
     <div className="space-y-4">
       {own && (
-        <button type="button" onClick={() => setCreating(true)} className={buttonStyles.primary}>
+        <button
+          type="button"
+          data-testid="W-LISTS-02.new-list"
+          onClick={() => setCreating(true)}
+          className={buttonStyles.primary}
+        >
           New list
         </button>
       )}
@@ -281,7 +314,12 @@ export function ListsTab({ username, own }: TabProps) {
           }}
         />
       )}
-      <LoadState loaded={list.state} hiddenText={privateText(username)} retry={list.retry}>
+      <LoadState
+        loaded={list.state}
+        hiddenText={privateText(username)}
+        hiddenTestId={privateId(own)}
+        retry={list.retry}
+      >
         {({ items, hasMore }) =>
           items.length === 0 ? (
             <EmptyState title="No lists yet" text="Make lists for any mood, theme or friend." />
