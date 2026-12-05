@@ -19,7 +19,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `also_liked` (T-10, written with the model), `match_requests`, `matches`, `dirty_users`. Migrations: `db/migrations/*_recommender_*.sql`. Every user column references `identity.users` `ON DELETE CASCADE` (ADR 0020, `*_recommender_user_keys.sql`), so tests write rows only for users with an account: the fixture `tests/fixtures/users.sql` creates accounts for `Uuid::from_u128(0..=499)`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): every 15 minutes; fits the first model, folds marked users in again (safety net) and refits on all ratings at most every `REFIT_EVERY` (1 h), only when ratings changed. The model and the twin index live in the service's memory (`src/service/engine.rs`); twin lists are computed per request
-- Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating), `UserBlocked` (hides the match)
+- Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating). Blocks are not an event here: every match use case reads them from identity's `AccessPolicy`
 
 ## Public API
 
@@ -38,13 +38,32 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - `RecommenderService::new(db, events, ratings: Arc<dyn RatingsSource>)`, then
   `.with_popular(Arc<dyn PopularFilms>)` (`CatalogService` implements it; without it the
   fallback list is empty).
-- Recommendations (`src/service/recommendations.rs`): `for_you(actor)` → `Recommendations`
+- Recommendations (`src/service/recommendations.rs`): `for_you(actor)` → `ForYou`
   (`source`: `personal` | `popular`, `reason`: `too_few_ratings` | `unavailable`, `films`).
   `also_liked(film)` → film ids (FR-10.2), the same list for every viewer, from memory.
-- Routes (`src/http.rs`): `GET /api/recommendations/for-you` (bearer) → `Recommendations`;
+  `for_you(actor)` → `ForYou` also tells the caller's predicted ratings, rating count and
+  `ratings_needed` (choice 72). `for_you_films(actor)` → `RecommendedFilms` and
+  `also_liked_films(film)` → `FilmCard`s are the same lists with a card per film (needs
+  `.with_film_summaries(catalog)`); `also_liked_films` is `NotFound` for a film the catalog
+  does not know. `because_you_liked(actor)` → Home's liked film and its list without watched
+  films, a different film each day (`recommend::anchor_of_day`, choice 73).
+- Routes (`src/http.rs`): `GET /api/recommendations/for-you` (bearer) → `RecommendedFilms`;
+  `GET /api/recommendations/because-you-liked` (bearer) → `BecauseYouLiked`;
   `GET /api/recommendations/films/{film_id}/also-liked` (login optional) → `AlsoLikedFilms`
-  (`{ "films": [...] }`); a malformed or non-positive id is `404`. Film ids only, never a
-  predicted rating or another user's data (SEC-REC-02). Tests: `services/api/tests/recommendations_http.rs`.
+  (`{ "films": [FilmCard] }`); a malformed or non-positive id, or a film the catalog does not
+  know, is `404`. Film cards (public catalog data) plus only the caller's own predictions and
+  counts, never another user's data (SEC-REC-02). Tests: `services/api/tests/recommendations_http.rs`.
+- Match routes (`src/http/matches.rs`, spec `docs/superpowers/specs/2026-11-25-recommender-matching-routes-design.md`):
+  `GET /api/matches/twins` → `TwinList`, `GET /api/matches/twins/{user_id}` → `TwinDetail`,
+  `GET /api/matches/requests` → `MatchRequests`, `POST /api/matches/requests` (`{user_id}`),
+  `DELETE /api/matches/requests/{user_id}`, `POST …/{user_id}/approve` and `…/decline`,
+  `GET /api/matches` → `MatchList`; all bearer. Answers come from `src/service/match_views.rs`
+  (`twin_list`, `twin_detail`, `match_requests`, `match_list`), which need
+  `.with_people(identity, verification)` and `.with_film_summaries(catalog)`. Hidden users
+  (blocked, suspended) are never listed and are `404` (`visible_users`); users who opted out of
+  film twins leave twin lists, twin details and new requests only, and keep their requests and
+  matches (`domain::visibility::Listing`). Tests:
+  `services/api/tests/matches_http.rs`.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
   `decline(actor, requester)`, `withdraw_request(actor, target)`, `relations(actor, users)`
@@ -55,8 +74,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - `RatingsSource` has `all_ratings()` (for a refit), `ratings_of(users)` (for a fold-in; it
   must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10). `services/api` wires
   `ProfileRatingsSource` (`src/adapters.rs`), which reads all three from `ProfileService`.
-- Implements `identity::RelationshipLookup`; wiring it into identity in `services/api/src/state.rs`
-  waits for identity's access policy.
+- Implements `identity::RelationshipLookup` twice: on the service, and on `MatchLookup`
+  (`match_lookup()`, only the pool), which `services/api/src/state.rs` binds into identity
+  (`bind_relationships`) for the `matches_only` privacy level without a reference cycle.
 - Movie Nights (for `screenings`, which checks the participants): `group_suggestions(participants,
 exclude, limit)` → `Recommendations`; `group_scores(participants, films)` →
   `Option<Vec<(FilmId, GroupScore)>>`, best first in the suggestion order (FR-13.7 tie-break).
@@ -101,8 +121,8 @@ available once identity's auth-core is on `develop`.
 - Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
 - Tests: create users with `identity::testing::register_and_verify` (dev-dependency
   `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
-- Implement `identity::RelationshipLookup::are_matched` for the `matches_only` privacy level;
-  identity's authz-policy wires it (late-bound in `state.rs`). Until then `matches_only` fails
-  closed (behaves like `private`).
+- `identity::RelationshipLookup::are_matched` answers the `matches_only` privacy level (bound
+  in `state.rs` through `MatchLookup`). It does not check blocks: callers that act on a match,
+  such as chat's private conversations, check blocks themselves.
 - Hide matches with `policy.is_blocked` / `blocked_with`. Demo users have fixed ids (spec §15)
   for the rating seeds (R-05).

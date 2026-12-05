@@ -11,6 +11,7 @@ import RequireLogin from './RequireLogin.tsx';
 import ResetPasswordPage from './ResetPasswordPage.tsx';
 import SettingsLayout from './SettingsLayout.tsx';
 import StatsHandoffPage from './StatsHandoffPage.tsx';
+import VerifiedAccountPage from './VerifiedAccountPage.tsx';
 import VerifyEmailPage from './VerifyEmailPage.tsx';
 
 /**
@@ -41,6 +42,8 @@ export const identityRoutes: RouteObject[] = [
       { path: 'privacy', element: <PrivacyPage /> },
       { path: 'blocked', element: <BlockedUsersPage /> },
       { path: 'region', element: <RegionPage /> },
+      // The verified account (W-VERIFIED-01 to 03, T-03, @Ysk18).
+      { path: 'verified', element: <VerifiedAccountPage /> },
     ],
   },
 ];
