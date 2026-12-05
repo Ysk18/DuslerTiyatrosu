@@ -96,7 +96,7 @@ export default function SearchPage() {
   const filtered = FILTERS.some((key) => params.get(key));
 
   return (
-    <div className="grid gap-8 py-8 lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div data-testid="W-SEARCH-02" className="grid gap-8 py-8 lg:grid-cols-[16rem_minmax(0,1fr)]">
       <Filters params={params} update={update} />
       <div className="min-w-0 space-y-6">
         <h1 className="text-3xl font-black uppercase">
@@ -125,7 +125,7 @@ export default function SearchPage() {
             {state.people.length > 0 && <People people={state.people} />}
             {state.films.length === 0 ? (
               filtered ? (
-                <section className="space-y-3">
+                <section data-testid="W-SEARCH-02.no-film-matches" className="space-y-3">
                   <h2 className="text-xl font-bold">No films match</h2>
                   <button
                     type="button"
@@ -137,7 +137,7 @@ export default function SearchPage() {
                 </section>
               ) : (
                 state.people.length === 0 && (
-                  <section className="space-y-2">
+                  <section data-testid="W-SEARCH-02.no-results" className="space-y-2">
                     <h2 className="text-xl font-bold">Nothing for “{q}”</h2>
                     <p className="text-neutral-400">
                       Check the spelling, or search for a director or actor.
@@ -166,7 +166,7 @@ export default function SearchPage() {
             )}
           </>
         )}
-        <TmdbAttribution />
+        <TmdbAttribution screenId="W-SEARCH-02" />
       </div>
     </div>
   );
@@ -186,7 +186,11 @@ function People({ people }: { people: PersonCard[] }) {
           const photo = tmdbImage(p.profile_path, 'w185');
           return (
             <li key={p.id} className="w-28 shrink-0 text-center">
-              <Link to={`/person/${p.id}`} className="group block space-y-1">
+              <Link
+                to={`/person/${p.id}`}
+                data-testid={`W-SEARCH-02.person.${p.id}`}
+                className="group block space-y-1"
+              >
                 {photo ? (
                   <img
                     src={photo}
@@ -221,7 +225,11 @@ function Films({ films }: { films: FilmCard[] }) {
           const poster = tmdbImage(film.poster_path, 'w342');
           return (
             <li key={film.id}>
-              <Link to={`/film/${film.id}`} className="group block space-y-1">
+              <Link
+                to={`/film/${film.id}`}
+                data-testid={`W-SEARCH-02.film.${film.id}`}
+                className="group block space-y-1"
+              >
                 {poster ? (
                   <img
                     src={poster}
@@ -288,6 +296,7 @@ function Filters({
               <button
                 key={genre.id}
                 type="button"
+                data-testid={`W-SEARCH-02.genre.${genre.id}`}
                 aria-pressed={on}
                 onClick={() => toggle(id)}
                 className={`rounded-full border px-3 py-1 text-sm ${

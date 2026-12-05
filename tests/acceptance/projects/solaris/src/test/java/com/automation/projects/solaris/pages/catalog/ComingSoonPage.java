@@ -41,4 +41,8 @@ public class ComingSoonPage {
 
     /** "Show all genres", in the empty state of a genre with no upcoming film. */
     public static final Locator SHOW_ALL = Locator.testId("M-SOON-01.show-all").web(Locator.testId("W-SOON-01.show-all"));
+
+    /** "This product uses the TMDB API but is not endorsed or certified by TMDB." (NFR-28). */
+    public static final Locator ATTRIBUTION =
+            Locator.testId("M-SOON-01.attribution").web(Locator.testId("W-SOON-01.attribution"));
 }
