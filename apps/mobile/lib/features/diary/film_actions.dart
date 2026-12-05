@@ -179,7 +179,7 @@ class _RatingControlState extends State<RatingControl> {
 }
 
 /// The caller's rating and watchlist buttons for one film, loaded from
-/// `GET /api/profiles/me/films/{film_id}`, for the film page that comes later.
+/// `GET /api/profiles/me/films/{film_id}`, for the film page (`FilmDiaryActions`).
 class FilmActions extends StatefulWidget {
   const FilmActions({super.key, required this.filmId});
 

@@ -76,7 +76,21 @@ Future<FakeAdapter> pumpFilm(
   required Handler handler,
   List<Uri>? opened,
 }) async {
-  final adapter = FakeAdapter(handler);
+  // The diary parts of the page (film_screen_diary_test.dart) call their own routes; here
+  // they get no reviews and no viewer.
+  final adapter = FakeAdapter(
+    (request) => switch (request.path) {
+      '/api/auth/me' => apiError(401, 'unauthorized'),
+      final path when path.endsWith('/reviews') => json(200, {
+        'average_rating': null,
+        'rating_count': 0,
+        'reviews': <Object>[],
+        'page': 1,
+        'has_more': false,
+      }),
+      _ => handler(request),
+    },
+  );
   final dio = Dio(BaseOptions(baseUrl: 'http://api.test'))
     ..httpClientAdapter = adapter;
   await tester.pumpWidget(
@@ -110,7 +124,7 @@ void main() {
       );
 
       expect(byId(ScreenIds.film), findsOneWidget);
-      expect(adapter.requests.single.path, '/api/films/666277');
+      expect(adapter.requests.first.path, '/api/films/666277');
       expect(find.text('PAST LIVES'), findsOneWidget);
       expect(find.text('2023 · 1 h 46 min'), findsOneWidget);
       expect(find.text('Celine Song'), findsOneWidget);
