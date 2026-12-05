@@ -58,6 +58,53 @@ pub const POPULAR_MIN_AVERAGE: f32 = 6.0;
 /// Most popular films one call can ask for.
 pub const POPULAR_MAX_LIMIT: u32 = 100;
 
+/// "Coming Soon" (WBS-6.1, design `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md`
+/// §3): the most popular Turkish theatrical releases and the world's most popular films out
+/// within [`UPCOMING_WINDOW_DAYS`]. Chosen by the catalog owner to start small.
+pub const UPCOMING_TR_TOP: usize = 50;
+pub const UPCOMING_WORLD_TOP: usize = 50;
+pub const UPCOMING_WINDOW_DAYS: i64 = 30;
+/// The upcoming sync runs when its last successful run is at least this old (§8).
+pub const UPCOMING_SYNC_EVERY_HOURS: i32 = 24;
+/// An unreleased film the sync added is deleted after this many days off the list (§5).
+pub const UPCOMING_DROP_DAYS: i64 = 7;
+/// A released film the sync added is decided on this many days after its release (§5).
+pub const UPCOMING_KEEP_AFTER_RELEASE_DAYS: i64 = 30;
+
+/// What the clean-up does with a film the upcoming sync added that is off tonight's list
+/// (design §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CleanupAction {
+    /// Not yet decided.
+    Wait,
+    /// Delete the film, unless another area uses it.
+    Delete,
+    /// It has [`MIN_VOTES`] votes: a normal catalogue film now; stop tracking it.
+    KeepAsCatalogue,
+}
+
+/// `release` is the Turkish date, else the primary date; `None` counts as not released.
+pub fn upcoming_cleanup_action(
+    today: time::Date,
+    release: Option<time::Date>,
+    last_listed: time::Date,
+    votes: i32,
+) -> CleanupAction {
+    match release {
+        Some(release) if release < today => {
+            if (today - release).whole_days() <= UPCOMING_KEEP_AFTER_RELEASE_DAYS {
+                CleanupAction::Wait
+            } else if votes >= MIN_VOTES as i32 {
+                CleanupAction::KeepAsCatalogue
+            } else {
+                CleanupAction::Delete
+            }
+        }
+        _ if (today - last_listed).whole_days() >= UPCOMING_DROP_DAYS => CleanupAction::Delete,
+        _ => CleanupAction::Wait,
+    }
+}
+
 /// The number of popular films to return: at least 1, at most [`POPULAR_MAX_LIMIT`].
 pub fn popular_limit(requested: u32) -> i64 {
     i64::from(requested.clamp(1, POPULAR_MAX_LIMIT))
@@ -274,14 +321,7 @@ pub fn film_search(pairs: &[(String, String)]) -> Result<FilmSearch, AppError> {
             "year_to" => search.year_to = Some(year(value, "year_to")?),
             "director" => search.director = Some(person_param(value, "director")?),
             "actor" => search.actor = Some(person_param(value, "actor")?),
-            "page" => {
-                search.page = value
-                    .trim()
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|page| (1..=MAX_FILM_PAGE).contains(page))
-                    .ok_or_else(|| invalid(format!("page must be 1 to {MAX_FILM_PAGE}")))?;
-            }
+            "page" => search.page = page(value)?,
             _ => {}
         }
     }
@@ -369,6 +409,79 @@ pub fn country(value: Option<&str>) -> Result<String, AppError> {
             "country must be two capital letters, for example TR",
         )),
     }
+}
+
+/// A validated `GET /api/releases/upcoming` request (FR-06.4; design §7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpcomingRequest {
+    /// Only films of this genre.
+    pub genre: Option<i32>,
+    /// 1-based, 20 films per page.
+    pub page: u32,
+}
+
+impl UpcomingRequest {
+    /// Rows to skip before this page.
+    pub fn offset(&self) -> i64 {
+        i64::from(self.page - 1) * FILMS_PER_PAGE
+    }
+}
+
+/// Reads `GET /api/releases/upcoming` query pairs. Unknown keys are ignored.
+pub fn upcoming_request(pairs: &[(String, String)]) -> Result<UpcomingRequest, AppError> {
+    let mut request = UpcomingRequest {
+        genre: None,
+        page: 1,
+    };
+    for (key, value) in pairs {
+        match key.as_str() {
+            "genre" => {
+                request.genre = Some(
+                    value
+                        .trim()
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|id| *id > 0)
+                        .ok_or_else(|| invalid("genre must be one genre id"))?,
+                );
+            }
+            "page" => request.page = page(value)?,
+            _ => {}
+        }
+    }
+    Ok(request)
+}
+
+fn page(value: &str) -> Result<u32, AppError> {
+    value
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|page| (1..=MAX_FILM_PAGE).contains(page))
+        .ok_or_else(|| invalid(format!("page must be 1 to {MAX_FILM_PAGE}")))
+}
+
+/// A film on "Coming Soon" (FR-06.2, FR-06.3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpcomingFilm {
+    pub id: FilmId,
+    pub title: String,
+    pub original_title: String,
+    pub poster_path: Option<String>,
+    /// Genre names in TMDB's order.
+    pub genres: Vec<String>,
+    /// The Turkish release date when it is known, else the primary release date.
+    pub release_date: time::Date,
+    /// `release_date` is the Turkish date (FR-06.3).
+    pub turkish_date: bool,
+}
+
+/// One page of "Coming Soon".
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpcomingFilms {
+    pub films: Vec<UpcomingFilm>,
+    pub page: u32,
+    pub has_more: bool,
 }
 
 /// A film in a list: what `catalog.films` alone can show (FR-05.12, FR-05.13).

@@ -1,0 +1,188 @@
+import type { Schemas } from '@solaris/api-types';
+import { useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { parseId, tmdbImage, useApi } from './data.ts';
+import { LoadFailed, Loading, NothingHere, TmdbAttribution } from './parts.tsx';
+
+type PersonPageDto = Schemas['PersonPageDto'];
+type FilmCard = Schemas['FilmCardDto'];
+
+/** Biographies longer than this are cut to six lines until "Read more". */
+const LONG_BIOGRAPHY = 600;
+
+/** Month names as the design writes them (`26 Jan 1959`), the same in every browser. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** `1959-01-26` → `26 Jan 1959`; `null` for anything else. */
+function formatDate(value: string | null | undefined): string | null {
+  const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const month = match ? MONTHS[Number(match[2]) - 1] : undefined;
+  if (!match || !month) return null;
+  return `${Number(match[3])} ${month} ${match[1]}`;
+}
+
+/**
+ * The person page (W-PERSON-01; FR-05.4, UC-05.1 A1): photo, roles, dates, biography and the
+ * filmography grouped as Directed and Acted in, newest first or oldest first. The filmography
+ * lists only films whose details are stored (requirements, T-05 notes).
+ */
+export default function PersonPage() {
+  const { id } = useParams();
+  const personId = parseId(id);
+  const [person, retry] = useApi<PersonPageDto>(
+    personId === null ? null : `/api/people/${personId}`,
+  );
+
+  switch (person.status) {
+    case 'loading':
+      return <Loading />;
+    case 'not-found':
+      return <NothingHere />;
+    case 'error':
+      return <LoadFailed retry={retry} />;
+    case 'ok':
+      return <Person person={person.data} />;
+  }
+}
+
+function Person({ person }: { person: PersonPageDto }) {
+  const [oldestFirst, setOldestFirst] = useState(false);
+  const photo = tmdbImage(person.profile_path, 'w342');
+  const roles = [person.directed.length > 0 && 'Director', person.acted.length > 0 && 'Actor']
+    .filter(Boolean)
+    .join(' · ');
+  const born = formatDate(person.birthday);
+  const died = formatDate(person.deathday);
+  const dates =
+    born && died ? `${born} – ${died}` : born ? `Born ${born}` : died ? `Died ${died}` : null;
+  const order = <T,>(items: T[]) => (oldestFirst ? [...items].reverse() : items);
+
+  return (
+    <article className="grid gap-10 py-8 lg:grid-cols-[20rem_minmax(0,1fr)]">
+      <header className="space-y-4">
+        {photo ? (
+          <img
+            src={photo}
+            alt={person.name}
+            className="aspect-[2/3] w-48 rounded-lg object-cover lg:w-full"
+          />
+        ) : (
+          <span className="block aspect-[2/3] w-48 rounded-lg bg-neutral-800 lg:w-full" />
+        )}
+        {roles && (
+          <p className="font-mono text-xs tracking-widest text-rose-400 uppercase">{roles}</p>
+        )}
+        <h1 className="text-4xl font-black uppercase sm:text-5xl">{person.name}</h1>
+        {dates && <p className="text-neutral-300">{dates}</p>}
+        {person.biography && <Biography text={person.biography} />}
+      </header>
+
+      <div className="min-w-0 space-y-8">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="text-2xl font-black uppercase">Filmography</h2>
+          <button
+            type="button"
+            onClick={() => setOldestFirst((value) => !value)}
+            className="rounded-full border border-neutral-700 px-4 py-1 text-sm hover:bg-neutral-800"
+          >
+            {oldestFirst ? 'Oldest first' : 'Newest first'}
+          </button>
+        </div>
+        {person.directed.length > 0 && (
+          <Credits
+            id="directed"
+            title="Directed"
+            rows={order(person.directed).map((film) => ({ film, role: null }))}
+          />
+        )}
+        {person.acted.length > 0 && (
+          <Credits
+            id="acted"
+            title="Acted in"
+            rows={order(person.acted).map(({ film, character }) => ({
+              film,
+              role: character ?? null,
+            }))}
+          />
+        )}
+        {person.directed.length === 0 && person.acted.length === 0 && (
+          <p className="text-neutral-400">
+            No films are listed for {person.name} yet. Their films appear here once one of them has
+            been opened.
+          </p>
+        )}
+        <TmdbAttribution />
+      </div>
+    </article>
+  );
+}
+
+function Biography({ text }: { text: string }) {
+  const long = text.length > LONG_BIOGRAPHY;
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="space-y-2">
+      <p
+        className={`leading-relaxed whitespace-pre-line text-neutral-300 ${
+          long && !open ? 'line-clamp-6' : ''
+        }`}
+      >
+        {text}
+      </p>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="font-semibold text-rose-400 underline underline-offset-4"
+        >
+          {open ? 'Show less' : 'Read more'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Credits({
+  id,
+  title,
+  rows,
+}: {
+  id: string;
+  title: string;
+  rows: { film: FilmCard; role: string | null }[];
+}) {
+  return (
+    <section aria-labelledby={`${id}-heading`}>
+      <h3
+        id={`${id}-heading`}
+        className="mb-2 border-b border-neutral-800 pb-2 font-mono text-xs tracking-widest text-neutral-300 uppercase"
+      >
+        {title} <span className="text-neutral-500">{rows.length}</span>
+      </h3>
+      <ul>
+        {rows.map(({ film, role }) => {
+          const poster = tmdbImage(film.poster_path, 'w185');
+          return (
+            <li key={film.id} className="flex items-center gap-4 border-b border-neutral-800 py-3">
+              <span className="w-14 shrink-0 text-xl font-black text-neutral-300">
+                {film.release_year ?? '—'}
+              </span>
+              {poster ? (
+                <img src={poster} alt="" className="h-16 w-11 shrink-0 rounded object-cover" />
+              ) : (
+                <span className="h-16 w-11 shrink-0 rounded bg-neutral-800" />
+              )}
+              <div className="min-w-0">
+                <Link to={`/film/${film.id}`} className="font-semibold hover:underline">
+                  {film.title}
+                </Link>
+                {role && <p className="text-sm text-neutral-400">{role}</p>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

@@ -1,0 +1,55 @@
+import { useNavigate } from 'react-router';
+
+/** Shared states of the catalogue pages, with the texts of the design hand-off (`design/copy.md`). */
+
+export function Loading() {
+  return (
+    <p role="status" className="py-16 text-center text-neutral-400">
+      Loading…
+    </p>
+  );
+}
+
+/** W-SYSTEM-01: an unknown film or person, or an address that is not one (UC-05.1 E2). */
+export function NothingHere() {
+  const navigate = useNavigate();
+  return (
+    <section className="flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center">
+      <h1 className="text-3xl font-bold">Nothing here</h1>
+      <p className="text-neutral-400">This page doesn't exist, or it's no longer available.</p>
+      <button
+        type="button"
+        onClick={() => navigate(-1)}
+        className="underline underline-offset-4 hover:text-neutral-300"
+      >
+        Go back
+      </button>
+    </section>
+  );
+}
+
+/** W-SYSTEM-02: the page could not be loaded. */
+export function LoadFailed({ retry }: { retry: () => void }) {
+  return (
+    <section className="flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center">
+      <h1 className="text-2xl font-bold">Couldn't load this.</h1>
+      <p className="text-neutral-400">Check your connection and try again.</p>
+      <button
+        type="button"
+        onClick={retry}
+        className="rounded-md bg-rose-700 px-4 py-2 font-semibold hover:bg-rose-600"
+      >
+        Try again
+      </button>
+    </section>
+  );
+}
+
+/** Required by TMDB's terms on every page with its data (NFR-28). */
+export function TmdbAttribution() {
+  return (
+    <footer className="mt-12 border-t border-neutral-800 pt-4 text-xs text-neutral-400">
+      This product uses the TMDB API but is not endorsed or certified by TMDB.
+    </footer>
+  );
+}

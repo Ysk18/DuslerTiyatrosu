@@ -79,11 +79,11 @@ service.
 
 ## 5. Communication between areas
 
-| Mechanism                | Use when                                        | Example                                                           |
-| ------------------------ | ----------------------------------------------- | ----------------------------------------------------------------- |
-| Direct call (downward)   | the answer is needed now; all security checks   | `chat` → `identity` block check, `profile` → `catalog::summaries` |
-| Trait inversion (upward) | a lower crate needs an answer from a higher one | `identity::RelationshipLookup`, implemented by `recommender`      |
-| `kernel::EventBus` event | something happened and others react later       | `RatingLogged` → `recommender` marks the user for recompute       |
+| Mechanism                | Use when                                        | Example                                                                                                                     |
+| ------------------------ | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Direct call (downward)   | the answer is needed now; all security checks   | `chat` → `identity` block check, `profile` → `catalog::summaries`                                                           |
+| Trait inversion (upward) | a lower crate needs an answer from a higher one | `identity::RelationshipLookup`, implemented by `recommender`; `identity::StatsSource`, implemented by four areas (ADR 0026) |
+| `kernel::EventBus` event | something happened and others react later       | `RatingLogged` → `recommender` marks the user for recompute                                                                 |
 
 Events are published after the transaction commits. Handlers are idempotent. An event lost on
 restart is caught up by the next scheduled job; if that is ever not good enough, the same
@@ -145,15 +145,15 @@ is committed.
 
 ## 9. Tests
 
-| Level          | Where                                              | Tool                                        |
-| -------------- | -------------------------------------------------- | ------------------------------------------- |
-| Pure rules     | `crates/*/src/domain.rs`                           | `cargo test`                                |
-| Area use cases | `crates/*/tests/`                                  | `#[sqlx::test]` (fresh database per test)   |
-| Security rules | `crates/identity/tests/`                           | table of block × privacy × match × role     |
-| HTTP           | `services/api/tests/`                              | `tower::ServiceExt::oneshot`                |
-| Contract       | CI                                                 | contract and types regenerated and compared |
-| Web unit       | `apps/web/src/**/*.test.ts(x)`, next to the code   | Vitest + jsdom + Testing Library (ADR 0018) |
-| End to end     | web: Playwright, mobile: Flutter integration tests | WBS-17.2                                    |
+| Level            | Where                                            | Tool                                                                   |
+| ---------------- | ------------------------------------------------ | ---------------------------------------------------------------------- |
+| Pure rules       | `crates/*/src/domain.rs`                         | `cargo test`                                                           |
+| Area use cases   | `crates/*/tests/`                                | `#[sqlx::test]` (fresh database per test)                              |
+| Security rules   | `crates/identity/tests/`                         | table of block × privacy × match × role                                |
+| HTTP             | `services/api/tests/`                            | `tower::ServiceExt::oneshot`                                           |
+| Contract         | CI                                               | contract and types regenerated and compared                            |
+| Web unit         | `apps/web/src/**/*.test.ts(x)`, next to the code | Vitest + jsdom + Testing Library (ADR 0018)                            |
+| Acceptance (E2E) | `tests/acceptance/projects/solaris/`             | Cucumber + Selenium (web) + Appium (Android, iOS) (ADR 0024), WBS-17.2 |
 
 ## 10. Growing later
 

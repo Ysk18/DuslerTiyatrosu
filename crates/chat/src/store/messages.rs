@@ -8,7 +8,9 @@ use uuid::Uuid;
 pub struct ItemRow {
     pub id: Uuid,
     pub room_id: Uuid,
-    pub author_id: Uuid,
+    /// The text message's author, or the card's; `None` for a card whose creator deleted their
+    /// account.
+    pub author_id: Option<Uuid>,
     pub created_at: String,
     pub body: Option<String>,
     pub spoiler: bool,
@@ -22,7 +24,7 @@ pub struct ItemRow {
 /// The columns of an [`ItemRow`], as a literal so that queries stay `&'static str`.
 macro_rules! item_columns {
     () => {
-        "id, room_id, author_id, chat.rfc3339(created_at) AS created_at, body, spoiler, \
+        "id, room_id, COALESCE(author_id, card_author_id) AS author_id, chat.rfc3339(created_at) AS created_at, body, spoiler, \
          spoiler_film_id, card_kind, card_id, deleted_at IS NOT NULL AS deleted, \
          removed_at IS NOT NULL AS removed"
     };
@@ -62,7 +64,7 @@ pub async fn insert_card(
     (kind, id): (&str, Uuid),
 ) -> sqlx::Result<(Uuid, Uuid, bool)> {
     let inserted = sqlx::query(
-        "INSERT INTO chat.messages (id, room_id, author_id, card_kind, card_id)
+        "INSERT INTO chat.messages (id, room_id, card_author_id, card_kind, card_id)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (card_kind, card_id) WHERE card_kind IS NOT NULL DO NOTHING",
     )
