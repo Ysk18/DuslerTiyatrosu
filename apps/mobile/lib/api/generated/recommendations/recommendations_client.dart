@@ -3,16 +3,52 @@
 import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 
 import 'models/also_liked_films.dart' as models show AlsoLikedFilms;
-import 'models/recommendations.dart' as models show Recommendations;
+import 'models/because_you_liked.dart' as models show BecauseYouLiked;
+import 'models/recommended_films.dart' as models show RecommendedFilms;
 
 class RecommendationsClient {
   RecommendationsClient(this._transport);
 
   final Dio _transport;
 
+  /// Home's "People who liked X also liked" (M-HOME-01.for-you, FR-10.2): X is a film the caller
+  /// rated highly, a different one each day, and the list leaves out the films they watched. Both
+  /// are empty before the first model and for a caller without such a film.
+  Future<models.BecauseYouLiked> becauseYouLiked({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/recommendations/because-you-liked",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.BecauseYouLiked.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same
   /// list for every viewer; login is optional. Empty before the first model and for a film
-  /// without enough raters.
+  /// without enough raters; `404` for a film the catalog does not know.
   Future<models.AlsoLikedFilms> alsoLiked({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -39,10 +75,10 @@ class RecommendationsClient {
     return models.AlsoLikedFilms.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// The caller's "For you" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too
+  /// The caller's "For you" list (FR-10.1, UC-10.1): film cards, best first, at most 20. With too
   /// few ratings, or while the engine cannot answer, popular films the caller has not watched
   /// (FR-10.4); `reason` says why.
-  Future<models.Recommendations> forYou({
+  Future<models.RecommendedFilms> forYou({
     Map<String, Object?> extra = const {
       "openapi.security": [
         {"bearer": []},
@@ -71,6 +107,6 @@ class RecommendationsClient {
       options: _options,
       cancelToken: cancelToken,
     );
-    return models.Recommendations.fromJson(response.data as Map<String, Object?>);
+    return models.RecommendedFilms.fromJson(response.data as Map<String, Object?>);
   }
 }
