@@ -3,6 +3,7 @@ import { catalogRoutes } from '../features/catalog/routes.tsx';
 import HomeOrLanding from '../features/identity/HomeOrLanding.tsx';
 import { identityRoutes } from '../features/identity/routes.tsx';
 import SuspendedGate from '../features/identity/SuspendedGate.tsx';
+import { moderationRoutes } from '../features/moderation/routes.tsx';
 import { profileRoutes } from '../features/profile/routes.tsx';
 import ErrorPage from './ErrorPage.tsx';
 import HomePage from './HomePage.tsx';
@@ -13,7 +14,12 @@ import NotFoundPage from './NotFoundPage.tsx';
  * Pages of each feature, owned by that feature's owner (see `src/features/README.md`). Add an
  * area's routes here, e.g. `...profileRoutes` from `../features/profile/routes.tsx`.
  */
-const featureRoutes: RouteObject[] = [...catalogRoutes, ...profileRoutes, ...identityRoutes];
+const featureRoutes: RouteObject[] = [
+  ...catalogRoutes,
+  ...profileRoutes,
+  ...identityRoutes,
+  ...moderationRoutes,
+];
 
 /**
  * Every page of the web app. `main.tsx` serves them with a browser router; tests use a memory
