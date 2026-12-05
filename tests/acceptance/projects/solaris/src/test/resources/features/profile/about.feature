@@ -4,7 +4,7 @@ Feature: Name and bio
   dialog of My cinema (#165). App: its own screen M-PROFILE-04, pending until #164 is merged.
   Uses seeded demo users (yarn db:reset); the saved name and bio stay on the account, and a second
   run saves the same texts again. In the app each scenario needs a fresh app (logged out).
-  Skip pending scenarios with -Dcucumber.filter.tags="not @pending".
+  Pending scenarios are skipped by default; run them with -Dcucumber.filter.tags="@pending".
 
   @web @FR-07.3
   Scenario: The owner saves a new display name and bio and the lobby shows them
