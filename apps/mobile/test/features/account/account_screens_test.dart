@@ -45,8 +45,20 @@ Future<TestApp> _signedIn(
   return app;
 }
 
-Future<void> _tap(WidgetTester tester, String id) async {
+/// Scrolls the list until [id] is built (the list is lazy), then into view.
+Future<void> _reveal(WidgetTester tester, String id) async {
+  if (byId(id).evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      byId(id),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
   await tester.ensureVisible(byId(id));
+}
+
+Future<void> _tap(WidgetTester tester, String id) async {
+  await _reveal(tester, id);
   await tester.tap(byId(id));
   await tester.pumpAndSettle();
 }
@@ -131,6 +143,69 @@ void main() {
       expect(find.text('Not set · Set a password'), findsOneWidget);
       await _tap(tester, '$_account.password');
       expect(byId(_setPassword), findsOneWidget);
+    });
+
+    group('M-VERIFIED-01 Verified account row', () {
+      Map<String, Object?> app(String status, {String? decidedAt}) => {
+        'id': '0b9f7a1e-0000-4000-8000-000000000001',
+        'account_type': 'film_club',
+        'description': 'We run weekly screenings in Moda since 2017.',
+        'link': 'https://modafilmclub.org',
+        'status': status,
+        'created_at': '2026-11-13T10:00:00Z',
+        'decided_at': decidedAt,
+        'rejection_reason': null,
+      };
+      Handler verification(Map<String, Object?>? application) => api(
+        routes: {
+          'GET /api/verification/me': (_) =>
+              json(200, {'application': application}),
+        },
+      );
+      const row = '$_account.verified-account';
+
+      testWidgets('without an application it says who it is for', (
+        tester,
+      ) async {
+        await _signedIn(tester, verification(null));
+        await _reveal(tester, row);
+        expect(
+          find.text('For film clubs, cinemas, festivals and critics'),
+          findsOneWidget,
+        );
+      });
+
+      for (final (status, text) in [
+        ('pending', 'Sent 13 Nov 2026'),
+        ('approved', 'Film club · since 20 Nov 2026'),
+        ('rejected', 'You can apply again'),
+        ('revoked', 'You can apply again'),
+      ]) {
+        testWidgets('$status: "$text"', (tester) async {
+          await _signedIn(
+            tester,
+            verification(app(status, decidedAt: '2026-11-20T09:00:00Z')),
+          );
+          await _reveal(tester, row);
+          expect(find.text(text), findsOneWidget);
+        });
+      }
+
+      testWidgets('opens the verified account screen', (tester) async {
+        await _signedIn(tester, verification(null));
+        await _tap(tester, row);
+        expect(byId(ScreenIds.verifiedIntro), findsOneWidget);
+      });
+
+      testWidgets('a failed read leaves the row without a value', (
+        tester,
+      ) async {
+        await _signedIn(tester, api());
+        await _reveal(tester, row);
+        expect(byId(row), findsOneWidget);
+        expect(find.text('You can apply again'), findsNothing);
+        expect(find.textContaining('For film clubs'), findsNothing);
+      });
     });
 
     testWidgets('Log out ends this session only, without asking', (
@@ -467,13 +542,13 @@ void main() {
 
     testWidgets('an Admin cannot delete and is told why', (tester) async {
       final app = await _signedIn(tester, api(me: meJson(role: 'admin')));
+      await _reveal(tester, '$_account.delete-account');
       expect(
         find.text(
           "You're an Admin. Another Admin has to remove your Admin role first.",
         ),
         findsOneWidget,
       );
-      await tester.ensureVisible(byId('$_account.delete-account'));
       await tester.tap(byId('$_account.delete-account'));
       await tester.pumpAndSettle();
       expect(find.text('Delete your account?'), findsNothing);
