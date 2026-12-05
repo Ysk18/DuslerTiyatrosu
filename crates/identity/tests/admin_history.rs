@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use identity::{
-    AdminService, HistoryKind, Operator, SuspensionOrigin, UserRole, VerificationService,
+    AccountType, AdminService, ApplicationForm, HistoryKind, Operator, SuspensionOrigin, UserRole,
+    UserVerification, VerificationService,
     testing::{self, FixedClock, test_service},
 };
 use kernel::{Actor, AppError, Role, SessionId, UserId};
@@ -234,4 +235,93 @@ async fn unknown_users_and_non_admins(db: PgPool) {
             Err(AppError::Forbidden)
         ));
     }
+}
+
+fn application_form() -> ApplicationForm {
+    ApplicationForm {
+        account_type: AccountType::FilmClub,
+        description: "Kadraj Film Club, weekly screenings since 2019.".into(),
+        link: "https://kadraj.org".into(),
+    }
+}
+
+/// W-ADMIN-03: verification decisions are part of the history (FR-04.5, FR-03.3, FR-03.5):
+/// an approval with the account type, a revocation and a rejection with its note, each with
+/// the Admin who decided, newest first.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn verification_decisions_are_in_the_history(db: PgPool) {
+    let (_, svc, _) = services(&db);
+    let verification = VerificationService::new(db.clone());
+    let admin = staff(&db, Role::Admin).await;
+    let name = username_of(&db, admin.id).await;
+    let club = testing::user(&db).await;
+    let applicant = actor(club, Role::User);
+
+    let first = verification
+        .apply(&applicant, application_form())
+        .await
+        .unwrap();
+    let approved = verification.approve(&admin, first.id).await.unwrap();
+    verification.revoke(&admin, club).await.unwrap();
+    let second = verification
+        .apply(&applicant, application_form())
+        .await
+        .unwrap();
+    let rejected = verification
+        .reject(&admin, second.id, Some("The link does not mention the club."))
+        .await
+        .unwrap();
+
+    let entries = svc.history(&admin, club, 1).await.unwrap().entries;
+    let kinds: Vec<HistoryKind> = entries.iter().map(|e| e.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            HistoryKind::VerificationRejected,
+            HistoryKind::VerificationRevoked,
+            HistoryKind::VerificationApproved,
+        ]
+    );
+    for entry in &entries {
+        let by = entry.by.as_ref().expect("an Admin decided");
+        assert_eq!(by.id, Some(admin.id.0));
+        assert_eq!(by.name, name);
+        assert_eq!(by.role, Some(UserRole::Admin));
+    }
+    assert_eq!(entries[0].at, rejected.decided_at.unwrap());
+    assert_eq!(
+        entries[0].reason.as_deref(),
+        Some("The link does not mention the club.")
+    );
+    assert_eq!(entries[0].account_type, Some(AccountType::FilmClub));
+    assert_eq!(entries[1].reason, None);
+    assert_eq!(entries[2].at, approved.decided_at.unwrap());
+    assert_eq!(entries[2].account_type, Some(AccountType::FilmClub));
+}
+
+/// W-ADMIN-03: a verified user's header says "Film club · since …"; a revoked or never
+/// verified user has none.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_user_page_names_the_verified_type_and_since_when(db: PgPool) {
+    let (_, svc, _) = services(&db);
+    let verification = VerificationService::new(db.clone());
+    let admin = staff(&db, Role::Admin).await;
+    let club = testing::user(&db).await;
+    assert_eq!(svc.user(&admin, club).await.unwrap().verification, None);
+
+    let app = verification
+        .apply(&actor(club, Role::User), application_form())
+        .await
+        .unwrap();
+    let approved = verification.approve(&admin, app.id).await.unwrap();
+    assert_eq!(
+        svc.user(&admin, club).await.unwrap().verification,
+        Some(UserVerification {
+            account_type: AccountType::FilmClub,
+            since: approved.decided_at.unwrap(),
+        })
+    );
+
+    verification.revoke(&admin, club).await.unwrap();
+    assert_eq!(svc.user(&admin, club).await.unwrap().verification, None);
 }

@@ -491,3 +491,36 @@ async fn a_user_may_apply_three_times_a_day(db: PgPool) {
         .await
         .unwrap();
 }
+
+/// W-ADMIN-08 lists applicants by name and shows when they joined, so every admin answer names
+/// the applicant: current username and the account's creation time.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn admin_answers_name_the_applicant_and_when_they_joined(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let (user, admin) = (actor(&db, Role::User).await, actor(&db, Role::Admin).await);
+    let name = username(&db, user.id).await;
+    let joined: time::OffsetDateTime =
+        sqlx::query_scalar("SELECT created_at FROM identity.users WHERE id = $1")
+            .bind(user.id.0)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+
+    let app = service.apply(&user, form()).await.unwrap();
+    assert_eq!(app.username, name);
+    assert_eq!(app.registered_at, joined);
+    let pending = service.pending(&admin, 0).await.unwrap();
+    assert_eq!(pending[0].username, name);
+    assert_eq!(pending[0].registered_at, joined);
+
+    // A renamed applicant shows their new name.
+    sqlx::query("UPDATE identity.users SET username = 'renamed_club' WHERE id = $1")
+        .bind(user.id.0)
+        .execute(&db)
+        .await
+        .unwrap();
+    let one = service.application(&admin, app.id).await.unwrap();
+    assert_eq!(one.username, "renamed_club");
+    let approved = service.approve(&admin, app.id).await.unwrap();
+    assert_eq!(approved.username, "renamed_club");
+}
