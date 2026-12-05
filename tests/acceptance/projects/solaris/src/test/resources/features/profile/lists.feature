@@ -47,9 +47,10 @@ Feature: Custom lists
     When I tap on "ADD_FILMS"
     And I send "${profile.filmInception}" to "SEARCH_FIELD"
     And I tap on "RESULT_INCEPTION"
+    # The web dialog closes after each film it adds.
+    And I tap on "ADD_FILMS"
     And I send "${profile.filmInterstellar}" to "SEARCH_FIELD"
     And I tap on "RESULT_INTERSTELLAR"
-    And I tap on "DONE_ADDING"
     Then I verify page for following items
       | INCEPTION    |
       | INTERSTELLAR |
