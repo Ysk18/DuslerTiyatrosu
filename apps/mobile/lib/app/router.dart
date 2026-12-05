@@ -23,8 +23,11 @@ import '../features/catalog/search_screen.dart';
 import '../features/diary/diary_screen.dart';
 import '../features/diary/log_film_screen.dart';
 import '../features/diary/stats_screen.dart';
+import '../features/privacy/privacy_preview_screen.dart';
+import '../features/privacy/privacy_screen.dart';
 import '../features/profile/my_cinema_screen.dart';
 import '../features/profile/profile_routes.dart';
+import '../features/safety/blocked_users_screen.dart';
 import '../features/system/launch_screen.dart';
 import '../features/system/not_found_screen.dart';
 import 'app_shell.dart';
@@ -147,6 +150,17 @@ GoRouter buildRouter(SessionController session) {
       above(Routes.changePassword, ChangePasswordScreen.new),
       above(Routes.setPassword, SetPasswordScreen.new),
       above(Routes.region, RegionScreen.new),
+      above(Routes.privacy, PrivacyScreen.new),
+      above(Routes.blockedUsers, BlockedUsersScreen.new),
+      GoRoute(
+        path: Routes.privacyPreview,
+        parentNavigatorKey: root,
+        // Only reachable from Privacy, with the settings it shows.
+        redirect: (context, state) =>
+            state.extra is PrivacyPreview ? null : Routes.privacy,
+        builder: (context, state) =>
+            PrivacyPreviewScreen(preview: state.extra! as PrivacyPreview),
+      ),
       GoRoute(
         path: Routes.logFilm,
         parentNavigatorKey: root,
