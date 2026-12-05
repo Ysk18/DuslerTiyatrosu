@@ -17,11 +17,14 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 ## Owns
 
 - Schema `moderation`: `queue_items`, `reports`, `flags` (queue design), `decisions` (decisions
-  design); planned: word_lists, blocked_domains, linked_content. Migrations: `db/migrations/*_moderation_*.sql`.
+  design), `word_entries`, `blocked_domains`, `settings` (word lists design); planned:
+  linked_content. Migrations: `db/migrations/*_moderation_*.sql`.
 - Routes: `POST /api/reports`, `GET /api/reports/mine` (any logged-in user); `/api/moderation/*`
   (Moderator and Admin, web only): `GET /api/moderation/queue`, `GET /api/moderation/queue/{id}`,
   `POST /api/moderation/queue/{id}/decision`, `GET /api/moderation/users/{id}/decisions`,
-  `GET /api/moderation/content/{kind}/{id}/history`
+  `GET /api/moderation/content/{kind}/{id}/history`, `/api/moderation/words` (`GET ?list=`,
+  `POST`, `PATCH`/`DELETE /{id}`), `/api/moderation/domains` (`GET`, `POST`, `DELETE /{domain}`),
+  `/api/moderation/settings` (`GET`; `PUT` Admin only)
 - Jobs: `jobs::hourly` (forget idle rate-limit keys, run by `services/api`); planned:
   shared-link check (every 5 minutes)
 - Events: publishes `ContentRemoved` (to the author) and `ReportsReviewed` (to the reporters)
@@ -41,7 +44,13 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 - `ModerationService::report(reporter, NewReport)`: FR-02.8. Stored with a copy of the content;
   20 per hour per reporter (SEC-MOD-01).
 - `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
-- `ModerationService::set_filter(Filter)`: replaces the filter in memory (tests; FR-15.9 later).
+- `ModerationService::set_filter(Filter)`: replaces the filter in memory (tests).
+- Word lists, blocked domains and flag-only mode (FR-15.1–FR-15.3, FR-15.9; design
+  `docs/superpowers/specs/2026-12-06-moderation-word-lists-design.md`): `load_filter()` reads them
+  from the database (`services/api` calls it at startup), and every change reloads it:
+  `word_list`, `add_word`, `change_word`, `remove_word`, `blocked_domains`, `block_domain`,
+  `unblock_domain`, `settings`, `set_flag_only` (Admin). Entries are 1–4 words (phrases match as
+  consecutive words), 2,000 per list (SEC-MOD-05, SEC-MOD-06).
 - `ContentSource` (`snapshot`, `remove`): implemented by each area that owns content, registered
   with `set_source` in `services/api/src/state.rs`.
 - `ModerationService::decide(actor, item, DecisionInput)`: dismiss or remove with a reason, one
@@ -53,8 +62,8 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   staff only, newest first, 50 a page (FR-15.8, W-MOD-04, W-MOD-05).
 - `ModerationService::my_reports(actor, before)`: the caller's reports as `open` or `reviewed`,
   never the decision (D7).
-- Planned (backend): word lists and blocked domains in
-  the database (FR-15.2, FR-15.9), linked content and its job (FR-15.4).
+- Planned (backend): linked content and its job, which scans stored content for a newly
+  blocked domain (FR-15.4).
 - `ModerationCounts::new(db)`: users' reports for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area

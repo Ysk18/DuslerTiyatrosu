@@ -62,7 +62,7 @@ async fn an_added_word_applies_to_new_content_at_once(db: PgPool) {
         .unwrap();
 
     assert_eq!(entry.word, "free tickets");
-    assert_eq!(entry.added_by, Some(deniz.id));
+    assert_eq!(entry.added_by, Some(deniz.id.0));
     assert_eq!(entry.added_by_name, "deniz");
     // Flagged texts are stored and queued; blocked ones are refused.
     w.moderation

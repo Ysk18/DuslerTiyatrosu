@@ -839,6 +839,91 @@ pub struct DecisionEntry {
     pub text: String,
 }
 
+/// A word or phrase staff add to a list (W-MOD-06).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct NewWord {
+    pub list: WordList,
+    /// One to four words, at most 60 characters (design W1).
+    pub word: String,
+    pub action: WordAction,
+}
+
+/// A new action for a list entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct WordChange {
+    pub action: WordAction,
+}
+
+/// One word list entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct WordEntry {
+    pub id: Uuid,
+    pub list: WordList,
+    /// As staff typed it.
+    pub word: String,
+    pub action: WordAction,
+    /// `null` after that account was deleted; the name stays (ADR 0020).
+    pub added_by: Option<Uuid>,
+    pub added_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub added_at: OffsetDateTime,
+}
+
+/// A whole word list, newest first (at most [`LIST_MAX_ENTRIES`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct WordListPage {
+    pub list: WordList,
+    pub entries: Vec<WordEntry>,
+}
+
+/// The `list` of `GET /api/moderation/words`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct WordListQuery {
+    /// `en` or `tr`.
+    pub list: WordList,
+}
+
+/// A domain staff block (W-MOD-07).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct NewBlockedDomain {
+    /// `example.com`, without `https://` or a path; subdomains are included (design W3).
+    pub domain: String,
+}
+
+/// One blocked domain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct BlockedDomain {
+    pub domain: String,
+    pub added_by: Option<Uuid>,
+    pub added_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub added_at: OffsetDateTime,
+}
+
+/// Every blocked domain, newest first (at most [`LIST_MAX_ENTRIES`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct BlockedDomainList {
+    pub entries: Vec<BlockedDomain>,
+}
+
+/// The filter's mode (W-MOD-08).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ModerationSettings {
+    /// Nothing is refused; every match is flagged instead (FR-15.2).
+    pub flag_only: bool,
+    /// Who changed the mode last; `null` before anyone did.
+    pub changed_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub changed_at: Option<OffsetDateTime>,
+}
+
+/// An Admin's change of the mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct SettingsChange {
+    pub flag_only: bool,
+}
+
 /// One page of a user's history, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct DecisionPage {
