@@ -205,6 +205,24 @@ void main() {
     );
   });
 
+  testWidgets(
+    'an answer the client cannot read: the same message, no also-liked',
+    (tester) async {
+      await pumpHome(
+        tester,
+        json(200, {'unexpected': true}),
+        liked: json(200, {'unexpected': true}),
+      );
+
+      expect(
+        find.text('Something went wrong. Please try again in a moment.'),
+        findsOneWidget,
+      );
+      expect(byId(alsoLiked), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('People who liked X also liked, under For you', (tester) async {
     await pumpHome(
       tester,

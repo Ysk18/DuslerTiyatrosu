@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
 import '../../api/generated/solaris_api.dart';
@@ -35,8 +34,8 @@ class _BecauseYouLikedShelfState extends State<BecauseYouLikedShelf> {
     try {
       final answer = await api.recommendations.becauseYouLiked();
       if (mounted) setState(() => _answer = answer);
-    } on DioException {
-      // No shelf; nothing to tell.
+    } on Object {
+      // A failed call or an unreadable answer: no shelf, nothing to tell.
     }
   }
 

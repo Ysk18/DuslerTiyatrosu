@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
 import '../../api/generated/solaris_api.dart';
@@ -45,7 +44,8 @@ class _ForYouShelfState extends State<ForYouShelf> {
     try {
       final list = await api.recommendations.forYou();
       if (mounted) setState(() => _list = list);
-    } on DioException {
+    } on Object {
+      // A failed call or an answer the client cannot read: the same message.
       if (mounted) setState(() => _loadFailed = true);
     }
   }
