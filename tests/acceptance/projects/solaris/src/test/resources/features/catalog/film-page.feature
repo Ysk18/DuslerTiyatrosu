@@ -38,7 +38,7 @@ Feature: The film page
       | NAME            |
       | ACTED_INCEPTION |
 
-  @web
+  @web @FR-05.3
   Scenario: A film that is not in the catalogue shows Nothing here
     Given I open "/film/999999999"
     Then I should be on "NotFoundPage" page
