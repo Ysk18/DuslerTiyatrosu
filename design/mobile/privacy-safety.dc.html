@@ -242,7 +242,7 @@ const seg = (sel,dis,labels) => (labels||LV).map((label,i) => { const on = i===s
   bg:on?(dis?'#1F1817':'#3A1417'):'transparent',border:on?(dis?'1px solid #75645E':'1.5px solid #FF6A63'):'1px solid #3D302E',color:on?(dis?'#9A8B84':'#F5EDE7'):(dis?'#75645E':'#C5B7AF')}; });
 const SECN = ['Diary','Reviews','Lists','Watchlist','Statistics'];
 const secs = (p,lv,savingIdx) => SECN.map((name,i) => { const lim = p > lv[i]; const eff = Math.max(p,lv[i]);
-  return {name,aria:`${name} visibility`,ariaDis:lim?'true':'false',seg:seg(lv[i],lim),savingRow:savingIdx===i,explain:lim?`Limited by profile: ${LV[p]}. ${SENT[eff]}`:SENT[eff],explainIcon:lim?'lock':'visibility',explainColor:lim?'#F0B44C':'#C5B7AF'}; });
+  return {name,aria:`${name} visibility`,ariaDis:'false',seg:seg(lv[i]),savingRow:savingIdx===i,explain:lim?`Limited by profile: ${LV[p]}. ${SENT[eff]}`:SENT[eff],explainIcon:lim?'lock':'visibility',explainColor:lim?'#F0B44C':'#C5B7AF'}; });
 const PREV = [{icon:'travel_explore',label:'Visitor',sub:'Not logged in'},{icon:'person',label:'Logged-in user',sub:'Anyone with an account'},{icon:'join_inner',label:'Match',sub:'A mutual film twin'}];
 const SEC = {
   Diary:{isPosters:true,sub:'Recently logged',posters:PP([200,30,120,60,10])},
@@ -319,7 +319,7 @@ class Component extends DCLogic {
         ar('Change Diary, Watchlist, Statistics'),
         fr('C2','M-PRIVACY-01.saving · Saving','Privacy',{saving:true,profileSeg:seg(0),profileExplain:PEXP[0],secs:secs(0,lv,0),previews:PREV,notes:['The changed control applies at once; the app bar says Saving','Other controls stay usable']}),
         ar('Profile → Private'),
-        fr('C3','M-PRIVACY-01.profile-private-saved · Profile Private · saved','Privacy',{profileSeg:seg(2),profileExplain:PEXP[2],secs:secs(2,lv),previews:PREV,toast:{icon:'check_circle',color:'#5CC98F',text:'Privacy settings saved'},notes:['Every section shows "Limited by profile: Private"','Sections keep their own choice (greyed) and get it back if the profile opens up']}),
+        fr('C3','M-PRIVACY-01.profile-private-saved · Profile Private · saved','Privacy',{profileSeg:seg(2),profileExplain:PEXP[2],secs:secs(2,lv),previews:PREV,toast:{icon:'check_circle',color:'#5CC98F',text:'Privacy settings saved'},notes:['Every section shows "Limited by profile: Private"','Sections keep their own choice and stay open: a section can be set before the profile opens up, and its level applies once it does']}),
         fr('C4','M-PRIVACY-01.save-failed · Save failed','Privacy',{banner:BN('danger','cloud_off',"Couldn't save your change",'Your previous settings are still in place.','Retry'),profileSeg:seg(0),profileExplain:PEXP[0],secs:secs(0,lv),previews:PREV,notes:['The control returns to its previous value','Retry resends the last change']}),
         ar('Preview as Visitor','300px'),
         lobby('C5','M-PRIVACY-02.preview-as-visitor · Preview as Visitor','me',{ab:{back:true,more:false,title:'My cinema'},pv:pvBanner(0,"Diary and Statistics are for matches and Watchlist is private, so visitors don't see them."),secs:['Reviews','Lists'],notes:['Profile Public · Diary Matches · Watchlist Private · Statistics Matches','Hidden sections are simply not rendered: no lock, no placeholder']}),
