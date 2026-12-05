@@ -2323,6 +2323,284 @@
         ]
       }
     },
+    "/api/matches": {
+      "get": {
+        "tags": ["matches"],
+        "summary": "Everyone the caller is matched with, newest first.",
+        "operationId": "match_list",
+        "responses": {
+          "200": {
+            "description": "The caller's matches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/requests": {
+      "get": {
+        "tags": ["matches"],
+        "summary": "The caller's received (pending) and sent match requests, newest first.",
+        "operationId": "match_requests",
+        "responses": {
+          "200": {
+            "description": "Received and sent requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchRequests"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["matches"],
+        "summary": "Sends a match request (FR-09.4). If the other user already asked the caller, the two are\nmatched at once. At most 30 new requests per day.",
+        "operationId": "send_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sent, or matched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchRequestSent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or hidden from the caller"
+          },
+          "409": {
+            "description": "`conflict`: already sent or already matched"
+          },
+          "422": {
+            "description": "`validation`: a request to yourself"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/requests/{user_id}": {
+      "delete": {
+        "tags": ["matches"],
+        "summary": "Withdraws the caller's request to `user_id`. The other user is not told.",
+        "operationId": "withdraw_request",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user the caller asked",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Withdrawn"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: the caller never asked this user"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/requests/{user_id}/approve": {
+      "post": {
+        "tags": ["matches"],
+        "summary": "Approves the pending request from `user_id`: the two users are matched (FR-09.4).",
+        "operationId": "approve_request",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user who sent the request",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Matched"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no pending request from this user"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/requests/{user_id}/decline": {
+      "post": {
+        "tags": ["matches"],
+        "summary": "Declines the pending request from `user_id`. The sender is not told: they keep seeing\n\"request sent\" for 30 days.",
+        "operationId": "decline_request",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user who sent the request",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Declined"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no pending request from this user"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/twins": {
+      "get": {
+        "tags": ["matches"],
+        "summary": "\"Find your film twin\" (FR-09.2, W-TWINS-02): the caller's closest matches by taste, best\nfirst, at most 20. Blocked, opted-out and suspended users are never listed (FR-09.6,\nFR-02.12).",
+        "operationId": "twin_list",
+        "responses": {
+          "200": {
+            "description": "The list, or why it is empty (`status`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/twins/{user_id}": {
+      "get": {
+        "tags": ["matches"],
+        "summary": "A twin's detail (FR-09.3): shared favorites and the films they loved that the caller has not\nwatched, following the twin's privacy level. Only for users on the caller's twin list.",
+        "operationId": "twin_detail",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "A user on the caller's twin list",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not on the caller's twin list"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/moderation/queue": {
       "get": {
         "tags": ["moderation"],
@@ -3588,10 +3866,40 @@
         ]
       }
     },
+    "/api/recommendations/because-you-liked": {
+      "get": {
+        "tags": ["recommendations"],
+        "summary": "Home's \"People who liked X also liked\" (M-HOME-01.for-you, FR-10.2): X is a film the caller\nrated highly, a different one each day, and the list leaves out the films they watched. Both\nare empty before the first model and for a caller without such a film.",
+        "operationId": "because_you_liked",
+        "responses": {
+          "200": {
+            "description": "The film and its list, with what a poster tile needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BecauseYouLiked"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/recommendations/films/{film_id}/also-liked": {
       "get": {
         "tags": ["recommendations"],
-        "summary": "Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same\nlist for every viewer; login is optional. Empty before the first model and for a film\nwithout enough raters.",
+        "summary": "Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same\nlist for every viewer; login is optional. Empty before the first model and for a film\nwithout enough raters; `404` for a film the catalog does not know.",
         "operationId": "also_liked",
         "parameters": [
           {
@@ -3607,7 +3915,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The list; film details come from the catalog routes",
+            "description": "The list, with what a poster tile needs",
             "content": {
               "application/json": {
                 "schema": {
@@ -3620,7 +3928,7 @@
             "description": "`unauthorized`: an invalid token (no token is fine)"
           },
           "404": {
-            "description": "`not_found`: not a film id"
+            "description": "`not_found`: not a film id, or a film the catalog does not know"
           }
         }
       }
@@ -3628,15 +3936,15 @@
     "/api/recommendations/for-you": {
       "get": {
         "tags": ["recommendations"],
-        "summary": "The caller's \"For you\" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too\nfew ratings, or while the engine cannot answer, popular films the caller has not watched\n(FR-10.4); `reason` says why.",
+        "summary": "The caller's \"For you\" list (FR-10.1, UC-10.1): film cards, best first, at most 20. With too\nfew ratings, or while the engine cannot answer, popular films the caller has not watched\n(FR-10.4); `reason` says why.",
         "operationId": "for_you",
         "responses": {
           "200": {
-            "description": "The list; film details come from the catalog routes",
+            "description": "The list, with what a poster tile needs",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Recommendations"
+                  "$ref": "#/components/schemas/RecommendedFilms"
                 }
               }
             }
@@ -4429,14 +4737,13 @@
       },
       "AlsoLikedFilms": {
         "type": "object",
-        "description": "\"People who liked this also liked\" (FR-10.2): film ids only, best first.",
+        "description": "\"People who liked this also liked\" (FR-10.2): film cards, best first.",
         "required": ["films"],
         "properties": {
           "films": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/FilmCard"
             }
           }
         }
@@ -4511,6 +4818,29 @@
         "type": "string",
         "format": "uuid",
         "description": "Id of one verification application."
+      },
+      "BecauseYouLiked": {
+        "type": "object",
+        "description": "Home's \"People who liked X also liked\" (M-HOME-01.for-you): `film` is X, one the caller rated\nhighly, and `films` its \"also liked\" list without the films the caller watched. Both empty\nwhen there is none.",
+        "required": ["films"],
+        "properties": {
+          "film": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FilmCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCard"
+            }
+          }
+        }
       },
       "BlockedPage": {
         "type": "object",
@@ -4860,6 +5190,28 @@
               "format": "int64"
             },
             "description": "The whole new list in order: at most four films, none twice."
+          }
+        }
+      },
+      "FilmCard": {
+        "type": "object",
+        "description": "A film with what a poster tile needs.",
+        "required": ["id", "title"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "poster_path": {
+            "type": ["string", "null"],
+            "description": "TMDB image path (`/abc.jpg`); clients build the image URL."
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -5562,6 +5914,69 @@
           }
         }
       },
+      "MatchEntry": {
+        "type": "object",
+        "description": "A match on the Matches tab.",
+        "required": ["user", "matched_at"],
+        "properties": {
+          "matched_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserCard"
+          }
+        }
+      },
+      "MatchList": {
+        "type": "object",
+        "description": "Everyone the actor is matched with, newest first, at most 200.",
+        "required": ["matches"],
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchEntry"
+            }
+          }
+        }
+      },
+      "MatchRequestResult": {
+        "type": "string",
+        "description": "What sending a match request did.",
+        "enum": ["requested", "matched"]
+      },
+      "MatchRequestSent": {
+        "type": "object",
+        "description": "Answer of `POST /api/matches/requests`.",
+        "required": ["outcome"],
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/MatchRequestResult"
+          }
+        }
+      },
+      "MatchRequests": {
+        "type": "object",
+        "description": "The Requests tab, newest first, at most 100 each.",
+        "required": ["received", "sent"],
+        "properties": {
+          "received": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestEntry"
+            },
+            "description": "Pending requests to the actor."
+          },
+          "sent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestEntry"
+            },
+            "description": "The actor's requests that show as \"request sent\"."
+          }
+        }
+      },
       "Me": {
         "type": "object",
         "description": "The logged-in user's own account (spec §9.1).",
@@ -5870,6 +6285,17 @@
           },
           "venue_name": {
             "type": "string"
+          }
+        }
+      },
+      "NewMatchRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/matches/requests`.",
+        "required": ["user_id"],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -6445,17 +6871,55 @@
         "description": "Which list a [`Recommendations`] answer is.",
         "enum": ["personal", "popular"]
       },
-      "Recommendations": {
+      "RecommendedFilm": {
         "type": "object",
-        "description": "A list of recommended films, best first. Film details come from `catalog`.",
-        "required": ["source", "films"],
+        "description": "A film of the \"For you\" list with what a poster tile needs (W-HOME-01, M-HOME-01.for-you).",
+        "required": ["id", "title"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "poster_path": {
+            "type": ["string", "null"],
+            "description": "TMDB image path (`/abc.jpg`); clients build the image URL."
+          },
+          "predicted_rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The caller's own predicted rating (0.5–5 stars, one decimal); `null` for popular films.\nNever another user's (SEC-REC-02)."
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "RecommendedFilms": {
+        "type": "object",
+        "description": "The \"For you\" list as the screens show it (WBS-10.2, WBS-10.3): a card per film, best first,\nwith the caller's own predicted ratings and rating count. Nothing about another user\n(SEC-REC-02).",
+        "required": ["source", "ratings", "ratings_needed", "films"],
         "properties": {
           "films": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/RecommendedFilm"
             }
+          },
+          "ratings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many films the caller rated.",
+            "minimum": 0
+          },
+          "ratings_needed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "With `reason` `too_few_ratings`: how many more ratings the model needs; otherwise 0.",
+            "minimum": 0
           },
           "reason": {
             "oneOf": [
@@ -6522,10 +6986,29 @@
           }
         }
       },
+      "Relation": {
+        "type": "string",
+        "description": "One user's view of their relation to another user.",
+        "enum": ["none", "request_sent", "request_received", "matched"]
+      },
       "ReportReason": {
         "type": "string",
         "description": "Why a user reports something.",
         "enum": ["spam", "harassment", "hate_speech", "sexual_content", "spoiler", "other"]
+      },
+      "RequestEntry": {
+        "type": "object",
+        "description": "A match request on the Requests tab.",
+        "required": ["user", "sent_at"],
+        "properties": {
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserCard"
+          }
+        }
       },
       "ResendRequest": {
         "type": "object",
@@ -6725,6 +7208,113 @@
           }
         }
       },
+      "TwinCard": {
+        "type": "object",
+        "description": "One twin on the list.",
+        "required": [
+          "user",
+          "match_percent",
+          "relation",
+          "shared_favorites",
+          "shared_favorites_count"
+        ],
+        "properties": {
+          "match_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "`round(score × 100)`, 1–100 (`C-MATCH-BADGE`).",
+            "minimum": 0
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          },
+          "shared_favorites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCard"
+            },
+            "description": "The first shared favorites (at most 3), for the posters; empty when the twin's diary is\nhidden from the actor."
+          },
+          "shared_favorites_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserCard"
+          }
+        }
+      },
+      "TwinDetail": {
+        "type": "object",
+        "description": "A twin's detail (FR-09.3, UC-09.1 step 4).",
+        "required": [
+          "user",
+          "match_percent",
+          "relation",
+          "shared_favorites",
+          "loved_unseen",
+          "films_hidden"
+        ],
+        "properties": {
+          "films_hidden": {
+            "type": "boolean",
+            "description": "The twin's privacy level hides their diary from the actor: both lists are empty."
+          },
+          "loved_unseen": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCard"
+            },
+            "description": "Films the twin rated highly that the actor has not watched, at most 20."
+          },
+          "match_percent": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          },
+          "shared_favorites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCard"
+            },
+            "description": "Films both rated highly, at most 20."
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserCard"
+          }
+        }
+      },
+      "TwinList": {
+        "type": "object",
+        "description": "\"Find your film twin\" (FR-09.2): best match first, at most 20.",
+        "required": ["status", "ratings_needed", "twins"],
+        "properties": {
+          "ratings_needed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Films still to rate before the list is computed; 0 unless `too_few_ratings`.",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/TwinListStatus"
+          },
+          "twins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TwinCard"
+            }
+          }
+        }
+      },
+      "TwinListStatus": {
+        "type": "string",
+        "description": "Why a twin list is empty, or that it is not.",
+        "enum": ["ready", "too_few_ratings", "unavailable"]
+      },
       "UpcomingFilmDto": {
         "type": "object",
         "description": "A film on \"Coming Soon\". Show `release_date` with a \"not the Turkish date\" note when\n`turkish_date` is `false` (FR-06.3).",
@@ -6778,6 +7368,24 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "UserCard": {
+        "type": "object",
+        "description": "A user as every match screen shows them (`C-USER-CHIP`).",
+        "required": ["id", "username", "verified"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "The blue tick (FR-03.4)."
           }
         }
       },
