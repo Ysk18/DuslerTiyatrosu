@@ -45,8 +45,7 @@ Feature: Change username
       | TOAST    |
       | USERNAME |
 
-  # Needs SettingsPage.ACCOUNT (#147's SettingsPage) and the app ids of AccountPage (#151's AccountPage).
-  @android @ios @pending @FR-01.14
+  @android @ios @FR-01.14
   Scenario: A username that breaks the rules is explained in the app
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"
@@ -68,8 +67,7 @@ Feature: Change username
     Then I verify page for following items
       | USERNAME_ERROR |
 
-  # Needs SettingsPage.ACCOUNT (#147's SettingsPage) and the app ids of AccountPage (#151's AccountPage).
-  @android @ios @pending @FR-01.14
+  @android @ios @FR-01.14
   Scenario: A free username is saved in the app, and the old one is taken back
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"
