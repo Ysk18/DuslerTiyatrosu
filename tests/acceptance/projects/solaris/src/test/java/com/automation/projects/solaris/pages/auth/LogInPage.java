@@ -31,4 +31,7 @@ public class LogInPage {
 
     /** Web only: Google's "Sign in with Google" button (C-GOOGLE-BUTTON), shown when Google is configured. */
     public static final Locator GOOGLE = Locator.testId("W-AUTH-02.google");
+
+    /** Web only: "Sign in with a passkey" under Google, shown where the browser and the server allow passkeys (FR-01.16). */
+    public static final Locator PASSKEY = Locator.testId("W-AUTH-02.passkey");
 }

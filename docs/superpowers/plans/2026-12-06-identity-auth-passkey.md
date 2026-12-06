@@ -210,3 +210,28 @@ if the frames differ from the build.
 
 Fresh whole-branch review (superpowers:requesting-code-review); fix, re-run every check, mark
 the PR ready.
+
+## Appendix: Claude Design prompt for the next export
+
+The frames (W-AUTH-02 B6, W-ACCOUNT-01, W-ACCOUNT-03 D5–D8) match what was built; `copy.md` was
+aligned to them (`design/open-questions.md` item 38). These states have no frame yet. Paste into
+the Claude Design project, then export and replace only `design/web/` (never edit it by hand):
+
+> In `web/auth-settings`, keep every existing frame and add these desktop states, in the style of
+> the neighbouring frames:
+>
+> 1. **W-ACCOUNT-01.passkeys-limit**: the Account page with ten passkey rows and the toast "You
+>    can have up to 10 passkeys. Remove one to add another." after "Add a passkey".
+> 2. **W-ACCOUNT-01.passkey-already-added**: the toast "This passkey is already added to your
+>    account." (the browser refused a passkey the account has).
+> 3. **W-ACCOUNT-01.passkey-removed**: the list after removing "Pixel 8", with the toast "Passkey
+>    removed."
+> 4. **W-ACCOUNT-03.name-the-passkey-empty**: the "Passkey added" dialog with an empty Name field
+>    and the error "Enter a name." under it.
+> 5. In the PASSKEYS rows, a passkey that was never used reads "Created 20 Oct 2026 · not used
+>    yet"; a passkey without a known provider shows no provider line.
+> 6. **W-AUTH-02.too-many-attempts**: the "Sign in with a passkey" button is disabled while the
+>    countdown runs, like "Log in".
+>
+> Texts are in `design/copy.md` (W-ACCOUNT-01, W-ACCOUNT-03). Do not add passkeys to the mobile
+> frames: passkeys are web only for now.

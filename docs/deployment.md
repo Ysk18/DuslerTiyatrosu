@@ -224,6 +224,26 @@ secret is never used**: do not put it in a variable, a file or a prompt.
   [Content security policy](#content-security-policy)). Keep both if the policy changes, or the
   Google button stops working.
 
+## Passkeys
+
+Passkeys (FR-01.16, identity auth spec §31) need no secret and no variable of their own: the
+relying party follows `PUBLIC_BASE_URL`.
+
+- **RP id** = the host of `PUBLIC_BASE_URL` (no port), and the only accepted **origin** is
+  `PUBLIC_BASE_URL` itself. It must be the address people open: a passkey made on one origin is
+  refused on another.
+- **A host change breaks every passkey.** A passkey belongs to its RP id. If staging moves from
+  Azure's name to a domain (or production gets another host), every passkey made on the old host
+  stops working, and people log in with their password or Google and add a new one. Tell the
+  testers before changing the host; nothing in the database needs to change (old rows are simply
+  never used; the owner removes them in Account).
+- **An IP address turns passkeys off.** WebAuthn does not accept an IP address as an RP id, so with
+  `PUBLIC_BASE_URL=https://10.0.0.4` the passkey routes answer `404`, the web shows no passkey
+  button, and the API logs a warning at startup.
+- **HTTPS:** browsers allow WebAuthn only on `https://` origins and on `http://localhost`.
+  Locally, use `http://localhost:8080`, not `127.0.0.1`.
+- **Content-Security-Policy:** WebAuthn talks to no other host; the policy needs nothing.
+
 ## Image scan
 
 The image job scans both images with Trivy before it pushes them (SEC-OPS-05): a HIGH or
