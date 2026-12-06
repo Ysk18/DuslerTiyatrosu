@@ -101,7 +101,7 @@ export default function VerificationForm({
   const border = (bad: boolean) => (bad ? 'border-orange-400' : 'border-neutral-600');
 
   return (
-    <>
+    <div data-testid="W-VERIFIED-02" className="flex flex-col gap-6">
       {previous?.status === 'rejected' && <StatusCard app={previous} compact />}
       <header className="flex flex-col gap-2">
         <p className="text-xs font-semibold tracking-widest text-rose-400">VERIFIED ACCOUNT</p>
@@ -119,6 +119,7 @@ export default function VerificationForm({
             {ACCOUNT_TYPES.map((entry) => (
               <label
                 key={entry.value}
+                data-testid={`W-VERIFIED-02.type.${entry.value.replaceAll('_', '-')}`}
                 className={`flex cursor-pointer gap-3 rounded-lg p-3 ${
                   type === entry.value
                     ? 'border-2 border-rose-500 bg-rose-950/60'
@@ -153,6 +154,7 @@ export default function VerificationForm({
           </label>
           <textarea
             id={`${id}-description`}
+            data-testid="W-VERIFIED-02.description"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             rows={4}
@@ -176,6 +178,7 @@ export default function VerificationForm({
           </label>
           <input
             id={`${id}-link`}
+            data-testid="W-VERIFIED-02.link"
             type="url"
             inputMode="url"
             autoComplete="url"
@@ -197,7 +200,11 @@ export default function VerificationForm({
         </p>
 
         {failure && (
-          <div role="alert" className="rounded-lg border border-orange-800 bg-orange-950/50 p-3">
+          <div
+            role="alert"
+            data-testid="W-VERIFIED-02.error"
+            className="rounded-lg border border-orange-800 bg-orange-950/50 p-3"
+          >
             {failure.kind === 'offline' ? (
               <>
                 <p className="font-semibold">Couldn&apos;t send your application</p>
@@ -215,6 +222,7 @@ export default function VerificationForm({
           <button
             type="button"
             onClick={onCancel}
+            data-testid="W-VERIFIED-02.cancel"
             className="rounded-full border border-neutral-600 px-5 py-2 font-semibold hover:bg-neutral-800"
           >
             Cancel
@@ -222,12 +230,13 @@ export default function VerificationForm({
           <button
             type="submit"
             disabled={sending}
+            data-testid="W-VERIFIED-02.send"
             className="rounded-full bg-rose-500 px-5 py-2 font-semibold text-neutral-950 hover:bg-rose-400 disabled:opacity-60"
           >
             {sending ? 'Sending' : 'Send application'}
           </button>
         </div>
       </form>
-    </>
+    </div>
   );
 }

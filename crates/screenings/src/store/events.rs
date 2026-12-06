@@ -212,13 +212,16 @@ pub async fn join(conn: &mut PgConnection, event: Uuid, user: Uuid) -> sqlx::Res
 }
 
 /// Takes `user` off the going list, with their ticket mark.
-pub async fn leave(conn: &mut PgConnection, event: Uuid, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM screenings.event_participants WHERE event_id = $1 AND user_id = $2")
-        .bind(event)
-        .bind(user)
-        .execute(conn)
-        .await
-        .map(|_| ())
+/// False when `user` was not going.
+pub async fn leave(conn: &mut PgConnection, event: Uuid, user: Uuid) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "DELETE FROM screenings.event_participants WHERE event_id = $1 AND user_id = $2",
+    )
+    .bind(event)
+    .bind(user)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// Sets the ticket mark of `user`. False when `user` is not going.
@@ -238,4 +241,63 @@ pub async fn set_ticket(
     .execute(db)
     .await?;
     Ok(done.rows_affected() == 1)
+}
+
+/// A3: the room's events that are not cancelled and start after `now`.
+pub async fn upcoming_of_room(
+    db: &PgPool,
+    room: Uuid,
+    now: OffsetDateTime,
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT id FROM screenings.film_events
+          WHERE room_id = $1 AND removed_at IS NULL AND cancelled_at IS NULL AND starts_at > $2",
+    )
+    .bind(room)
+    .bind(now)
+    .fetch_all(db)
+    .await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Moderation (design M2, FR-15.6)
+// ---------------------------------------------------------------------------------------------
+
+/// `(room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url)` of an
+/// event that is not removed.
+pub type EventSnapshotRow = (
+    Uuid,
+    Option<Uuid>,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+pub async fn snapshot(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventSnapshotRow>> {
+    sqlx::query_as(
+        "SELECT room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url
+           FROM screenings.film_events
+          WHERE id = $1 AND removed_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Hides the event from everyone but staff and cancels it (`moderation`) unless it already
+/// was. Removing twice changes nothing. The event's room, or `None` when nothing was removed.
+pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "UPDATE screenings.film_events
+            SET removed_at = clock_timestamp(),
+                cancelled_at = coalesce(cancelled_at, clock_timestamp()),
+                cancel_reason = coalesce(cancel_reason, 'moderation')
+          WHERE id = $1 AND removed_at IS NULL
+          RETURNING room_id",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
 }
