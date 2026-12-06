@@ -36,4 +36,16 @@ public class AccountPage {
     /** Google's "Continue with Google" button in the row of an account without Google: connects in one step, no password (ADR 0027). */
     public static final Locator CONNECT_GOOGLE =
             Locator.testId("M-ACCOUNT-01.connect-google").web(Locator.testId("W-ACCOUNT-01.connect-google"));
+
+    /** Web only: the PASSKEYS group (FR-01.16), shown where the browser and the server allow passkeys. */
+    public static final Locator PASSKEYS = Locator.testId("W-ACCOUNT-01.passkeys");
+
+    /** Web only: a passkey's row (name, provider, dates, Remove). */
+    public static final Locator PASSKEY = Locator.testId("W-ACCOUNT-01.passkey");
+
+    /** Web only: "Add a passkey": opens W-ACCOUNT-03.add-a-passkey-browser. */
+    public static final Locator ADD_PASSKEY = Locator.testId("W-ACCOUNT-01.add-passkey");
+
+    /** Web only: a passkey row's Remove: opens W-ACCOUNT-03.remove-a-passkey. */
+    public static final Locator REMOVE_PASSKEY = Locator.testId("W-ACCOUNT-01.remove-passkey");
 }
