@@ -68,7 +68,10 @@ async fn a_film_outside_the_catalogue_is_not_found_everywhere_and_nothing_is_sto
         .get(&format!("/api/profiles/me/films/{MISSING}"), token)
         .await;
     expect(&state, StatusCode::OK);
-    assert_eq!(state.1, json!({"on_watchlist": false, "rating": null}));
+    assert_eq!(
+        state.1,
+        json!({"on_watchlist": false, "rating": null, "logged": false})
+    );
 
     // Nothing reached her cinema, not even the valid film of the refused favourites.
     for (uri, field) in [
