@@ -111,6 +111,7 @@ export default function RelationButton({
             className={primary}
             disabled={busy}
             aria-label={`Send match request to ${name}`}
+            data-testid="C-RELATION-BUTTON.send"
             onClick={() => void send()}
           >
             Send request
@@ -122,6 +123,7 @@ export default function RelationButton({
             className={`${secondary} border-dashed text-neutral-300`}
             disabled={busy}
             aria-label={`Request sent to ${name}. Withdraw`}
+            data-testid="C-RELATION-BUTTON.withdraw"
             onClick={() => setOpen('withdraw')}
           >
             Request sent
@@ -134,6 +136,7 @@ export default function RelationButton({
               className={primary}
               disabled={busy}
               aria-label={`Accept match request from ${name}`}
+              data-testid="C-RELATION-BUTTON.accept"
               onClick={() => void accept()}
             >
               Accept
@@ -143,6 +146,7 @@ export default function RelationButton({
               className={secondary}
               disabled={busy}
               aria-label={`Decline match request from ${name}`}
+              data-testid="C-RELATION-BUTTON.decline"
               onClick={() => setOpen('decline')}
             >
               Decline
@@ -150,28 +154,41 @@ export default function RelationButton({
           </>
         )}
         {relation === 'matched' && (
-          <span className="rounded-full bg-neutral-800 px-4 py-1.5 text-sm font-semibold">
+          <span
+            data-testid="C-RELATION-BUTTON.matched"
+            className="rounded-full bg-neutral-800 px-4 py-1.5 text-sm font-semibold"
+          >
             Matched
           </span>
         )}
       </div>
       {failure && (
-        <p role="alert" className="text-sm text-rose-300">
+        <p role="alert" data-testid="C-RELATION-BUTTON.error" className="text-sm text-rose-300">
           {failure}
         </p>
       )}
 
       {open === 'withdraw' && (
-        <Dialog title="Withdraw your request?" onClose={() => setOpen('none')}>
+        <Dialog
+          title="Withdraw your request?"
+          testId="W-TWINS-02.withdraw-confirmation"
+          onClose={() => setOpen('none')}
+        >
           <p>{name} won't be told. You can send a new request any time.</p>
           <div className="flex justify-end gap-2">
-            <button type="button" className={secondary} onClick={() => setOpen('none')}>
+            <button
+              type="button"
+              data-testid="W-TWINS-02.withdraw-confirmation.keep"
+              className={secondary}
+              onClick={() => setOpen('none')}
+            >
               Keep request
             </button>
             <button
               type="button"
               className={primary}
               disabled={busy}
+              data-testid="W-TWINS-02.withdraw-confirmation.confirm"
               onClick={() => void withdraw()}
             >
               Withdraw
@@ -180,16 +197,26 @@ export default function RelationButton({
         </Dialog>
       )}
       {open === 'decline' && (
-        <Dialog title={`Decline ${name}'s request?`} onClose={() => setOpen('none')}>
+        <Dialog
+          title={`Decline ${name}'s request?`}
+          testId="W-TWINS-02.decline-confirmation"
+          onClose={() => setOpen('none')}
+        >
           <p>{name} won't be told. You can still send them a request later.</p>
           <div className="flex justify-end gap-2">
-            <button type="button" className={secondary} onClick={() => setOpen('none')}>
+            <button
+              type="button"
+              data-testid="W-TWINS-02.decline-confirmation.keep"
+              className={secondary}
+              onClick={() => setOpen('none')}
+            >
               Keep request
             </button>
             <button
               type="button"
               className={primary}
               disabled={busy}
+              data-testid="W-TWINS-02.decline-confirmation.confirm"
               onClick={() => void decline()}
             >
               Decline
@@ -198,10 +225,19 @@ export default function RelationButton({
         </Dialog>
       )}
       {open === 'matched' && (
-        <Dialog title={`You're matched with ${name}`} onClose={closeMatched}>
+        <Dialog
+          title={`You're matched with ${name}`}
+          testId="W-TWINS-02.accepted-matched-moment"
+          onClose={closeMatched}
+        >
           <p>You can message each other now, and you'll see what {name} shares with matches.</p>
           <div className="flex justify-end">
-            <button type="button" className={primary} onClick={closeMatched}>
+            <button
+              type="button"
+              data-testid="W-TWINS-02.accepted-matched-moment.close"
+              className={primary}
+              onClick={closeMatched}
+            >
               Close
             </button>
           </div>

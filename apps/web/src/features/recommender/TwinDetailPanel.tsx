@@ -61,6 +61,7 @@ export default function TwinDetailPanel({
   return (
     <aside
       aria-label="Twin detail"
+      data-testid="W-TWINS-01"
       className="flex flex-col gap-5 rounded-lg bg-neutral-900 p-5 lg:sticky lg:top-4"
     >
       {state.status === 'loading' && <p className="text-neutral-400">Loading…</p>}

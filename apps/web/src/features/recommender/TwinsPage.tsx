@@ -24,7 +24,10 @@ function TwinsTab({
     // W-TWINS-02.not-enough-ratings-desktop. Rating from here needs profile's rating route.
     const films = list.ratings_needed === 1 ? 'film' : 'films';
     return (
-      <p className="rounded-lg bg-neutral-900 p-6 text-lg">
+      <p
+        data-testid="W-TWINS-02.not-enough-ratings"
+        className="rounded-lg bg-neutral-900 p-6 text-lg"
+      >
         Rate {list.ratings_needed} more {films} to find your film twins
       </p>
     );
@@ -107,6 +110,7 @@ function Tabs({
           key={tab}
           type="button"
           role="tab"
+          data-testid={`W-TWINS-02.tab.${tab}`}
           aria-selected={tab === current}
           aria-label={name}
           onClick={() => onSelect(tab)}
@@ -153,7 +157,7 @@ export default function TwinsPage() {
   const select = (next: Tab) => setSearch(next === 'twins' ? {} : { tab: next });
 
   return (
-    <div className="flex flex-col gap-6 py-6">
+    <div data-testid="W-TWINS-02" className="flex flex-col gap-6 py-6">
       <header className="flex flex-col gap-1">
         <h1 className="text-3xl font-bold">Find your film twin</h1>
         <p className="text-neutral-400">Your closest matches by taste.</p>
