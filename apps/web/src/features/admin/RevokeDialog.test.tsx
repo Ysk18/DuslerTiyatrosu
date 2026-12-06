@@ -53,12 +53,25 @@ describe('the blue tick on the user page (W-ADMIN-03, W-ADMIN-07)', () => {
     const dialog = await screen.findByTestId('W-ADMIN-07');
     expect(dialog).toHaveTextContent('Revoke the blue tick for @modafilm?');
     expect(dialog).toHaveTextContent('Their existing rooms stay.');
+    // The reason is required: nothing is sent without one.
+    await userEvent.click(within(dialog).getByTestId('W-ADMIN-07.confirm'));
+    expect(
+      within(dialog).getByText('Add a reason. They see it on their status card.'),
+    ).toBeVisible();
+    expect(within(dialog).getByTestId('W-ADMIN-07.reason')).toHaveFocus();
+    expect(api.count(REVOKE)).toBe(0);
+    await userEvent.type(
+      within(dialog).getByTestId('W-ADMIN-07.reason'),
+      '  The club website no longer links to this account. ',
+    );
     await userEvent.click(within(dialog).getByTestId('W-ADMIN-07.confirm'));
 
     expect(await screen.findByTestId('W-ADMIN-07.toast')).toHaveTextContent(
       'The blue tick for @modafilm is removed.',
     );
-    expect(api.count(REVOKE)).toBe(1);
+    expect(api.bodies(REVOKE)).toEqual([
+      { reason: 'The club website no longer links to this account.' },
+    ]);
     expect(api.count(DETAIL)).toBe(2);
     expect(screen.queryByTestId('W-ADMIN-03.revoke-blue-tick')).not.toBeInTheDocument();
   });
@@ -72,7 +85,8 @@ describe('the blue tick on the user page (W-ADMIN-03, W-ADMIN-07)', () => {
 
     openAsAdmin(`/admin/users/${club.id}`);
     await userEvent.click(await screen.findByTestId('W-ADMIN-03.revoke-blue-tick'));
-    await userEvent.click(await screen.findByTestId('W-ADMIN-07.confirm'));
+    await userEvent.type(await screen.findByTestId('W-ADMIN-07.reason'), 'No longer a club.');
+    await userEvent.click(screen.getByTestId('W-ADMIN-07.confirm'));
 
     expect(await screen.findByTestId('W-ADMIN-07.error')).toHaveTextContent(
       '@modafilm no longer has a blue tick. Nothing has changed.',
@@ -95,7 +109,7 @@ describe('the blue tick on the user page (W-ADMIN-03, W-ADMIN-07)', () => {
     fakeApi({
       [DETAIL]: json(detail(false)),
       [HISTORY]: history([
-        entry('verification_revoked'),
+        entry('verification_revoked', 'The club website no longer links to this account.'),
         entry('verification_approved'),
         entry('verification_rejected', 'No link to the club.'),
       ]),
@@ -103,9 +117,9 @@ describe('the blue tick on the user page (W-ADMIN-03, W-ADMIN-07)', () => {
 
     openAsAdmin(`/admin/users/${club.id}`);
 
-    expect(await screen.findByTestId('W-ADMIN-03.history.verification-revoked')).toHaveTextContent(
-      'Blue tick revoked',
-    );
+    const revoked = await screen.findByTestId('W-ADMIN-03.history.verification-revoked');
+    expect(revoked).toHaveTextContent('Blue tick revoked');
+    expect(revoked).toHaveTextContent('Reason: The club website no longer links to this account.');
     expect(screen.getByTestId('W-ADMIN-03.history.verification-approved')).toHaveTextContent(
       'Verified as film club',
     );

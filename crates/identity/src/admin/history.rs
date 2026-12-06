@@ -33,7 +33,8 @@ pub enum HistoryKind {
     VerificationApproved,
     /// An Admin rejected a verification application, with their optional note as `reason`.
     VerificationRejected,
-    /// An Admin removed the blue tick (`account_type` of the approved application).
+    /// An Admin removed the blue tick (`account_type` of the approved application), with their
+    /// `reason` (`null` for ticks revoked before reasons were kept).
     VerificationRevoked,
 }
 

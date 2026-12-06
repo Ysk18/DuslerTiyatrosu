@@ -65,7 +65,14 @@ async fn the_lobby_shows_the_tick_of_a_verified_account_to_every_visitor(db: PgP
     }
 
     // Revoked: the tick is gone.
-    verification.revoke(&admin, club).await.unwrap();
+    verification
+        .revoke(
+            &admin,
+            club,
+            "The club website no longer links to this account.",
+        )
+        .await
+        .unwrap();
     assert!(!service.lobby(None, &name).await.unwrap().verified);
 }
 

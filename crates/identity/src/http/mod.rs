@@ -91,6 +91,7 @@ pub(crate) mod verification;
         verification::MyVerification,
         verification::PendingApplications,
         verification::RejectRequest,
+        verification::RevokeRequest,
         crate::BlockedPage,
         crate::BlockedUser,
         crate::PrivacySettings,

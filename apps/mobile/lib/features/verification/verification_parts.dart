@@ -113,8 +113,8 @@ _Look _look(VerificationStatus status) => switch (status) {
   ),
 };
 
-/// The lines a status shows (M-VERIFIED-04): the answers while pending, the reason after a no.
-/// A removed tick has no reason: the API does not keep one.
+/// The lines a status shows (M-VERIFIED-04): the answers while pending, the reason after a no
+/// or a removed tick (ticks removed before reasons were kept have none).
 List<(String, String)> _lines(MyApplication app) => switch (app.status) {
   VerificationStatus.pending => [
     ('TYPE', accountTypeLabel(app.accountType)),
@@ -126,7 +126,9 @@ List<(String, String)> _lines(MyApplication app) => switch (app.status) {
   VerificationStatus.rejected => [
     if (app.rejectionReason case final reason?) ('REASON', reason),
   ],
-  VerificationStatus.revoked => const [],
+  VerificationStatus.revoked => [
+    if (app.revocationReason case final reason?) ('REASON', reason),
+  ],
 };
 
 /// The status card. [compact] is the card above the form when applying again: the eyebrow
@@ -161,7 +163,7 @@ class StatusCard extends StatelessWidget {
               const SizedBox(width: SolarisSpacing.s2),
               Text(
                 compact
-                    ? '${look.eyebrow} · ${shortDate(app.decidedAt ?? app.createdAt)}'
+                    ? '${look.eyebrow} · ${shortDate(app.revokedAt ?? app.decidedAt ?? app.createdAt)}'
                     : look.eyebrow,
                 style: text.labelSmall?.copyWith(color: ink),
               ),
