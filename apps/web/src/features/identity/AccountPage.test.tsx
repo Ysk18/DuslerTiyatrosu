@@ -12,7 +12,10 @@ import {
   failure,
   fakeApi,
   fakeGoogle,
+  fakeWebAuthn,
   json,
+  passkeyChallenge,
+  registrationJson,
   TEST_GOOGLE_CLIENT_ID,
   tokenResponse,
   user,
@@ -626,5 +629,252 @@ describe('W-ACCOUNT-01 · Connected accounts (Google)', () => {
     expect(screen.getByRole('dialog', { name: 'Log out of all devices?' })).toHaveTextContent(
       "You'll be logged out everywhere, including this browser. Log back in with your password or Google.",
     );
+  });
+});
+
+describe('W-ACCOUNT-01 · Passkeys', () => {
+  const list = 'GET /api/auth/passkeys';
+  const start = 'POST /api/auth/passkeys/register/start';
+  const finish = 'POST /api/auth/passkeys/register/finish';
+  const today = new Date().toISOString();
+  const macbook: Schemas['PasskeyInfo'] = {
+    id: 'pk-1',
+    name: 'MacBook Pro',
+    provider: 'iCloud Keychain',
+    created_at: '2026-11-02T09:00:00Z',
+    last_used_at: today,
+  };
+  const pixel: Schemas['PasskeyInfo'] = {
+    id: 'pk-2',
+    name: 'Pixel 8',
+    provider: null,
+    created_at: '2026-10-20T09:00:00Z',
+    last_used_at: null,
+  };
+  const added: Schemas['PasskeyInfo'] = {
+    id: 'pk-3',
+    name: 'Chrome on Windows',
+    provider: 'Google Password Manager',
+    created_at: today,
+    last_used_at: null,
+  };
+
+  test('lists the passkeys with their provider and dates, between sign-in and connected accounts', async () => {
+    fakeWebAuthn();
+    fakeApi({ ...meRoute(user({ passkey_count: 2 })), [list]: json([macbook, pixel]) });
+    renderAccount();
+
+    const group = await screen.findByTestId('W-ACCOUNT-01.passkeys');
+    const rows = await within(group).findAllByTestId('W-ACCOUNT-01.passkey');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('MacBook Pro');
+    expect(rows[0]).toHaveTextContent('iCloud Keychain');
+    expect(rows[0]).toHaveTextContent('Created 2 Nov 2026 · last used today');
+    expect(rows[1]).toHaveTextContent('Pixel 8');
+    expect(rows[1]).toHaveTextContent('Created 20 Oct 2026 · not used yet');
+    expect(within(rows[1]).getByTestId('W-ACCOUNT-01.remove-passkey')).toHaveTextContent('Remove');
+    expect(within(group).getByRole('heading', { name: 'PASSKEYS' })).toBeInTheDocument();
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf('PASSKEYS')).toBe(headings.indexOf('SIGN-IN') + 1);
+  });
+
+  test('without passkeys, one line explains them', async () => {
+    fakeWebAuthn();
+    fakeApi({ ...meRoute(), [list]: json([]) });
+    renderAccount();
+
+    const group = await screen.findByTestId('W-ACCOUNT-01.passkeys');
+    expect(
+      await within(group).findByText(
+        'Passkeys let you log in with your fingerprint, face or screen lock instead of a password.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(group).getByTestId('W-ACCOUNT-01.add-passkey')).toHaveTextContent(
+      'Add a passkey',
+    );
+  });
+
+  test('without WebAuthn in the browser, or with passkeys off on the server, there is no group', async () => {
+    const server = fakeApi({ ...meRoute(), [list]: json([macbook]) });
+    renderAccount();
+    await screen.findByTestId('W-ACCOUNT-01');
+    expect(screen.queryByTestId('W-ACCOUNT-01.passkeys')).not.toBeInTheDocument();
+    expect(server.count(list)).toBe(0);
+  });
+
+  test('passkeys off on the server: the group goes away', async () => {
+    fakeWebAuthn();
+    fakeApi({ ...meRoute(), [list]: failure(404, 'not_found') });
+    renderAccount();
+    await screen.findByTestId('W-ACCOUNT-01');
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId('W-ACCOUNT-01.passkeys')).not.toBeInTheDocument(),
+    );
+  });
+
+  test('adding: the browser asks, then the passkey is named; Save renames it', async () => {
+    const browser = fakeWebAuthn({ holdCreate: true });
+    const server = fakeApi({
+      ...meRoute(),
+      [list]: json([]),
+      [start]: json(passkeyChallenge('c1')),
+      [finish]: json(added, 201),
+      'PATCH /api/auth/passkeys/pk-3': json({ ...added, name: 'Work laptop' }),
+    });
+    renderAccount();
+
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.add-passkey'));
+    const asking = await screen.findByTestId('W-ACCOUNT-03.add-a-passkey-browser');
+    expect(within(asking).getByRole('heading', { name: 'Add a passkey' })).toBeInTheDocument();
+    expect(asking).toHaveTextContent(
+      'Your browser will ask you to confirm with your fingerprint, face or screen lock.',
+    );
+    expect(within(asking).getByTestId('W-ACCOUNT-03.cancel')).toHaveFocus();
+    await vi.waitFor(() => expect(browser.create).toHaveBeenCalledOnce());
+    act(() => browser.confirm());
+
+    const naming = await screen.findByTestId('W-ACCOUNT-03.name-the-passkey');
+    expect(within(naming).getByRole('heading', { name: 'Passkey added' })).toBeInTheDocument();
+    expect(naming).toHaveTextContent('Give it a name so you can recognise it later.');
+    const name = within(naming).getByTestId('W-ACCOUNT-03.name');
+    expect(name).toHaveValue('Chrome on Windows');
+    expect(server.bodies(finish)).toEqual([
+      {
+        challenge_id: 'c1',
+        credential: { ...registrationJson, extensions: { credProps: { rk: true } } },
+        name: 'Chrome on Windows',
+      },
+    ]);
+    expect(browser.create).toHaveBeenCalledOnce();
+
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Work laptop');
+    await userEvent.click(within(naming).getByTestId('W-ACCOUNT-03.save'));
+
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId('W-ACCOUNT-03.name-the-passkey')).not.toBeInTheDocument(),
+    );
+    expect(server.bodies('PATCH /api/auth/passkeys/pk-3')).toEqual([{ name: 'Work laptop' }]);
+    const rows = screen.getAllByTestId('W-ACCOUNT-01.passkey');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('Work laptop');
+    expect(getSession()).toMatchObject({ user: { passkey_count: 1 } });
+  });
+
+  test('Skip keeps the name the passkey was added with', async () => {
+    fakeWebAuthn();
+    const server = fakeApi({
+      ...meRoute(),
+      [list]: json([]),
+      [start]: json(passkeyChallenge()),
+      [finish]: json(added, 201),
+    });
+    renderAccount();
+
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.add-passkey'));
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-03.skip'));
+
+    expect(screen.queryByTestId('W-ACCOUNT-03.name-the-passkey')).not.toBeInTheDocument();
+    expect(screen.getByTestId('W-ACCOUNT-01.passkey')).toHaveTextContent('Chrome on Windows');
+    expect(server.calls('PATCH /api/auth/passkeys/pk-3')).toHaveLength(0);
+  });
+
+  test('closing the browser dialog adds nothing and says nothing', async () => {
+    const browser = fakeWebAuthn();
+    const server = fakeApi({ ...meRoute(), [list]: json([]), [start]: json(passkeyChallenge()) });
+    renderAccount();
+
+    browser.cancelNext();
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.add-passkey'));
+
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId('W-ACCOUNT-03.add-a-passkey-browser')).not.toBeInTheDocument(),
+    );
+    expect(server.count(finish)).toBe(0);
+    expect(screen.queryByTestId('W-ACCOUNT-01.toast')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('W-ACCOUNT-01.passkey')).not.toBeInTheDocument();
+  });
+
+  test('Cancel in the dialog stops the browser asking', async () => {
+    const browser = fakeWebAuthn({ holdCreate: true });
+    const server = fakeApi({ ...meRoute(), [list]: json([]), [start]: json(passkeyChallenge()) });
+    renderAccount();
+
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.add-passkey'));
+    await vi.waitFor(() => expect(browser.create).toHaveBeenCalledOnce());
+    await userEvent.click(screen.getByTestId('W-ACCOUNT-03.cancel'));
+
+    expect(screen.queryByTestId('W-ACCOUNT-03.add-a-passkey-browser')).not.toBeInTheDocument();
+    expect(browser.create.mock.calls[0][0].signal?.aborted).toBe(true);
+    expect(server.count(finish)).toBe(0);
+  });
+
+  test('ten passkeys already: the toast says to remove one', async () => {
+    fakeWebAuthn();
+    fakeApi({
+      ...meRoute(),
+      [list]: json([]),
+      [start]: failure(409, 'conflict'),
+    });
+    renderAccount();
+
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.add-passkey'));
+
+    expect(await screen.findByTestId('W-ACCOUNT-01.toast')).toHaveTextContent(
+      'You can have up to 10 passkeys. Remove one to add another.',
+    );
+    expect(screen.queryByTestId('W-ACCOUNT-03.add-a-passkey-browser')).not.toBeInTheDocument();
+  });
+
+  test('a passkey this account already has is refused by the browser and said so', async () => {
+    const browser = fakeWebAuthn();
+    browser.create.mockRejectedValueOnce(new DOMException('excluded', 'InvalidStateError'));
+    fakeApi({ ...meRoute(), [list]: json([macbook]), [start]: json(passkeyChallenge()) });
+    renderAccount();
+
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.add-passkey'));
+
+    expect(await screen.findByTestId('W-ACCOUNT-01.toast')).toHaveTextContent(
+      'This passkey is already added to your account.',
+    );
+  });
+
+  test('Remove asks first; Remove passkey removes it', async () => {
+    fakeWebAuthn();
+    const server = fakeApi({
+      ...meRoute(user({ passkey_count: 2 })),
+      [list]: json([macbook, pixel]),
+      'DELETE /api/auth/passkeys/pk-2': empty(204),
+    });
+    renderAccount();
+
+    const rows = await screen.findAllByTestId('W-ACCOUNT-01.passkey');
+    await userEvent.click(within(rows[1]).getByTestId('W-ACCOUNT-01.remove-passkey'));
+    const dialog = screen.getByTestId('W-ACCOUNT-03.remove-a-passkey');
+    expect(within(dialog).getByRole('heading', { name: 'Remove "Pixel 8"?' })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(
+      "You won't be able to log in with this passkey any more. Your other ways to log in stay.",
+    );
+    expect(server.count('DELETE /api/auth/passkeys/pk-2')).toBe(0);
+
+    await userEvent.click(within(dialog).getByTestId('W-ACCOUNT-03.remove'));
+
+    await vi.waitFor(() => expect(screen.getAllByTestId('W-ACCOUNT-01.passkey')).toHaveLength(1));
+    expect(screen.getByTestId('W-ACCOUNT-01.passkey')).toHaveTextContent('MacBook Pro');
+    expect(await screen.findByTestId('W-ACCOUNT-01.toast')).toHaveTextContent('Passkey removed.');
+    expect(getSession()).toMatchObject({ user: { passkey_count: 1 } });
+  });
+
+  test('Cancel keeps the passkey', async () => {
+    fakeWebAuthn();
+    const server = fakeApi({ ...meRoute(), [list]: json([macbook]) });
+    renderAccount();
+
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.remove-passkey'));
+    await userEvent.click(screen.getByTestId('W-ACCOUNT-03.cancel'));
+
+    expect(screen.queryByTestId('W-ACCOUNT-03.remove-a-passkey')).not.toBeInTheDocument();
+    expect(screen.getByTestId('W-ACCOUNT-01.passkey')).toBeInTheDocument();
+    expect(server.count('DELETE /api/auth/passkeys/pk-1')).toBe(0);
   });
 });
