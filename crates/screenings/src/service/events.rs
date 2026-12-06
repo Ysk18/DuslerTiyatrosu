@@ -62,7 +62,7 @@ impl EventCancelReason {
         Self::Moderation,
     ];
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Creator => "creator",
             Self::RoomModerator => "room_moderator",
@@ -174,6 +174,7 @@ impl ScreeningsService {
         {
             tracing::error!(%error, event = %id, "the Film Event card could not be posted");
         }
+        self.event_updated(input.room, id);
         self.film_event(actor, id).await
     }
 
@@ -226,6 +227,7 @@ impl ScreeningsService {
         self.lock_open(&mut tx, id).await?;
         store::events::update(&mut tx, id.0, &fields.as_fields(), self.now()).await?;
         tx.commit().await?;
+        self.event_updated(RoomId(row.room_id), id);
         self.film_event(actor, id).await
     }
 
@@ -250,28 +252,31 @@ impl ScreeningsService {
         self.lock_open(&mut tx, id).await?;
         store::events::cancel(&mut tx, id.0, reason.as_str(), self.now()).await?;
         tx.commit().await?;
+        self.event_updated(RoomId(row.room_id), id);
         self.film_event(actor, id).await
     }
 
     /// E2: a room member says "Going" until the start. Joining twice changes nothing.
     pub async fn join_event(&self, actor: &Actor, id: FilmEventId) -> Result<(), AppError> {
         self.count_write(actor)?;
-        self.visible_event(actor, id).await?;
+        let room = RoomId(self.visible_event(actor, id).await?.0.room_id);
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
         store::events::join(&mut tx, id.0, actor.id.0).await?;
         tx.commit().await?;
+        self.event_updated(room, id);
         Ok(())
     }
 
     /// E2: leaving until the start also drops the ticket mark. Leaving twice changes nothing.
     pub async fn leave_event(&self, actor: &Actor, id: FilmEventId) -> Result<(), AppError> {
         self.count_write(actor)?;
-        self.visible_event(actor, id).await?;
+        let room = RoomId(self.visible_event(actor, id).await?.0.room_id);
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
         store::events::leave(&mut tx, id.0, actor.id.0).await?;
         tx.commit().await?;
+        self.event_updated(room, id);
         Ok(())
     }
 
@@ -293,13 +298,34 @@ impl ScreeningsService {
 
     /// E3: the caller's ticket cards, the 20 soonest: events that are not cancelled and started
     /// at most 36 hours ago. The client hides a card after the end of the event's day in the
-    /// user's own time zone (FR-14.4).
+    /// user's own time zone (FR-14.4). Only events of rooms the caller can see now (A1): a
+    /// private conversation hidden by a block sends no room event, so its participation stays
+    /// and the room is asked here, once per room.
     pub async fn tickets(&self, actor: &Actor) -> Result<Vec<FilmEvent>, AppError> {
         let since = self.now() - domain::TICKET_CARD_AFTER_START;
         let rows =
             store::events::with_ticket(&self.db, actor.id.0, since, domain::TICKET_CARDS as i64)
                 .await?;
-        self.views(actor, rows).await
+        let mut seen = HashMap::new();
+        let mut visible = Vec::with_capacity(rows.len());
+        for row in rows {
+            let shown = match seen.get(&row.room_id) {
+                Some(shown) => *shown,
+                None => {
+                    let shown = match self.member(actor, RoomId(row.room_id)).await {
+                        Ok(_) => true,
+                        Err(AppError::NotFound) => false,
+                        Err(error) => return Err(error),
+                    };
+                    seen.insert(row.room_id, shown);
+                    shown
+                }
+            };
+            if shown {
+                visible.push(row);
+            }
+        }
+        self.views(actor, visible).await
     }
 
     /// The event and the actor's membership of its room. `NotFound` for an unknown or removed

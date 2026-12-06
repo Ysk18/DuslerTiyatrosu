@@ -46,7 +46,8 @@ jobs, routes).
   DTOs `NewMovieNight`, `NightTimeChange`, `MovieNight`, `Candidate`, `CandidateSource`,
   `NightState`, `NightCancelReason`, `MyNightPart`.
 - Film Events (`service/events.rs`): `create_event`, `film_event`, `room_events`,
-  `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets`; DTOs
+  `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets` (asks
+  each card's room, A1); DTOs
   `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
 - HTTP (`http.rs`): every route of design section 12; tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
 - Minute job (`service/due.rs`): `run_due(now) -> DueReport`. A tie asks
@@ -56,8 +57,16 @@ jobs, routes).
   holding a transaction or a connection (#174, `tests/pool.rs`).
 - The pick (V5, FR-13.7 as amended on #87): `pick_film`; the creator, or a room moderator once
   the creator is no longer in the room.
-- Planned: `MovieNightSource` / `FilmEventSource` (moderation's `ContentSource` for the two
-  kinds), room event handlers, notices and live updates (`--service`).
+- Room events (`service/room_events.rs`): `handle_event(&DomainEvent)` for `RoomMemberLeft`,
+  `RoomMemberRemoved` and `RoomClosed` (design A3, A4); `services/api/src/jobs.rs` forwards them.
+- Moderation (`service/sources.rs`): `MovieNightSource::new(db, chat::RoomAccess)` and
+  `FilmEventSource`, moderation's `ContentSource` for the two kinds (design M2). They hold no
+  service (reference cycle, dev log 2026-11-22); a removal tells the open room through
+  `RoomAccess::broadcast` (J3).
+- Live updates (design J3): after every change, `chat.broadcast` sends
+  `screenings.night_updated` / `screenings.event_updated` with `{ id }` to the room; tests watch
+  them on the `World`'s hub (`world.watch`, `frames`).
+- Planned: the notices (`ScreeningNotice`, design J2) and the reminders (J1 steps 1 and 5).
 - `ScreeningsCounts::new(db)`: Movie Nights and Film Events not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area
