@@ -6444,7 +6444,7 @@
       },
       "LobbyDto": {
         "type": "object",
-        "required": ["username", "favorites", "verified"],
+        "required": ["id", "username", "favorites", "verified"],
         "properties": {
           "bio": {
             "type": ["string", "null"],
@@ -6460,6 +6460,11 @@
               "$ref": "#/components/schemas/ProfileFilmCard"
             },
             "description": "At most four, in the owner's order."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The owner's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report (target\n`user`) address them by it (FR-02.6, FR-02.8)."
           },
           "photo_version": {
             "type": ["string", "null"],
