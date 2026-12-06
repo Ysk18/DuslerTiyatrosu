@@ -45,7 +45,7 @@ export default function RequestsTab({
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold">Received</h2>
         {requests.received.length === 0 ? (
-          <p className="text-neutral-400">
+          <p data-testid="W-TWINS-02.no-requests" className="text-neutral-400">
             When someone sends you a match request, it shows up here.
           </p>
         ) : (
