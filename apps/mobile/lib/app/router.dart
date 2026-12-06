@@ -16,6 +16,7 @@ import '../features/auth/create_account_screen.dart';
 import '../features/auth/forgot_password_screen.dart';
 import '../features/auth/log_in_screen.dart';
 import '../features/auth/suspended_screen.dart';
+import '../features/screenings/screenings_routes.dart';
 import '../features/auth/welcome_screen.dart';
 import '../features/catalog/coming_soon_screen.dart';
 import '../features/catalog/film_screen.dart';
@@ -239,6 +240,7 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state) => const ComingSoonScreen(),
       ),
       ...profileRoutes(root: root),
+      ...screeningsRoutes(root: root),
       GoRoute(
         path: Routes.verified,
         parentNavigatorKey: root,
