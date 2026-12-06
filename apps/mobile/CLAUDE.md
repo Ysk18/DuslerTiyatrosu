@@ -61,8 +61,8 @@ assets/fonts/          bundled fonts with their OFL licenses
   the screen ID in a short comment on the widget. Never import prototype code.
 - **Theme only from tokens.** Use `Theme.of(context)` (colors, text styles, component sizes) and
   `context.palette` for the rest (blue tick, spoiler veil, poster scrim). Never hard-code a
-  color, size or font. `tokens.g.dart` is generated; change the design, export, then run the
-  generator.
+  color, size or font. `tokens.g.dart` is generated; change `design/tokens/solaris.tokens.json`
+  (ADR 0029), then run the generator.
 - **API calls only through the generated client** (`AppScope.of(context).api`). Never hand-write
   DTOs; when the contract changes, run `yarn api:generate`. Show failures with
   `ApiError.from(error).message`: the API's messages are written for users.
