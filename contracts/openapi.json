@@ -1501,6 +1501,376 @@
         ]
       }
     },
+    "/api/film-events": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Creates a Film Event in a public or private room (FR-14.1). The creator is the first one\ngoing.",
+        "operationId": "create_event",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFilmEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such room for the caller"
+          },
+          "422": {
+            "description": "`validation`: date, venue, note, link, film or a private conversation"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/film-events/tickets": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "The caller's ticket cards, the 20 soonest (FR-14.4, SEC-SCR-05).",
+        "operationId": "tickets",
+        "responses": {
+          "200": {
+            "description": "Events the caller has a ticket for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FilmEvent"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/film-events/{id}": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "One Film Event (FR-14.2, FR-14.7).",
+        "operationId": "film_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["screenings"],
+        "summary": "Changes a Film Event before it starts (FR-14.6). The edit form is sent whole: a link left\nout is removed.",
+        "operationId": "change_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilmEventChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the creator or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: started or cancelled"
+          },
+          "422": {
+            "description": "`validation`: date, venue, note or link"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/film-events/{id}/cancel": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Cancels a Film Event before it starts (FR-14.6).",
+        "operationId": "cancel_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the creator or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: started or already cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/film-events/{id}/participation": {
+      "put": {
+        "tags": ["screenings"],
+        "summary": "\"Going\" until the start (FR-14.3). Joining twice changes nothing.",
+        "operationId": "join_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Going"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: started or cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["screenings"],
+        "summary": "\"Not going\" until the start; drops the ticket mark (FR-14.3).",
+        "operationId": "leave_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not going"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: started or cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/film-events/{id}/ticket": {
+      "put": {
+        "tags": ["screenings"],
+        "summary": "\"I have a ticket\" (FR-14.4).",
+        "operationId": "mark_ticket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not going"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["screenings"],
+        "summary": "Undoes \"I have a ticket\" (FR-14.4).",
+        "operationId": "unmark_ticket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unmarked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not going"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/films": {
       "get": {
         "tags": ["catalog"],
@@ -2635,6 +3005,390 @@
         ]
       }
     },
+    "/api/movie-nights": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Plans a Movie Night in a room or a private conversation (FR-13.1, FR-13.2). The creator is\nthe first participant; group suggestions are added.",
+        "operationId": "create_night",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMovieNight"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNight"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such room for the caller"
+          },
+          "422": {
+            "description": "`validation`: times (N1) or title"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights/{id}": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "One Movie Night with its candidates; the caller's own votes only (V2).",
+        "operationId": "movie_night",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The night",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNight"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["screenings"],
+        "summary": "Moves a Movie Night (FR-13.10): the creator or a room moderator. The voting deadline moves\nonly while voting is open.",
+        "operationId": "change_night_time",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NightTimeChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Moved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNight"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the creator or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: live, ended or cancelled"
+          },
+          "422": {
+            "description": "`validation`: times (N1, N6)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights/{id}/cancel": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Cancels a Movie Night that is not live or over (FR-13.10).",
+        "operationId": "cancel_night",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNight"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the creator or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: live, ended or already cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights/{id}/candidates": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Adds a catalogue film to a Movie Night (FR-13.4): participants, while voting is open.",
+        "operationId": "add_candidate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Added"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a participant"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: voting closed or cancelled"
+          },
+          "422": {
+            "description": "`validation`: already a candidate, 10 candidates, or not in the catalogue"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights/{id}/participation": {
+      "put": {
+        "tags": ["screenings"],
+        "summary": "Joins a Movie Night while voting is open (FR-13.3). Joining twice changes nothing.",
+        "operationId": "join_night",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Taking part"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: voting closed or cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["screenings"],
+        "summary": "Leaves a Movie Night while voting is open, with one's votes (FR-13.3). The last one leaving\ncancels it.",
+        "operationId": "leave_night",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not taking part"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: voting closed or cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights/{id}/votes/{film}": {
+      "put": {
+        "tags": ["screenings"],
+        "summary": "Votes \"yes\" or \"no\" on a candidate (FR-13.5). The same vote again changes nothing.",
+        "operationId": "vote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "film",
+            "in": "path",
+            "description": "Candidate film id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Voted"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a participant"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: voting closed or cancelled"
+          },
+          "422": {
+            "description": "`validation`: not a candidate"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/people": {
       "get": {
         "tags": ["catalog"],
@@ -3585,6 +4339,118 @@
         ]
       }
     },
+    "/api/rooms/{room}/film-events": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "The room's Film Events, latest date first (FR-14.2).",
+        "operationId": "room_events",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Chat room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out. 20 a page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmEventPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such room for the caller"
+          },
+          "422": {
+            "description": "`validation`: a page outside 1 to 1000"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/movie-nights": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "One page of the room's Movie Nights, newest first, 20 a page.",
+        "operationId": "room_nights",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Chat room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out. 20 a page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The nights",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNightPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such room for the caller"
+          },
+          "422": {
+            "description": "`validation`: a page outside 1 to 1000"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/users/me/blocks": {
       "get": {
         "tags": ["users"],
@@ -4307,6 +5173,47 @@
           }
         }
       },
+      "Candidate": {
+        "type": "object",
+        "description": "One candidate film. Votes stay private: only the caller's own vote is shown (V2).",
+        "required": ["film", "source"],
+        "properties": {
+          "added_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Who added it; `None` for a suggestion, a deleted account, or a user the caller may not\nsee (A2)."
+          },
+          "added_by_name": {
+            "type": ["string", "null"]
+          },
+          "film": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "my_vote": {
+            "type": ["boolean", "null"]
+          },
+          "source": {
+            "$ref": "#/components/schemas/CandidateSource"
+          }
+        }
+      },
+      "CandidateInput": {
+        "type": "object",
+        "description": "A film to add to a Movie Night (C2).",
+        "required": ["film"],
+        "properties": {
+          "film": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CandidateSource": {
+        "type": "string",
+        "description": "Where a candidate came from (C1): the group suggestions or a participant.",
+        "enum": ["suggested", "added"]
+      },
       "CastMemberDto": {
         "type": "object",
         "required": ["id", "name"],
@@ -4676,6 +5583,11 @@
           }
         }
       },
+      "EventCancelReason": {
+        "type": "string",
+        "description": "Why a Film Event was cancelled.",
+        "enum": ["creator", "room_moderator", "room_closed", "moderation"]
+      },
       "FallbackReason": {
         "type": "string",
         "description": "Why popular films were returned instead of a personal list (D8).",
@@ -4791,6 +5703,142 @@
               "$ref": "#/components/schemas/PlatformDto"
             },
             "description": "Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide\n\"Where to watch\" (FR-05.11)."
+          }
+        }
+      },
+      "FilmEvent": {
+        "type": "object",
+        "description": "A Film Event as its card shows it (FR-14.2). Upcoming, today, started and past come from\n`starts_at` (E6). Film title and poster come from the catalogue.",
+        "required": [
+          "id",
+          "room",
+          "film",
+          "created_by_name",
+          "starts_at",
+          "venue_name",
+          "venue_address",
+          "changed",
+          "going_count",
+          "going",
+          "me"
+        ],
+        "properties": {
+          "cancelled": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventCancelReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "Shown as \"changed\" on the card and the ticket card (FR-14.6)."
+          },
+          "created_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`None` after the creator deleted their account; `created_by_name` stays (ADR 0020)."
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "festival_url": {
+            "type": ["string", "null"]
+          },
+          "film": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "going": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Who is going, in the order they joined, without users blocked with the caller or\nsuspended (FR-14.7)."
+          },
+          "going_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Everyone going, the same number for every viewer (A2)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "me": {
+            "$ref": "#/components/schemas/MyAttendance"
+          },
+          "note": {
+            "type": ["string", "null"]
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ticket_url": {
+            "type": ["string", "null"]
+          },
+          "venue_address": {
+            "type": "string"
+          },
+          "venue_name": {
+            "type": "string"
+          }
+        }
+      },
+      "FilmEventChange": {
+        "type": "object",
+        "description": "The edit form of a Film Event (E4, FR-14.6): every editable field, sent whole.",
+        "required": ["starts_at", "venue_name", "venue_address"],
+        "properties": {
+          "festival_url": {
+            "type": ["string", "null"]
+          },
+          "note": {
+            "type": ["string", "null"]
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ticket_url": {
+            "type": ["string", "null"]
+          },
+          "venue_address": {
+            "type": "string"
+          },
+          "venue_name": {
+            "type": "string"
+          }
+        }
+      },
+      "FilmEventPage": {
+        "type": "object",
+        "description": "One page of a room's Film Events, latest date first (FR-14.2).",
+        "required": ["items", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether the next page has events."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmEvent"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -5490,6 +6538,128 @@
           }
         }
       },
+      "MovieNight": {
+        "type": "object",
+        "description": "A Movie Night as its card and detail screen show it (D1).",
+        "required": [
+          "id",
+          "room",
+          "created_by_name",
+          "starts_at",
+          "voting_deadline",
+          "state",
+          "time_changed",
+          "participant_count",
+          "participants",
+          "finished_voters",
+          "candidates",
+          "me"
+        ],
+        "properties": {
+          "cancelled": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NightCancelReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "description": "Added first first (FR-13.7)."
+          },
+          "created_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`None` after the creator deleted their account; `created_by_name` stays (ADR 0020)."
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "finished_voters": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Participants who voted on every candidate: \"6 of 7 voted\" (V2)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "me": {
+            "$ref": "#/components/schemas/MyNightPart"
+          },
+          "participant_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Everyone taking part, the same number for every viewer (A2)."
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Participants in the order they joined, without users blocked with the caller or\nsuspended (FR-13.11)."
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/NightState"
+          },
+          "time_changed": {
+            "type": "boolean",
+            "description": "The card's \"time changed\" flag (FR-13.10)."
+          },
+          "title": {
+            "type": ["string", "null"]
+          },
+          "voting_deadline": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "winner": {
+            "type": ["integer", "null"],
+            "format": "int64"
+          }
+        }
+      },
+      "MovieNightPage": {
+        "type": "object",
+        "description": "One page of a room's Movie Nights, newest first (FR-13.11).",
+        "required": ["items", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether the next page has nights."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MovieNight"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "MyApplication": {
         "type": "object",
         "description": "The applicant's own application. Without the applicant's id and the deciding admin: which\nadmin decided is for admins only.",
@@ -5522,6 +6692,29 @@
           },
           "status": {
             "$ref": "#/components/schemas/VerificationStatus"
+          }
+        }
+      },
+      "MyAttendance": {
+        "type": "object",
+        "description": "The caller's own part in an event.",
+        "required": ["going", "has_ticket"],
+        "properties": {
+          "going": {
+            "type": "boolean"
+          },
+          "has_ticket": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MyNightPart": {
+        "type": "object",
+        "description": "The caller's own part in a night.",
+        "required": ["participant"],
+        "properties": {
+          "participant": {
+            "type": "boolean"
           }
         }
       },
@@ -5587,6 +6780,40 @@
           }
         }
       },
+      "NewFilmEvent": {
+        "type": "object",
+        "description": "A new Film Event (E1, FR-14.1). Times carry their UTC offset (NFR-34).",
+        "required": ["room", "film", "starts_at", "venue_name", "venue_address"],
+        "properties": {
+          "festival_url": {
+            "type": ["string", "null"]
+          },
+          "film": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": ["string", "null"]
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ticket_url": {
+            "type": ["string", "null"]
+          },
+          "venue_address": {
+            "type": "string"
+          },
+          "venue_name": {
+            "type": "string"
+          }
+        }
+      },
       "NewMatchRequest": {
         "type": "object",
         "description": "Body of `POST /api/matches/requests`.",
@@ -5595,6 +6822,28 @@
           "user_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "NewMovieNight": {
+        "type": "object",
+        "description": "A new Movie Night (N1, N2, FR-13.1). Times carry their UTC offset (NFR-34).",
+        "required": ["room", "starts_at", "voting_deadline"],
+        "properties": {
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": ["string", "null"]
+          },
+          "voting_deadline": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -5612,6 +6861,38 @@
           },
           "target": {
             "$ref": "#/components/schemas/ContentRef"
+          }
+        }
+      },
+      "NightCancelReason": {
+        "type": "string",
+        "description": "Why a Movie Night was cancelled.",
+        "enum": [
+          "creator",
+          "room_moderator",
+          "no_participants",
+          "no_film",
+          "room_closed",
+          "moderation"
+        ]
+      },
+      "NightState": {
+        "type": "string",
+        "description": "The stored state of a Movie Night (section 4 of the design).",
+        "enum": ["voting", "awaiting_pick", "scheduled", "live", "ended", "cancelled"]
+      },
+      "NightTimeChange": {
+        "type": "object",
+        "description": "A new start, and a new voting deadline while voting is open (N6, FR-13.10).",
+        "required": ["starts_at"],
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "voting_deadline": {
+            "type": ["string", "null"],
+            "format": "date-time"
           }
         }
       },
@@ -6644,6 +7925,16 @@
           "token": {
             "type": "string",
             "description": "The token from the link's fragment (`#token=…`)."
+          }
+        }
+      },
+      "VoteInput": {
+        "type": "object",
+        "description": "A vote on one candidate (V1).",
+        "required": ["yes"],
+        "properties": {
+          "yes": {
+            "type": "boolean"
           }
         }
       },

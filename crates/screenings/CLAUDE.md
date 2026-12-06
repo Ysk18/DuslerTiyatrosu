@@ -24,8 +24,9 @@ jobs, routes).
   schema guarantees is tested in `tests/schema.rs`. `build.rs` reruns the build when a migration
   is added.
 - Routes: `/api/movie-nights/*`, `/api/film-events/*`, `/api/rooms/{room}/movie-nights`,
-  `/api/rooms/{room}/film-events`
-- Jobs: `run_due(now)` every minute (voting reminder, closing, live, end, event reminder)
+  `/api/rooms/{room}/film-events` (both `?page=`, 20 a page: `MovieNightPage`, `FilmEventPage`)
+- Jobs: `jobs::hourly` (forget idle write-limit keys, SEC-SCR-01; run by `services/api`);
+  planned: `run_due(now)` every minute (voting reminder, closing, live, end, event reminder)
 - Events: publishes `ScreeningNotice` with its recipients (spec J2); listens to
   `RoomMemberLeft`, `RoomMemberRemoved`, `RoomClosed`
 
@@ -42,6 +43,8 @@ jobs, routes).
 - Film Events (`service/events.rs`): `create_event`, `film_event`, `room_events`,
   `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets`; DTOs
   `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
+- HTTP (`http.rs`): every route of design section 12 except `POST /api/movie-nights/{id}/pick`;
+  tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
 - Planned: closing the vote and the pick (V3–V6), `run_due`, and `MovieNightSource` / `FilmEventSource`
   (moderation's `ContentSource` for the two kinds).
 - `ScreeningsCounts::new(db)`: Movie Nights and Film Events not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).

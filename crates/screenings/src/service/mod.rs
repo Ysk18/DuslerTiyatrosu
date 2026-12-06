@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use chat::{ChatService, Membership};
-use identity::IdentityService;
 use identity::config::{Clock, SystemClock};
+use identity::{IdentityService, KeyedLimit, Quota};
 use kernel::{Actor, AppError, RoomId, UserId};
 use moderation::ModerationService;
 use sqlx::PgPool;
@@ -17,6 +17,10 @@ pub mod nights;
 
 use films::GroupFilms;
 
+/// Writes per user and minute on every screenings write route (SEC-SCR-01, FR-02.9): enough
+/// for swiping through ten candidates, too few to flood a room.
+pub const WRITES_PER_MINUTE: u32 = 60;
+
 /// Use cases of the screenings area. Other crates reach screenings data only through this type.
 #[derive(Clone)]
 pub struct ScreeningsService {
@@ -25,6 +29,8 @@ pub struct ScreeningsService {
     pub(crate) chat: ChatService,
     pub(crate) moderation: ModerationService,
     pub(crate) films: Arc<dyn GroupFilms>,
+    /// SEC-SCR-01: writes per user; idle keys are forgotten by `jobs::hourly`.
+    pub(crate) write_limit: KeyedLimit,
     clock: Arc<dyn Clock>,
 }
 
@@ -42,6 +48,10 @@ impl ScreeningsService {
             chat,
             moderation,
             films,
+            write_limit: KeyedLimit::new(
+                "screenings_write_per_user",
+                Quota::per_minute(WRITES_PER_MINUTE),
+            ),
             clock: Arc::new(SystemClock),
         }
     }
@@ -50,6 +60,11 @@ impl ScreeningsService {
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;
         self
+    }
+
+    /// Counts one write of `actor` (SEC-SCR-01); over the limit is `RateLimited` (`429`).
+    pub(crate) fn count_write(&self, actor: &Actor) -> Result<(), AppError> {
+        self.write_limit.check(&actor.id.to_string())
     }
 
     pub(crate) fn now(&self) -> OffsetDateTime {
@@ -97,4 +112,9 @@ pub(crate) fn may_manage(
 /// Whether the actor acts as the creator or as a room moderator, for the cancel reason.
 pub(crate) fn acts_as_creator(actor: &Actor, created_by: Option<uuid::Uuid>) -> bool {
     created_by == Some(actor.id.0)
+}
+
+/// Rows a room's list reads: one page and one more, which tells whether another page follows.
+fn page_rows() -> Result<i64, AppError> {
+    i64::try_from(crate::domain::ROOM_LIST_PAGE + 1).map_err(AppError::internal)
 }

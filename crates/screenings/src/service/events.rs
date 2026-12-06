@@ -11,7 +11,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::{ScreeningsService, acts_as_creator, may_manage};
-use crate::domain::{self, EventTexts};
+use crate::domain::{self, EventTexts, ROOM_LIST_PAGE};
 use crate::store::{self, events::EventFields, events::EventRow, events::NewEventRow};
 
 /// A new Film Event (E1, FR-14.1). Times carry their UTC offset (NFR-34).
@@ -84,6 +84,15 @@ pub struct MyAttendance {
     pub has_ticket: bool,
 }
 
+/// One page of a room's Film Events, latest date first (FR-14.2).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct FilmEventPage {
+    pub items: Vec<FilmEvent>,
+    pub page: u32,
+    /// Whether the next page has events.
+    pub has_more: bool,
+}
+
 /// A Film Event as its card shows it (FR-14.2). Upcoming, today, started and past come from
 /// `starts_at` (E6). Film title and poster come from the catalogue.
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -125,6 +134,7 @@ impl ScreeningsService {
         actor: &Actor,
         input: NewFilmEvent,
     ) -> Result<FilmEvent, AppError> {
+        self.count_write(actor)?;
         let membership = self.member(actor, input.room).await?;
         if membership.kind == RoomKind::Direct {
             return Err(AppError::Validation(
@@ -174,15 +184,25 @@ impl ScreeningsService {
         Ok(self.views(actor, vec![row]).await?.remove(0))
     }
 
-    /// The room's Film Events, latest date first (FR-14.2).
+    /// One page of the room's Film Events, latest date first (FR-14.2), [`ROOM_LIST_PAGE`] a
+    /// page (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     pub async fn room_events(
         &self,
         actor: &Actor,
         room: RoomId,
-    ) -> Result<Vec<FilmEvent>, AppError> {
+        page: u32,
+    ) -> Result<FilmEventPage, AppError> {
+        let offset = domain::page_offset(page)?;
         self.member(actor, room).await?;
-        let rows = store::events::of_room(&self.db, room.0).await?;
-        self.views(actor, rows).await
+        let mut rows =
+            store::events::of_room(&self.db, room.0, offset, super::page_rows()?).await?;
+        let has_more = rows.len() > ROOM_LIST_PAGE;
+        rows.truncate(ROOM_LIST_PAGE);
+        Ok(FilmEventPage {
+            items: self.views(actor, rows).await?,
+            page,
+            has_more,
+        })
     }
 
     /// E4: the creator or a room moderator changes the event before it starts. Texts and links
@@ -193,6 +213,7 @@ impl ScreeningsService {
         id: FilmEventId,
         change: FilmEventChange,
     ) -> Result<FilmEvent, AppError> {
+        self.count_write(actor)?;
         let (row, membership) = self.visible_event(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
@@ -215,6 +236,7 @@ impl ScreeningsService {
         actor: &Actor,
         id: FilmEventId,
     ) -> Result<FilmEvent, AppError> {
+        self.count_write(actor)?;
         let (row, membership) = self.visible_event(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
@@ -234,6 +256,7 @@ impl ScreeningsService {
 
     /// E2: a room member says "Going" until the start. Joining twice changes nothing.
     pub async fn join_event(&self, actor: &Actor, id: FilmEventId) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_event(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
@@ -244,6 +267,7 @@ impl ScreeningsService {
 
     /// E2: leaving until the start also drops the ticket mark. Leaving twice changes nothing.
     pub async fn leave_event(&self, actor: &Actor, id: FilmEventId) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_event(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
@@ -259,6 +283,7 @@ impl ScreeningsService {
         id: FilmEventId,
         has_ticket: bool,
     ) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_event(actor, id).await?;
         if store::events::set_ticket(&self.db, id.0, actor.id.0, has_ticket).await? {
             Ok(())
@@ -267,12 +292,14 @@ impl ScreeningsService {
         }
     }
 
-    /// E3: the caller's ticket cards, soonest first: events that are not cancelled and started
+    /// E3: the caller's ticket cards, the 20 soonest: events that are not cancelled and started
     /// at most 36 hours ago. The client hides a card after the end of the event's day in the
     /// user's own time zone (FR-14.4).
     pub async fn tickets(&self, actor: &Actor) -> Result<Vec<FilmEvent>, AppError> {
         let since = self.now() - domain::TICKET_CARD_AFTER_START;
-        let rows = store::events::with_ticket(&self.db, actor.id.0, since).await?;
+        let rows =
+            store::events::with_ticket(&self.db, actor.id.0, since, domain::TICKET_CARDS as i64)
+                .await?;
         self.views(actor, rows).await
     }
 

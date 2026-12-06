@@ -217,7 +217,7 @@ limit)`, passed to `ScreeningsService::new`. Until `recommender` has `group_sugg
   (UC-14.2 E1).
 - **E3. Ticket.** A participant marks and unmarks "I have a ticket". `GET
 /api/film-events/tickets` returns the caller's ticket cards for events that are not cancelled
-  and started at most 36 hours ago, ordered by `starts_at`; the client hides a card after the
+  and started at most 36 hours ago, the 20 soonest by `starts_at` (SEC-SCR-05); the client hides a card after the
   end of the event's day in the user's own time zone (FR-14.4).
 - **E4. Change and cancel (FR-14.6).** The creator or a room moderator (the owner included)
   changes the time, venue, links or note, or cancels, before `starts_at`. The edit form sends
@@ -298,29 +298,37 @@ limit)`, passed to `ScreeningsService::new`. Until `recommender` has `group_sugg
 
 All routes take `actor: Actor` (login required). Bodies use `kernel::JsonBody` (ADR 0022).
 
-| Method and path                                     | Use case                        | Errors                          |
-| --------------------------------------------------- | ------------------------------- | ------------------------------- |
-| `POST /api/movie-nights`                            | create (N2)                     | 404 room, 422 times or text     |
-| `GET /api/movie-nights/{id}`                        | detail with candidates          | 404                             |
-| `GET /api/rooms/{room}/movie-nights`                | the room's nights, newest first | 404                             |
-| `PATCH /api/movie-nights/{id}`                      | change the time (N6)            | 404, 403 not allowed, 409 state |
-| `POST /api/movie-nights/{id}/cancel`                | cancel (N7)                     | 404, 403, 409                   |
-| `PUT`/`DELETE /api/movie-nights/{id}/participation` | join / leave (N3)               | 404, 409 voting closed          |
-| `POST /api/movie-nights/{id}/candidates`            | add a film (C2)                 | 404, 409 closed, 422 full/dup   |
-| `PUT /api/movie-nights/{id}/votes/{film}`           | vote (V1)                       | 404, 403 not a participant, 409 |
-| `POST /api/movie-nights/{id}/pick`                  | creator's pick (V5)             | 404, 403, 409                   |
-| `POST /api/film-events`                             | create (E1)                     | 404, 422                        |
-| `GET /api/film-events/{id}`                         | detail                          | 404                             |
-| `GET /api/rooms/{room}/film-events`                 | the room's events               | 404                             |
-| `PATCH /api/film-events/{id}`                       | change (E4)                     | 404, 403, 409, 422              |
-| `POST /api/film-events/{id}/cancel`                 | cancel (E4)                     | 404, 403, 409                   |
-| `PUT`/`DELETE /api/film-events/{id}/participation`  | going / not going (E2)          | 404, 409 started                |
-| `PUT`/`DELETE /api/film-events/{id}/ticket`         | ticket mark (E3)                | 404, 403 not going              |
-| `GET /api/film-events/tickets`                      | my ticket cards (E3)            |                                 |
+| Method and path                                     | Use case                                        | Errors                          |
+| --------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
+| `POST /api/movie-nights`                            | create (N2)                                     | 404 room, 422 times or text     |
+| `GET /api/movie-nights/{id}`                        | detail with candidates                          | 404                             |
+| `GET /api/rooms/{room}/movie-nights?page=`          | the room's nights, newest first, 20 a page      | 404, 422 page                   |
+| `PATCH /api/movie-nights/{id}`                      | change the time (N6)                            | 404, 403 not allowed, 409 state |
+| `POST /api/movie-nights/{id}/cancel`                | cancel (N7)                                     | 404, 403, 409                   |
+| `PUT`/`DELETE /api/movie-nights/{id}/participation` | join / leave (N3)                               | 404, 409 voting closed          |
+| `POST /api/movie-nights/{id}/candidates`            | add a film (C2)                                 | 404, 409 closed, 422 full/dup   |
+| `PUT /api/movie-nights/{id}/votes/{film}`           | vote (V1)                                       | 404, 403 not a participant, 409 |
+| `POST /api/movie-nights/{id}/pick`                  | creator's pick (V5)                             | 404, 403, 409                   |
+| `POST /api/film-events`                             | create (E1)                                     | 404, 422                        |
+| `GET /api/film-events/{id}`                         | detail                                          | 404                             |
+| `GET /api/rooms/{room}/film-events?page=`           | the room's events, latest date first, 20 a page | 404, 422 page                   |
+| `PATCH /api/film-events/{id}`                       | change (E4)                                     | 404, 403, 409, 422              |
+| `POST /api/film-events/{id}/cancel`                 | cancel (E4)                                     | 404, 403, 409                   |
+| `PUT`/`DELETE /api/film-events/{id}/participation`  | going / not going (E2)                          | 404, 409 started                |
+| `PUT`/`DELETE /api/film-events/{id}/ticket`         | ticket mark (E3)                                | 404, 403 not going              |
+| `GET /api/film-events/tickets`                      | my ticket cards (E3)                            |                                 |
+
+Bodies: `NewMovieNight`, `NightTimeChange` (`voting_deadline` optional), `CandidateInput`
+(`{ film }`), `VoteInput` (`{ yes }`), `NewFilmEvent`, `FilmEventChange` (the whole edit form).
+Creating answers `201` with the night or event; join, leave, candidate, vote and ticket answer
+`204`. An id in the path that does not parse is `404` like an unknown one. The two room lists
+are paged (`SEC-SCR-05`): `?page=` from 1 to 1000 (1 when left out), 20 a page, answered as
+`{ items, page, has_more }` like identity's blocked list; a page out of range is `422`, checked
+before the membership. `POST …/pick` comes
+with the `--jobs` part, together with closing the vote.
 
 `403` is used only where the caller can already see the night or event (a member who is not
-the creator or a room moderator, or not a participant); everything hidden is `404`. Write
-routes get the shared per-user rate limit (ADR 0015) as `SEC-SCR-01`.
+the creator or a room moderator, or not a participant); everything hidden is `404`. Every write use case counts against one limit, 60 writes a minute per user (`identity::KeyedLimit`, ADR 0015/0021), as `SEC-SCR-01`; `jobs::hourly` forgets idle keys.
 
 ## 13. Tests
 
