@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/screen_ids.dart';
 import '../../api/generated/solaris_api.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
@@ -129,6 +130,14 @@ List<(String, String)> _lines(MyApplication app) => switch (app.status) {
   VerificationStatus.revoked => const [],
 };
 
+/// The status card's test id suffix: the design's state names (M-VERIFIED-04).
+String _state(VerificationStatus status) => switch (status) {
+  VerificationStatus.pending => 'pending',
+  VerificationStatus.approved => 'approved',
+  VerificationStatus.rejected => 'not-approved',
+  VerificationStatus.revoked => 'tick-removed',
+};
+
 /// The status card. [compact] is the card above the form when applying again: the eyebrow
 /// with the decision date, the title and the reason (M-VERIFIED-03 previous answers kept).
 class StatusCard extends StatelessWidget {
@@ -146,7 +155,8 @@ class StatusCard extends StatelessWidget {
     final lines = compact
         ? _lines(app).where((line) => line.$1 == 'REASON').toList()
         : _lines(app);
-    return Container(
+    final screen = compact ? ScreenIds.verifiedForm : ScreenIds.verifiedStatus;
+    final card = Container(
       padding: const EdgeInsets.all(SolarisSpacing.s4),
       decoration: BoxDecoration(
         color: look.fill(palette),
@@ -184,10 +194,19 @@ class StatusCard extends StatelessWidget {
               style: text.labelSmall?.copyWith(color: palette.textSecondary),
             ),
             // The link is text: admins open it, the app never does.
-            Text(
-              value,
-              style: text.bodyMedium?.copyWith(color: palette.textPrimary),
-            ),
+            if (key == 'REASON')
+              TestId(
+                '$screen.reason',
+                child: Text(
+                  value,
+                  style: text.bodyMedium?.copyWith(color: palette.textPrimary),
+                ),
+              )
+            else
+              Text(
+                value,
+                style: text.bodyMedium?.copyWith(color: palette.textPrimary),
+              ),
           ],
           if (!compact) ...[
             const SizedBox(height: SolarisSpacing.s3),
@@ -199,6 +218,7 @@ class StatusCard extends StatelessWidget {
         ],
       ),
     );
+    return TestId('$screen.${_state(app.status)}', child: card);
   }
 }
 
