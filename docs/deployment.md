@@ -143,8 +143,8 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
    (SEC-PROF-06, #99). Do not open staging with the memory store.
 5. **Secrets** in GitHub Actions secrets and the server environment only, never in the
    repository: `DATABASE_URL`, `TMDB_ACCESS_TOKEN` (TMDB's API Read Access Token), the storage
-   keys, `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM`,
-   `GOOGLE_CLIENT_IDS` (identity auth spec, section 14).
+   keys, `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM` (identity auth spec, section 14).
+   `GOOGLE_CLIENT_IDS` is not a secret (see "Google sign-in" below); it sits in the same `.env`.
 6. **Backups:** a scheduled `pg_dump` of the Supabase database to storage outside Supabase
    (risk R-01, SEC-OPS-03). The free plan has no automatic backups.
 7. **Deploy pipeline:** done in the repository (`.github/workflows/deploy.yml`, "How it works"
@@ -196,7 +196,33 @@ The production Caddyfile sends a `Content-Security-Policy` and
   script, in the same PR. Development has no CSP (`Caddyfile.dev`: Vite's hot reload injects
   inline scripts), so a missing host shows up only on staging, as a console error.
 - **Google sign-in:** the staging and production origins must also be added to the web OAuth
-  client in Google Cloud (#151).
+  client in Google Cloud ([Google sign-in](#google-sign-in)).
+
+## Google sign-in
+
+Google sign-in needs no secret: the clients get an ID token from Google and the API checks it
+against Google's public keys (identity auth spec, sections 8.3 and 27). The OAuth **client
+secret is never used**: do not put it in a variable, a file or a prompt.
+
+- **API:** `GOOGLE_CLIENT_IDS` = the web id and the iOS id, comma-separated (the values are in
+  `infra/deploy/.env.example` and `.devcontainer/compose.yaml`). Unset or empty: the Google
+  routes answer `404` and the API logs a warning at startup.
+- **Web:** the web client id is built into the bundle from `apps/web/env.public.json`
+  (`VITE_GOOGLE_CLIENT_ID`). A `VITE_GOOGLE_CLIENT_ID` set in the build environment wins; an
+  empty one hides the Google buttons.
+- **Google Cloud console** (OAuth client "Web"): add the staging and production origins
+  (`https://<SITE_ADDRESS>`) to **Authorized JavaScript origins** before opening the site; today
+  only `http://localhost:8080` and `http://localhost` are there. The consent screen asks only for
+  `openid`, `email` and `profile`.
+- **Android:** the app sends the web id as `serverClientId` (Credential Manager), so tokens from
+  Android carry the web id. Google still needs an **Android OAuth client** with the package name
+  and the SHA-1 of the signing key in the same project, or the picker fails; it is not created
+  yet (PR of auth-google). Its id goes nowhere in the code.
+- **iOS:** the iOS id and its reversed URL scheme are in `apps/mobile/ios/Runner/Info.plist`.
+- **Content-Security-Policy:** the production policy already allows Google Identity Services
+  and sends `Cross-Origin-Opener-Policy: same-origin-allow-popups` (ADR 0028,
+  [Content security policy](#content-security-policy)). Keep both if the policy changes, or the
+  Google button stops working.
 
 ## Image scan
 

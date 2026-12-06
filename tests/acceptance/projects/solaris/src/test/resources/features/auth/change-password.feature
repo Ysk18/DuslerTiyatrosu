@@ -71,8 +71,7 @@ Feature: Change password
     When I tap on "AccountPage.LOG_OUT"
     Then I should be on "WelcomePage" page
 
-  # Needs SettingsPage.ACCOUNT (#147's SettingsPage) and the app ids of AccountPage (#151's AccountPage).
-  @android @ios @pending @FR-01.13
+  @android @ios @FR-01.13
   Scenario: A wrong current password is refused in the app
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"
@@ -95,8 +94,7 @@ Feature: Change password
     Then I verify page for following items
       | CURRENT_PASSWORD_ERROR |
 
-  # Needs SettingsPage.ACCOUNT (#147's SettingsPage) and the app ids of AccountPage (#151's AccountPage).
-  @android @ios @pending @FR-01.13
+  @android @ios @FR-01.13
   Scenario: The password is changed in the app and changed back
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"

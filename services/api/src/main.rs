@@ -35,6 +35,9 @@ async fn main() -> anyhow::Result<()> {
 
     let mailer = SmtpMailer::new(&config.smtp_url, &config.mail_from)
         .map_err(|error| anyhow::anyhow!("mail settings: {error}"))?;
+    if let Some(warning) = identity::config::google_sign_in_warning(&config.identity) {
+        tracing::warn!("{warning}");
+    }
     let request_limits = config.request_limits;
     let mut state = AppState::new(db, config.identity, Arc::new(mailer));
     state.request_limits = api::limits::RequestLimits::new(request_limits);
