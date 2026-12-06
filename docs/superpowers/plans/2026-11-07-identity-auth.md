@@ -794,6 +794,8 @@ Task branch `feat/identity-auth-google`. Needs Google OAuth client ids (manual, 
 # Session auth-passkey (outline)
 
 Task branch `feat/identity-auth-passkey`. Web only; mobile after the domain (ADR 0014 checklist).
+Full plan: [`2026-12-06-identity-auth-passkey.md`](2026-12-06-identity-auth-passkey.md); choices in
+the spec, section 31.
 
 1. Migration for `passkeys` and `webauthn_challenges` (spec §5); sqlx `json` feature.
 2. `webauthn-rs` 0.6 `Webauthn` built from `PUBLIC_BASE_URL` (RP id = host, origin = origin).
