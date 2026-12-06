@@ -274,7 +274,15 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   5. send Film Event reminders (E5).
 
   Every step is a conditional update, so running the job twice, or after a restart, does each
-  step once (NFR-33). The job takes `now` as a parameter, so tests use a fixed clock.
+  step once (NFR-33). The job takes `now` as a parameter, so tests use a fixed clock. A night
+  that is behind takes every due step in one run; a night whose step fails is logged and tried
+  again the next minute without holding up the others. One run looks at 500 nights at most.
+  Known limit (#90 review): a night whose step keeps failing stays at the front of the due list
+  (`ORDER BY least(voting_deadline, starts_at)`), so 500 or more such nights would keep the
+  rest waiting. Each failure is logged; at our scale this is accepted, and the fix, if it is
+  ever needed, is to skip a night for a while after it failed.
+  Steps 2–4 are built (`run_due`, `jobs::every_minute`); steps 1 and 5 send notifications and
+  come with them (J2).
 
 - **J2. Notifications (FR-13.12, FR-14.5, FR-14.6).** `notification` cannot ask `chat` who is in
   a room (layer 3 below layer 4), so `screenings` puts the recipients into the event (agreed on
@@ -311,7 +319,7 @@ All routes take `actor: Actor` (login required). Bodies use `kernel::JsonBody` (
 | `PUT`/`DELETE /api/movie-nights/{id}/participation` | join / leave (N3)                               | 404, 409 voting closed          |
 | `POST /api/movie-nights/{id}/candidates`            | add a film (C2)                                 | 404, 409 closed, 422 full/dup   |
 | `PUT /api/movie-nights/{id}/votes/{film}`           | vote (V1)                                       | 404, 403 not a participant, 409 |
-| `POST /api/movie-nights/{id}/pick`                  | creator's pick (V5)                             | 404, 403, 409                   |
+| `POST /api/movie-nights/{id}/pick`                  | the pick (V5)                                   | 404, 403, 409, 422              |
 | `POST /api/film-events`                             | create (E1)                                     | 404, 422                        |
 | `GET /api/film-events/{id}`                         | detail                                          | 404                             |
 | `GET /api/rooms/{room}/film-events?page=`           | the room's events, latest date first, 20 a page | 404, 422 page                   |
@@ -323,12 +331,14 @@ All routes take `actor: Actor` (login required). Bodies use `kernel::JsonBody` (
 
 Bodies: `NewMovieNight`, `NightTimeChange` (`voting_deadline` optional), `CandidateInput`
 (`{ film }`), `VoteInput` (`{ yes }`), `NewFilmEvent`, `FilmEventChange` (the whole edit form).
-Creating answers `201` with the night or event; join, leave, candidate, vote and ticket answer
-`204`. An id in the path that does not parse is `404` like an unknown one. The two room lists
-are paged (`SEC-SCR-05`): `?page=` from 1 to 1000 (1 when left out), 20 a page, answered as
-`{ items, page, has_more }` like identity's blocked list; a page out of range is `422`, checked
-before the membership. `POST …/pick` comes
-with the `--jobs` part, together with closing the vote.
+Creating answers `201` with the night or event; join, leave, candidate, vote, pick and ticket
+answer `204`. An id in the path that does not parse is `404` like an unknown one. The two room
+lists are paged (`SEC-SCR-05`): `?page=` from 1 to 1000 (1 when left out), 20 a page, answered
+as `{ items, page, has_more }` like identity's blocked list; a page out of range is `422`,
+checked before the membership. `POST …/pick` takes `CandidateInput`; `403` is a member who is
+neither the creator nor, once the creator has left the room, a room moderator; `409` is a
+night not waiting for a pick or a start that has passed; `422` is a film that is not a
+candidate.
 
 Every film in an answer (a candidate, the winner, an event's film) is a `ScreeningFilm`: id,
 title, original title, year, poster path and runtime, from `catalog`'s `summaries` in one lookup
