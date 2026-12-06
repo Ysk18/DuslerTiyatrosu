@@ -6,7 +6,7 @@ import { DiaryTab, ListsTab, ShelvesTab, WatchlistTab } from './CinemaTabs.tsx';
 import { paths, useMe, useResource, useToast } from './data.ts';
 import { FavoritesDialog } from './ListDialogs.tsx';
 import { LogDialog } from './OwnerDialogs.tsx';
-import { FilmCaption, LoadState, Poster, Toast } from './parts.tsx';
+import { FilmCaption, LoadState, Poster, Toast, VerifiedTick } from './parts.tsx';
 import { PhotoEditor, ProfilePhoto } from './ProfilePhoto.tsx';
 import { StatsTab } from './StatsTab.tsx';
 import { buttonStyles } from './styles.ts';
@@ -35,12 +35,19 @@ export default function CinemaPage() {
 
   if (lobby.status === 'hidden') {
     return (
-      <section className="flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center">
+      <section
+        data-testid="W-SYSTEM-01"
+        className="flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center"
+      >
         <h1 className="text-3xl font-bold">Cinema not found</h1>
         <p className="text-neutral-400">
           This cinema does not exist, or its owner keeps it private.
         </p>
-        <Link to="/" className="underline underline-offset-4 hover:text-neutral-300">
+        <Link
+          to="/"
+          data-testid="W-SYSTEM-01.back-to-lobby"
+          className="underline underline-offset-4 hover:text-neutral-300"
+        >
           Back to the lobby
         </Link>
       </section>
@@ -123,6 +130,7 @@ function Cinema({
             </div>
             <p data-testid={`${id}.username`} className="text-sm text-neutral-400">
               @{lobby.username}
+              {lobby.verified && <VerifiedTick testId={`${id}.verified`} />}
             </p>
             {(lobby.bio != null || own) && (
               <p
@@ -137,7 +145,12 @@ function Cinema({
           </div>
         </div>
         {own && (
-          <button type="button" onClick={() => setLogging(true)} className={buttonStyles.primary}>
+          <button
+            type="button"
+            data-testid={`${id}.log-film`}
+            onClick={() => setLogging(true)}
+            className={buttonStyles.primary}
+          >
             Log a film
           </button>
         )}
@@ -187,6 +200,7 @@ function Cinema({
           {own && (
             <button
               type="button"
+              data-testid={`${id}.edit-favorites`}
               onClick={() => setEditingFavorites(true)}
               className={buttonStyles.quiet}
             >

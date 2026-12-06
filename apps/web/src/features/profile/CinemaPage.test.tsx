@@ -49,6 +49,12 @@ test('a cinema that does not exist or is hidden says so, without telling which',
 
   expect(await screen.findByRole('heading', { name: 'Cinema not found' })).toBeInTheDocument();
   expect(screen.getByText(/does not exist, or its owner keeps it private/)).toBeInTheDocument();
+  // The same test id as the other not-found page, as the app's one not-found screen.
+  expect(screen.getByTestId('W-SYSTEM-01')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to the lobby' })).toHaveAttribute(
+    'data-testid',
+    'W-SYSTEM-01.back-to-lobby',
+  );
 });
 
 test('the shelves can be sorted by rating and filtered by the year watched', async () => {
@@ -106,12 +112,45 @@ test('W-DIARY-03: the diary lists entries and keeps a spoiler review hidden unti
   open('/u/deniz?tab=diary');
 
   expect(await screen.findByText('Quiet and big.')).toBeInTheDocument();
-  expect(screen.getByText('Rewatch')).toBeInTheDocument();
+  expect(screen.getByText('Rewatch')).toHaveAttribute(
+    'data-testid',
+    expect.stringMatching(/^W-DIARY-03\.entry-.+\.rewatch$/),
+  );
+  expect(screen.getByText('Quiet and big.')).toHaveAttribute(
+    'data-testid',
+    expect.stringMatching(/^W-DIARY-03\.entry-.+\.text$/),
+  );
   expect(screen.queryByText('Paul drinks the water.')).not.toBeInTheDocument();
 
   await user.click(screen.getByRole('button', { name: 'Show spoiler' }));
 
   expect(screen.getByText('Paul drinks the water.')).toBeInTheDocument();
+});
+
+test('FR-03.4: a verified account shows the blue tick next to the username', async () => {
+  stubApi({
+    '/api/profiles/deniz': { ...lobby, verified: true },
+    '/api/profiles/deniz/shelves?page=1&sort=watched': { films: [], page: 1, has_more: false },
+  });
+  open('/u/deniz');
+
+  // The name is the heading; the tick sits right after the @username.
+  expect(await screen.findByRole('heading', { level: 1, name: 'deniz' })).toBeInTheDocument();
+  const username = screen.getByTestId('W-PROFILE-01.username');
+  expect(username).toHaveTextContent('@deniz');
+  expect(within(username).getByRole('img', { name: 'Verified account' })).toBeInTheDocument();
+  expect(screen.getByTestId('W-PROFILE-01.verified')).toBeInTheDocument();
+});
+
+test('an account that is not verified has no tick', async () => {
+  stubApi({
+    '/api/profiles/deniz': { ...lobby, verified: false },
+    '/api/profiles/deniz/shelves?page=1&sort=watched': { films: [], page: 1, has_more: false },
+  });
+  open('/u/deniz');
+
+  expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: 'Verified account' })).not.toBeInTheDocument();
 });
 
 test('W-DIARY-03: the diary is filtered by year and then by month (FR-08.5)', async () => {
@@ -191,6 +230,9 @@ test('a private section says it is private and the rest of the cinema still work
   await user.click(await screen.findByRole('tab', { name: 'Diary' }));
 
   expect(await screen.findByText('deniz keeps this section private.')).toBeInTheDocument();
+  expect(screen.getByTestId('W-PROFILE-01.section-private')).toHaveTextContent(
+    'deniz keeps this section private.',
+  );
   expect(screen.getByRole('heading', { level: 1, name: 'deniz' })).toBeInTheDocument();
 });
 

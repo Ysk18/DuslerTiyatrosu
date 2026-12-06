@@ -73,4 +73,17 @@ public class ElementSteps {
                     + "):\n  - " + String.join("\n  - ", problems));
         }
     }
+
+    /**
+     * {@code Then "DELETE_BUTTON" should not be visible}: no matching element is shown. Passes at once
+     * when the element is missing or hidden, otherwise waits up to {@code timeout.explicit} for it
+     * to disappear. Works on web and mobile. Because a screen that has not loaded yet shows nothing,
+     * check something that IS on the screen first (e.g. {@code I should be on ... page}).
+     */
+    @Then("{string} should not be visible")
+    public void shouldNotBeVisible(String element) {
+        ElementRef ref = ElementRef.resolve(element);
+        ElementActions.waitNotVisible(ref, ElementActions.defaultTimeout());
+        log.info("Not visible: {}", ref.label());
+    }
 }
