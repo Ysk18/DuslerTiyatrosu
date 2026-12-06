@@ -4,7 +4,10 @@
 enum HistoryKind {
   roleChanged("role_changed"),
   suspended("suspended"),
-  suspensionLifted("suspension_lifted");
+  suspensionLifted("suspension_lifted"),
+  verificationApproved("verification_approved"),
+  verificationRejected("verification_rejected"),
+  verificationRevoked("verification_revoked");
 
   const HistoryKind(this.value);
 

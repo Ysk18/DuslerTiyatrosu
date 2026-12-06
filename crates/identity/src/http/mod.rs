@@ -102,6 +102,7 @@ pub(crate) mod verification;
         crate::UserPage,
         crate::AdminUser,
         crate::AdminUserDetail,
+        crate::UserVerification,
         crate::ActiveSuspension,
         crate::SuspensionSummary,
         crate::SuspensionOrigin,

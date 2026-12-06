@@ -5,6 +5,7 @@ export type AdminUser = Schemas['AdminUser'];
 export type UserRole = Schemas['UserRole'];
 export type HistoryEntry = Schemas['HistoryEntry'];
 export type Decider = Schemas['Decider'];
+export type Application = Schemas['Application'];
 
 /** A page's data while it loads, after it failed, or when the server hides it (`403`/`404`). */
 export type Load<T> =
@@ -85,6 +86,12 @@ export const paths = {
     `/api/admin/users/${encodeURIComponent(id)}/history?page=${page}`,
   role: (id: string) => `/api/admin/users/${encodeURIComponent(id)}/role`,
   suspension: (id: string) => `/api/admin/users/${encodeURIComponent(id)}/suspension`,
+  revokeVerification: (id: string) =>
+    `/api/admin/users/${encodeURIComponent(id)}/revoke-verification`,
+  pendingApplications: '/api/admin/verification/applications?page=0',
+  application: (id: string) => `/api/admin/verification/applications/${encodeURIComponent(id)}`,
+  approve: (id: string) => `/api/admin/verification/applications/${encodeURIComponent(id)}/approve`,
+  reject: (id: string) => `/api/admin/verification/applications/${encodeURIComponent(id)}/reject`,
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -10,7 +10,7 @@ use super::{
     views::{Decider, SuspensionOrigin, user_role},
 };
 use crate::{
-    UserRole,
+    AccountType, UserRole,
     store::{admin_users, history},
 };
 
@@ -29,6 +29,12 @@ pub enum HistoryKind {
     Suspended,
     /// An Admin lifted the suspension before its end, with a `reason`.
     SuspensionLifted,
+    /// An Admin approved a verification application: the blue tick, as `account_type`.
+    VerificationApproved,
+    /// An Admin rejected a verification application, with their optional note as `reason`.
+    VerificationRejected,
+    /// An Admin removed the blue tick (`account_type` of the approved application).
+    VerificationRevoked,
 }
 
 /// One entry of a user's history. The fields a kind does not have are `null`.
@@ -50,6 +56,8 @@ pub struct HistoryEntry {
     pub ends_at: Option<OffsetDateTime>,
     /// Where the suspension was given; `null` for suspensions before admin-api.
     pub origin: Option<SuspensionOrigin>,
+    /// On a verification entry, the application's account type.
+    pub account_type: Option<AccountType>,
 }
 
 /// One page of a user's history, newest first.
@@ -61,7 +69,8 @@ pub struct HistoryPage {
 }
 
 impl AdminService {
-    /// `user`'s role changes, suspensions and lifts with who decided and when, newest first,
+    /// `user`'s role changes, suspensions, lifts and verification decisions with who decided and
+    /// when, newest first,
     /// 50 a page (FR-04.5). Unknown or unverified: `NotFound`; a page outside 1–1000:
     /// `Validation`. The account's creation is `AdminUser::registered_at`.
     pub async fn history(
@@ -88,6 +97,9 @@ impl AdminService {
                 let kind = match row.kind.as_str() {
                     "role_changed" => HistoryKind::RoleChanged,
                     "suspended" => HistoryKind::Suspended,
+                    "verification_approved" => HistoryKind::VerificationApproved,
+                    "verification_rejected" => HistoryKind::VerificationRejected,
+                    "verification_revoked" => HistoryKind::VerificationRevoked,
                     _ => HistoryKind::SuspensionLifted,
                 };
                 HistoryEntry {
@@ -99,6 +111,7 @@ impl AdminService {
                     reason: row.reason,
                     ends_at: row.ends_at,
                     origin: SuspensionOrigin::from_db(row.origin.as_deref()),
+                    account_type: row.account_type.as_deref().and_then(AccountType::from_db),
                 }
             })
             .collect();
