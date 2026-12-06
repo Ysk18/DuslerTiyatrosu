@@ -180,10 +180,19 @@ impl RecommenderService {
     /// Withdraws the actor's request to `target` ("Withdraw" on a sent request). A pending
     /// request is deleted and does not count as declined. If `target` had already declined it,
     /// the answer is the same (the decline stays hidden) and the waiting time still applies.
-    /// `NotFound` when the actor never asked `target`.
+    /// `NotFound` when the actor never asked `target`. Only a deleted pending request publishes
+    /// `MatchRequestWithdrawn` (after the delete), so notification takes back `target`'s notice
+    /// (#136); a declined one publishes nothing, as the decline itself did not.
     pub async fn withdraw_request(&self, actor: &Actor, target: UserId) -> Result<(), AppError> {
         match store::withdraw_request(&self.db, actor.id, target).await? {
-            store::Withdrawn::Deleted | store::Withdrawn::WasDeclined => Ok(()),
+            store::Withdrawn::Deleted => {
+                self.events.publish(DomainEvent::MatchRequestWithdrawn {
+                    requester: actor.id,
+                    target,
+                });
+                Ok(())
+            }
+            store::Withdrawn::WasDeclined => Ok(()),
             store::Withdrawn::NoRequest => Err(AppError::NotFound),
         }
     }
