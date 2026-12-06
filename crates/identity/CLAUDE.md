@@ -45,7 +45,7 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
   `db/seed/010_identity_users.sql` (fixed demo ids). `users.country` (ISO 3166-1 alpha-2,
   `TR` by default; #75).
 - Routes: `/api/auth/*` (incl. `DELETE /api/auth/account`, `/api/auth/web-handoff`,
-  `/api/auth/google`, `/api/auth/google/link`),
+  `/api/auth/google`, `/api/auth/google/link`, `/api/auth/passkeys*`),
   `/api/users/*`, `/api/admin/*`, `/api/verification/*` (list in the spec, section 9)
 - Binary: `services/api` `grant_admin` (first Admin, FR-04.9) calls `identity::Operator`
 - Jobs (hourly): delete expired refresh/e-mail tokens and challenges, delete accounts unverified
@@ -108,7 +108,9 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `block(db, blocker, blocked)`, `set_privacy(db, user, Scope, PrivacyLevel)`,
   `opt_out_of_twins(db, user)`, `Matches` (a `RelationshipLookup`: bind it with
   `svc.bind_relationships(Arc::new(matches.clone()))`, then `matches.add(a, b)`),
-  `user(db)` (a verified account without a password, for other areas' foreign keys; no tokens). Add
+  `user(db)` (a verified account without a password, for other areas' foreign keys; no tokens),
+  `TestAuthenticator` (a software passkey: `register(options)` / `login(options)` answer like a
+  browser; setters for origin, RP id, user verification, counter and user handle). Add
   `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
 - `RelationshipLookup` trait (`are_matched`, `matched_among`): `recommender::MatchLookup`
   (pool only, no cycle) is bound in `services/api/src/state.rs` with
@@ -231,6 +233,15 @@ input)`. Google sign-in is the same: `google_sign_in(input)` is web, and `POST
   Google-only account confirms deletion with a fresh (≤ 10 min) ID token of its own Google
   account (`testing::google_only_confirmation` gives one in other crates' tests). The client
   secret is never used. `GOOGLE_CLIENT_IDS` unset: Google routes `404`, startup warning.
+- Passkeys (auth-passkey, spec §31): `src/webauthn.rs` builds the webauthn-rs relying party from
+  `PUBLIC_BASE_URL` (RP id = host, origin = the base URL); an IP host turns passkeys off (routes
+  `404`, startup warning). Challenges are rows in `webauthn_challenges` (5 minutes), taken with
+  `DELETE … RETURNING` **outside** the transaction, so a failed ceremony still uses its
+  challenge up. Every failed login finish is the same `401`; registration failures are `422`.
+  The session is started with `SessionProof::Passkey`, re-checked under the user row lock. The
+  stored passkey (`jsonb`, bound as `$n::jsonb` and read as `::text`: the workspace sqlx has no
+  `json` feature) is updated after each login for its counter. Never log a credential, a
+  challenge's state or a request body; a counter going back logs the passkey id only.
 - Every security measure has a test and a row in `docs/security.md` (new rows: `SEC-ID-nn`);
   update it in the same PR.
 - Test the policy as a table: block × privacy level × match × role (risk R-03).
