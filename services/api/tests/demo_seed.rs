@@ -5,13 +5,14 @@
 //! their own group.
 
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::path::Path;
 
 use std::sync::Arc;
 
 use api::AppState;
-use identity::{mail::MemoryMailer, testing};
-use kernel::{Actor, FilmId, Role, SessionId, UserId};
+use identity::{LoginInput, SuspensionOrigin, mail::MemoryMailer, testing};
+use kernel::{Actor, AppError, FilmId, Role, SessionId, UserId};
 use profile::ProfileService;
 use recommender::taste::TasteModel;
 use sqlx::PgPool;
@@ -179,4 +180,52 @@ async fn the_demo_has_a_verified_account_and_a_pending_application(db: PgPool) {
         .expect("pending applications");
     let applicants: Vec<UserId> = pending.iter().map(|app| app.user).collect();
     assert_eq!(applicants, vec![ece]);
+}
+
+/// `036_identity_demo_suspension.sql`: gizem (`010_identity_users.sql`) is suspended by the
+/// Admin until lifted, so the suspended screen (M-AUTH-08, W-AUTH-09; FR-02.10) can be shown
+/// without suspending anyone first. She has no ratings, so the taste groups above stay as they
+/// are.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_demo_has_an_account_suspended_until_lifted(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let gizem = id("01900000-0000-7000-8000-000000000009");
+    let login = |email: &str| LoginInput {
+        email: email.to_owned(),
+        password: "solaris-demo-2026".to_owned(),
+        user_agent: None,
+        ip: IpAddr::from([127, 0, 0, 1]),
+    };
+
+    let refused = state.identity.login(login("gizem@solaris.test")).await;
+    assert!(
+        matches!(refused, Err(AppError::AccountSuspended)),
+        "gizem's login: {:?}",
+        refused.err()
+    );
+
+    let admin = Actor {
+        id: id("01900000-0000-7000-8000-000000000001"),
+        role: Role::Admin,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let detail = state.admin.user(&admin, gizem).await.expect("gizem's page");
+    let suspension = detail.suspension.expect("an active suspension");
+    assert_eq!(suspension.ends_at, None, "suspended until lifted");
+    assert_eq!(suspension.origin, Some(SuspensionOrigin::AdminPanel));
+    assert_eq!(
+        suspension.by.map(|by| by.name),
+        Some("admin".to_owned()),
+        "suspended by the Admin"
+    );
+
+    assert!(
+        !ratings(&db).await.contains_key(&gizem),
+        "gizem has ratings"
+    );
 }
