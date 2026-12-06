@@ -18,7 +18,7 @@ the conversation that produced it.
 When this spec was written, identity's auth-core (WBS-1.1) was not on `develop`, so the work
 was split as below. auth-core has been on `develop` since then: the HTTP routes and the
 `401` test came with #114, and the table references `identity.users(id)`. The verified demo
-users in `db/seed/` are still to do.
+users are in `db/seed/035_identity_demo_verification.sql` (`deniz` verified, `ece` pending).
 
 | Now                                                                                 | After auth-core                                                      |
 | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
