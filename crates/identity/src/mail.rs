@@ -1,5 +1,5 @@
 //! E-mail: the `Mailer` port, its SMTP and in-memory implementations, and the account mails
-//! (identity auth spec §11.4 and §13; templates E-01 to E-04 of `design/email/`).
+//! (identity auth spec §11.4 and §13; templates E-01 to E-05 of `design/email/`).
 
 use std::sync::{
     Arc, Mutex,
@@ -190,6 +190,12 @@ const CHANGED: Template = Template {
     text: include_str!("mail/templates/changed.txt"),
     html: include_str!("mail/templates/changed.html"),
 };
+const GOOGLE_LINKED: Template = Template {
+    id: "google-linked",
+    subject: "Google was connected to your Solaris account",
+    text: include_str!("mail/templates/google-linked.txt"),
+    html: include_str!("mail/templates/google-linked.html"),
+};
 
 fn render(template: &Template, to: &str, values: &[(&str, &str)]) -> Mail {
     let fill = |body: &str, escape: bool| {
@@ -284,6 +290,31 @@ pub fn password_changed_mail(
     )
 }
 
+/// E-05: a Google account was connected to the account, by hand or by an auto-link at Google
+/// sign-in (ADR 0027). It names the Google address and the way back: disconnect Google in
+/// `account_url`, then change the password (or reset it through `reset_url`).
+pub fn google_linked_mail(
+    to: &str,
+    username: &str,
+    google_email: &str,
+    linked_at: OffsetDateTime,
+    account_url: &str,
+    reset_url: &str,
+) -> Mail {
+    let linked_at = istanbul_time(linked_at);
+    render(
+        &GOOGLE_LINKED,
+        to,
+        &[
+            ("username", username),
+            ("google_email", google_email),
+            ("linked_at", &linked_at),
+            ("account_url", account_url),
+            ("reset_url", reset_url),
+        ],
+    )
+}
+
 /// "19 Nov 2026, 14:05 (Istanbul time, UTC+3)". Istanbul is UTC+3 all year (#56 Q26).
 pub(crate) fn istanbul_time(at: OffsetDateTime) -> String {
     let istanbul = UtcOffset::from_hms(3, 0, 0).expect("valid offset");
@@ -359,6 +390,31 @@ mod tests {
     }
 
     #[test]
+    fn google_linked_mail_names_the_google_address_and_the_way_back() {
+        let mail = google_linked_mail(
+            "ada@solaris.test",
+            "ada",
+            "ada.films@gmail.com",
+            datetime!(2026-11-19 11:05 UTC),
+            "http://localhost:8080/settings/account",
+            "http://localhost:8080/forgot-password",
+        );
+        assert_eq!(mail.template, "google-linked");
+        assert_eq!(mail.to, "ada@solaris.test");
+        assert_eq!(mail.subject, "Google was connected to your Solaris account");
+        let html = mail.html.clone().unwrap();
+        for body in [&mail.text, &html] {
+            assert!(body.contains("ada.films@gmail.com"), "{body}");
+            assert!(body.contains("http://localhost:8080/settings/account"));
+            assert!(body.contains("http://localhost:8080/forgot-password"));
+            assert!(body.contains("19 Nov 2026, 14:05 (Istanbul time, UTC+3)"));
+        }
+        assert!(mail.text.contains("Hi ada,"));
+        assert!(mail.text.contains("Disconnect Google"), "{}", mail.text);
+        assert!(mail.text.contains("change your password"), "{}", mail.text);
+    }
+
+    #[test]
     fn istanbul_time_crosses_midnight() {
         assert_eq!(
             istanbul_time(datetime!(2026-01-05 22:30 UTC)),
@@ -374,6 +430,14 @@ mod tests {
             already_registered_mail("a@b.test", "ada", base, base),
             reset_password_mail("a@b.test", "ada", base),
             password_changed_mail("a@b.test", "ada", datetime!(2026-11-19 11:05 UTC), base),
+            google_linked_mail(
+                "a@b.test",
+                "ada",
+                "ada@gmail.com",
+                datetime!(2026-11-19 11:05 UTC),
+                base,
+                base,
+            ),
         ];
         for mail in mails {
             let html = mail.html.unwrap();

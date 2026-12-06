@@ -4,6 +4,8 @@ import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { callWithFreshToken } from './bearer.ts';
 import Dialog from './Dialog.tsx';
+import GoogleButton from './GoogleButton.tsx';
+import { googleClientId } from './google.ts';
 import { useCountdown } from './hooks.ts';
 import { Field, PasswordField } from './parts.tsx';
 import { copy, formatWait, passwordError, sentence, usernameError } from './rules.ts';
@@ -186,9 +188,11 @@ export function PasswordDialog({
 
 /** "Log out of all devices?" (W-ACCOUNT-01.log-out-of-all-devices). */
 export function LogOutEverywhereDialog({
+  me,
   onClose,
   onDone,
 }: {
+  me: Me;
   onClose: () => void;
   onDone: () => void | Promise<void>;
 }) {
@@ -209,7 +213,12 @@ export function LogOutEverywhereDialog({
   return (
     <Dialog title="Log out of all devices?" onClose={onClose}>
       <p className="text-neutral-300">
-        You'll be logged out everywhere, including this browser. Log back in with your password.
+        You'll be logged out everywhere, including this browser. Log back in with{' '}
+        {!me.has_password
+          ? 'Google.'
+          : me.google_linked
+            ? 'your password or Google.'
+            : 'your password.'}
       </p>
       {error && (
         <p role="alert" className="text-sm text-orange-300">
@@ -233,8 +242,9 @@ export function LogOutEverywhereDialog({
 }
 
 /**
- * "Delete your account?" (FR-01.19, spec section 6.1): confirmed with the password, or with the
- * username for an account that has none. Deleting is immediate and cannot be undone.
+ * "Delete your account?" (FR-01.19, spec section 6.1): confirmed with the password, or for an
+ * account without one by signing in with its Google account again (a fresh ID token). Deleting is
+ * immediate and cannot be undone.
  */
 export function DeleteAccountDialog({
   me,
@@ -257,14 +267,18 @@ export function DeleteAccountDialog({
     try {
       await callWithFreshToken('/api/auth/account', {
         method: 'DELETE',
-        body: me.has_password ? { password: value } : { username: value.trim() },
+        body: me.has_password ? { password: value } : { google_id_token: value },
       });
       await onDeleted();
     } catch (failure) {
       setError(deleteFailure(failure, me.has_password));
+      // A Google confirmation is used up: the user confirms again.
+      if (!me.has_password) setValue('');
       setBusy(false);
     }
   }
+
+  const googleHere = googleClientId() !== null;
 
   return (
     <Dialog testId="W-ACCOUNT-01.delete-dialog" title="Delete your account?" onClose={onClose}>
@@ -273,29 +287,44 @@ export function DeleteAccountDialog({
         can't be undone. Rooms you own pass to another member.
       </p>
       <form noValidate onSubmit={(event) => void remove(event)} className="flex flex-col gap-4">
-        <p className="text-sm text-neutral-300">
-          {me.has_password ? 'Enter your password to confirm.' : 'Type your username to confirm.'}
-        </p>
         {me.has_password ? (
-          <PasswordField
-            testId="W-ACCOUNT-01.delete-confirmation"
-            label="Password"
-            autoComplete="current-password"
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            error={error}
-          />
+          <>
+            <p className="text-sm text-neutral-300">Enter your password to confirm.</p>
+            <PasswordField
+              testId="W-ACCOUNT-01.delete-confirmation"
+              label="Password"
+              autoComplete="current-password"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              error={error}
+            />
+          </>
+        ) : googleHere ? (
+          <>
+            <p className="text-sm text-neutral-300">
+              {value ? 'Confirmed with Google.' : 'Sign in with Google again to confirm.'}
+            </p>
+            {!value && (
+              <GoogleButton
+                testId="W-ACCOUNT-01.delete-google"
+                text="continue_with"
+                onCredential={(credential) => {
+                  setError(null);
+                  setValue(credential);
+                }}
+                onUnavailable={() => setError(copy.failed)}
+              />
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-orange-300">
+                {error}
+              </p>
+            )}
+          </>
         ) : (
-          <Field
-            testId="W-ACCOUNT-01.delete-confirmation"
-            label="Username"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            error={error}
-          />
+          <p className="text-sm text-neutral-300">
+            Google sign-in is not available here. Set a password first, then confirm with it.
+          </p>
         )}
         <Actions>
           <CancelButton onClick={onClose} />
@@ -318,7 +347,7 @@ function deleteFailure(failure: unknown, hasPassword: boolean): string {
   if (failure.code === 'validation') {
     return hasPassword
       ? 'Your password is incorrect. Nothing was deleted.'
-      : "The username doesn't match. Nothing was deleted.";
+      : "Couldn't confirm with Google. Use the Google account connected to Solaris. Nothing was deleted.";
   }
   if (failure.code === 'rate_limited') {
     const minutes = Math.max(1, Math.ceil((failure.retryAfterSeconds ?? 60) / 60));
