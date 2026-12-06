@@ -9,6 +9,7 @@ import 'package:solaris/app/app.dart';
 import 'package:solaris/app/app_scope.dart';
 import 'package:solaris/core/api/api_client.dart';
 import 'package:solaris/core/api/token_refresher.dart';
+import 'package:solaris/core/session/google_auth.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
 
@@ -26,11 +27,13 @@ Finder byId(String id) => find.byKey(ValueKey(id));
 class TestApp {
   TestApp._(this.session, this.adapter, this.store);
 
-  /// Pumps the app, restores the session from [stored] and settles on the first screen.
+  /// Pumps the app, restores the session from [stored] and settles on the first screen. Google
+  /// sign-in is off unless [google] is given (`FakeGoogle` in `google.dart`).
   static Future<TestApp> pump(
     WidgetTester tester, {
     required Handler handler,
     Tokens? stored,
+    GoogleAuth google = const NoGoogle(),
   }) async {
     final store = MemoryTokenStore(stored);
     final adapter = FakeAdapter(handler);
@@ -48,6 +51,7 @@ class TestApp {
       AppScope(
         session: session,
         api: SolarisApi(dio),
+        google: google,
         child: SolarisApp(session: session),
       ),
     );
