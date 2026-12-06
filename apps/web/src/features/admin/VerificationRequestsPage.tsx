@@ -26,17 +26,15 @@ const id = 'W-ADMIN-08';
 /** The API's limit on the optional note (`RejectRequest.reason`). */
 const NOTE_MAX = 500;
 
-const two = (n: number) => String(n).padStart(2, '0');
-const clock = (iso: string) => {
-  const date = new Date(iso);
-  return `${two(date.getHours())}:${two(date.getMinutes())}`;
-};
-
-/** "Ayşe approved this application at 16:02. Nothing was changed by you." */
-function decidedText(app: Application): string {
+/**
+ * "Ayşe approved this application on Sun 8 Nov 2026, 16:02. Nothing was changed by you.", or
+ * "You rejected this application on …." when the signed-in Admin decided it (an old link).
+ */
+function decidedText(app: Application, mine: boolean): string {
   const verb = app.status === 'rejected' ? 'rejected' : 'approved';
+  const at = app.decided_at ? ` on ${formatLongDateTime(app.decided_at)}` : '';
+  if (mine) return `You ${verb} this application${at}.`;
   const who = app.decided_by_name ?? 'Another admin';
-  const at = app.decided_at ? ` at ${clock(app.decided_at)}` : '';
   return `${who} ${verb} this application${at}. Nothing was changed by you.`;
 }
 
@@ -95,17 +93,29 @@ export default function VerificationRequestsPage() {
   const selected = apps.find((app) => app.id === applicationId);
   const count = `${apps.length}${full ? '+' : ''}`;
 
-  /** Takes a decided application out of the queue and opens the next one, if any. */
-  function decided(app: Application, toastMessage: { testId: string; message: string }) {
-    if (load.kind !== 'ready') return;
-    const index = apps.findIndex((a) => a.id === app.id);
-    const rest = apps.filter((a) => a.id !== app.id);
-    setLoad({ kind: 'ready', data: { apps: rest, full } });
-    setToast(toastMessage);
-    const next = rest[Math.min(index, rest.length - 1)];
+  /**
+   * Takes `id` out of the queue and opens `next` (or the queue). When the page was full and
+   * nothing listed is left, more may wait beyond it: the queue is read again.
+   */
+  function leave(id: string, pick: (rest: Application[]) => Application | undefined) {
+    const rest = apps.filter((a) => a.id !== id);
+    if (rest.length === 0 && full) {
+      setLoad({ kind: 'loading' });
+      setVersion((v) => v + 1);
+    } else {
+      setLoad({ kind: 'ready', data: { apps: rest, full } });
+    }
+    const next = pick(rest);
     void navigate(next ? `/admin/verification/${next.id}` : '/admin/verification', {
       replace: true,
     });
+  }
+
+  /** Takes a decided application out of the queue and opens the next one, if any. */
+  function decided(app: Application, toastMessage: { testId: string; message: string }) {
+    const index = apps.findIndex((a) => a.id === app.id);
+    setToast(toastMessage);
+    leave(app.id, (rest) => rest[Math.min(index, rest.length - 1)]);
   }
 
   return (
@@ -194,16 +204,7 @@ export default function VerificationRequestsPage() {
                   message: `Application from @${app.username} rejected. They can apply again.`,
                 })
               }
-              onNext={() => {
-                const rest = apps.filter((a) => a.id !== applicationId);
-                setLoad({ kind: 'ready', data: { apps: rest, full } });
-                void navigate(
-                  rest[0] ? `/admin/verification/${rest[0].id}` : '/admin/verification',
-                  {
-                    replace: true,
-                  },
-                );
-              }}
+              onNext={() => leave(applicationId, (rest) => rest[0])}
             />
           )}
         </div>
@@ -268,6 +269,7 @@ function ApplicationPanel({
   const data = app.data;
   const own = data.user === me?.id;
   const decidedAlready = data.status !== 'pending';
+  const decidedByMe = decidedAlready && !!me && data.decided_by === me.id;
 
   async function decide(kind: 'approve' | 'reject') {
     setSending(true);
@@ -362,8 +364,10 @@ function ApplicationPanel({
             data-testid={`${id}.already-decided`}
             className="flex flex-col gap-1 rounded-lg border border-sky-900 bg-sky-950 px-3 py-2 text-sm"
           >
-            <span className="font-semibold">Already decided by another admin</span>
-            <span>{decidedText(data)}</span>
+            <span className="font-semibold">
+              {decidedByMe ? 'Already decided' : 'Already decided by another admin'}
+            </span>
+            <span>{decidedText(data, decidedByMe)}</span>
           </div>
           <button type="button" onClick={onNext} className={smallButton}>
             Next application
