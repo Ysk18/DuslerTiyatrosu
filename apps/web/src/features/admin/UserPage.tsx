@@ -23,7 +23,9 @@ import {
 import History from './History.tsx';
 import LiftDialog from './LiftDialog.tsx';
 import { Badge, LoadError, RoleBadge, Tick } from './parts.tsx';
+import RevokeDialog from './RevokeDialog.tsx';
 import SuspendDialog from './SuspendDialog.tsx';
+import { accountTypeLabel } from '../identity/verification.ts';
 
 const id = 'W-ADMIN-03';
 
@@ -31,6 +33,7 @@ type Open =
   | null
   | { kind: 'role' }
   | { kind: 'suspend' }
+  | { kind: 'revoke' }
   // The suspension as it was when the dialog opened: a re-read must not close the dialog.
   | { kind: 'lift'; suspension: Schemas['ActiveSuspension'] };
 
@@ -195,6 +198,14 @@ export default function UserPage() {
           onClick={() => setOpen({ kind: 'suspend' })}
         />
       )}
+      {user.verified && (
+        <ActionButton
+          testId={`${id}.revoke-blue-tick`}
+          label="Revoke blue tick"
+          variant="danger"
+          onClick={() => setOpen({ kind: 'revoke' })}
+        />
+      )}
     </>
   );
   return (
@@ -265,6 +276,21 @@ export default function UserPage() {
           }}
         />
       )}
+      {open?.kind === 'revoke' && (
+        <RevokeDialog
+          user={user}
+          onStale={reload}
+          onClose={() => setOpen(null)}
+          onRevoked={() => {
+            setOpen(null);
+            setToast({
+              testId: 'W-ADMIN-07.toast',
+              message: `The blue tick for @${user.username} is removed.`,
+            });
+            reload();
+          }}
+        />
+      )}
       {toast && <Toast testId={toast.testId} message={toast.message} onDone={closeToast} />}
     </div>
   );
@@ -278,7 +304,7 @@ export function UserHead({
   detail: Schemas['AdminUserDetail'];
   actions: ReactNode;
 }) {
-  const { user, suspension } = detail;
+  const { user, suspension, verification } = detail;
   const status = suspension
     ? suspension.ends_at
       ? `Suspended until ${formatLongDay(suspension.ends_at)}`
@@ -308,6 +334,11 @@ export function UserHead({
           <Fact name="E-mail">{user.email}</Fact>
           <Fact name="Registered">{formatDay(user.registered_at)}</Fact>
           <Fact name="Status">{status}</Fact>
+          {verification && (
+            <Fact name="Verified">
+              {accountTypeLabel(verification.account_type)} · since {formatDay(verification.since)}
+            </Fact>
+          )}
         </dl>
         <a
           href={`/u/${encodeURIComponent(user.username)}`}

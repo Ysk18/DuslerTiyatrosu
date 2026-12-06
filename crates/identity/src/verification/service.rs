@@ -53,6 +53,11 @@ pub struct Application {
     pub decided_by_name: Option<String>,
     /// The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7).
     pub rejection_reason: Option<String>,
+    /// The applicant's current username (W-ADMIN-08 lists applications by applicant).
+    pub username: String,
+    /// When the applicant's account was created ("Joined" on W-ADMIN-08).
+    #[serde(with = "time::serde::rfc3339")]
+    pub registered_at: OffsetDateTime,
 }
 
 impl TryFrom<Row> for Application {
@@ -72,6 +77,8 @@ impl TryFrom<Row> for Application {
             decided_by: row.decided_by,
             decided_by_name: row.decided_by_name,
             rejection_reason: row.rejection_reason,
+            username: row.username,
+            registered_at: row.registered_at,
         })
     }
 }
@@ -206,6 +213,23 @@ impl VerificationService {
         } else {
             Err(AppError::NotFound)
         }
+    }
+
+    /// The account type of `user`'s blue tick and when it was approved; `None` when they are
+    /// not verified. For the admin's user page ("Film club · since …", W-ADMIN-03); callers
+    /// check the role.
+    pub async fn verified_as(
+        &self,
+        user: UserId,
+    ) -> Result<Option<(AccountType, OffsetDateTime)>, AppError> {
+        let Some((account_type, since)) = store::verified_as(&self.db, user).await? else {
+            return Ok(None);
+        };
+        let corrupt = || AppError::Internal("unknown value in verification_requests".into());
+        Ok(Some((
+            AccountType::from_db(&account_type).ok_or_else(corrupt)?,
+            since,
+        )))
     }
 
     /// Those of `users` who are verified: the blue tick (FR-03.4) and public rooms (FR-03.6).

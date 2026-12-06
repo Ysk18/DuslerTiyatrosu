@@ -9,7 +9,9 @@ use super::domain::ValidForm;
 
 /// Columns of one row, in the order [`Row`] reads them.
 const COLUMNS: &str = "id, user_id, account_type, description, link, status, created_at, \
-                       decided_at, decided_by, decided_by_name, rejection_reason, revoked_at IS NOT NULL AS revoked";
+                       decided_at, decided_by, decided_by_name, rejection_reason, revoked_at IS NOT NULL AS revoked, \
+                       (SELECT username::text FROM identity.users u WHERE u.id = user_id) AS username, \
+                       (SELECT created_at FROM identity.users u WHERE u.id = user_id) AS registered_at";
 
 /// One stored application.
 #[derive(Debug, Clone)]
@@ -27,6 +29,10 @@ pub(crate) struct Row {
     pub(crate) decided_by_name: Option<String>,
     pub(crate) rejection_reason: Option<String>,
     pub(crate) revoked: bool,
+    /// The applicant's current username (admin answers, W-ADMIN-08).
+    pub(crate) username: String,
+    /// When the applicant's account was created ("Joined", W-ADMIN-08).
+    pub(crate) registered_at: OffsetDateTime,
 }
 
 impl FromRow<'_, PgRow> for Row {
@@ -45,6 +51,8 @@ impl FromRow<'_, PgRow> for Row {
             decided_by_name: row.try_get("decided_by_name")?,
             rejection_reason: row.try_get("rejection_reason")?,
             revoked: row.try_get("revoked")?,
+            username: row.try_get("username")?,
+            registered_at: row.try_get("registered_at")?,
         })
     }
 }
@@ -144,5 +152,19 @@ pub(crate) async fn verified_among(db: &PgPool, users: &[UserId]) -> sqlx::Resul
     )
     .bind(ids)
     .fetch_all(db)
+    .await
+}
+
+/// The account type and approval time of `user`'s blue tick, if they are verified.
+pub(crate) async fn verified_as(
+    db: &PgPool,
+    user: UserId,
+) -> sqlx::Result<Option<(String, OffsetDateTime)>> {
+    sqlx::query_as(
+        "SELECT account_type, decided_at FROM identity.verification_requests
+         WHERE user_id = $1 AND status = 'approved' AND revoked_at IS NULL",
+    )
+    .bind(user)
+    .fetch_optional(db)
     .await
 }
