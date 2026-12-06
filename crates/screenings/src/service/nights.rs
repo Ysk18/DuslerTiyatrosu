@@ -91,10 +91,16 @@ pub struct Candidate {
     pub my_vote: Option<bool>,
 }
 
-/// The caller's own part in a night.
+/// The caller's own part in a night, and what they may do with it. The apps show only the
+/// actions that will work; the service checks every action again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 pub struct MyNightPart {
     pub participant: bool,
+    /// May change the time or cancel (N6, N7): the creator or a room moderator, before live.
+    pub can_manage: bool,
+    /// May pick the film (V5): the night waits for a pick and the caller is the creator, or a
+    /// room moderator once the creator has left the room.
+    pub can_pick: bool,
 }
 
 /// One page of a room's Movie Nights, newest first (FR-13.11).
@@ -631,6 +637,20 @@ impl ScreeningsService {
         }
         drop(conn);
 
+        let rooms: Vec<RoomId> = rows.iter().map(|row| RoomId(row.room_id)).collect();
+        let memberships = self.memberships(actor, rooms).await?;
+        let mut creator_present: HashMap<Uuid, bool> = HashMap::new();
+        for row in &rows {
+            // Only a night waiting for a pick, seen by someone other than its creator, asks
+            // whether the creator is still in the room (V5).
+            if row.state == NightState::AwaitingPick.as_str()
+                && let Some(creator) = row.created_by.filter(|creator| *creator != actor.id.0)
+            {
+                let members = self.chat.members(RoomId(row.room_id)).await?;
+                creator_present.insert(row.id, members.contains(&UserId(creator)));
+            }
+        }
+
         let cards = FilmCards::of(
             &self.catalog,
             candidates
@@ -700,6 +720,22 @@ impl ScreeningsService {
                     })
                 })
                 .collect::<Result<Vec<_>, AppError>>()?;
+            let state = parse_state(&row.state)?;
+            let membership = memberships.get(&RoomId(row.room_id)).cloned().flatten();
+            let can_manage = state.is_changeable()
+                && membership
+                    .as_ref()
+                    .is_some_and(|m| may_manage(actor, row.created_by, m));
+            let can_pick = state == NightState::AwaitingPick
+                && membership.as_ref().is_some_and(|m| {
+                    // No entry: the viewer is the creator (present), or the creator deleted
+                    // their account (absent, A4), as `pick_film` decides.
+                    let present = creator_present
+                        .get(&row.id)
+                        .copied()
+                        .unwrap_or(row.created_by.is_some());
+                    may_pick(actor, row.created_by, present, m)
+                });
             views.push(MovieNight {
                 id: MovieNightId(row.id),
                 room: RoomId(row.room_id),
@@ -708,7 +744,7 @@ impl ScreeningsService {
                 title: row.title,
                 starts_at: row.starts_at,
                 voting_deadline: row.voting_deadline,
-                state: parse_state(&row.state)?,
+                state,
                 winner: row
                     .winner_film_id
                     .map(|film| cards.get(FilmId(film)))
@@ -723,6 +759,8 @@ impl ScreeningsService {
                 participant_count: count(taking_part.len()),
                 me: MyNightPart {
                     participant: taking_part.contains(&actor.id),
+                    can_manage,
+                    can_pick,
                 },
                 participants: taking_part
                     .into_iter()

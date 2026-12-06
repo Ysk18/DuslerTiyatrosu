@@ -2762,13 +2762,28 @@ export interface components {
       revoked_at?: string | null;
       status: components['schemas']['VerificationStatus'];
     };
-    /** @description The caller's own part in an event. */
+    /** @description The caller's own part in an event, and what they may do with it. */
     MyAttendance: {
+      /**
+       * @description May change or cancel (E4): the creator or a room moderator, before the start of an
+       *     event that is not cancelled.
+       */
+      can_manage: boolean;
       going: boolean;
       has_ticket: boolean;
     };
-    /** @description The caller's own part in a night. */
+    /**
+     * @description The caller's own part in a night, and what they may do with it. The apps show only the
+     *     actions that will work; the service checks every action again.
+     */
     MyNightPart: {
+      /** @description May change the time or cancel (N6, N7): the creator or a room moderator, before live. */
+      can_manage: boolean;
+      /**
+       * @description May pick the film (V5): the night waits for a pick and the caller is the creator, or a
+       *     room moderator once the creator has left the room.
+       */
+      can_pick: boolean;
       participant: boolean;
     };
     /** @description One of the caller's own reports. */

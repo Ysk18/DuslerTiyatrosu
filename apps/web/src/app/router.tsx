@@ -11,6 +11,7 @@ import ErrorPage from './ErrorPage.tsx';
 import HomePage from './HomePage.tsx';
 import Layout from './Layout.tsx';
 import NotFoundPage from './NotFoundPage.tsx';
+import { screeningsRoutes } from '../features/screenings/routes.tsx';
 
 /**
  * Pages of each feature, owned by that feature's owner (see `src/features/README.md`). Add an
@@ -20,6 +21,7 @@ const featureRoutes: RouteObject[] = [
   ...catalogRoutes,
   ...profileRoutes,
   ...identityRoutes,
+  ...screeningsRoutes,
   ...moderationRoutes,
   ...recommenderRoutes,
   ...adminRoutes,
