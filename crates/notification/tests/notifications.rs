@@ -1,0 +1,627 @@
+//! Notifications: one per recipient and event, combined messages, hiding, the list, read
+//! marks, live delivery and the clean-up (FR-12.1–FR-12.8, UC-12.1, UC-12.2). Design:
+//! `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
+
+mod common;
+
+use common::*;
+use kernel::{AppError, DomainEvent};
+use notification::NotificationKind;
+use serde_json::json;
+use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+
+// Who gets which notification (FR-12.1, FR-12.2)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_match_request_notifies_only_its_target(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+
+    h.handle(DomainEvent::MatchRequested {
+        requester: ada.id,
+        target: bob.id,
+    })
+    .await;
+
+    let items = h.list(&bob).await;
+    assert_eq!(items.len(), 1);
+    let item = &items[0];
+    assert_eq!(item.kind, NotificationKind::MatchRequested);
+    assert_eq!(item.text, "Match request from ada");
+    let actor = item.actor.as_ref().unwrap();
+    assert_eq!((actor.id, actor.username.as_str()), (ada.id, "ada"));
+    assert!(!actor.verified);
+    assert_eq!(
+        (item.target_kind.as_str(), item.target_id),
+        ("user", ada.id.0)
+    );
+    assert_eq!(item.room, None);
+    assert_eq!(item.count, 1);
+    assert!(!item.read);
+    assert!(h.list(&ada).await.is_empty());
+    assert!(h.list(&cem).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_approved_match_notifies_the_user_who_asked_first(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+
+    h.handle(DomainEvent::MatchApproved {
+        a: ada.id,
+        b: bob.id,
+    })
+    .await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(kinds(&items), vec![NotificationKind::MatchApproved]);
+    assert_eq!(items[0].text, "bob accepted your match request");
+    assert_eq!(items[0].target_id, bob.id.0);
+    assert!(h.list(&bob).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_message_notifies_its_recipient_with_a_link_to_the_conversation(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let conversation = room();
+
+    h.message(conversation, &ada, &bob).await;
+
+    let items = h.list(&bob).await;
+    assert_eq!(kinds(&items), vec![NotificationKind::DirectMessage]);
+    assert_eq!(items[0].text, "New message from ada");
+    assert_eq!(items[0].target_kind, "conversation");
+    assert_eq!(items[0].target_id, conversation.0);
+    assert_eq!(items[0].room, Some(conversation.0));
+    assert!(h.list(&ada).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn room_moderator_and_removal_notices_link_to_the_room(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let (club, other) = (room(), room());
+
+    h.handle(DomainEvent::RoomModeratorAppointed {
+        room: club,
+        user: ada.id,
+    })
+    .await;
+    h.handle(DomainEvent::RoomMemberRemoved {
+        room: other,
+        user: ada.id,
+    })
+    .await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(
+        kinds(&items),
+        vec![
+            NotificationKind::RemovedFromRoom,
+            NotificationKind::RoomModerator
+        ]
+    );
+    assert_eq!(items[0].text, "You were removed from a room");
+    assert_eq!(items[1].text, "You are now a moderator of a room");
+    assert_eq!(
+        (items[1].target_kind.as_str(), items[1].target_id),
+        ("room", club.0)
+    );
+    assert!(items.iter().all(|item| item.actor.is_none()));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn removed_content_notifies_its_author_with_the_reason(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let review = Uuid::now_v7();
+
+    h.handle(DomainEvent::ContentRemoved {
+        author: ada.id,
+        kind: "review",
+        id: review,
+        reason: "Spoilers without a warning.".into(),
+    })
+    .await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(kinds(&items), vec![NotificationKind::ContentRemoved]);
+    assert_eq!(
+        items[0].text,
+        "Your review was removed because it broke the community rules. Spoilers without a warning."
+    );
+    assert_eq!(
+        (items[0].target_kind.as_str(), items[0].target_id),
+        ("review", review)
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_screening_notice_reaches_each_recipient_once(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+    let (club, night, event) = (room(), Uuid::now_v7(), Uuid::now_v7());
+
+    h.notice("vote_reminder", club, night, &[&ada, &bob]).await;
+    h.notice("event_reminder", club, event, &[&ada]).await;
+
+    let ada_items = h.list(&ada).await;
+    assert_eq!(
+        kinds(&ada_items),
+        vec![
+            NotificationKind::EventReminder,
+            NotificationKind::VoteReminder
+        ]
+    );
+    assert_eq!(
+        ada_items[1].text,
+        "Voting for the Movie Night closes in an hour"
+    );
+    assert_eq!(
+        (ada_items[1].target_kind.as_str(), ada_items[1].target_id),
+        ("movie_night", night)
+    );
+    assert_eq!(
+        (ada_items[0].target_kind.as_str(), ada_items[0].target_id),
+        ("film_event", event)
+    );
+    assert_eq!(ada_items[0].room, Some(club.0));
+    assert_eq!(
+        kinds(&h.list(&bob).await),
+        vec![NotificationKind::VoteReminder]
+    );
+    assert!(h.list(&cem).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_unknown_screening_notice_is_ignored(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+
+    h.notice("night_exploded", room(), Uuid::now_v7(), &[&ada])
+        .await;
+
+    assert!(h.list(&ada).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn other_events_create_nothing(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+
+    h.handle(DomainEvent::MessageSent {
+        room: room(),
+        message: kernel::MessageId(Uuid::now_v7()),
+        author: ada.id,
+    })
+    .await;
+    h.handle(DomainEvent::RatingLogged {
+        user: ada.id,
+        film: kernel::FilmId(1),
+    })
+    .await;
+
+    assert!(h.list(&ada).await.is_empty());
+}
+
+// Who may cause one (FR-12.5)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_user_causes_no_notification(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    identity::testing::suspend(&db, ada.id).await;
+
+    h.handle(DomainEvent::MatchRequested {
+        requester: ada.id,
+        target: bob.id,
+    })
+    .await;
+    h.message(room(), &ada, &bob).await;
+
+    assert!(h.list(&bob).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_unknown_recipient_or_actor_is_skipped(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let ghost = kernel::UserId(Uuid::now_v7());
+
+    h.handle(DomainEvent::MatchRequested {
+        requester: ada.id,
+        target: ghost,
+    })
+    .await;
+    h.handle(DomainEvent::MatchRequested {
+        requester: ghost,
+        target: ada.id,
+    })
+    .await;
+
+    assert!(h.list(&ada).await.is_empty());
+}
+
+// The same event twice (FR-12.6) and combined messages (FR-12.7)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_same_event_twice_creates_one_notification(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let night = Uuid::now_v7();
+    let request = DomainEvent::MatchRequested {
+        requester: ada.id,
+        target: bob.id,
+    };
+
+    h.handle(request.clone()).await;
+    h.handle(request).await;
+    h.notice("night_live", room(), night, &[&bob]).await;
+    h.notice("night_live", room(), night, &[&bob]).await;
+
+    assert_eq!(h.list(&bob).await.len(), 2);
+    assert_eq!(h.unread(&bob).await, 2);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn messages_from_one_sender_are_combined_while_unread(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+    let (with_ada, with_cem) = (room(), room());
+
+    for _ in 0..3 {
+        h.message(with_ada, &ada, &bob).await;
+    }
+    h.message(with_cem, &cem, &bob).await;
+
+    let items = h.list(&bob).await;
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].text, "New message from cem");
+    assert_eq!(items[1].text, "3 new messages from ada");
+    assert_eq!(items[1].count, 3);
+    assert_eq!(h.unread(&bob).await, 2);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_same_message_twice_counts_once(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let conversation = room();
+    let message = h.message(conversation, &ada, &bob).await;
+    let again = DomainEvent::DirectMessageSent {
+        room: conversation,
+        message,
+        author: ada.id,
+        recipient: bob.id,
+    };
+
+    h.handle(again).await;
+
+    assert_eq!(h.list(&bob).await[0].count, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_message_after_the_notification_was_read_starts_a_new_one(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let conversation = room();
+    h.message(conversation, &ada, &bob).await;
+    h.message(conversation, &ada, &bob).await;
+    let first = h.list(&bob).await[0].id;
+    h.notifications.mark_read(&bob, first).await.unwrap();
+
+    h.message(conversation, &ada, &bob).await;
+
+    let items = h.list(&bob).await;
+    assert_eq!(items.len(), 2);
+    assert_eq!((items[0].count, items[0].read), (1, false));
+    assert_eq!((items[1].count, items[1].read), (2, true));
+}
+
+// Hiding (FR-12.5): rooms and removed content
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn leaving_a_room_hides_its_notifications_for_that_user_only(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let (club, other) = (room(), room());
+    h.notice("night_created", club, Uuid::now_v7(), &[&ada, &bob])
+        .await;
+    h.notice("night_created", other, Uuid::now_v7(), &[&ada])
+        .await;
+
+    h.handle(DomainEvent::RoomMemberLeft {
+        room: club,
+        user: ada.id,
+    })
+    .await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].room, Some(other.0));
+    assert_eq!(h.list(&bob).await.len(), 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_removal_hides_the_rooms_notifications_but_keeps_the_removal_notice(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let club = room();
+    h.handle(DomainEvent::RoomModeratorAppointed {
+        room: club,
+        user: ada.id,
+    })
+    .await;
+    h.notice("night_created", club, Uuid::now_v7(), &[&ada])
+        .await;
+
+    h.handle(DomainEvent::RoomMemberRemoved {
+        room: club,
+        user: ada.id,
+    })
+    .await;
+
+    assert_eq!(
+        kinds(&h.list(&ada).await),
+        vec![NotificationKind::RemovedFromRoom]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_closed_room_hides_its_notifications_for_everyone(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let club = room();
+    h.notice("night_cancelled", club, Uuid::now_v7(), &[&ada, &bob])
+        .await;
+
+    h.handle(DomainEvent::RoomClosed { room: club }).await;
+
+    assert!(h.list(&ada).await.is_empty());
+    assert!(h.list(&bob).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn removed_content_hides_the_notifications_that_link_to_it(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let (night, kept) = (Uuid::now_v7(), Uuid::now_v7());
+    h.notice("night_created", room(), night, &[&bob]).await;
+    h.notice("night_created", room(), kept, &[&bob]).await;
+
+    h.handle(DomainEvent::ContentRemoved {
+        author: ada.id,
+        kind: "movie_night",
+        id: night,
+        reason: "Spam.".into(),
+    })
+    .await;
+
+    let items = h.list(&bob).await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].target_id, kept);
+    assert_eq!(
+        kinds(&h.list(&ada).await),
+        vec![NotificationKind::ContentRemoved]
+    );
+}
+
+// Reading (FR-12.4)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_list_comes_newest_first_in_pages_of_20(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let mut targets = Vec::new();
+    for _ in 0..25 {
+        let target = Uuid::now_v7();
+        h.notice("night_created", room(), target, &[&ada]).await;
+        targets.push(target);
+    }
+
+    let first = h.notifications.list(&ada, 1).await.unwrap();
+    let second = h.notifications.list(&ada, 2).await.unwrap();
+    let third = h.notifications.list(&ada, 3).await.unwrap();
+
+    let order: Vec<Uuid> = first
+        .items
+        .iter()
+        .chain(&second.items)
+        .map(|item| item.target_id)
+        .collect();
+    targets.reverse();
+    assert_eq!(order, targets);
+    assert_eq!((first.items.len(), second.items.len()), (20, 5));
+    assert!(third.items.is_empty());
+    assert_eq!((first.unread, second.unread), (25, 25));
+    assert_eq!((first.page, second.page, third.page), (1, 2, 3));
+    assert_eq!(
+        (first.has_more, second.has_more, third.has_more),
+        (true, false, false)
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn exactly_one_full_page_has_no_more(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    for _ in 0..20 {
+        h.notice("night_created", room(), Uuid::now_v7(), &[&ada])
+            .await;
+    }
+
+    let first = h.notifications.list(&ada, 1).await.unwrap();
+
+    assert_eq!(first.items.len(), 20);
+    assert!(!first.has_more);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn pages_are_1_to_1000(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+
+    for page in [0, 1001] {
+        let refused = h.notifications.list(&ada, page).await.unwrap_err();
+        assert!(matches!(refused, AppError::Validation(_)), "page {page}");
+    }
+    assert!(
+        h.notifications
+            .list(&ada, 1000)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn opening_a_notification_marks_it_read_and_lowers_the_counter(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    h.notice("night_created", room(), Uuid::now_v7(), &[&ada])
+        .await;
+    h.notice("night_live", room(), Uuid::now_v7(), &[&ada])
+        .await;
+    let newest = h.list(&ada).await[0].id;
+
+    h.notifications.mark_read(&ada, newest).await.unwrap();
+    h.notifications.mark_read(&ada, newest).await.unwrap();
+
+    assert_eq!(h.unread(&ada).await, 1);
+    assert!(h.list(&ada).await[0].read);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn someone_elses_or_an_unknown_notification_is_not_found(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    h.notice("night_created", room(), Uuid::now_v7(), &[&ada])
+        .await;
+    let adas = h.list(&ada).await[0].id;
+
+    assert!(matches!(
+        h.notifications.mark_read(&bob, adas).await,
+        Err(AppError::NotFound)
+    ));
+    assert!(matches!(
+        h.notifications.mark_read(&bob, Uuid::now_v7()).await,
+        Err(AppError::NotFound)
+    ));
+    assert_eq!(h.unread(&ada).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn mark_all_as_read_sets_the_counter_to_zero_for_that_user_only(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    for _ in 0..3 {
+        h.notice("night_created", room(), Uuid::now_v7(), &[&ada, &bob])
+            .await;
+    }
+
+    h.notifications.mark_all_read(&ada).await.unwrap();
+
+    assert_eq!(h.unread(&ada).await, 0);
+    assert!(h.list(&ada).await.iter().all(|item| item.read));
+    assert_eq!(h.unread(&bob).await, 3);
+}
+
+// Live delivery (FR-12.3)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_online_recipient_gets_the_notification_and_the_counter_live(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let mut phone = h.connect(&bob);
+    let mut other = h.connect(&ada);
+    let conversation = room();
+
+    h.message(conversation, &ada, &bob).await;
+    h.message(conversation, &ada, &bob).await;
+
+    let received = frames(&mut phone);
+    let types: Vec<&str> = received.iter().map(|f| f.kind.as_str()).collect();
+    assert_eq!(types, vec!["notification.created", "notification.updated"]);
+    let item = h.list(&bob).await.remove(0);
+    assert_eq!(
+        received[1].data,
+        json!({ "notification": serde_json::to_value(&item).unwrap(), "unread": 1 })
+    );
+    assert!(frames(&mut other).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reading_tells_the_users_other_connections(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    h.notice("night_created", room(), Uuid::now_v7(), &[&ada])
+        .await;
+    h.notice("night_live", room(), Uuid::now_v7(), &[&ada])
+        .await;
+    let newest = h.list(&ada).await[0].id;
+    let mut laptop = h.connect(&ada);
+
+    h.notifications.mark_read(&ada, newest).await.unwrap();
+    h.notifications.mark_all_read(&ada).await.unwrap();
+
+    let received = frames(&mut laptop);
+    assert_eq!(received.len(), 2);
+    assert_eq!(received[0].kind, "notification.read");
+    assert_eq!(received[0].data, json!({ "id": newest, "unread": 1 }));
+    assert_eq!(received[1].data, json!({ "id": null, "unread": 0 }));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_offline_recipient_finds_the_notification_later(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+
+    h.handle(DomainEvent::MatchApproved {
+        a: bob.id,
+        b: ada.id,
+    })
+    .await;
+
+    assert_eq!(h.unread(&bob).await, 1);
+}
+
+// Clean-up (FR-12.8)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn notifications_older_than_90_days_are_deleted(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    h.notice("night_created", room(), Uuid::now_v7(), &[&ada])
+        .await;
+    let now = OffsetDateTime::now_utc();
+
+    let kept = h
+        .notifications
+        .delete_older_than(now + Duration::days(89))
+        .await
+        .unwrap();
+    assert_eq!((kept, h.list(&ada).await.len()), (0, 1));
+
+    let deleted = h
+        .notifications
+        .delete_older_than(now + Duration::days(91))
+        .await
+        .unwrap();
+    assert_eq!((deleted, h.list(&ada).await.len()), (1, 0));
+}

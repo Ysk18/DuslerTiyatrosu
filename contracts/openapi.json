@@ -3443,6 +3443,132 @@
         ]
       }
     },
+    "/api/notifications": {
+      "get": {
+        "tags": ["notification"],
+        "summary": "The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4).",
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000, default 1; 20 notifications per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 1000,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: `page` is not a number from 1 to 1000"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/read-all": {
+      "post": {
+        "tags": ["notification"],
+        "summary": "Marks every notification of the actor read (FR-12.4).",
+        "operationId": "mark_all_read",
+        "responses": {
+          "204": {
+            "description": "All read"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/unread": {
+      "get": {
+        "tags": ["notification"],
+        "summary": "The unread counter for the bell (FR-12.9).",
+        "operationId": "unread",
+        "responses": {
+          "200": {
+            "description": "The counter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/{id}/read": {
+      "post": {
+        "tags": ["notification"],
+        "summary": "Marks one notification read, when the user opens it (FR-12.4).",
+        "operationId": "mark_read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Notification id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Read"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the actor's, unknown or hidden"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/people": {
       "get": {
         "tags": ["catalog"],
@@ -6978,6 +7104,126 @@
           }
         }
       },
+      "NotificationKind": {
+        "type": "string",
+        "description": "What a notification is about (FR-12.1). The client picks the icon from it.",
+        "enum": [
+          "match_requested",
+          "match_approved",
+          "direct_message",
+          "room_moderator",
+          "removed_from_room",
+          "content_removed",
+          "night_created",
+          "vote_reminder",
+          "night_decided",
+          "night_pick_needed",
+          "night_live",
+          "night_changed",
+          "night_cancelled",
+          "event_changed",
+          "event_cancelled",
+          "event_reminder"
+        ]
+      },
+      "NotificationPage": {
+        "type": "object",
+        "description": "One page of the list with the unread counter (FR-12.4).",
+        "required": ["items", "page", "has_more", "unread"],
+        "properties": {
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether a later page has more notifications."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationView"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "description": "This page's number, from 1.",
+            "minimum": 0
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "NotificationUser": {
+        "type": "object",
+        "description": "The user who caused a notification, with the blue tick (FR-03.4).",
+        "required": ["id", "username", "verified"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NotificationView": {
+        "type": "object",
+        "description": "One notification as the list and the live frames show it (FR-12.2).",
+        "required": ["id", "kind", "text", "target_kind", "target_id", "count", "read", "time"],
+        "properties": {
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationUser",
+                "description": "The user who caused it; none for moderation and screening notices."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many private messages it combines (FR-12.7); 1 for every other kind."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NotificationKind"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "room": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The room it belongs to, if any."
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_kind": {
+            "type": "string",
+            "description": "What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`, or\nfor `content_removed` the content kind (`review`, `list`, `message`, ...)."
+          },
+          "text": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was created, or when the last message was combined into it."
+          }
+        }
+      },
       "PendingApplications": {
         "type": "object",
         "description": "One page of pending applications, oldest first.",
@@ -7927,6 +8173,17 @@
         "type": "string",
         "description": "Why a twin list is empty, or that it is not.",
         "enum": ["ready", "too_few_ratings", "unavailable"]
+      },
+      "UnreadCount": {
+        "type": "object",
+        "description": "The unread counter of the bell (FR-12.9).",
+        "required": ["unread"],
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "UpcomingFilmDto": {
         "type": "object",
