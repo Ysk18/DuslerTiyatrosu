@@ -140,6 +140,75 @@ test('an account that is not verified has no tick', async () => {
   expect(screen.queryByRole('img', { name: 'Verified account' })).not.toBeInTheDocument();
 });
 
+test('W-DIARY-03: the diary is filtered by year and then by month (FR-08.5)', async () => {
+  const year = String(new Date().getFullYear());
+  const entry = (id: string, film: typeof DUNE, watched_on: string) => ({
+    id,
+    film,
+    watched_on,
+    rating: null,
+    rewatch: false,
+    review: null,
+  });
+  const fetchMock = stubApi({
+    // No favorites: their posters would repeat the titles.
+    '/api/profiles/deniz': { ...lobby, favorites: [] },
+    '/api/profiles/deniz/diary?page=1': {
+      entries: [entry('e1', DUNE, `${year}-11-02`), entry('e2', ARRIVAL, '2016-10-01')],
+      page: 1,
+      has_more: false,
+    },
+    [`/api/profiles/deniz/diary?page=1&year=${year}`]: {
+      entries: [entry('e1', DUNE, `${year}-11-02`)],
+      page: 1,
+      has_more: false,
+    },
+    [`/api/profiles/deniz/diary?page=1&year=${year}&month=11`]: {
+      entries: [entry('e1', DUNE, `${year}-11-02`)],
+      page: 1,
+      has_more: false,
+    },
+    [`/api/profiles/deniz/diary?page=1&year=${year}&month=3`]: {
+      entries: [],
+      page: 1,
+      has_more: false,
+    },
+  });
+  const user = userEvent.setup();
+  open('/u/deniz?tab=diary');
+
+  expect(await screen.findByText('Arrival')).toBeInTheDocument();
+  const yearSelect = screen.getByRole('combobox', { name: 'Year' });
+  expect(yearSelect).toHaveAttribute('data-testid', 'W-DIARY-03.year');
+  // Months only make sense within a year (the API takes `month` only with `year`).
+  expect(screen.queryByRole('radiogroup', { name: 'Month' })).not.toBeInTheDocument();
+
+  await user.selectOptions(yearSelect, year);
+
+  expect(await screen.findByText('Dune')).toBeInTheDocument();
+  expect(screen.queryByText('Arrival')).not.toBeInTheDocument();
+  const months = screen.getByRole('radiogroup', { name: 'Month' });
+  expect(within(months).getByRole('radio', { name: 'All' })).toBeChecked();
+
+  await user.click(within(months).getByRole('radio', { name: 'Nov' }));
+  expect(await screen.findByText('Dune')).toBeInTheDocument();
+
+  await user.click(within(months).getByRole('radio', { name: 'Mar' }));
+  expect(await screen.findByText(`No entries in March ${year}`)).toBeInTheDocument();
+
+  // Back to every year: the month is cleared with it.
+  await user.selectOptions(yearSelect, '');
+  expect(await screen.findByText('Arrival')).toBeInTheDocument();
+  expect(screen.queryByRole('radiogroup', { name: 'Month' })).not.toBeInTheDocument();
+  expect(requestedPaths(fetchMock)).toEqual(
+    expect.arrayContaining([
+      `/api/profiles/deniz/diary?page=1&year=${year}`,
+      `/api/profiles/deniz/diary?page=1&year=${year}&month=11`,
+      `/api/profiles/deniz/diary?page=1&year=${year}&month=3`,
+    ]),
+  );
+});
+
 test('a private section says it is private and the rest of the cinema still works', async () => {
   stubApi({ '/api/profiles/deniz': lobby });
   const user = userEvent.setup();

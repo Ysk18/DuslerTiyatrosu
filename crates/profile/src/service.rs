@@ -168,6 +168,8 @@ pub struct FilmState {
     /// The current rating in stars.
     pub rating: Option<f32>,
     pub on_watchlist: bool,
+    /// The film is in the diary at least once, so a new log is a rewatch (UC-08.1 A2).
+    pub logged: bool,
 }
 
 /// A review as the film page shows it (FR-08.7).
@@ -533,11 +535,15 @@ impl ProfileService {
             .map_err(AppError::internal)
     }
 
-    /// `user`'s own rating of `film` and whether it is on their watchlist.
+    /// `user`'s own rating of `film`, whether it is on their watchlist and whether they logged
+    /// it before.
     pub async fn film_state(&self, user: UserId, film: FilmId) -> Result<FilmState, AppError> {
         Ok(FilmState {
             rating: self.rating_of(user, film).await?,
             on_watchlist: self.is_on_watchlist(user, film).await?,
+            logged: store::has_logged(&self.db, user, film)
+                .await
+                .map_err(AppError::internal)?,
         })
     }
 

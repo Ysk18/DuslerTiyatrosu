@@ -111,6 +111,7 @@ Planned:
 
 - An S3 `PhotoStore` (SeaweedFS in development, a private Supabase Storage bucket in production,
   issue #52, ADR 0004), wired with `with_photo_store`
+- `ProfileCounts::new(db)`: logged films (diary entries) and reviews not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area
 

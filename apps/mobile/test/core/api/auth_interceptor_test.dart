@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/core/api/api_client.dart';
+import 'package:solaris/core/api/auth_interceptor.dart';
 import 'package:solaris/core/api/token_refresher.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
 
+import '../../support/tokens.dart';
 import 'fake_http.dart';
 
 const _old = Tokens(accessToken: 'old-access', refreshToken: 'old-refresh');
@@ -56,6 +58,12 @@ ResponseBody rejectOldToken(RequestOptions request) =>
     bearerOf(request) == _old.accessToken
     ? apiError(401, 'unauthorized')
     : json(200, {'ok': true});
+
+/// Sends a request the way password change does: once, never again after a `401`.
+Future<Response<Object?>> sendOnce(Dio dio) => dio.post<Object?>(
+  '/api/auth/password/change',
+  options: Options(extra: {AuthInterceptor.sendOnce: true}),
+);
 
 void main() {
   test(
@@ -147,6 +155,8 @@ void main() {
       ),
     );
     expect(s.session.status, SessionStatus.signedOut);
+    // Log in shows "You've been logged out" (M-AUTH-04.session-expired).
+    expect(s.session.ended, SessionEnd.expired);
     expect(await s.session.tokens.read(), isNull);
   });
 
@@ -210,5 +220,100 @@ void main() {
     );
     expect(s.session.status, SessionStatus.signedIn);
     expect(await s.session.tokens.read(), _old);
+  });
+
+  group('requests sent once (password change, SEC-MOB-06)', () {
+    test('a 401 is not refreshed and sent again: one wrong password is one attempt', () async {
+      final s = await Setup.create(handler: rejectOldToken);
+      await expectLater(
+        sendOnce(s.dio),
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.response?.statusCode,
+            'status',
+            401,
+          ),
+        ),
+      );
+      expect(s.adapter.requests, hasLength(1));
+      expect(s.refresher.calls, isEmpty);
+      expect(s.session.status, SessionStatus.signedIn);
+      expect(await s.session.tokens.read(), _old);
+    });
+
+    test(
+      'an access token that expires within a minute is refreshed first',
+      () async {
+        final soon = Tokens(
+          accessToken: jwtExpiringIn(const Duration(seconds: 30)),
+          refreshToken: 'old-refresh',
+        );
+        final s = await Setup.create(stored: soon);
+        await sendOnce(s.dio);
+        expect(s.refresher.calls, ['old-refresh']);
+        expect(bearerOf(s.adapter.requests.single), _new.accessToken);
+        expect(await s.session.tokens.read(), _new);
+      },
+    );
+
+    test(
+      'a rejected refresh before the call ends the session and sends nothing',
+      () async {
+        final soon = Tokens(
+          accessToken: jwtExpiringIn(const Duration(seconds: 30)),
+          refreshToken: 'old-refresh',
+        );
+        final s = await Setup.create(
+          stored: soon,
+          refresher: FakeRefresher((_) async => throw const RefreshRejected()),
+        );
+        await expectLater(
+          sendOnce(s.dio),
+          throwsA(
+            isA<DioException>()
+                .having((e) => e.type, 'type', DioExceptionType.cancel)
+                .having((e) => e.response, 'response', isNull),
+          ),
+        );
+        // No request without a token, so no misleading 401 on the screen.
+        expect(s.adapter.requests, isEmpty);
+        expect(s.session.status, SessionStatus.signedOut);
+        expect(s.session.ended, SessionEnd.expired);
+      },
+    );
+
+    test('a suspension found by that refresh sends nothing either', () async {
+      final soon = Tokens(
+        accessToken: jwtExpiringIn(const Duration(seconds: 30)),
+        refreshToken: 'old-refresh',
+      );
+      final s = await Setup.create(
+        stored: soon,
+        refresher: FakeRefresher((_) async => throw const AccountSuspended()),
+      );
+      await expectLater(
+        sendOnce(s.dio),
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.type,
+            'type',
+            DioExceptionType.cancel,
+          ),
+        ),
+      );
+      expect(s.adapter.requests, isEmpty);
+      expect(s.session.status, SessionStatus.suspended);
+    });
+
+    test('a token with more than a minute left is sent as it is', () async {
+      final later = Tokens(
+        accessToken: jwtExpiringIn(const Duration(minutes: 10)),
+        refreshToken: 'old-refresh',
+      );
+      final s = await Setup.create(stored: later);
+      await sendOnce(s.dio);
+      expect(s.refresher.calls, isEmpty);
+      expect(bearerOf(s.adapter.requests.single), later.accessToken);
+    });
   });
 }

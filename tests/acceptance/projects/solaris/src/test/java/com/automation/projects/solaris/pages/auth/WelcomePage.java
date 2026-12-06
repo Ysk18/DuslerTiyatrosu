@@ -17,4 +17,7 @@ public class WelcomePage {
             Locator.testId("M-AUTH-01.create-account").web(Locator.testId("W-AUTH-01.create-account"));
 
     public static final Locator LOG_IN = Locator.testId("M-AUTH-01.log-in").web(Locator.testId("W-AUTH-01.log-in"));
+
+    /** App only: "Continue with Google" (M-AUTH-01; the web landing page has no Google button). */
+    public static final Locator GOOGLE = Locator.testId("M-AUTH-01.google");
 }
