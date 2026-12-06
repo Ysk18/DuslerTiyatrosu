@@ -17,6 +17,7 @@ mod codes;
 mod delete;
 mod google;
 mod lookup;
+mod passkeys;
 mod privacy;
 mod recovery;
 pub(crate) mod resolver;
@@ -29,6 +30,9 @@ pub use accounts::RegisterInput;
 pub use blocks::{BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser};
 pub use delete::DeleteAccountInput;
 pub use google::{GoogleSignIn, GoogleSignInInput};
+pub use passkeys::{
+    MAX_PASSKEYS, PasskeyChallenge, PasskeyInfo, PasskeyLoginInput, PasskeyRegistrationInput,
+};
 pub use privacy::{PrivacyChange, PrivacySettings};
 pub use sessions::{IssuedTokens, LoginInput, Me, SessionClient, UserRole};
 pub use ws::{WebHandoff, WsTicket};
@@ -58,6 +62,9 @@ pub(crate) struct Inner {
     /// Google ID token verification; `None` when `GOOGLE_CLIENT_IDS` is empty (Google sign-in
     /// answers `404`).
     pub(crate) google: Option<Arc<GoogleVerifier>>,
+    /// The WebAuthn relying party from `PUBLIC_BASE_URL`; `None` when its host is an IP
+    /// address (passkey routes answer `404`, spec §31).
+    pub(crate) webauthn: Option<Arc<webauthn_rs::Webauthn>>,
 }
 
 /// The late-bound match lookup (identity auth spec §11.2).
@@ -72,6 +79,7 @@ impl IdentityService {
     ) -> Self {
         crate::password::prepare_dummy_hash();
         let google = google_verifier(&config, || Arc::new(HttpGoogleKeys::google()));
+        let webauthn = crate::webauthn::relying_party(&config.public_base_url).map(Arc::new);
         Self {
             inner: Arc::new(Inner {
                 db,
@@ -85,6 +93,7 @@ impl IdentityService {
                 deletion_steps: Arc::default(),
                 relationships: Arc::default(),
                 google,
+                webauthn,
             }),
         }
     }
@@ -98,6 +107,11 @@ impl IdentityService {
     /// while Google sign-in is disabled.
     pub fn with_google_keys(self, keys: Arc<dyn GoogleKeys>) -> Self {
         self.map_inner(|inner| inner.google = google_verifier(&inner.config, || keys))
+    }
+
+    /// Whether passkeys work here: `PUBLIC_BASE_URL` has a host name (spec §31).
+    pub fn passkeys_enabled(&self) -> bool {
+        self.inner.webauthn.is_some()
     }
 
     /// Whether Google sign-in is configured (`GOOGLE_CLIENT_IDS`).
@@ -154,6 +168,7 @@ impl IdentityService {
             deletion_steps: shared.deletion_steps.clone(),
             relationships: shared.relationships.clone(),
             google: shared.google.clone(),
+            webauthn: shared.webauthn.clone(),
         });
         change(&mut inner);
         Self {

@@ -37,12 +37,16 @@ http-body-util = "0.1.5"
 ipnet = "2.12"
 jsonwebtoken = { version = "11", default-features = false, features = ["rust_crypto"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "pool", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }
+# Test authenticator of identity::testing (feature test-util): P-256 keys and ECDSA signatures.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
 nalgebra = { version = "0.35.0", default-features = false, features = ["std"] }
 rand = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rsa = { version = "0.9", default-features = false, features = ["std", "getrandom"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# CBOR (WebAuthn attestation objects); already in webauthn-rs' tree.
+serde_cbor_2 = "0.13"
 sha2 = "0.11"
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "macros", "uuid", "time"] }
 thiserror = "2.0.21"
@@ -54,6 +58,9 @@ tracing = "0.1.44"
 tracing-test = "0.2"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
+# Passkeys (identity auth spec §31): pure Rust, no OpenSSL. State serialisation stores ceremonies
+# in identity.webauthn_challenges; conditional-ui gives discoverable login.
+webauthn-rs = { version = "0.6.2", default-features = false, features = ["danger-allow-state-serialisation", "conditional-ui"] }
 utoipa = { version = "6.0.0", features = ["uuid", "time"] }
 uuid = { version = "1", features = ["serde", "v7"] }
 wiremock = "0.6"

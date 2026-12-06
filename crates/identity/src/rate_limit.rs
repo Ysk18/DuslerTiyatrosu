@@ -175,10 +175,17 @@ pub enum Rule {
     GooglePerIp,
     /// Linking and unlinking Google per user (auth-google).
     GoogleLinkPerUser,
+    /// Passkey login starts per IP (spec §12: with refresh and Google); each writes a challenge,
+    /// and every finish needs one (auth-passkey, §31).
+    PasskeyLoginPerIp,
+    /// Passkey registration starts per user (auth-passkey).
+    PasskeyRegisterPerUser,
+    /// Passkey renames and removals per user, together (auth-passkey).
+    PasskeyChangePerUser,
 }
 
 impl Rule {
-    const ALL: [Rule; 19] = [
+    const ALL: [Rule; 22] = [
         Rule::LoginPerIp,
         Rule::LoginFailuresPerEmail,
         Rule::RegisterPerIp,
@@ -198,6 +205,9 @@ impl Rule {
         Rule::PrivacyChangePerUser,
         Rule::GooglePerIp,
         Rule::GoogleLinkPerUser,
+        Rule::PasskeyLoginPerIp,
+        Rule::PasskeyRegisterPerUser,
+        Rule::PasskeyChangePerUser,
     ];
 
     fn spec(self) -> (&'static str, Quota) {
@@ -230,6 +240,9 @@ impl Rule {
             Rule::PrivacyChangePerUser => ("privacy_change_per_user", Quota::per_hour(60)),
             Rule::GooglePerIp => ("google_per_ip", Quota::per_minute(30)),
             Rule::GoogleLinkPerUser => ("google_link_per_user", Quota::per_hour(10)),
+            Rule::PasskeyLoginPerIp => ("passkey_login_per_ip", Quota::per_minute(30)),
+            Rule::PasskeyRegisterPerUser => ("passkey_register_per_user", Quota::per_hour(10)),
+            Rule::PasskeyChangePerUser => ("passkey_change_per_user", Quota::per_hour(30)),
         }
     }
 }

@@ -22,6 +22,7 @@ mod store;
 pub mod testing;
 mod tokens;
 mod verification;
+mod webauthn;
 
 pub use admin::{
     ActiveSuspension, AdminService, AdminUser, AdminUserDetail, Decider, HISTORY_PAGE_SIZE,
@@ -40,7 +41,8 @@ pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProx
 pub use relationships::RelationshipLookup;
 pub use service::{
     BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser, DeleteAccountInput, GoogleSignIn,
-    GoogleSignInInput, IdentityService, IssuedTokens, LoginInput, Me, PrivacyChange,
+    GoogleSignInInput, IdentityService, IssuedTokens, LoginInput, MAX_PASSKEYS, Me,
+    PasskeyChallenge, PasskeyInfo, PasskeyLoginInput, PasskeyRegistrationInput, PrivacyChange,
     PrivacySettings, RegisterInput, SessionClient, UserRole, WebHandoff, WsTicket,
 };
 pub use stats::{PlatformCount, StatsSource};
@@ -48,3 +50,4 @@ pub use verification::{
     AccountType, Application, ApplicationForm, ApplicationId, LinkCheck, PENDING_PAGE_SIZE,
     VerificationService, VerificationStatus,
 };
+pub use webauthn::passkey_warning;

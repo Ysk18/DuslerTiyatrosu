@@ -1,6 +1,7 @@
 //! Pure business rules of the identity area: plain Rust, no database, HTTP or async.
 
 use kernel::AppError;
+use uuid::Uuid;
 use zxcvbn::Score;
 
 /// A syntactically valid e-mail address, trimmed and stored as entered (identity auth spec §6).
@@ -263,6 +264,65 @@ pub fn access(
         MatchesOnly if !is_guest => Access::IfMatched,
         MatchesOnly | Private => Access::Hidden,
     }
+}
+
+/// A passkey's name (spec §31): trimmed, 1–64 characters, no control characters.
+pub fn parse_passkey_name(raw: &str) -> Result<String, AppError> {
+    let name = raw.trim();
+    let length = name.chars().count();
+    if !(1..=64).contains(&length) || name.chars().any(char::is_control) {
+        return Err(invalid("give the passkey a name of 1–64 characters"));
+    }
+    Ok(name.to_owned())
+}
+
+/// Passkey providers by AAGUID (the kind of authenticator), as listed by the community list
+/// `passkeydeveloper/passkey-authenticator-aaguids`. With `none` attestation the AAGUID is not
+/// checked by anyone: a name for the list, never a security decision (spec §31).
+const PASSKEY_PROVIDERS: &[(&str, &str)] = &[
+    (
+        "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4",
+        "Google Password Manager",
+    ),
+    ("adce0002-35bc-c60a-648b-0b25f1f05503", "Chrome on Mac"),
+    ("fbfc3007-154e-4ecc-8c0b-6e020557d7bd", "iCloud Keychain"),
+    ("dd4ec289-e01d-41c9-bb89-70fa845d4bf2", "iCloud Keychain"),
+    ("08987058-cadc-4b81-b6e1-30de50dcbe96", "Windows Hello"),
+    ("9ddd1817-af5a-4672-a2b9-3e3dd95000a9", "Windows Hello"),
+    ("6028b017-b1d4-4c02-b4b3-afcdafc96bb2", "Windows Hello"),
+    ("bada5566-a7aa-401f-bd96-45619a55120d", "1Password"),
+    ("d548826e-79b4-db40-a3d8-11116f7e8349", "Bitwarden"),
+    ("531126d6-e717-415c-9320-3d9aa6981239", "Dashlane"),
+    ("53414d53-554e-4700-0000-000000000000", "Samsung Pass"),
+    ("50726f74-6f6e-5061-7373-50726f746f6e", "Proton Pass"),
+];
+
+/// The provider of an authenticator kind, if it is a known one.
+pub fn passkey_provider(aaguid: Uuid) -> Option<&'static str> {
+    PASSKEY_PROVIDERS
+        .iter()
+        .find(|(id, _)| Uuid::parse_str(id).is_ok_and(|id| id == aaguid))
+        .map(|(_, name)| *name)
+}
+
+/// The AAGUID in a registration's attestation object (CBOR `{fmt, attStmt, authData}`): bytes
+/// 37–52 of the authenticator data when it carries attested credential data (flag `AT`).
+/// `None` when there is none, when it is all zeros (it says nothing) or the input is not one.
+pub fn aaguid_of(attestation_object: &[u8]) -> Option<Uuid> {
+    const ATTESTED_CREDENTIAL: u8 = 0x40;
+    let serde_cbor_2::Value::Map(map) = serde_cbor_2::from_slice(attestation_object).ok()? else {
+        return None;
+    };
+    let serde_cbor_2::Value::Bytes(auth_data) =
+        map.get(&serde_cbor_2::Value::Text("authData".to_owned()))?
+    else {
+        return None;
+    };
+    if auth_data.get(32)? & ATTESTED_CREDENTIAL == 0 {
+        return None;
+    }
+    let aaguid = Uuid::from_slice(auth_data.get(37..53)?).ok()?;
+    (!aaguid.is_nil()).then_some(aaguid)
 }
 
 #[cfg(test)]
@@ -566,5 +626,76 @@ mod tests {
                 Err(AppError::Validation(_))
             ));
         }
+    }
+
+    // Passkeys (spec §31).
+
+    #[test]
+    fn passkey_names_are_trimmed_and_one_to_sixty_four_characters() {
+        assert_eq!(parse_passkey_name("  MacBook Pro ").unwrap(), "MacBook Pro");
+        let long = "ç".repeat(64);
+        assert_eq!(parse_passkey_name(&long).unwrap(), long);
+        for bad in [
+            "",
+            "  ",
+            "Pixel\u{0}8",
+            "a\tb",
+            "line\nbreak",
+            &"x".repeat(65),
+        ] {
+            assert!(
+                matches!(parse_passkey_name(bad), Err(AppError::Validation(_))),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn known_aaguids_name_their_provider() {
+        let gpm = Uuid::parse_str("ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4").unwrap();
+        assert_eq!(passkey_provider(gpm), Some("Google Password Manager"));
+        let icloud = Uuid::parse_str("fbfc3007-154e-4ecc-8c0b-6e020557d7bd").unwrap();
+        assert_eq!(passkey_provider(icloud), Some("iCloud Keychain"));
+        let hello = Uuid::parse_str("08987058-cadc-4b81-b6e1-30de50dcbe96").unwrap();
+        assert_eq!(passkey_provider(hello), Some("Windows Hello"));
+        assert_eq!(passkey_provider(Uuid::nil()), None);
+        assert_eq!(passkey_provider(Uuid::now_v7()), None);
+    }
+
+    /// An attestation object (`fmt: none`) whose authenticator data carries `aaguid`.
+    fn attestation_object(flags: u8, aaguid: [u8; 16]) -> Vec<u8> {
+        let mut auth_data = vec![0u8; 32];
+        auth_data.push(flags);
+        auth_data.extend_from_slice(&0u32.to_be_bytes());
+        if flags & 0x40 != 0 {
+            auth_data.extend_from_slice(&aaguid);
+            auth_data.extend_from_slice(&[0, 1, 7]);
+        }
+        let value = serde_cbor_2::Value::Map(std::collections::BTreeMap::from([
+            (
+                serde_cbor_2::Value::Text("fmt".into()),
+                serde_cbor_2::Value::Text("none".into()),
+            ),
+            (
+                serde_cbor_2::Value::Text("authData".into()),
+                serde_cbor_2::Value::Bytes(auth_data),
+            ),
+        ]));
+        serde_cbor_2::to_vec(&value).unwrap()
+    }
+
+    #[test]
+    fn the_aaguid_comes_from_the_attested_credential_data() {
+        let gpm = Uuid::parse_str("ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4").unwrap();
+        assert_eq!(
+            aaguid_of(&attestation_object(0x45, *gpm.as_bytes())),
+            Some(gpm)
+        );
+        // All zeros (iCloud Keychain, most `none` attestations) says nothing.
+        assert_eq!(aaguid_of(&attestation_object(0x45, [0; 16])), None);
+        // No attested credential data, or no CBOR at all.
+        assert_eq!(aaguid_of(&attestation_object(0x05, *gpm.as_bytes())), None);
+        assert_eq!(aaguid_of(b"not cbor"), None);
+        assert_eq!(aaguid_of(&[]), None);
     }
 }
