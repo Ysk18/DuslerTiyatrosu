@@ -50,7 +50,7 @@ WBS-3.1, WBS-3.2, WBS-3.3.
    "Your application was approved", "Your application was not approved", "Your blue tick was
    removed". The reason goes in `detail` (as `content_removed` does), bounded by `DETAIL_MAX`.
 3. Handler for `VerificationDecided`: idempotent (`event_key =
-   verification:{application}:{decision}`), no actor (the deciding Admin is not shown), no
+verification:{application}:{decision}`), no actor (the deciding Admin is not shown), no
    block or suspension check needed (the notice comes from the platform, not a user).
 4. Tests: one notice per decision, the same event twice gives one notice, the reason is shown.
 

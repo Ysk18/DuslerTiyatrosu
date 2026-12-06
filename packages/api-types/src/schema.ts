@@ -1904,6 +1904,16 @@ export interface components {
       registered_at: string;
       /** @description The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7). */
       rejection_reason?: string | null;
+      /**
+       * @description The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`
+       *     unless revoked, and for ticks revoked before reasons were kept.
+       */
+      revocation_reason?: string | null;
+      /**
+       * Format: date-time
+       * @description When an Admin removed the blue tick; `null` unless `status` is `revoked`.
+       */
+      revoked_at?: string | null;
       status: components['schemas']['VerificationStatus'];
       /** Format: uuid */
       user: string;
@@ -2627,6 +2637,16 @@ export interface components {
       link: string;
       /** @description The admin's optional note on a rejection (FR-03.2). */
       rejection_reason?: string | null;
+      /**
+       * @description The admin's reason for removing the blue tick (`revoked` only; `null` for ticks revoked
+       *     before reasons were kept).
+       */
+      revocation_reason?: string | null;
+      /**
+       * Format: date-time
+       * @description When the blue tick was removed (`revoked` only).
+       */
+      revoked_at?: string | null;
       status: components['schemas']['VerificationStatus'];
     };
     /** @description The caller's own part in an event. */
@@ -3047,6 +3067,10 @@ export interface components {
       spoiler?: boolean;
       /** @description 1 to 5000 characters after trimming; it passes the content filter. */
       text: string;
+    };
+    RevokeRequest: {
+      /** @description Why the blue tick is removed; the user sees it. Required, 1–500 characters. */
+      reason: string;
     };
     /**
      * @description A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the
@@ -3530,7 +3554,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RevokeRequest'];
+      };
+    };
     responses: {
       /** @description Revoked */
       204: {
@@ -3555,6 +3583,13 @@ export interface operations {
       };
       /** @description `not_found`: no such user, or not verified */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the reason is missing, blank or over 500 characters */
+      422: {
         headers: {
           [name: string]: unknown;
         };

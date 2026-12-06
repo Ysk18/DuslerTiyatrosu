@@ -23,6 +23,13 @@ class MyApplication {
     /// The admin's optional note on a rejection (FR-03.2).
     this.rejectionReason,
 
+    /// The admin's reason for removing the blue tick (`revoked` only; `null` for ticks revoked
+    /// before reasons were kept).
+    this.revocationReason,
+
+    /// When the blue tick was removed (`revoked` only).
+    this.revokedAt,
+
     /// The status of an application as the applicant and the admin see it (FR-03.2, V6).
     required this.status,
     this.additionalProperties = const {},
@@ -45,6 +52,14 @@ class MyApplication {
       link: json["link"] as String,
       rejectionReason: json.containsKey("rejection_reason")
           ? json["rejection_reason"] as String?
+          : null,
+      revocationReason: json.containsKey("revocation_reason")
+          ? json["revocation_reason"] as String?
+          : null,
+      revokedAt: json.containsKey("revoked_at")
+          ? json["revoked_at"] == null
+                ? null
+                : DateTime.parse(json["revoked_at"] as String).toUtc()
           : null,
       status: VerificationStatus.fromJson(json["status"]),
       additionalProperties: {
@@ -72,6 +87,13 @@ class MyApplication {
   /// The admin's optional note on a rejection (FR-03.2).
   final String? rejectionReason;
 
+  /// The admin's reason for removing the blue tick (`revoked` only; `null` for ticks revoked
+  /// before reasons were kept).
+  final String? revocationReason;
+
+  /// When the blue tick was removed (`revoked` only).
+  final DateTime? revokedAt;
+
   /// The status of an application as the applicant and the admin see it (FR-03.2, V6).
   final VerificationStatus status;
 
@@ -83,6 +105,8 @@ class MyApplication {
     "id",
     "link",
     "rejection_reason",
+    "revocation_reason",
+    "revoked_at",
     "status",
   };
 
@@ -98,6 +122,8 @@ class MyApplication {
     "id": this.id.toJson(),
     "link": this.link,
     if (this.rejectionReason != null) "rejection_reason": this.rejectionReason,
+    if (this.revocationReason != null) "revocation_reason": this.revocationReason,
+    if (this.revokedAt != null) "revoked_at": this.revokedAt?.toUtc().toIso8601String(),
     "status": this.status.toJson(),
   };
 }

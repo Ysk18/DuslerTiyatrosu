@@ -167,5 +167,6 @@ export 'verification/models/my_application.dart';
 export 'verification/models/my_verification.dart';
 export 'verification/models/pending_applications.dart';
 export 'verification/models/reject_request.dart';
+export 'verification/models/revoke_request.dart';
 export 'verification/models/verification_status.dart';
 export 'verification/verification_client.dart';
