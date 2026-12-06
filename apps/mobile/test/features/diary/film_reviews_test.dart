@@ -44,6 +44,7 @@ void main() {
     expect(byId(_id), findsOneWidget);
     expect(find.text('Solaris average'.toUpperCase()), findsOneWidget);
     expect(find.text('4.25'), findsOneWidget);
+    expect(byId('$_id.average'), findsOneWidget);
     expect(find.text('1,234 ratings'), findsOneWidget);
     expect(find.text('deniz'), findsOneWidget);
     expect(find.text('★★★★½'), findsOneWidget);
@@ -61,6 +62,7 @@ void main() {
     await api.pump(tester, _page());
 
     expect(find.text('No ratings yet'), findsOneWidget);
+    expect(byId('$_id.average'), findsNothing);
     expect(find.text('No reviews yet'), findsOneWidget);
     expect(find.text('Log the film and write the first one.'), findsOneWidget);
   });

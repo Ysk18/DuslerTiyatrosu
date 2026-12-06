@@ -211,6 +211,7 @@ export function PhotoEditor({
       {version && upload.status === 'idle' && (
         <button
           type="button"
+          data-testid="W-PROFILE-02.remove"
           onClick={() => void remove()}
           disabled={removing}
           className={buttonStyles.quiet}

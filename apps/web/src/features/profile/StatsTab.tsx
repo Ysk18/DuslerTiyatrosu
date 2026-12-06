@@ -89,6 +89,7 @@ export function StatsTab({ username, own }: TabProps) {
           <button
             type="button"
             aria-label="Previous year"
+            data-testid="W-STATS-01.previous-year"
             disabled={year <= 1}
             onClick={() => choose(year - 1)}
             className={buttonStyles.quiet}
@@ -98,6 +99,7 @@ export function StatsTab({ username, own }: TabProps) {
           <label className="flex items-center gap-2">
             Year
             <select
+              data-testid="W-STATS-01.year"
               value={year}
               onChange={(event) => choose(Number(event.target.value))}
               className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1"
@@ -112,6 +114,7 @@ export function StatsTab({ username, own }: TabProps) {
           <button
             type="button"
             aria-label="Next year"
+            data-testid="W-STATS-01.next-year"
             disabled={year >= thisYear}
             onClick={() => choose(year + 1)}
             className={buttonStyles.quiet}
@@ -146,7 +149,7 @@ function YearFigures({ stats }: { stats: YearStats }) {
   const lowerBound = stats.viewings_without_runtime > 0;
   return (
     <div className="space-y-8">
-      <dl className="grid grid-cols-3 gap-3">
+      <dl data-testid="W-STATS-01.figures" className="grid grid-cols-3 gap-3">
         <Figure term="Films" value={stats.films.toLocaleString('en-GB')} />
         <Figure term="Viewings" value={stats.viewings.toLocaleString('en-GB')} />
         <Figure
@@ -226,9 +229,10 @@ function Figure({ term, value }: { term: string; value: string }) {
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = `stats-${title.toLowerCase().replace(/\s+/g, '-')}`;
+  const slug = title.toLowerCase().replace(/\s+/g, '-');
+  const id = `stats-${slug}`;
   return (
-    <section aria-labelledby={id}>
+    <section aria-labelledby={id} data-testid={`W-STATS-01.${slug}`}>
       <h3 id={id} className="mb-3 font-mono text-xs tracking-widest text-neutral-400 uppercase">
         {title}
       </h3>

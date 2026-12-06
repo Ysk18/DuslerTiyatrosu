@@ -1407,7 +1407,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** The caller's rating of a film and whether it is on their watchlist, for a film page. */
+    /**
+     * The caller's rating of a film, whether it is on their watchlist and whether they logged it
+     *     before, for a film page and the Log dialog.
+     */
     get: operations['film_state'];
     put?: never;
     post?: never;
@@ -1952,6 +1955,7 @@ export interface components {
     AdminUserDetail: {
       suspension?: components['schemas']['ActiveSuspension'] | null;
       user: components['schemas']['AdminUser'];
+      verification?: components['schemas']['UserVerification'] | null;
     };
     /** @description "People who liked this also liked" (FR-10.2): film cards, best first. */
     AlsoLikedFilms: {
@@ -1982,11 +1986,28 @@ export interface components {
       description: string;
       id: components['schemas']['ApplicationId'];
       link: string;
+      /**
+       * Format: date-time
+       * @description When the applicant's account was created ("Joined" on W-ADMIN-08).
+       */
+      registered_at: string;
       /** @description The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7). */
       rejection_reason?: string | null;
+      /**
+       * @description The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`
+       *     unless revoked, and for ticks revoked before reasons were kept.
+       */
+      revocation_reason?: string | null;
+      /**
+       * Format: date-time
+       * @description When an Admin removed the blue tick; `null` unless `status` is `revoked`.
+       */
+      revoked_at?: string | null;
       status: components['schemas']['VerificationStatus'];
       /** Format: uuid */
       user: string;
+      /** @description The applicant's current username (W-ADMIN-08 lists applications by applicant). */
+      username: string;
     };
     /** @description A verification application as the user sends it (FR-03.1). */
     ApplicationForm: {
@@ -2397,6 +2418,8 @@ export interface components {
       reviews: components['schemas']['FilmReviewDto'][];
     };
     FilmStateDto: {
+      /** @description The caller has logged this film before: a new log is a rewatch (UC-08.1 A2). */
+      logged: boolean;
       on_watchlist: boolean;
       /**
        * Format: float
@@ -2456,6 +2479,7 @@ export interface components {
     HealthStatus: 'ok' | 'unavailable';
     /** @description One entry of a user's history. The fields a kind does not have are `null`. */
     HistoryEntry: {
+      account_type?: components['schemas']['AccountType'] | null;
       /** Format: date-time */
       at: string;
       by?: components['schemas']['Decider'] | null;
@@ -2478,7 +2502,13 @@ export interface components {
      * @description What happened.
      * @enum {string}
      */
-    HistoryKind: 'role_changed' | 'suspended' | 'suspension_lifted';
+    HistoryKind:
+      | 'role_changed'
+      | 'suspended'
+      | 'suspension_lifted'
+      | 'verification_approved'
+      | 'verification_rejected'
+      | 'verification_revoked';
     /** @description One page of a user's history, newest first. */
     HistoryPage: {
       entries: components['schemas']['HistoryEntry'][];
@@ -2553,6 +2583,8 @@ export interface components {
        */
       photo_version?: string | null;
       username: string;
+      /** @description A verified account (FR-03.4): show the blue tick after the @username. */
+      verified: boolean;
     };
     LogFilmRequest: {
       /** Format: int64 */
@@ -2718,6 +2750,16 @@ export interface components {
       link: string;
       /** @description The admin's optional note on a rejection (FR-03.2). */
       rejection_reason?: string | null;
+      /**
+       * @description The admin's reason for removing the blue tick (`revoked` only; `null` for ticks revoked
+       *     before reasons were kept).
+       */
+      revocation_reason?: string | null;
+      /**
+       * Format: date-time
+       * @description When the blue tick was removed (`revoked` only).
+       */
+      revoked_at?: string | null;
       status: components['schemas']['VerificationStatus'];
     };
     /** @description The caller's own part in an event. */
@@ -3151,6 +3193,10 @@ export interface components {
       /** @description 1 to 5000 characters after trimming; it passes the content filter. */
       text: string;
     };
+    RevokeRequest: {
+      /** @description Why the blue tick is removed; the user sees it. Required, 1–500 characters. */
+      reason: string;
+    };
     /**
      * @description A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the
      *     catalogue's summaries. `runtime_minutes` is `None` until the film's details are stored
@@ -3343,6 +3389,15 @@ export interface components {
      * @enum {string}
      */
     UserStatus: 'active' | 'suspended';
+    /** @description A verified user's blue tick on their admin page (W-ADMIN-03, T-03). */
+    UserVerification: {
+      account_type: components['schemas']['AccountType'];
+      /**
+       * Format: date-time
+       * @description When an Admin approved the application.
+       */
+      since: string;
+    };
     /**
      * @description The status of an application as the applicant and the admin see it (FR-03.2, V6).
      * @enum {string}
@@ -3664,7 +3719,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RevokeRequest'];
+      };
+    };
     responses: {
       /** @description Revoked */
       204: {
@@ -3689,6 +3748,13 @@ export interface operations {
       };
       /** @description `not_found`: no such user, or not verified */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the reason is missing, blank or over 500 characters */
+      422: {
         headers: {
           [name: string]: unknown;
         };

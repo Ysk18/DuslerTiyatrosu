@@ -51,9 +51,6 @@ abstract final class Routes {
   /// A diary (M-DIARY-04): the caller's own, or `?user=<username>`'s.
   static const diary = '/diary';
 
-  /// Yearly statistics (M-STATS-01): `?user=<username>&year=<year>`, both optional.
-  static const stats = '/stats';
-
   /// The film page of a TMDB film id (M-FILM-01).
   static const film = '/film/:id';
   static String filmOf(int id) => '/film/$id';

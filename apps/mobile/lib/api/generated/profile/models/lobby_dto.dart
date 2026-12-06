@@ -18,6 +18,9 @@ class LobbyDto {
     /// photo, so the URL can be cached.
     this.photoVersion,
     required this.username,
+
+    /// A verified account (FR-03.4): show the blue tick after the @username.
+    required this.verified,
     this.additionalProperties = const {},
   });
 
@@ -29,6 +32,7 @@ class LobbyDto {
         .toList(),
     photoVersion: json.containsKey("photo_version") ? json["photo_version"] as String? : null,
     username: json["username"] as String,
+    verified: json["verified"] as bool,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -51,12 +55,16 @@ class LobbyDto {
 
   final String username;
 
+  /// A verified account (FR-03.4): show the blue tick after the @username.
+  final bool verified;
+
   static const _knownKeys = <String>{
     "bio",
     "display_name",
     "favorites",
     "photo_version",
     "username",
+    "verified",
   };
 
   final Map<String, Object?> additionalProperties;
@@ -69,5 +77,6 @@ class LobbyDto {
     "favorites": this.favorites.map((item) => item.toJson()).toList(),
     if (this.photoVersion != null) "photo_version": this.photoVersion,
     "username": this.username,
+    "verified": this.verified,
   };
 }

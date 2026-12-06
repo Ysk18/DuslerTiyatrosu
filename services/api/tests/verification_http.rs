@@ -233,6 +233,12 @@ async fn only_admins_reach_the_admin_routes(db: PgPool) {
                 format!("/api/admin/users/{}/revoke-verification", club_id.0),
                 None,
             ),
+            // A revocation with its reason still gets 403 from a non-admin.
+            (
+                "POST",
+                format!("/api/admin/users/{}/revoke-verification", club_id.0),
+                Some(json!({"reason": "The club website no longer links to this account."})),
+            ),
         ] {
             let (status, answer) = app.call(method, &uri, token, body).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}: {answer}");
@@ -390,15 +396,35 @@ async fn a_revoked_blue_tick_shows_as_revoked_and_the_user_may_apply_again(db: P
     .await;
 
     let revoke = format!("/api/admin/users/{}/revoke-verification", club_id.0);
-    let (status, _) = app.call("POST", &revoke, &admin, None).await;
+    // The reason is required (W-ADMIN-07): no body, no reason or a blank one is 422 and the
+    // tick stays.
+    for body in [None, Some(json!({})), Some(json!({"reason": "  "}))] {
+        let (status, answer) = app.call("POST", &revoke, &admin, body.clone()).await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{body:?}: {answer}"
+        );
+        assert_eq!(answer["error"]["code"], "validation");
+        assert!(app.is_verified(club_id).await, "{body:?} changed nothing");
+    }
+    let reason = json!({"reason": "The club website no longer links to this account."});
+    let (status, _) = app
+        .call("POST", &revoke, &admin, Some(reason.clone()))
+        .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert!(!app.is_verified(club_id).await);
 
     let (_, me) = app.call("GET", "/api/verification/me", &club, None).await;
     assert_eq!(me["application"]["status"], "revoked");
+    assert_eq!(
+        me["application"]["revocation_reason"],
+        "The club website no longer links to this account."
+    );
+    assert!(me["application"]["revoked_at"].is_string());
 
     // Revoking a user who is not verified is not found (UC-03.2 E1).
-    let (status, _) = app.call("POST", &revoke, &admin, None).await;
+    let (status, _) = app.call("POST", &revoke, &admin, Some(reason)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     app.apply(&club).await;
