@@ -12,8 +12,10 @@ export const paths = {
   shelves: (username: string, page: number, sort: string, year: string) =>
     `/api/profiles/${encodeURIComponent(username)}/shelves?page=${page}&sort=${sort}` +
     (year ? `&year=${year}` : ''),
-  diary: (username: string, page: number) =>
-    `/api/profiles/${encodeURIComponent(username)}/diary?page=${page}`,
+  /** `month` (1–12) only counts together with `year`, as the API asks (FR-08.5). */
+  diary: (username: string, page: number, year = '', month = 0) =>
+    `/api/profiles/${encodeURIComponent(username)}/diary?page=${page}` +
+    (year ? `&year=${year}` + (month ? `&month=${month}` : '') : ''),
   watchlist: (username: string, page: number) =>
     `/api/profiles/${encodeURIComponent(username)}/watchlist?page=${page}`,
   lists: (username: string, page: number) =>
@@ -27,6 +29,7 @@ export const paths = {
   entry: (id: string) => `/api/diary/${encodeURIComponent(id)}`,
   review: (entry: string) => `/api/diary/${encodeURIComponent(entry)}/review`,
   watchlistFilm: (film: number) => `/api/watchlist/${film}`,
+  filmState: (film: number) => `/api/profiles/me/films/${film}`,
   favorites: '/api/profiles/me/favorites',
   photo: (username: string, version: string) =>
     `/api/profiles/${encodeURIComponent(username)}/photo?v=${encodeURIComponent(version)}`,

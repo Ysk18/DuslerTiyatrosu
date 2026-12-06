@@ -56,7 +56,8 @@ impl AppState {
         let catalog = CatalogService::new(db.clone()).with_events(events.clone());
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
-        let moderation = ModerationService::new(db.clone(), identity.clone());
+        let moderation =
+            ModerationService::new(db.clone(), identity.clone()).with_events(events.clone());
         let chat = ChatService::new(
             db.clone(),
             events.clone(),
@@ -90,6 +91,9 @@ impl AppState {
             ContentKind::List,
             Arc::new(ProfileListSource::new(profile.list_source())),
         );
+        // Application links also meet moderation's blocked domains (SEC-VER-02).
+        let verification =
+            VerificationService::new(db.clone()).with_link_check(Arc::new(moderation.clone()));
         // Ratings and watched films come from profile (recommender D10).
         let recommender = RecommenderService::new(
             db.clone(),
@@ -97,13 +101,13 @@ impl AppState {
             Arc::new(ProfileRatingsSource::new(profile.clone())),
         )
         // Popular films for the fallback of every recommendation list (FR-10.4).
-        .with_popular(Arc::new(catalog.clone()));
+        .with_popular(Arc::new(catalog.clone()))
+        // Names, blue ticks and the access policy of the match routes; film posters.
+        .with_people(identity.clone(), verification.clone())
+        .with_film_summaries(catalog.clone());
         // The `matches_only` privacy level asks recommender's matches (spec §11.2). The lookup
         // holds only the pool, so no reference cycle; every identity clone made above sees it.
         identity.bind_relationships(Arc::new(recommender.match_lookup()));
-        // Application links also meet moderation's blocked domains (SEC-VER-02).
-        let verification =
-            VerificationService::new(db.clone()).with_link_check(Arc::new(moderation.clone()));
         // The admin statistics: each area counts its own records (ADR 0026). The sources hold
         // only the pool, so no reference cycle.
         let admin = AdminService::new(identity.clone(), verification.clone())
@@ -115,10 +119,12 @@ impl AppState {
             screenings: ScreeningsService::new(
                 db.clone(),
                 identity.clone(),
+                verification.clone(),
+                catalog.clone(),
                 chat.clone(),
                 moderation.clone(),
-                // Until recommender has group suggestions (NFR-22 fallback, screenings C3).
-                Arc::new(screenings::PopularFilms::new(catalog.clone())),
+                // The Movie Night candidates (screenings C3, FR-10.3).
+                Arc::new(screenings::RecommendedFilms::new(recommender.clone())),
             ),
             identity,
             verification,

@@ -26,9 +26,15 @@ pub const PASSWORD: &str = "correct horse battery staple";
 #[derive(Default)]
 pub struct FakeSource {
     items: Mutex<HashMap<Uuid, ContentSnapshot>>,
+    removed: Mutex<Vec<Uuid>>,
 }
 
 impl FakeSource {
+    /// The ids `remove` was called with, in order.
+    pub fn removed(&self) -> Vec<Uuid> {
+        self.removed.lock().unwrap().clone()
+    }
+
     /// Adds or edits an item.
     pub fn put(&self, id: Uuid, author: UserId, text: &str) {
         self.items.lock().unwrap().insert(
@@ -52,7 +58,8 @@ impl ContentSource for FakeSource {
             .ok_or(AppError::NotFound)
     }
 
-    async fn remove(&self, _id: Uuid) -> Result<(), AppError> {
+    async fn remove(&self, id: Uuid) -> Result<(), AppError> {
+        self.removed.lock().unwrap().push(id);
         Ok(())
     }
 }

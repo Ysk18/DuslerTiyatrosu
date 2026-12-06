@@ -11,8 +11,10 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{ScreeningsService, acts_as_creator, may_manage};
-use crate::domain::{self, CandidateState, NightState, Source};
+use super::films::{FilmCards, ScreeningFilm};
+use super::people::ScreeningUser;
+use super::{ScreeningsService, acts_as_creator, may_manage, may_pick};
+use crate::domain::{self, CandidateState, NightState, ROOM_LIST_PAGE, Source};
 use crate::store::{self, nights::NewCandidate, nights::NewNightRow, nights::NightRow};
 
 /// A new Movie Night (N1, N2, FR-13.1). Times carry their UTC offset (NFR-34).
@@ -80,13 +82,11 @@ impl NightCancelReason {
 /// One candidate film. Votes stay private: only the caller's own vote is shown (V2).
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Candidate {
-    #[schema(value_type = i64)]
-    pub film: FilmId,
+    pub film: ScreeningFilm,
     pub source: Source,
     /// Who added it; `None` for a suggestion, a deleted account, or a user the caller may not
     /// see (A2).
-    #[schema(value_type = Option<Uuid>)]
-    pub added_by: Option<UserId>,
+    pub added_by: Option<ScreeningUser>,
     pub added_by_name: Option<String>,
     pub my_vote: Option<bool>,
 }
@@ -97,6 +97,15 @@ pub struct MyNightPart {
     pub participant: bool,
 }
 
+/// One page of a room's Movie Nights, newest first (FR-13.11).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MovieNightPage {
+    pub items: Vec<MovieNight>,
+    pub page: u32,
+    /// Whether the next page has nights.
+    pub has_more: bool,
+}
+
 /// A Movie Night as its card and detail screen show it (D1).
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MovieNight {
@@ -105,8 +114,7 @@ pub struct MovieNight {
     #[schema(value_type = Uuid)]
     pub room: RoomId,
     /// `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
-    #[schema(value_type = Option<Uuid>)]
-    pub created_by: Option<UserId>,
+    pub created_by: Option<ScreeningUser>,
     pub created_by_name: String,
     pub title: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
@@ -114,8 +122,7 @@ pub struct MovieNight {
     #[serde(with = "time::serde::rfc3339")]
     pub voting_deadline: OffsetDateTime,
     pub state: NightState,
-    #[schema(value_type = Option<i64>)]
-    pub winner: Option<FilmId>,
+    pub winner: Option<ScreeningFilm>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub ends_at: Option<OffsetDateTime>,
     /// The card's "time changed" flag (FR-13.10).
@@ -125,8 +132,7 @@ pub struct MovieNight {
     pub participant_count: i64,
     /// Participants in the order they joined, without users blocked with the caller or
     /// suspended (FR-13.11).
-    #[schema(value_type = Vec<Uuid>)]
-    pub participants: Vec<UserId>,
+    pub participants: Vec<ScreeningUser>,
     /// Participants who voted on every candidate: "6 of 7 voted" (V2).
     pub finished_voters: i64,
     /// Added first first (FR-13.7).
@@ -143,6 +149,7 @@ impl ScreeningsService {
         actor: &Actor,
         input: NewMovieNight,
     ) -> Result<MovieNight, AppError> {
+        self.count_write(actor)?;
         let membership = self.member(actor, input.room).await?;
         let now = self.now();
         let title = domain::clean_title(input.title.as_deref())?;
@@ -205,19 +212,30 @@ impl ScreeningsService {
         Ok(self.night_views(actor, vec![row]).await?.remove(0))
     }
 
-    /// The room's Movie Nights, newest first.
+    /// One page of the room's Movie Nights, newest first, [`ROOM_LIST_PAGE`] a page
+    /// (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     pub async fn room_nights(
         &self,
         actor: &Actor,
         room: RoomId,
-    ) -> Result<Vec<MovieNight>, AppError> {
+        page: u32,
+    ) -> Result<MovieNightPage, AppError> {
+        let offset = domain::page_offset(page)?;
         self.member(actor, room).await?;
-        let rows = store::nights::of_room(&self.db, room.0).await?;
-        self.night_views(actor, rows).await
+        let mut rows =
+            store::nights::of_room(&self.db, room.0, offset, super::page_rows()?).await?;
+        let has_more = rows.len() > ROOM_LIST_PAGE;
+        rows.truncate(ROOM_LIST_PAGE);
+        Ok(MovieNightPage {
+            items: self.night_views(actor, rows).await?,
+            page,
+            has_more,
+        })
     }
 
     /// N3: a room member joins while voting is open. Joining twice changes nothing.
     pub async fn join_night(&self, actor: &Actor, id: MovieNightId) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_night(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_voting(&mut tx, id).await?;
@@ -230,6 +248,7 @@ impl ScreeningsService {
     /// N3, N4: a participant leaves while voting is open, taking their votes. When the last one
     /// leaves, the night is cancelled. Leaving twice changes nothing.
     pub async fn leave_night(&self, actor: &Actor, id: MovieNightId) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_night(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_voting(&mut tx, id).await?;
@@ -257,6 +276,7 @@ impl ScreeningsService {
         id: MovieNightId,
         film: FilmId,
     ) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_night(actor, id).await?;
         let name = self.username(actor).await?;
         let mut tx = self.db.begin().await?;
@@ -297,6 +317,7 @@ impl ScreeningsService {
         film: FilmId,
         yes: bool,
     ) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_night(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_voting(&mut tx, id).await?;
@@ -323,6 +344,7 @@ impl ScreeningsService {
         id: MovieNightId,
         change: NightTimeChange,
     ) -> Result<MovieNight, AppError> {
+        self.count_write(actor)?;
         let (row, membership) = self.visible_night(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
@@ -351,6 +373,7 @@ impl ScreeningsService {
         actor: &Actor,
         id: MovieNightId,
     ) -> Result<MovieNight, AppError> {
+        self.count_write(actor)?;
         let (row, membership) = self.visible_night(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
@@ -381,12 +404,54 @@ impl ScreeningsService {
     }
 
     async fn try_refresh(&self, id: MovieNightId) -> Result<(), AppError> {
+        // First, without the lock: who is in the group and what the recommender suggests.
+        // Identity and the recommender take connections of their own; asking them while holding
+        // the night's row lock and a connection starved a busy pool (#100 report): every holder
+        // waited for a connection until the acquire timeout. The suggestions are fetched for the
+        // candidates as they are now; under the lock `take_suggestions` drops any film that
+        // became a candidate meanwhile.
+        let unlocked = self
+            .candidate_states(&mut *self.db.acquire().await?, id)
+            .await?;
+        let wanted = domain::plan_refresh(&unlocked);
+        let answers = if wanted.ask > 0 {
+            let group = self.group(id).await?;
+            self.films
+                .suggestions(&group, &wanted.keep, domain::MAX_SUGGESTED)
+                .await?
+        } else {
+            Vec::new()
+        };
+
         let mut tx = self.db.begin().await?;
         let row = self.lock(&mut tx, id).await?;
         if parse_state(&row.state)? != NightState::Voting {
             return Ok(());
         }
-        let states = store::nights::candidates(&mut tx, &[id.0])
+        let plan = domain::plan_refresh(&self.candidate_states(&mut tx, id).await?);
+        let removed: Vec<i64> = plan.remove.iter().map(|film| film.0).collect();
+        store::nights::remove_candidates(&mut tx, id.0, &removed).await?;
+        for film in domain::take_suggestions(&plan, &answers) {
+            let row = NewCandidate {
+                night: id.0,
+                film: film.0,
+                source: Source::Suggested.as_str(),
+                added_by: None,
+                added_by_name: None,
+            };
+            store::nights::add_candidate(&mut tx, &row).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The night's candidates as C3 sees them: source and whether anyone voted on them.
+    async fn candidate_states(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: MovieNightId,
+    ) -> Result<Vec<CandidateState>, AppError> {
+        store::nights::candidates(conn, &[id.0])
             .await?
             .into_iter()
             .map(|c| {
@@ -396,38 +461,76 @@ impl ScreeningsService {
                     has_votes: c.has_votes,
                 })
             })
-            .collect::<Result<Vec<_>, AppError>>()?;
-        let plan = domain::plan_refresh(&states);
-        let removed: Vec<i64> = plan.remove.iter().map(|film| film.0).collect();
-        store::nights::remove_candidates(&mut tx, id.0, &removed).await?;
-        if plan.ask > 0 {
-            let group = self.group(&mut tx, id).await?;
-            let answers = self.films.suggestions(&group, &plan.keep, plan.ask).await?;
-            for film in domain::take_suggestions(&plan, &answers) {
-                let row = NewCandidate {
-                    night: id.0,
-                    film: film.0,
-                    source: Source::Suggested.as_str(),
-                    added_by: None,
-                    added_by_name: None,
-                };
-                store::nights::add_candidate(&mut tx, &row).await?;
-            }
+            .collect()
+    }
+
+    /// The participants passed to the recommender: already members, suspended users left out
+    /// (C3, A2).
+    /// V5 (FR-13.7, #87): a night that closed without a "yes" vote gets its film from the
+    /// creator, or from a room moderator when the creator is no longer in the room. After the
+    /// start it is too late; the minute job cancels the night (`no_film`).
+    pub async fn pick_film(
+        &self,
+        actor: &Actor,
+        id: MovieNightId,
+        film: FilmId,
+    ) -> Result<(), AppError> {
+        self.count_write(actor)?;
+        let (row, membership) = self.visible_night(actor, id).await?;
+        let creator_is_member = match row.created_by {
+            Some(creator) => self
+                .chat
+                .members(RoomId(row.room_id))
+                .await?
+                .contains(&UserId(creator)),
+            None => false,
+        };
+        if !may_pick(actor, row.created_by, creator_is_member, &membership) {
+            return Err(AppError::Forbidden);
+        }
+        // Catalog is asked before the row lock (#174); a film that is not a candidate is
+        // refused under the lock.
+        let runtime = self.runtime_of(film).await?;
+
+        let mut tx = self.db.begin().await?;
+        let row = store::nights::lock(&mut tx, id.0)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        let state = parse_state(&row.state)?;
+        let due = domain::due_step(
+            state,
+            self.now(),
+            row.voting_deadline,
+            row.starts_at,
+            row.ends_at,
+        );
+        if due == Some(domain::Step::CancelWithoutFilm) {
+            return Err(AppError::Conflict(
+                "It is too late to pick a film: the Movie Night has started.".into(),
+            ));
+        }
+        let candidates: Vec<FilmId> = store::nights::candidates(&mut tx, &[id.0])
+            .await?
+            .into_iter()
+            .map(|c| FilmId(c.film_id))
+            .collect();
+        domain::check_pick(state, &candidates, film)?;
+        let ends_at = domain::ends_at(row.starts_at, runtime);
+        if !store::nights::decide(&mut tx, id.0, "awaiting_pick", film.0, ends_at).await? {
+            return Err(AppError::Conflict(
+                "This Movie Night is not waiting for a pick.".into(),
+            ));
         }
         tx.commit().await?;
         Ok(())
     }
 
-    /// The participants passed to the recommender: already members, suspended users left out
-    /// (C3, A2).
-    async fn group(
-        &self,
-        conn: &mut sqlx::PgConnection,
-        id: MovieNightId,
-    ) -> Result<Vec<UserId>, AppError> {
+    pub(super) async fn group(&self, id: MovieNightId) -> Result<Vec<UserId>, AppError> {
+        // The connection goes back to the pool before identity is asked (see `try_refresh`).
+        let rows = store::nights::participants(&mut *self.db.acquire().await?, &[id.0]).await?;
         let policy = self.identity.policy();
         let mut group = Vec::new();
-        for row in store::nights::participants(conn, &[id.0]).await? {
+        for row in rows {
             let user = UserId(row.user_id);
             if !policy.is_suspended(user).await? {
                 group.push(user);
@@ -520,6 +623,16 @@ impl ScreeningsService {
         }
         drop(conn);
 
+        let cards = FilmCards::of(
+            &self.catalog,
+            candidates
+                .values()
+                .flatten()
+                .map(|c| FilmId(c.film_id))
+                .chain(rows.iter().filter_map(|row| row.winner_film_id.map(FilmId))),
+        )
+        .await?;
+
         // Everyone a list could name, checked once (A2).
         let named: HashSet<UserId> = participants
             .values()
@@ -537,6 +650,14 @@ impl ScreeningsService {
             .await?
             .into_iter()
             .collect();
+        let people = self
+            .people(
+                visible
+                    .iter()
+                    .copied()
+                    .chain(rows.iter().filter_map(|row| row.created_by.map(UserId))),
+            )
+            .await?;
 
         let mut views = Vec::with_capacity(rows.len());
         for row in rows {
@@ -559,9 +680,9 @@ impl ScreeningsService {
                 .map(|c| {
                     let shown = c.added_by.map(UserId).filter(|user| visible.contains(user));
                     Ok(Candidate {
-                        film: FilmId(c.film_id),
+                        film: cards.get(FilmId(c.film_id))?,
                         source: parse_source(&c.source)?,
-                        added_by: shown,
+                        added_by: shown.and_then(|user| people.get(user)),
                         added_by_name: if c.added_by.is_some() && shown.is_none() {
                             None
                         } else {
@@ -574,13 +695,16 @@ impl ScreeningsService {
             views.push(MovieNight {
                 id: MovieNightId(row.id),
                 room: RoomId(row.room_id),
-                created_by: row.created_by.map(UserId),
+                created_by: row.created_by.and_then(|user| people.get(UserId(user))),
                 created_by_name: row.created_by_name,
                 title: row.title,
                 starts_at: row.starts_at,
                 voting_deadline: row.voting_deadline,
                 state: parse_state(&row.state)?,
-                winner: row.winner_film_id.map(FilmId),
+                winner: row
+                    .winner_film_id
+                    .map(|film| cards.get(FilmId(film)))
+                    .transpose()?,
                 ends_at: row.ends_at,
                 time_changed: row.time_changed_at.is_some(),
                 cancelled: row
@@ -595,6 +719,7 @@ impl ScreeningsService {
                 participants: taking_part
                     .into_iter()
                     .filter(|user| visible.contains(user))
+                    .filter_map(|user| people.get(user))
                     .collect(),
                 finished_voters: count(finished),
                 candidates,

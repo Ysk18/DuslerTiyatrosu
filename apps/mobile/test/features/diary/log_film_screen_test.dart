@@ -215,6 +215,28 @@ void main() {
     expect(find.text('The watch date is in the future.'), findsOneWidget);
   });
 
+  testWidgets('an answer it cannot read still lets Save try again', (
+    tester,
+  ) async {
+    // A body without an id makes the generated client throw a TypeError, not an Exception.
+    final api = FakeDiaryApi(_routes(log: (request) => <String, Object?>{}));
+    await _open(tester, api);
+    await _pick(tester, 'matrix', 603);
+    await _save(tester);
+
+    expect(
+      find.text("Couldn't save. Your log is still here. Try again."),
+      findsOneWidget,
+    );
+    final save = tester.widget<ButtonStyleButton>(
+      find.descendant(
+        of: byId('$_id.save'),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      ),
+    );
+    expect(save.onPressed, isNotNull);
+  });
+
   testWidgets('a refused review keeps the text and does not log twice', (
     tester,
   ) async {

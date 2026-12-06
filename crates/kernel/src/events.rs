@@ -84,6 +84,14 @@ pub enum DomainEvent {
         id: Uuid,
         reason: String,
     },
+    /// Staff closed moderation queue item `item`; its `reporters` learn only that their report was
+    /// reviewed, never the decision (FR-15.8, FR-12.1). Reporters who deleted their account are
+    /// left out; an item nobody reported publishes nothing. The notice links to the reporter's
+    /// own report list, not to the content (moderation decisions design, section 5).
+    ReportsReviewed {
+        item: Uuid,
+        reporters: Vec<UserId>,
+    },
 }
 
 /// Fan-out channel for [`DomainEvent`]s. Cloning shares the same channel.

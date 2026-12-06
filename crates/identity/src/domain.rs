@@ -89,6 +89,44 @@ pub fn parse_username(raw: &str) -> Result<Username, AppError> {
     Ok(Username(username))
 }
 
+/// The username a first Google sign-in proposes (spec §8.3): the e-mail's local part,
+/// lowercased; anything but `[a-z0-9_]` becomes `_`, runs of `_` collapse and `_` is trimmed at
+/// both ends; at most 30 characters, padded with `_` to 3; `user` when nothing is left. The
+/// user can change it at once (W-AUTH-06, M-AUTH-06).
+pub fn google_username_base(local_part: &str) -> String {
+    let mut name = String::with_capacity(local_part.len());
+    for c in local_part.chars().map(|c| c.to_ascii_lowercase()) {
+        let c = if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            c
+        } else {
+            '_'
+        };
+        if !(c == '_' && name.ends_with('_')) {
+            name.push(c);
+        }
+    }
+    let name = name.trim_matches('_');
+    if name.is_empty() {
+        return "user".to_owned();
+    }
+    let mut name: String = name.chars().take(30).collect();
+    while name.len() < 3 {
+        name.push('_');
+    }
+    name
+}
+
+/// The `n`th try for `base` (`n` from 1): `base` itself, then `base2`, `base3`, …, cutting
+/// `base` so the whole stays within 30 characters.
+pub fn username_candidate(base: &str, n: u32) -> String {
+    if n <= 1 {
+        return base.to_owned();
+    }
+    let suffix = n.to_string();
+    let keep = 30usize.saturating_sub(suffix.len()).min(base.len());
+    format!("{}{suffix}", &base[..keep])
+}
+
 /// 10–128 characters (not bytes), then a `zxcvbn` score of at least 3 with the e-mail and
 /// username as user inputs. The message carries zxcvbn's warning and first suggestion.
 pub fn check_password(password: &str, email: &Email, username: &Username) -> Result<(), AppError> {
@@ -291,6 +329,47 @@ mod tests {
     fn username_rejects_other_characters() {
         for bad in ["ada-1", "ada.1", "ğğğ", "ada 1", " ada"] {
             assert!(parse_username(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_google_username_comes_from_the_e_mail_local_part() {
+        // Spec §8.3, plan "Session auth-google": [a-z0-9_] only, 3–30 characters.
+        for (local, expected) in [
+            ("ece", "ece"),
+            ("Ece.Yilmaz", "ece_yilmaz"),
+            ("Ece.Yılmaz+films", "ece_y_lmaz_films"),
+            ("a..b--c", "a_b_c"),
+            ("_x_", "x__"),
+            ("a", "a__"),
+            ("...", "user"),
+            ("ğüş", "user"),
+            (
+                "0123456789012345678901234567890123456789",
+                "012345678901234567890123456789",
+            ),
+        ] {
+            let base = google_username_base(local);
+            assert_eq!(base, expected, "{local:?}");
+            assert!(parse_username(&base).is_ok(), "{base}");
+        }
+    }
+
+    #[test]
+    fn a_taken_google_username_gets_a_number() {
+        assert_eq!(username_candidate("ece", 1), "ece");
+        assert_eq!(username_candidate("ece", 2), "ece2");
+        assert_eq!(username_candidate("ece", 13), "ece13");
+        // The number replaces the end of a long name, so the total stays at 30.
+        let long = "a".repeat(30);
+        assert_eq!(username_candidate(&long, 1), long);
+        assert_eq!(username_candidate(&long, 2), format!("{}2", "a".repeat(29)));
+        assert_eq!(
+            username_candidate(&long, 100),
+            format!("{}100", "a".repeat(27))
+        );
+        for n in 1..200 {
+            assert!(parse_username(&username_candidate("ab_", n)).is_ok());
         }
     }
 

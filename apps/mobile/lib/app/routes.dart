@@ -5,6 +5,9 @@ abstract final class Routes {
   static const logIn = '/login';
   static const createAccount = '/register';
 
+  /// M-AUTH-06, after a first Google sign-in (`SessionController.choosingUsername`).
+  static const chooseUsername = '/welcome/username';
+
   /// M-AUTH-07; the e-mail typed on Log in comes as `extra` (a `String`).
   static const forgotPassword = '/login/forgot';
 
@@ -16,6 +19,8 @@ abstract final class Routes {
   static const rooms = '/rooms';
   static const profile = '/profile';
   static const notifications = '/notifications';
+  static const twins = '/twins';
+  static const verified = '/settings/verified';
 
   /// Settings (M-SETTINGS-01) and its screens, above the tabs.
   static const settings = '/settings';
@@ -24,6 +29,14 @@ abstract final class Routes {
   static const changePassword = '/settings/account/password';
   static const setPassword = '/settings/account/set-password';
   static const region = '/settings/region';
+
+  /// M-PRIVACY-01 and its preview M-PRIVACY-02 (the settings and viewer come as `extra`, a
+  /// `PrivacyPreview`).
+  static const privacy = '/settings/privacy';
+  static const privacyPreview = '/settings/privacy/preview';
+
+  /// M-SAFETY-03.
+  static const blockedUsers = '/settings/blocked';
 
   /// Anyone's cinema (T-07); the signed-in user's own is also [profile].
   static String cinema(String username) =>

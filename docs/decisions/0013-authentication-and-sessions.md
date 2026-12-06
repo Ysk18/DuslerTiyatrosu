@@ -1,6 +1,7 @@
 # 0013. Authentication and sessions
 
-- **Status:** Accepted, amended by [0021](0021-auth-additions.md)
+- **Status:** Accepted, amended by [0021](0021-auth-additions.md) and
+  [0027](0027-link-google-without-password.md)
 - **Date:** 2026-11-07
 - **Deciders:** @eemreyazc (identity owner)
 - **Design:** [`docs/superpowers/specs/2026-11-07-identity-auth-design.md`](../superpowers/specs/2026-11-07-identity-auth-design.md)

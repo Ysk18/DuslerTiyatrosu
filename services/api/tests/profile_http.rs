@@ -146,11 +146,17 @@ async fn a_user_rates_watchlists_logs_and_a_visitor_sees_it(db: PgPool) {
         .get(&format!("/api/profiles/me/films/{DUNE}"), token)
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(state, json!({"rating": 4.5, "on_watchlist": false}));
+    assert_eq!(
+        state,
+        json!({"rating": 4.5, "on_watchlist": false, "logged": false})
+    );
     let (_, state) = app
         .get(&format!("/api/profiles/me/films/{ARRIVAL}"), token)
         .await;
-    assert_eq!(state, json!({"rating": null, "on_watchlist": true}));
+    assert_eq!(
+        state,
+        json!({"rating": null, "on_watchlist": true, "logged": false})
+    );
 
     let (status, watchlist) = app.get("/api/profiles/ada/watchlist", None).await;
     assert_eq!(status, StatusCode::OK, "{watchlist}");
@@ -172,6 +178,14 @@ async fn a_user_rates_watchlists_logs_and_a_visitor_sees_it(db: PgPool) {
     // Logging took the film off the watchlist (FR-08.6).
     let (_, watchlist) = app.get("/api/profiles/ada/watchlist", None).await;
     assert_eq!(watchlist["films"], json!([]));
+    // ... and marks it as logged, so the next log is a rewatch (UC-08.1 A2).
+    let (_, state) = app
+        .get(&format!("/api/profiles/me/films/{ARRIVAL}"), token)
+        .await;
+    assert_eq!(
+        state,
+        json!({"rating": 4.0, "on_watchlist": false, "logged": true})
+    );
 
     let edited = app
         .call(
