@@ -331,7 +331,7 @@ moves it onto `common/mod.rs` after both PRs land.
    | `app.rate`, `log_film`, `review`, `list`, `block`, `unblock`      | One flow step each (rate, diary entry, review, list with films, block)       |
    | `app.reviewers(film, viewer)`                                     | Usernames whose reviews `viewer` sees on the film page                       |
    | `expect(&answer, status)` / `expect_error(&answer, status, code)` | Assert the status (and the error code), printing the body when it differs    |
-   | `ids(&value)`                                                     | Film ids of a JSON array                                                     |
+   | `ids(&value)`                                                     | Film ids of a JSON array of ids or film cards                                |
 
 4. **Skeleton** (shortened from `integration_block_privacy.rs`):
 
