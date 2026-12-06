@@ -380,3 +380,52 @@ pub async fn cancel_unpicked(conn: &mut PgConnection, id: Uuid) -> sqlx::Result<
     .await?;
     Ok(done.rows_affected() == 1)
 }
+
+/// A3: the room's nights that are not live, over or cancelled.
+pub async fn open_of_room(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT id FROM screenings.movie_nights
+          WHERE room_id = $1 AND removed_at IS NULL
+            AND state IN ('voting', 'awaiting_pick', 'scheduled')",
+    )
+    .bind(room)
+    .fetch_all(db)
+    .await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Moderation (design M2, FR-15.6)
+// ---------------------------------------------------------------------------------------------
+
+/// `(room_id, created_by, title)` of a night that is not removed.
+pub async fn snapshot(
+    db: &PgPool,
+    id: Uuid,
+) -> sqlx::Result<Option<(Uuid, Option<Uuid>, Option<String>)>> {
+    sqlx::query_as(
+        "SELECT room_id, created_by, title FROM screenings.movie_nights
+          WHERE id = $1 AND removed_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Hides the night from everyone but staff. A night that is not live or over is cancelled
+/// (`moderation`); a live one stays live (D2). Removing twice changes nothing. The night's room,
+/// or `None` when nothing was removed.
+pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "UPDATE screenings.movie_nights
+            SET removed_at = clock_timestamp(),
+                state = CASE WHEN state IN ('voting', 'awaiting_pick', 'scheduled')
+                             THEN 'cancelled' ELSE state END,
+                cancel_reason = CASE WHEN state IN ('voting', 'awaiting_pick', 'scheduled')
+                                     THEN 'moderation' ELSE cancel_reason END
+          WHERE id = $1 AND removed_at IS NULL
+          RETURNING room_id",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
