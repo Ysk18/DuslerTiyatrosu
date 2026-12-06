@@ -6,6 +6,7 @@ import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../diary/year_in_film_card.dart';
 import '../system/not_found_screen.dart';
 import 'about_editor.dart';
 import 'cinema_tabs.dart';
@@ -191,6 +192,10 @@ class _CinemaViewState extends State<CinemaView> {
         ),
         const SizedBox(height: SolarisSpacing.s3),
         _favorites(context, id, lobby),
+        if (_own) ...[
+          const SizedBox(height: SolarisSpacing.s6),
+          YearInFilmCard(id: '$id.year-in-film'),
+        ],
         const SizedBox(height: SolarisSpacing.s6),
         _tabBar(id),
         const SizedBox(height: SolarisSpacing.s4),
@@ -297,7 +302,7 @@ class _CinemaViewState extends State<CinemaView> {
     final key = ValueKey('$username-${_tabs[_tab].$1}');
     return switch (_tab) {
       1 => DiaryTab(key: key, screen: id, username: username),
-      2 => WatchlistTab(key: key, screen: id, username: username),
+      2 => WatchlistTab(key: key, screen: id, username: username, own: _own),
       3 => ListsTab(key: key, screen: id, username: username, own: _own),
       _ => ShelvesTab(key: key, screen: id, username: username),
     };

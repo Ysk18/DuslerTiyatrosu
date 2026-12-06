@@ -137,6 +137,87 @@ void main() {
     });
   });
 
+  group('a film logged before is a rewatch (UC-08.1 A2)', () {
+    Map<String, FakeRoute> history({required bool logged}) => {
+      ..._routes(),
+      'GET /api/profiles/me/films/603': (request) => {
+        'on_watchlist': false,
+        'logged': logged,
+      },
+    };
+
+    Map<String, Object?> logBody(FakeDiaryApi api) =>
+        jsonDecode(api.bodies['POST /api/diary']! as String)
+            as Map<String, Object?>;
+
+    bool rewatchOn(WidgetTester tester) => tester
+        .widget<SwitchListTile>(
+          find.descendant(
+            of: byId('$_id.rewatch'),
+            matching: find.byType(SwitchListTile),
+          ),
+        )
+        .value;
+
+    testWidgets('a picked film from the diary starts with rewatch on', (
+      tester,
+    ) async {
+      final api = FakeDiaryApi(history(logged: true));
+      await _open(tester, api);
+      await _pick(tester, 'matrix', 603);
+
+      expect(api.calls, contains('GET /api/profiles/me/films/603'));
+      expect(rewatchOn(tester), isTrue);
+      await _save(tester);
+      expect(logBody(api)['rewatch'], true);
+    });
+
+    testWidgets('a film given by the caller starts with rewatch on', (
+      tester,
+    ) async {
+      final api = FakeDiaryApi(history(logged: true));
+      await _open(
+        tester,
+        api,
+        film: FilmCardDto.fromJson(film(603, 'The Matrix', 1999)),
+      );
+
+      expect(rewatchOn(tester), isTrue);
+    });
+
+    testWidgets('a first viewing starts with rewatch off', (tester) async {
+      final api = FakeDiaryApi(history(logged: false));
+      await _open(tester, api);
+      await _pick(tester, 'matrix', 603);
+
+      expect(rewatchOn(tester), isFalse);
+      await _save(tester);
+      expect(logBody(api)['rewatch'], false);
+    });
+
+    testWidgets('the user can still turn rewatch off', (tester) async {
+      final api = FakeDiaryApi(history(logged: true));
+      await _open(tester, api);
+      await _pick(tester, 'matrix', 603);
+      await tester.tap(byId('$_id.rewatch'));
+      await tester.pumpAndSettle();
+
+      expect(rewatchOn(tester), isFalse);
+      await _save(tester);
+      expect(logBody(api)['rewatch'], false);
+    });
+
+    testWidgets('without an answer the log still works', (tester) async {
+      final api = FakeDiaryApi(_routes());
+      await _open(tester, api);
+      await _pick(tester, 'matrix', 603);
+
+      expect(rewatchOn(tester), isFalse);
+      await _save(tester);
+      expect(find.text('result: true'), findsOneWidget);
+    });
+  });
+
   testWidgets('a rating can be cleared again', (tester) async {
     final api = FakeDiaryApi(_routes());
     await _open(tester, api);

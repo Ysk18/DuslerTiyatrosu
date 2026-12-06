@@ -104,7 +104,7 @@ void main() {
         'GET /api/profiles/me/films/7': (request) => {
           'on_watchlist': true,
           'rating': 3,
-          'logged': false,
+          'logged': true,
         },
       });
       await api.pump(tester, _page(const FilmActions(filmId: 7)));
