@@ -104,6 +104,7 @@ void main() {
         'GET /api/profiles/me/films/7': (request) => {
           'on_watchlist': true,
           'rating': 3,
+          'logged': false,
         },
       });
       await api.pump(tester, _page(const FilmActions(filmId: 7)));
@@ -117,8 +118,9 @@ void main() {
     ) async {
       var fail = true;
       final api = FakeDiaryApi({
-        'GET /api/profiles/me/films/7': (request) =>
-            fail ? apiError(500, 'internal', 'Boom.') : {'on_watchlist': false},
+        'GET /api/profiles/me/films/7': (request) => fail
+            ? apiError(500, 'internal', 'Boom.')
+            : {'on_watchlist': false, 'logged': false},
       });
       await api.pump(tester, _page(const FilmActions(filmId: 7)));
 

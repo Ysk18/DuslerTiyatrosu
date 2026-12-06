@@ -6,6 +6,7 @@ mod admin;
 pub mod config;
 mod deletion_steps;
 mod domain;
+mod google;
 mod http;
 pub mod jobs;
 pub mod mail;
@@ -29,15 +30,19 @@ pub use admin::{
     UserVerification,
 };
 pub use deletion_steps::{AccountDeletionStep, AfterCommit};
+pub use google::{
+    GOOGLE_JWKS_URL, GoogleIdentity, GoogleKey, GoogleKeySet, GoogleKeys, GoogleVerifier,
+    HttpGoogleKeys,
+};
 pub use http::{ApiDoc, admin_router, router, verification::router as verification_router};
 pub use operator::{GrantAdmin, Operator};
 pub use policy::{AccessPolicy, PrivacyLevel, Scope};
 pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies};
 pub use relationships::RelationshipLookup;
 pub use service::{
-    BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser, DeleteAccountInput, IdentityService, IssuedTokens,
-    LoginInput, Me, PrivacyChange, PrivacySettings, RegisterInput, SessionClient, UserRole,
-    WebHandoff, WsTicket,
+    BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser, DeleteAccountInput, GoogleSignIn,
+    GoogleSignInInput, IdentityService, IssuedTokens, LoginInput, Me, PrivacyChange,
+    PrivacySettings, RegisterInput, SessionClient, UserRole, WebHandoff, WsTicket,
 };
 pub use stats::{PlatformCount, StatsSource};
 pub use verification::{

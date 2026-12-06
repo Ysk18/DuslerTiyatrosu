@@ -22,7 +22,8 @@ is `{id}`, the name #114's verification routes use at the same position (axum re
 - **Design:** `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (read it before changing auth);
   ADRs 0013 (auth and sessions), 0014 (e-mail), 0015 (rate limiting), 0016 (closed kernel),
   0020 (account deletion), 0021 (first Admin, web hand-off code, privacy additions, shared limiter),
-  0022 (`JsonBody`), 0023 (account deletion steps of other areas)
+  0022 (`JsonBody`), 0023 (account deletion steps of other areas), 0027 (link Google without a
+  password, notice e-mail)
 - **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google, auth-passkey);
   auth-recovery: `docs/superpowers/plans/2026-11-19-identity-auth-recovery.md`
 
@@ -43,7 +44,8 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
   `moderation.reports` (#40). Migrations: `db/migrations/*_identity_*.sql`. Seed:
   `db/seed/010_identity_users.sql` (fixed demo ids). `users.country` (ISO 3166-1 alpha-2,
   `TR` by default; #75).
-- Routes: `/api/auth/*` (incl. `DELETE /api/auth/account`, `/api/auth/web-handoff`),
+- Routes: `/api/auth/*` (incl. `DELETE /api/auth/account`, `/api/auth/web-handoff`,
+  `/api/auth/google`, `/api/auth/google/link`),
   `/api/users/*`, `/api/admin/*`, `/api/verification/*` (list in the spec, section 9)
 - Binary: `services/api` `grant_admin` (first Admin, FR-04.9) calls `identity::Operator`
 - Jobs (hourly): delete expired refresh/e-mail tokens and challenges, delete accounts unverified
@@ -203,7 +205,9 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
   the transport its refresh token uses to `start_session`. Only a `mobile` session may issue a
   web hand-off code; any other gets `NotFound` before the limit counts (SEC-ID-05,
   authz-hardening). `login(input)` makes a web session; the HTTP route calls `login_from(client,
-input)`.
+input)`. Google sign-in is the same: `google_sign_in(input)` is web, and `POST
+/api/auth/google` calls `google_sign_in_from(client, input)`, so a Google sign-in in the app
+  can issue hand-off codes too.
 - Lock order in transactions: user row → sessions → tokens (account deletion's cascade order).
   A new session goes through `start_session` with a `SessionProof`, which locks the user row
   `FOR SHARE` and re-checks the proof, so a concurrent reset, password change or logout-all
@@ -214,6 +218,19 @@ input)`.
 - Rate-limit every auth route through `RateLimiter` (limits in the spec, section 12); the client
   IP comes only from `ClientIp` (never read `X-Forwarded-For`).
 - Never log passwords, tokens, refresh cookies, reset/verification links or auth request bodies.
+- Google (auth-google, spec §8.3 and §27): ID tokens are checked by `GoogleVerifier`
+  (`src/google.rs`) against Google's JWKS behind the `GoogleKeys` trait (`HttpGoogleKeys` in
+  production; tests sign their own tokens with `testing::GoogleTestKeys` and build the service
+  with `testing::google_test_service`). Auto-link only to a **verified** account, and only when
+  Google is authoritative for the address (`GoogleIdentity::email_authoritative`: gmail.com or a
+  matching `hd`). Link asks for no password (ADR 0027); every new link and every auto-link
+  sends the notice mail E-05 (`mail::google_linked_mail`, "Google was connected to your Solaris
+  account") after commit, never for a new Google account, a repeated or a refused link. A bad Google
+  token is `401` on `POST /auth/google` but `422` on the Bearer routes (link, deletion
+  confirmation), so clients never end the session over it. Unlink needs a password. A
+  Google-only account confirms deletion with a fresh (≤ 10 min) ID token of its own Google
+  account (`testing::google_only_confirmation` gives one in other crates' tests). The client
+  secret is never used. `GOOGLE_CLIENT_IDS` unset: Google routes `404`, startup warning.
 - Every security measure has a test and a row in `docs/security.md` (new rows: `SEC-ID-nn`);
   update it in the same PR.
 - Test the policy as a table: block × privacy level × match × role (risk R-03).

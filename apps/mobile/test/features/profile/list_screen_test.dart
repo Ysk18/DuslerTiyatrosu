@@ -155,6 +155,41 @@ void main() {
     expect(find.text('Order saved'), findsOneWidget);
   });
 
+  testWidgets('a move after Load more keeps every loaded page', (tester) async {
+    final mustang = card(336050, 'Mustang', 2015);
+    final api = await openList(tester, {
+      listOne: [
+        ok(winters(more: true)),
+        ok({
+          ...winters(films: [mustang]),
+          'page': 2,
+        }),
+      ],
+      'PUT /api/lists/l-1/order': [noContent()],
+    });
+
+    await tapIn(tester, 'M-LISTS-04.load-more');
+    expect(byId('M-LISTS-04.film-336050'), findsOneWidget);
+    await tapIn(tester, 'M-LISTS-04.film-336050.up');
+
+    expect(api.bodies['PUT /api/lists/l-1/order'], {
+      'films': [265177, 336050, 986280],
+    });
+    expect(find.text('Order saved'), findsOneWidget);
+    expect(
+      api.requests.where((request) => request.startsWith(listOne)),
+      hasLength(2),
+    );
+    expect(byId('M-LISTS-04.load-more'), findsNothing);
+    expect(byId('M-LISTS-04.film-336050.up'), findsOneWidget);
+    final tops = [
+      265177,
+      336050,
+      986280,
+    ].map((id) => tester.getTopLeft(byId('M-LISTS-04.film-$id')).dy).toList();
+    expect(tops, orderedEquals([...tops]..sort()));
+  });
+
   testWidgets('with more films to load the order cannot be changed', (
     tester,
   ) async {

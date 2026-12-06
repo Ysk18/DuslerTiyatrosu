@@ -7,6 +7,7 @@ abstract final class ScreenIds {
   static const createAccount = 'M-AUTH-02';
   static const checkInbox = 'M-AUTH-03';
   static const logIn = 'M-AUTH-04';
+  static const chooseUsername = 'M-AUTH-06';
   static const forgotPassword = 'M-AUTH-07';
   static const suspended = 'M-AUTH-08';
   static const home = 'M-HOME-01';
@@ -15,6 +16,7 @@ abstract final class ScreenIds {
   static const visitedCinema = 'M-PROFILE-01';
   static const myCinema = 'M-PROFILE-02';
   static const profilePhoto = 'M-PROFILE-03';
+  static const aboutEditor = 'M-PROFILE-04';
   static const favoritesPicker = 'M-PROFILE-05';
   static const listEditor = 'M-LISTS-03';
   static const listDetail = 'M-LISTS-04';
@@ -56,6 +58,7 @@ abstract final class ScreenIds {
     createAccount,
     checkInbox,
     logIn,
+    chooseUsername,
     forgotPassword,
     suspended,
     home,
@@ -64,6 +67,7 @@ abstract final class ScreenIds {
     visitedCinema,
     myCinema,
     profilePhoto,
+    aboutEditor,
     favoritesPicker,
     listEditor,
     listDetail,

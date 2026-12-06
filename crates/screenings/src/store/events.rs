@@ -92,34 +92,45 @@ pub async fn lock(conn: &mut PgConnection, id: Uuid) -> sqlx::Result<Option<Even
     .await
 }
 
-/// The room's events, latest date first.
-pub async fn of_room(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<EventRow>> {
+/// The room's events, latest date first: `limit` rows from `offset` on.
+pub async fn of_room(
+    db: &PgPool,
+    room: Uuid,
+    offset: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<EventRow>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM screenings.film_events e
           WHERE e.room_id = $1 AND e.removed_at IS NULL
-          ORDER BY e.starts_at DESC, e.id DESC"
+          ORDER BY e.starts_at DESC, e.id DESC
+          LIMIT $2 OFFSET $3"
     )))
     .bind(room)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(db)
     .await
 }
 
 /// The events `user` marked a ticket for, not cancelled and starting after `since`, soonest
-/// first (E3).
+/// first, at most `limit` (E3).
 pub async fn with_ticket(
     db: &PgPool,
     user: Uuid,
     since: OffsetDateTime,
+    limit: i64,
 ) -> sqlx::Result<Vec<EventRow>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM screenings.film_events e
            JOIN screenings.event_participants p ON p.event_id = e.id
           WHERE p.user_id = $1 AND p.has_ticket
             AND e.cancelled_at IS NULL AND e.removed_at IS NULL AND e.starts_at > $2
-          ORDER BY e.starts_at, e.id"
+          ORDER BY e.starts_at, e.id
+          LIMIT $3"
     )))
     .bind(user)
     .bind(since)
+    .bind(limit)
     .fetch_all(db)
     .await
 }
