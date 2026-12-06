@@ -94,7 +94,7 @@ pub struct Me {
     /// The linked Google account's address, shown in the account settings; `null` when none is
     /// linked. It may differ from `email`, the account's own address.
     pub google_email: Option<String>,
-    /// Always `0` until auth-passkey.
+    /// How many passkeys the user has added (auth-passkey, spec §31).
     pub passkey_count: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -114,7 +114,7 @@ impl From<&users::UserRow> for Me {
             has_password: user.password_hash.is_some(),
             google_linked: user.google_email.is_some(),
             google_email: user.google_email.clone(),
-            passkey_count: 0,
+            passkey_count: user.passkey_count,
             created_at: user.created_at,
             country: user.country.clone(),
         }

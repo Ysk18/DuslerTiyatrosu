@@ -2533,7 +2533,7 @@ export interface components {
       id: string;
       /**
        * Format: int64
-       * @description Always `0` until auth-passkey.
+       * @description How many passkeys the user has added (auth-passkey, spec §31).
        */
       passkey_count: number;
       role: components['schemas']['UserRole'];

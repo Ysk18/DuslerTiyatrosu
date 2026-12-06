@@ -6581,7 +6581,7 @@
           "passkey_count": {
             "type": "integer",
             "format": "int64",
-            "description": "Always `0` until auth-passkey."
+            "description": "How many passkeys the user has added (auth-passkey, spec §31)."
           },
           "role": {
             "$ref": "#/components/schemas/UserRole"

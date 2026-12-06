@@ -22,7 +22,7 @@ class Me {
     required this.hasPassword,
     required this.id,
 
-    /// Always `0` until auth-passkey.
+    /// How many passkeys the user has added (auth-passkey, spec §31).
     required this.passkeyCount,
 
     /// The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
@@ -69,7 +69,7 @@ class Me {
 
   final String id;
 
-  /// Always `0` until auth-passkey.
+  /// How many passkeys the user has added (auth-passkey, spec §31).
   final int passkeyCount;
 
   /// The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
