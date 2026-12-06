@@ -11,7 +11,7 @@ use super::{
     views::{Decider, SuspensionOrigin, kernel_role, user_role},
 };
 use crate::{
-    UserRole,
+    AccountType, UserRole,
     store::{
         admin_users::{self, AdminUserRow, Filter},
         role_changes::role_to_db,
@@ -126,6 +126,18 @@ pub struct ActiveSuspension {
 pub struct AdminUserDetail {
     pub user: AdminUser,
     pub suspension: Option<ActiveSuspension>,
+    /// The blue tick's account type and approval time ("Film club · since …"); `null` when
+    /// the user is not verified.
+    pub verification: Option<UserVerification>,
+}
+
+/// A verified user's blue tick on their admin page (W-ADMIN-03, T-03).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct UserVerification {
+    pub account_type: AccountType,
+    /// When an Admin approved the application.
+    #[serde(with = "time::serde::rfc3339")]
+    pub since: OffsetDateTime,
 }
 
 impl AdminService {
@@ -208,7 +220,19 @@ impl AdminService {
             .await?
             .pop()
             .ok_or(AppError::NotFound)?;
-        Ok(AdminUserDetail { user, suspension })
+        let verification =
+            self.verification
+                .verified_as(UserId(user.id))
+                .await?
+                .map(|(account_type, since)| UserVerification {
+                    account_type,
+                    since,
+                });
+        Ok(AdminUserDetail {
+            user,
+            suspension,
+            verification,
+        })
     }
 
     /// The rows with their blue tick, asked from `VerificationService` once for the page.

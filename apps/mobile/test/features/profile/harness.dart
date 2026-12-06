@@ -72,6 +72,14 @@ Future<void> pumpAt(WidgetTester tester, String location, FakeApi api) async {
         path: Routes.profile,
         builder: (context, state) => const MyCinemaScreen(),
       ),
+      // The diary screen is the diary feature's; here it only shows whose diary opened.
+      GoRoute(
+        path: Routes.diary,
+        builder: (context, state) => Scaffold(
+          appBar: AppBar(),
+          body: Text('Diary of ${state.uri.queryParameters['user']}'),
+        ),
+      ),
       ...profileRoutes(),
     ],
   );
@@ -123,9 +131,11 @@ Map<String, Object?> lobby({
   String username = 'ada',
   String? photoVersion,
   List<Object?>? favorites,
+  bool verified = false,
 }) => {
   'username': username,
   'photo_version': photoVersion,
+  'verified': verified,
   'favorites': favorites ?? [winterSleep, fallenLeaves],
 };
 

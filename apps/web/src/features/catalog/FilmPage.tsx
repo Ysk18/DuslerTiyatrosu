@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { FilmReviews } from '../profile/FilmReviews.tsx';
 import { LogFilmButton } from '../profile/LogFilmButton.tsx';
+import { WatchlistButton } from '../profile/WatchlistButton.tsx';
 import { formatRuntime, parseId, tmdbImage, useApi } from './data.ts';
 import { LoadFailed, Loading, NothingHere, TmdbAttribution } from './parts.tsx';
 
@@ -73,7 +74,11 @@ function Film({ page }: { page: FilmPageDto }) {
                 ))}
               </p>
             )}
-            <LogFilmButton film={film} onLogged={() => setLogs((count) => count + 1)} />
+            <div className="flex flex-wrap gap-2">
+              <LogFilmButton film={film} onLogged={() => setLogs((count) => count + 1)} />
+              {/* Logging takes the film off the watchlist: read its state again. */}
+              <WatchlistButton key={logs} filmId={film.id} />
+            </div>
           </div>
         </div>
       </header>

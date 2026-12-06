@@ -16,6 +16,7 @@ abstract final class ScreenIds {
   static const visitedCinema = 'M-PROFILE-01';
   static const myCinema = 'M-PROFILE-02';
   static const profilePhoto = 'M-PROFILE-03';
+  static const aboutEditor = 'M-PROFILE-04';
   static const favoritesPicker = 'M-PROFILE-05';
   static const listEditor = 'M-LISTS-03';
   static const listDetail = 'M-LISTS-04';
@@ -44,8 +45,6 @@ abstract final class ScreenIds {
   static const diaryEntry = 'M-DIARY-03';
   static const diary = 'M-DIARY-04';
 
-  /// Yearly statistics: the design has no app frame for it (only W-STATS-01), so the id is ours.
-  static const stats = 'M-STATS-01';
   static const verifiedIntro = 'M-VERIFIED-02';
   static const verifiedForm = 'M-VERIFIED-03';
   static const verifiedStatus = 'M-VERIFIED-04';
@@ -66,6 +65,7 @@ abstract final class ScreenIds {
     visitedCinema,
     myCinema,
     profilePhoto,
+    aboutEditor,
     favoritesPicker,
     listEditor,
     listDetail,
@@ -91,7 +91,6 @@ abstract final class ScreenIds {
     reviewEditor,
     diaryEntry,
     diary,
-    stats,
     verifiedIntro,
     verifiedForm,
     verifiedStatus,

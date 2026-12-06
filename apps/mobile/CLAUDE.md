@@ -107,7 +107,8 @@ assets/fonts/          bundled fonts with their OFL licenses
 - Statistics live on the web (FR-01.20): `openStatsOnWeb` / `OpenStatsOnWebButton`
   (`features/account/web_handoff.dart`) get a one-time code from `POST /api/auth/web-handoff`
   and open `{WEB_BASE_URL}/stats#code=…`. The code stays in the fragment and is never logged
-  (SEC-MOB-05).
+  (SEC-MOB-05). The way in is the "Your year in film" card on the own cinema
+  (`YearInFilmCard`, `features/diary/year_in_film_card.dart`, FR-08.9).
 - Google sign-in (auth-google, identity spec §27): `GoogleAuth` (`core/session/google_auth.dart`)
   reaches screens as `AppScope.of(context).google`; `main.dart` gives `PluginGoogleAuth`
   (`google_sign_in` 7.2), tests `FakeGoogle` (`test/support/google.dart`) and `TestApp.pump`

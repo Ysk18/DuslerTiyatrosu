@@ -5,6 +5,7 @@ import RequireAdmin from './RequireAdmin.tsx';
 import StatisticsPage from './StatisticsPage.tsx';
 import UserPage from './UserPage.tsx';
 import UsersPage from './UsersPage.tsx';
+import VerificationRequestsPage from './VerificationRequestsPage.tsx';
 
 /**
  * The admin panel (T-04, WBS-4.2): web only, desktop only, for Admins (FR-04.1). Every page is
@@ -22,6 +23,8 @@ export const adminRoutes: RouteObject[] = [
       { index: true, element: <StatisticsPage /> },
       { path: 'users', element: <UsersPage /> },
       { path: 'users/:userId', element: <UserPage /> },
+      { path: 'verification', element: <VerificationRequestsPage /> },
+      { path: 'verification/:applicationId', element: <VerificationRequestsPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

@@ -8,12 +8,15 @@ export type FilmResult = Schemas['FilmCardDto'];
 
 /**
  * A film search field with its results (catalog's `GET /api/films?q=`), searching once typing
- * pauses. Each result is a button named "Title · Year"; choosing one calls `onPick`.
+ * pauses. Each result is a button named "Title · Year"; choosing one calls `onPick`. The field's
+ * test id is `<id>.search`, each result's `<id>.result-<film id>`.
  */
 export function FilmSearch({
+  id,
   onPick,
   label = 'Film',
 }: {
+  id: string;
   onPick: (film: FilmResult) => void;
   label?: string;
 }) {
@@ -46,6 +49,7 @@ export function FilmSearch({
         <span>{label}</span>
         <input
           type="search"
+          data-testid={`${id}.search`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search films"
@@ -58,6 +62,7 @@ export function FilmSearch({
             <li key={result.id}>
               <button
                 type="button"
+                data-testid={`${id}.result-${result.id}`}
                 onClick={() => onPick(result)}
                 className="w-full px-3 py-2 text-left text-sm hover:bg-neutral-800"
               >
