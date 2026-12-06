@@ -24,7 +24,6 @@ import '../features/catalog/person_screen.dart';
 import '../features/catalog/search_screen.dart';
 import '../features/diary/diary_screen.dart';
 import '../features/diary/log_film_screen.dart';
-import '../features/diary/stats_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/privacy/privacy_preview_screen.dart';
 import '../features/privacy/privacy_screen.dart';
@@ -213,14 +212,6 @@ GoRouter buildRouter(SessionController session) {
         parentNavigatorKey: root,
         builder: (context, state) =>
             DiaryScreen(username: state.uri.queryParameters['user']),
-      ),
-      GoRoute(
-        path: Routes.stats,
-        parentNavigatorKey: root,
-        builder: (context, state) => StatsScreen(
-          username: state.uri.queryParameters['user'],
-          year: int.tryParse(state.uri.queryParameters['year'] ?? ''),
-        ),
       ),
       GoRoute(
         path: Routes.film,

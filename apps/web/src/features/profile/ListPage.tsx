@@ -106,7 +106,7 @@ function ListView({
   }
 
   return (
-    <article className="space-y-6 py-8">
+    <article data-testid="W-LISTS-03" className="space-y-6 py-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-3xl font-bold">{list.title}</h1>
@@ -143,17 +143,28 @@ function ListView({
         )}
         {own && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setOpen('add')} className={buttonStyles.primary}>
+            <button
+              type="button"
+              data-testid="W-LISTS-03.add-films"
+              onClick={() => setOpen('add')}
+              className={buttonStyles.primary}
+            >
               Add films
             </button>
             <button
               type="button"
+              data-testid="W-LISTS-03.edit"
               onClick={() => setOpen('edit')}
               className={buttonStyles.secondary}
             >
               Edit list
             </button>
-            <button type="button" onClick={() => setOpen('delete')} className={buttonStyles.quiet}>
+            <button
+              type="button"
+              data-testid="W-LISTS-03.delete"
+              onClick={() => setOpen('delete')}
+              className={buttonStyles.quiet}
+            >
               Delete list
             </button>
           </div>
