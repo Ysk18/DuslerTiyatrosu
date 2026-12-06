@@ -3,16 +3,17 @@
 
 #![allow(dead_code, reason = "each test file uses a different part")]
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
 use chat::{ChatService, RoomKind, testing as rooms};
-use identity::IdentityService;
 use identity::testing::{FixedClock, register_and_verify, test_service};
+use identity::{AccountType, ApplicationForm, IdentityService, VerificationService};
 use kernel::{Actor, AppError, FilmId, Role, RoomId, SessionId, UserId};
 use moderation::ModerationService;
-use screenings::{GroupFilms, ScreeningsService};
+use screenings::{GroupFilms, ScreeningUser, ScreeningsService, TieScore};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -34,6 +35,10 @@ pub struct FakeFilms {
     pub down: Mutex<bool>,
     /// The groups it was asked about, in order.
     pub asked: Mutex<Vec<Vec<UserId>>>,
+    /// The group scores it gives for a tie (V4); `None` is an unavailable engine.
+    pub scores: Mutex<Option<HashMap<FilmId, TieScore>>>,
+    /// The groups it was asked to score, in order.
+    pub scored: Mutex<Vec<Vec<UserId>>>,
 }
 
 impl FakeFilms {
@@ -43,6 +48,32 @@ impl FakeFilms {
 
     pub fn set_down(&self, down: bool) {
         *self.down.lock().unwrap() = down;
+    }
+
+    pub fn score(&self, scores: &[(FilmId, f64)]) {
+        *self.scores.lock().unwrap() = Some(
+            scores
+                .iter()
+                .map(|&(film, mean)| {
+                    (
+                        film,
+                        TieScore {
+                            passes_floor: true,
+                            mean,
+                        },
+                    )
+                })
+                .collect(),
+        );
+    }
+
+    pub fn last_scored_group(&self) -> Vec<UserId> {
+        self.scored
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn last_group(&self) -> Vec<UserId> {
@@ -74,6 +105,20 @@ impl GroupFilms for FakeFilms {
             .take(limit)
             .collect())
     }
+
+    async fn scores(
+        &self,
+        group: &[UserId],
+        films: &[FilmId],
+    ) -> Result<Option<HashMap<FilmId, TieScore>>, AppError> {
+        self.scored.lock().unwrap().push(group.to_vec());
+        Ok(self.scores.lock().unwrap().clone().map(|scores| {
+            scores
+                .into_iter()
+                .filter(|(film, _)| films.contains(film))
+                .collect()
+        }))
+    }
 }
 
 pub struct World {
@@ -95,6 +140,8 @@ impl World {
         let screenings = ScreeningsService::new(
             db.clone(),
             identity.clone(),
+            VerificationService::new(db.clone()),
+            catalog::CatalogService::new(db.clone()),
             chat.clone(),
             moderation,
             films.clone(),
@@ -153,6 +200,33 @@ impl World {
         rooms::room(&self.chat, RoomKind::Private, owner.id, &members).await
     }
 
+    /// Gives `who` the blue tick through an application an admin approves (T-03).
+    pub async fn verify(&self, who: &Actor) {
+        let verification = VerificationService::new(self.db.clone());
+        let application = verification
+            .apply(
+                who,
+                ApplicationForm {
+                    account_type: AccountType::FilmClub,
+                    description: "A film club that meets every Friday night.".into(),
+                    link: "https://example.org/club".into(),
+                },
+            )
+            .await
+            .expect("apply for the blue tick");
+        let suffix = &Uuid::now_v7().simple().to_string()[20..];
+        let admin = self.user(&format!("admin{suffix}")).await;
+        identity::testing::set_role(&self.db, admin.id, Role::Admin).await;
+        let admin = Actor {
+            role: Role::Admin,
+            ..admin
+        };
+        verification
+            .approve(&admin, application.id)
+            .await
+            .expect("approve the blue tick");
+    }
+
     pub fn advance(&self, duration: time::Duration) {
         self.clock.advance(duration.whole_seconds());
     }
@@ -193,4 +267,27 @@ pub fn validation<T: std::fmt::Debug>(result: Result<T, AppError>) -> String {
         Err(AppError::Validation(message)) => message,
         other => panic!("expected Validation, got {other:?}"),
     }
+}
+
+/// Gives `film` a release date and a poster, as the catalogue import would.
+pub async fn describe_film(db: &PgPool, film: FilmId, released: &str, poster: &str) {
+    sqlx::query("UPDATE catalog.films SET release_date = $2::date, poster_path = $3 WHERE id = $1")
+        .bind(film.0)
+        .bind(released)
+        .bind(poster)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
+/// The user ids of a participant or going list, in its order.
+pub fn ids(users: &[ScreeningUser]) -> Vec<UserId> {
+    users.iter().map(|user| user.id).collect()
+}
+
+pub fn assert_validation<T: std::fmt::Debug>(result: Result<T, AppError>) {
+    assert!(
+        matches!(result, Err(AppError::Validation(_))),
+        "expected Validation, got {result:?}"
+    );
 }

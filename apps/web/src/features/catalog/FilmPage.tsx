@@ -1,5 +1,9 @@
 import type { Schemas } from '@solaris/api-types';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { FilmReviews } from '../profile/FilmReviews.tsx';
+import { LogFilmButton } from '../profile/LogFilmButton.tsx';
+import { WatchlistButton } from '../profile/WatchlistButton.tsx';
 import { formatRuntime, parseId, tmdbImage, useApi } from './data.ts';
 import { LoadFailed, Loading, NothingHere, TmdbAttribution } from './parts.tsx';
 
@@ -10,7 +14,9 @@ type FilmDetails = Schemas['FilmDetailsDto'];
 /**
  * The film page (W-FILM-01; FR-05.3, FR-05.7, FR-05.8, FR-05.11, FR-05.14, UC-05.1): the film,
  * its directors, facts, overview and cast, "Where to watch" with a search link per platform, and
- * the TMDB attribution. Public: guests see Turkey's platforms, the API's default.
+ * the TMDB attribution. Public: guests see Turkey's platforms, the API's default. The profile
+ * area adds "Log this film" for a signed-in viewer and the Solaris average with the reviews
+ * (FR-08.1, FR-08.7).
  */
 export default function FilmPage() {
   const { id } = useParams();
@@ -32,6 +38,8 @@ export default function FilmPage() {
 function Film({ page }: { page: FilmPageDto }) {
   const { film, details } = page;
   const backdrop = tmdbImage(details?.backdrop_path, 'w1280');
+  // Logging the film can change its Solaris average: the reviews load again.
+  const [logs, setLogs] = useState(0);
 
   return (
     <article className="pb-12">
@@ -66,6 +74,11 @@ function Film({ page }: { page: FilmPageDto }) {
                 ))}
               </p>
             )}
+            <div className="flex flex-wrap gap-2">
+              <LogFilmButton film={film} onLogged={() => setLogs((count) => count + 1)} />
+              {/* Logging takes the film off the watchlist: read its state again. */}
+              <WatchlistButton key={logs} filmId={film.id} />
+            </div>
           </div>
         </div>
       </header>
@@ -87,6 +100,7 @@ function Film({ page }: { page: FilmPageDto }) {
               The overview, cast and where to watch can't be loaded right now. Try again later.
             </p>
           )}
+          <FilmReviews key={logs} filmId={film.id} />
         </div>
         <aside className="space-y-6">{details && <WhereToWatch details={details} />}</aside>
       </div>

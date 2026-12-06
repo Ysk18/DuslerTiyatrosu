@@ -1,7 +1,7 @@
 //! Use cases of verified accounts (T-03): applying, the admin's decision, revoking, and the
 //! question other areas ask ("is this user verified?").
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
 use kernel::{Actor, AppError, Role, UserId};
 use serde::{Deserialize, Serialize};
@@ -76,11 +76,21 @@ impl TryFrom<Row> for Application {
     }
 }
 
+/// Checks the link of an application against rules identity does not own (SEC-VER-02): the
+/// blocked domains of `moderation`, a layer above. `moderation` implements it and
+/// `services/api` sets it with [`VerificationService::with_link_check`].
+pub trait LinkCheck: Send + Sync {
+    /// `Err(AppError::Validation(..))` refuses the link.
+    fn check_link(&self, url: &str) -> Result<(), AppError>;
+}
+
 /// Verified accounts. Other crates reach verification data only through this type.
 #[derive(Clone)]
 pub struct VerificationService {
     db: PgPool,
     apply_limit: KeyedLimit,
+    /// `None` in tests that build the service alone: identity's own link rule still applies.
+    link_check: Option<Arc<dyn LinkCheck>>,
 }
 
 impl VerificationService {
@@ -91,7 +101,14 @@ impl VerificationService {
                 "verification_apply_per_user",
                 Quota::per_day(APPLY_PER_DAY),
             ),
+            link_check: None,
         }
+    }
+
+    /// Also refuses links that `check` refuses (moderation's blocked domains).
+    pub fn with_link_check(mut self, check: Arc<dyn LinkCheck>) -> Self {
+        self.link_check = Some(check);
+        self
     }
 
     /// Forgets idle rate-limit keys; called by the hourly job.
@@ -100,7 +117,8 @@ impl VerificationService {
     }
 
     /// Sends a verification application (FR-03.1, UC-03.1). `409` when the actor is already
-    /// verified or has a pending application (V2); `422` for an invalid field (V8); `429` after
+    /// verified or has a pending application (V2); `422` for an invalid field (V8) or a link the
+    /// [`LinkCheck`] refuses; `429` after
     /// three applications in a day.
     pub async fn apply(
         &self,
@@ -108,6 +126,9 @@ impl VerificationService {
         form: ApplicationForm,
     ) -> Result<Application, AppError> {
         let form = domain::validate(&form)?;
+        if let Some(check) = &self.link_check {
+            check.check_link(&form.link)?;
+        }
         // After validation, so a typo does not use up the day's applications.
         self.apply_limit.check(&actor.id.0.to_string())?;
         if self.is_verified(&[actor.id]).await?.contains(&actor.id) {

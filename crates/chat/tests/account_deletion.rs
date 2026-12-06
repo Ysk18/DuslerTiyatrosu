@@ -10,7 +10,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chat::{ItemContent, MessageSource, RoomCard, RoomRole, RoomSource, testing};
 use common::*;
-use identity::{AccountDeletionStep, AfterCommit, DeleteAccountInput, IdentityService};
+use identity::{AccountDeletionStep, AfterCommit, IdentityService};
 use kernel::{Actor, AppError, DomainEvent, MovieNightId, UserId};
 use moderation::ContentSource;
 use sqlx::{PgConnection, PgPool};
@@ -18,23 +18,15 @@ use uuid::Uuid;
 
 /// Identity as `services/api` builds it: with chat's deletion step registered.
 fn identity_with_chat(db: &PgPool, h: &Harness) -> IdentityService {
-    let (identity, _) = identity::testing::test_service(db.clone());
+    let (identity, _, _) = identity::testing::google_test_service(db.clone());
     identity.with_deletion_step(Arc::new(chat::AccountDeletion::new(&h.chat)))
 }
 
 /// Deletes `actor`'s account the way `DELETE /api/auth/account` does. Test users have no
-/// password, so the confirmation is the username.
+/// password, so the confirmation is a fresh Google ID token (identity auth spec §6.1).
 async fn delete_with(identity: &IdentityService, actor: &Actor) -> Result<(), AppError> {
-    let me = identity.me(actor).await.unwrap();
-    identity
-        .delete_account(
-            actor,
-            DeleteAccountInput {
-                password: None,
-                username: Some(me.username),
-            },
-        )
-        .await
+    let confirmation = identity::testing::google_only_confirmation(identity, actor).await;
+    identity.delete_account(actor, confirmation).await
 }
 
 async fn delete_account(db: &PgPool, h: &Harness, actor: &Actor) {
