@@ -231,6 +231,51 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/auth/google': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Signs in or signs up with Google. A known Google account logs into its account; the e-mail
+     *     of a verified account links to it; otherwise a verified account without a password is
+     *     created (`created: true`, with a generated username). Like login, the web gets the refresh
+     *     token as a cookie and `X-Client: mobile` gets it in the body.
+     */
+    post: operations['google_sign_in'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/google/link': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Links a Google account to the caller's account, so it can sign in with Google too. Asks for
+     *     no password; a new link sends the notice e-mail "Google was connected to your Solaris
+     *     account" (E-05) to the account's address. Any Google account may be linked; linking the same
+     *     one again changes nothing and sends nothing.
+     */
+    post: operations['link_google'];
+    /** Removes the caller's Google account. Needs a password, so the user can still log in. */
+    delete: operations['unlink_google'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/login': {
     parameters: {
       query?: never;
@@ -2021,9 +2066,18 @@ export interface components {
       next?: string | null;
     };
     DeleteAccountRequest: {
+      /**
+       * @description A Google ID token issued within the last 10 minutes, for accounts without a password
+       *     (Google-only): sign in with Google again to confirm.
+       */
+      google_id_token?: string | null;
       /** @description The current password (accounts with a password). */
       password?: string | null;
-      /** @description The username, for accounts without a password (Google-only). */
+      /**
+       * @deprecated
+       * @description No longer accepted: a Google-only account confirms with `google_id_token`. Ignored; the
+       *     clients stop sending it in this PR, then it is removed.
+       */
       username?: string | null;
     };
     DiaryEntryDto: {
@@ -2261,6 +2315,37 @@ export interface components {
       id: number;
       name: string;
     };
+    /**
+     * @description No password (ADR 0027): a body with any other field, such as `password`, is `422`, so no
+     *     client sends a password where nothing checks it.
+     */
+    GoogleLinkRequest: {
+      /** @description The ID token of the Google account to connect. */
+      id_token: string;
+    };
+    GoogleSignInRequest: {
+      /** @description The ID token from Google Identity Services (web) or `google_sign_in` (app). */
+      id_token: string;
+    };
+    /** @description A Google sign-in answer (spec §8.3): a [`TokenResponse`] plus `created`. */
+    GoogleTokenResponse: {
+      access_token: string;
+      /**
+       * @description `true` when this sign-in created the account (with a generated username the client
+       *     offers to change).
+       */
+      created: boolean;
+      /**
+       * Format: int64
+       * @description Seconds until the access token expires (900).
+       */
+      expires_in: number;
+      /** @description Only for `X-Client: mobile`; the web gets an `HttpOnly` cookie instead. */
+      refresh_token?: string | null;
+      /** @description Always `Bearer`. */
+      token_type: string;
+      user: components['schemas']['Me'];
+    };
     HealthResponse: {
       database: components['schemas']['HealthStatus'];
       status: components['schemas']['HealthStatus'];
@@ -2428,7 +2513,12 @@ export interface components {
       /** Format: date-time */
       created_at: string;
       email: string;
-      /** @description Always `false` until auth-google. */
+      /**
+       * @description The linked Google account's address, shown in the account settings; `null` when none is
+       *     linked. It may differ from `email`, the account's own address.
+       */
+      google_email?: string | null;
+      /** @description Whether a Google account is linked (sign in with Google, `POST /api/auth/google/link`). */
       google_linked: boolean;
       /** @description `false` for Google-only accounts. */
       has_password: boolean;
@@ -3894,8 +3984,187 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: wrong password or username */
+      /** @description `validation`: wrong password, or no valid and fresh Google confirmation */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  google_sign_in: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description `mobile` for the app */
+        'x-client'?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GoogleSignInRequest'];
+      };
+    };
+    responses: {
+      /** @description Signed in */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GoogleTokenResponse'];
+        };
+      };
+      /** @description `unauthorized`: the ID token is invalid or expired */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: Google sign-in is not configured */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no ID token */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  link_google: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GoogleLinkRequest'];
+      };
+    };
+    responses: {
+      /** @description Linked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: Google sign-in is not configured */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the Google account is linked to another account, or this account has a Google account already (always so without a password) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the ID token is missing, invalid or expired, or the body has another field (such as `password`) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unlink_google: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unlinked (also when nothing was linked) */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: no password set */
+      409: {
         headers: {
           [name: string]: unknown;
         };
