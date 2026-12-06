@@ -21,8 +21,7 @@ Feature: Ratings for film twins
       | SAVED                 |
       | USE_RATINGS_FOR_TWINS |
 
-  # The app's privacy screen comes with #147 (as do SettingsPage, MyCinemaPage and HomePage.PROFILE_TAB).
-  @android @ios @pending @FR-02.12
+  @android @ios @FR-02.12
   Scenario: Turning "Use my ratings for film twins" off and on again in the app
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"
