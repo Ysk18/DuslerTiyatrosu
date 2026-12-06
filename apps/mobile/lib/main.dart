@@ -8,6 +8,7 @@ import 'app/app_scope.dart';
 import 'core/api/api_client.dart';
 import 'core/api/api_config.dart';
 import 'core/api/token_refresher.dart';
+import 'core/live/live_connection.dart';
 import 'core/session/google_auth.dart';
 import 'core/session/session_controller.dart';
 import 'core/session/token_store.dart';
@@ -25,10 +26,18 @@ void main() {
     session: session,
     refresher: ApiTokenRefresher(sessionless),
   );
+  final api = SolarisApi(dio);
+  final live = LiveConnection(
+    session: session,
+    baseUrl: baseUrl,
+    ticket: () async => (await api.auth.wsTicket()).ticket,
+  );
+  WidgetsBinding.instance.addObserver(live);
   runApp(
     AppScope(
       session: session,
-      api: SolarisApi(dio),
+      api: api,
+      live: live,
       google: PluginGoogleAuth(),
       child: SolarisApp(session: session),
     ),
