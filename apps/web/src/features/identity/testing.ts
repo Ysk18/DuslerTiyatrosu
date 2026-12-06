@@ -127,3 +127,128 @@ export function fakeGoogle(credential = 'google-id-token') {
   vi.stubEnv('VITE_GOOGLE_CLIENT_ID', TEST_GOOGLE_CLIENT_ID);
   return fake;
 }
+
+/** The bytes `[1, 2, 3]` and their base64url form, as WebAuthn JSON carries binary values. */
+export const BYTES = new Uint8Array([1, 2, 3]);
+export const BYTES_B64 = 'AQID';
+
+/** What `POST /api/auth/passkeys/{register,login}/start` answers: a challenge id and WebAuthn options. */
+export function passkeyChallenge(id = 'c1') {
+  return {
+    challenge_id: id,
+    options: {
+      publicKey: {
+        challenge: BYTES_B64,
+        rpId: 'localhost',
+        rp: { id: 'localhost', name: 'Solaris' },
+        user: { id: 'BAUG', name: 'ada@solaris.test', displayName: '@ada' },
+        excludeCredentials: [{ type: 'public-key', id: 'BwgJ' }],
+        allowCredentials: [],
+        userVerification: 'required',
+      },
+      mediation: 'conditional',
+    },
+  };
+}
+
+/** The JSON the page sends for the fake browser's new passkey. */
+export const registrationJson = {
+  id: 'cred-1',
+  rawId: 'CgsM',
+  type: 'public-key',
+  response: { attestationObject: 'DQ4P', clientDataJSON: 'EBES' },
+  extensions: {},
+};
+
+/** The JSON the page sends for the fake browser's passkey login. */
+export const assertionJson = {
+  id: 'cred-1',
+  rawId: 'CgsM',
+  type: 'public-key',
+  response: {
+    authenticatorData: 'ExQV',
+    clientDataJSON: 'FhcY',
+    signature: 'GRob',
+    userHandle: 'HB0e',
+  },
+  extensions: {},
+};
+
+const buffer = (...bytes: number[]) => new Uint8Array(bytes).buffer;
+
+function domError(name: string) {
+  return new DOMException(name, name);
+}
+
+/**
+ * A fake browser with WebAuthn (`window.PublicKeyCredential`, `navigator.credentials`).
+ * `create` and `get` answer with fixed credentials (`registrationJson`, `assertionJson` once
+ * encoded); `cancelNext()` makes the next one fail as when the user closes the browser's
+ * dialog. With `conditional`, the browser offers passkeys in the e-mail field's autofill: the
+ * page's conditional request waits until `chooseSuggestion()` (or until the page aborts it).
+ */
+export function fakeWebAuthn({
+  conditional = false,
+  userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+}: { conditional?: boolean; userAgent?: string } = {}) {
+  let cancel = false;
+  let choose: (() => void) | undefined;
+  const nextResult = <T>(value: T) => {
+    if (cancel) {
+      cancel = false;
+      return Promise.reject(domError('NotAllowedError'));
+    }
+    return Promise.resolve(value);
+  };
+  const attestation = {
+    id: 'cred-1',
+    rawId: buffer(10, 11, 12),
+    type: 'public-key',
+    response: { attestationObject: buffer(13, 14, 15), clientDataJSON: buffer(16, 17, 18) },
+    getClientExtensionResults: () => ({ credProps: { rk: true } }),
+  };
+  const assertion = {
+    id: 'cred-1',
+    rawId: buffer(10, 11, 12),
+    type: 'public-key',
+    response: {
+      authenticatorData: buffer(19, 20, 21),
+      clientDataJSON: buffer(22, 23, 24),
+      signature: buffer(25, 26, 27),
+      userHandle: buffer(28, 29, 30),
+    },
+    getClientExtensionResults: () => ({}),
+  };
+  const create = vi.fn((options: CredentialCreationOptions) => {
+    if (cancel) return nextResult(attestation);
+    return new Promise((resolve, reject) => {
+      options.signal?.addEventListener('abort', () => reject(domError('AbortError')));
+      // Answers on the next task, so a test sees the dialog the page shows meanwhile.
+      setTimeout(() => resolve(attestation), 0);
+    });
+  });
+  const get = vi.fn((options: CredentialRequestOptions & { mediation?: string }) => {
+    if (options.mediation === 'conditional') {
+      return new Promise((resolve, reject) => {
+        options.signal?.addEventListener('abort', () => reject(domError('AbortError')));
+        choose = () => resolve(assertion);
+      });
+    }
+    return nextResult(assertion);
+  });
+  const PublicKeyCredential = Object.assign(function PublicKeyCredential() {}, {
+    isConditionalMediationAvailable: vi.fn(async () => conditional),
+  });
+  vi.stubGlobal('PublicKeyCredential', PublicKeyCredential);
+  vi.stubGlobal('navigator', { ...navigator, userAgent, credentials: { create, get } });
+  return {
+    create,
+    get,
+    /** The next `create` or `get` fails as if the user closed the browser's dialog. */
+    cancelNext: () => {
+      cancel = true;
+    },
+    /** The user picks the passkey the browser offers under the e-mail field. */
+    chooseSuggestion: () => choose?.(),
+  };
+}

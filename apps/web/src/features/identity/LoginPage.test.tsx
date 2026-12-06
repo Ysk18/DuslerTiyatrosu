@@ -17,7 +17,10 @@ import {
   failure,
   fakeApi,
   fakeGoogle,
+  fakeWebAuthn,
   json,
+  passkeyChallenge,
+  assertionJson,
   tokenResponse,
   user,
 } from './testing.ts';
@@ -65,7 +68,7 @@ describe('W-AUTH-02 · Log in', () => {
       'href',
       '/register',
     );
-    // No Google client id configured: Google is not offered. Passkeys come later (W-ACCOUNT-03).
+    // No Google client id configured and no WebAuthn in this browser: only e-mail is offered.
     expect(within(page).queryByText(/google/i)).not.toBeInTheDocument();
     expect(within(page).queryByText(/passkey/i)).not.toBeInTheDocument();
   });
@@ -403,5 +406,195 @@ describe('W-AUTH-02 · Log in with Google', () => {
 
     expect(screen.queryByTestId('W-AUTH-02.google')).not.toBeInTheDocument();
     expect(screen.queryByText('or with e-mail')).not.toBeInTheDocument();
+  });
+});
+
+describe('W-AUTH-02 · Log in with a passkey', () => {
+  const start = 'POST /api/auth/passkeys/login/start';
+  const finish = 'POST /api/auth/passkeys/login/finish';
+
+  test('without WebAuthn in the browser, no passkey is offered and no challenge is asked for', async () => {
+    const server = fakeApi({ ...health, [start]: json(passkeyChallenge()) });
+    renderAt('/login');
+
+    const page = await screen.findByTestId('W-AUTH-02');
+    expect(within(page).queryByText(/passkey/i)).not.toBeInTheDocument();
+    expect(server.count(start)).toBe(0);
+  });
+
+  test('the button logs in with a passkey, without an e-mail, and opens Home', async () => {
+    const browser = fakeWebAuthn();
+    const server = fakeApi({
+      ...health,
+      [start]: json(passkeyChallenge('c1')),
+      [finish]: json(tokenResponse('access-1')),
+    });
+    const router = renderAt('/login');
+
+    await userEvent.click(await screen.findByTestId('W-AUTH-02.passkey'));
+
+    expect(await screen.findByTestId('W-HOME-01')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
+    expect(server.bodies(finish)).toEqual([{ challenge_id: 'c1', credential: assertionJson }]);
+    expect(browser.get).toHaveBeenCalledOnce();
+    expect(browser.get.mock.calls[0][0]).not.toHaveProperty('mediation');
+    expect(getSession()).toEqual({ status: 'authenticated', user: user() });
+    expect(getAccessToken()).toBe('access-1');
+  });
+
+  test('the button reads "Sign in with a passkey" and comes under Google', async () => {
+    fakeWebAuthn();
+    fakeGoogle();
+    fakeApi({ ...health, [start]: json(passkeyChallenge()) });
+    renderAt('/login');
+
+    const button = await screen.findByTestId('W-AUTH-02.passkey');
+    expect(button).toHaveTextContent('Sign in with a passkey');
+    const google = screen.getByRole('button', { name: 'Sign in with Google' });
+    expect(google.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test('the e-mail field offers passkeys in the autofill when the browser can', async () => {
+    const browser = fakeWebAuthn({ conditional: true });
+    const server = fakeApi({
+      ...health,
+      [start]: json(passkeyChallenge('c1')),
+      [finish]: json(tokenResponse('access-1')),
+    });
+    renderAt('/login');
+
+    expect(await screen.findByLabelText('E-mail')).toHaveAttribute(
+      'autocomplete',
+      'username webauthn',
+    );
+    await vi.waitFor(() => expect(browser.get).toHaveBeenCalledOnce());
+    expect(browser.get.mock.calls[0][0]).toMatchObject({ mediation: 'conditional' });
+
+    act(() => browser.chooseSuggestion());
+
+    expect(await screen.findByTestId('W-HOME-01')).toBeInTheDocument();
+    expect(server.bodies(finish)).toEqual([{ challenge_id: 'c1', credential: assertionJson }]);
+    expect(server.count(start)).toBe(1);
+  });
+
+  test('the button stops the autofill request and uses its challenge', async () => {
+    const browser = fakeWebAuthn({ conditional: true });
+    const server = fakeApi({
+      ...health,
+      [start]: json(passkeyChallenge('c1')),
+      [finish]: json(tokenResponse('access-1')),
+    });
+    renderAt('/login');
+    await vi.waitFor(() => expect(browser.get).toHaveBeenCalledOnce());
+    const autofill = browser.get.mock.calls[0][0];
+
+    await userEvent.click(screen.getByTestId('W-AUTH-02.passkey'));
+
+    expect(await screen.findByTestId('W-HOME-01')).toBeInTheDocument();
+    expect(autofill.signal?.aborted).toBe(true);
+    expect(server.count(start)).toBe(1);
+    expect(server.bodies(finish)).toEqual([{ challenge_id: 'c1', credential: assertionJson }]);
+  });
+
+  test('closing the browser dialog shows nothing and gives the focus back to the button', async () => {
+    const browser = fakeWebAuthn();
+    const server = fakeApi({ ...health, [start]: json(passkeyChallenge()) });
+    renderAt('/login');
+    const button = await screen.findByTestId('W-AUTH-02.passkey');
+
+    browser.cancelNext();
+    await userEvent.click(button);
+
+    await vi.waitFor(() => expect(button).toBeEnabled());
+    expect(button).toHaveFocus();
+    expect(screen.queryByTestId('W-AUTH-02.banner')).not.toBeInTheDocument();
+    expect(server.count(finish)).toBe(0);
+  });
+
+  test("a passkey the server does not know: That passkey didn't work", async () => {
+    fakeWebAuthn();
+    const server = fakeApi({
+      ...health,
+      [start]: [json(passkeyChallenge('c1')), json(passkeyChallenge('c2'))],
+      [finish]: failure(401, 'unauthorized'),
+    });
+    renderAt('/login');
+
+    await userEvent.click(await screen.findByTestId('W-AUTH-02.passkey'));
+
+    const banner = await screen.findByTestId('W-AUTH-02.banner');
+    expect(banner).toHaveTextContent("That passkey didn't work");
+    expect(banner).toHaveTextContent(
+      'Log in with your e-mail and password. You can add a passkey for this browser in Settings → Account.',
+    );
+    expect(getSession().status).not.toBe('authenticated');
+
+    // The challenge is used up: the next try asks for a new one.
+    await userEvent.click(screen.getByTestId('W-AUTH-02.passkey'));
+    await vi.waitFor(() => expect(server.count(finish)).toBe(2));
+    expect(server.bodies(finish).map((body) => body.challenge_id)).toEqual(['c1', 'c2']);
+  });
+
+  test('too many attempts: the banner and the countdown pause every way in', async () => {
+    fakeWebAuthn();
+    fakeApi({
+      ...health,
+      [start]: json(passkeyChallenge()),
+      [finish]: failure(429, 'rate_limited', 'too many', { 'Retry-After': '42' }),
+    });
+    renderAt('/login');
+
+    await userEvent.click(await screen.findByTestId('W-AUTH-02.passkey'));
+
+    expect(await screen.findByTestId('W-AUTH-02.banner')).toHaveTextContent('Too many attempts');
+    expect(screen.getByTestId('W-AUTH-02.log-in')).toHaveTextContent('Try again in 0:42');
+    expect(screen.getByTestId('W-AUTH-02.passkey')).toBeDisabled();
+  });
+
+  test('a challenge older than its five minutes is replaced before the browser is asked', async () => {
+    const browser = fakeWebAuthn();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-06T10:00:00Z'));
+    const server = fakeApi({
+      ...health,
+      [start]: [json(passkeyChallenge('old')), json(passkeyChallenge('new'))],
+      [finish]: json(tokenResponse('t')),
+    });
+    renderAt('/login');
+    const button = await screen.findByTestId('W-AUTH-02.passkey');
+    await vi.waitFor(() => expect(server.count(start)).toBe(1));
+
+    now.mockReturnValue(Date.parse('2026-12-06T10:05:00Z'));
+    await userEvent.click(button);
+
+    await vi.waitFor(() => expect(server.count(finish)).toBe(1));
+    expect(server.count(start)).toBe(2);
+    expect(server.bodies(finish)[0].challenge_id).toBe('new');
+    expect(browser.get).toHaveBeenCalledOnce();
+  });
+
+  test('a server without passkeys hides the button', async () => {
+    fakeWebAuthn({ conditional: true });
+    fakeApi({ ...health, [start]: failure(404, 'not_found') });
+    renderAt('/login');
+
+    await screen.findByTestId('W-AUTH-02');
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId('W-AUTH-02.passkey')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText('E-mail')).toHaveAttribute('autocomplete', 'username');
+  });
+
+  test('a suspended account sees the suspended screen', async () => {
+    fakeWebAuthn();
+    fakeApi({
+      ...health,
+      [start]: json(passkeyChallenge()),
+      [finish]: failure(403, 'account_suspended'),
+    });
+    renderAt('/login');
+
+    await userEvent.click(await screen.findByTestId('W-AUTH-02.passkey'));
+
+    expect(await screen.findByTestId('W-AUTH-09')).toBeInTheDocument();
   });
 });
