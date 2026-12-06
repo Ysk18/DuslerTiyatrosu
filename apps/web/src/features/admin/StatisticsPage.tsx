@@ -130,6 +130,17 @@ export default function StatisticsPage() {
         </span>
         <span aria-hidden="true">›</span>
       </Link>
+      <Link
+        to="/admin/verification"
+        data-testid={`${id}.verification-requests`}
+        className="flex min-h-16 max-w-md items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-900 px-4 hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-rose-400"
+      >
+        <span className="flex flex-1 flex-col">
+          <span className="font-semibold">Verification requests</span>
+          <span className="text-sm text-neutral-400">Approve or reject blue tick applications</span>
+        </span>
+        <span aria-hidden="true">›</span>
+      </Link>
     </section>
   );
 }

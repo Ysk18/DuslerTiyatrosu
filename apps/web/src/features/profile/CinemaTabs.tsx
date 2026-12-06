@@ -2,7 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
-import { failureText, paths, usePaged, watchDate } from './data.ts';
+import { failureText, type Paged, paths, usePaged, watchDate } from './data.ts';
 import { ListTextsDialog } from './ListDialogs.tsx';
 import { DeleteEntryDialog, EntryDialog, ReviewDialog } from './OwnerDialogs.tsx';
 import {
@@ -30,6 +30,9 @@ type OpenDialog = { kind: 'edit' | 'delete' | 'review'; entry: Entry } | null;
 
 const privateText = (username: string) => `${username} keeps this section private.`;
 
+/** Test id of that text: on the cinema's own design ID (W-PROFILE-05 own, W-PROFILE-01 visited). */
+const privateId = (own: boolean) => `${own ? 'W-PROFILE-05' : 'W-PROFILE-01'}.section-private`;
+
 /** The years a shelf can be filtered by: this year and the fifteen before it. */
 function recentYears(): string[] {
   const now = new Date().getFullYear();
@@ -37,7 +40,7 @@ function recentYears(): string[] {
 }
 
 /** W-PROFILE-04: each watched film once (FR-07.6), sorted and filtered. */
-export function ShelvesTab({ username }: TabProps) {
+export function ShelvesTab({ username, own }: TabProps) {
   const [sort, setSort] = useState('watched');
   const [year, setYear] = useState('');
   const list = usePaged(
@@ -75,7 +78,12 @@ export function ShelvesTab({ username }: TabProps) {
           </select>
         </label>
       </div>
-      <LoadState loaded={list.state} hiddenText={privateText(username)} retry={list.retry}>
+      <LoadState
+        loaded={list.state}
+        hiddenText={privateText(username)}
+        hiddenTestId={privateId(own)}
+        retry={list.retry}
+      >
         {({ items, hasMore }) =>
           items.length === 0 ? (
             <EmptyState
@@ -102,18 +110,136 @@ export function ShelvesTab({ username }: TabProps) {
   );
 }
 
-/** W-DIARY-03: entries newest first (FR-08.5), with their reviews (FR-08.3). */
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** The Diary tab's filters (W-DIARY-03): a year select, then a month within that year. */
+function DiaryFilter({
+  year,
+  month,
+  onChange,
+}: {
+  year: string;
+  month: number;
+  onChange: (year: string, month: number) => void;
+}) {
+  const chip =
+    'cursor-pointer rounded border border-neutral-700 px-2 py-1 has-checked:border-rose-400 has-checked:bg-neutral-800 has-focus-visible:outline-2 has-focus-visible:outline-rose-400';
+  return (
+    <div className="flex flex-wrap items-center gap-4 text-sm">
+      <label className="flex items-center gap-2">
+        Year
+        <select
+          value={year}
+          data-testid="W-DIARY-03.year"
+          onChange={(event) => onChange(event.target.value, 0)}
+          className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1"
+        >
+          <option value="">Every year</option>
+          {recentYears().map((y) => (
+            <option key={y} value={y}>
+              {y}
+            </option>
+          ))}
+        </select>
+      </label>
+      {year && (
+        <div
+          role="radiogroup"
+          aria-label="Month"
+          data-testid="W-DIARY-03.month"
+          className="flex flex-wrap gap-1"
+        >
+          {['All', ...MONTHS.map((name) => name.slice(0, 3))].map((label, index) => (
+            <label key={label} className={chip}>
+              <input
+                type="radio"
+                name="diary-month"
+                className="sr-only"
+                checked={month === index}
+                onChange={() => onChange(year, index)}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * W-DIARY-03: entries newest first, filtered by year and month (FR-08.5), with their reviews
+ * (FR-08.3).
+ */
 export function DiaryTab({ username, own, changed }: TabProps) {
   const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [filter, setFilter] = useState({ year: '', month: 0 });
   const list = usePaged(
-    (page) => paths.diary(username, page),
+    (page) => paths.diary(username, page, filter.year, filter.month),
     (answer: Schemas['DiaryPageDto']) => answer.entries,
   );
+  const emptyTitle = !filter.year
+    ? 'No diary entries yet'
+    : filter.month
+      ? `No entries in ${MONTHS[filter.month - 1]} ${filter.year}`
+      : `No entries in ${filter.year}`;
   return (
-    <LoadState loaded={list.state} hiddenText={privateText(username)} retry={list.retry}>
+    <div className="space-y-4">
+      <DiaryFilter
+        year={filter.year}
+        month={filter.month}
+        onChange={(year, month) => setFilter({ year, month })}
+      />
+      <DiaryEntries
+        list={list}
+        username={username}
+        own={own}
+        changed={changed}
+        emptyTitle={emptyTitle}
+        dialog={dialog}
+        setDialog={setDialog}
+      />
+    </div>
+  );
+}
+
+function DiaryEntries({
+  list,
+  username,
+  own,
+  changed,
+  emptyTitle,
+  dialog,
+  setDialog,
+}: TabProps & {
+  list: Paged<Entry>;
+  emptyTitle: string;
+  dialog: OpenDialog;
+  setDialog: (dialog: OpenDialog) => void;
+}) {
+  return (
+    <LoadState
+      loaded={list.state}
+      hiddenText={privateText(username)}
+      hiddenTestId={privateId(own)}
+      retry={list.retry}
+    >
       {({ items, hasMore }) =>
         items.length === 0 ? (
-          <EmptyState title="No diary entries yet" />
+          <EmptyState title={emptyTitle} />
         ) : (
           <>
             <ol className="divide-y divide-neutral-800">
@@ -136,10 +262,20 @@ export function DiaryTab({ username, own, changed }: TabProps) {
                       <time dateTime={entry.watched_on}>{watchDate(entry.watched_on)}</time>
                       {entry.rating != null && <Stars rating={entry.rating} />}
                       {entry.rewatch && (
-                        <span className="rounded bg-neutral-800 px-1.5 text-xs">Rewatch</span>
+                        <span
+                          data-testid={`W-DIARY-03.entry-${entry.id}.rewatch`}
+                          className="rounded bg-neutral-800 px-1.5 text-xs"
+                        >
+                          Rewatch
+                        </span>
                       )}
                     </p>
-                    {entry.review && <ReviewText review={entry.review} />}
+                    {entry.review && (
+                      <ReviewText
+                        review={entry.review}
+                        testId={`W-DIARY-03.entry-${entry.id}.text`}
+                      />
+                    )}
                     {own && (
                       <p className="flex flex-wrap gap-1 pt-1">
                         <button
@@ -209,7 +345,12 @@ export function WatchlistTab({ username, own, changed }: TabProps) {
     (answer: Schemas['WatchlistPageDto']) => answer.films,
   );
   return (
-    <LoadState loaded={list.state} hiddenText={privateText(username)} retry={list.retry}>
+    <LoadState
+      loaded={list.state}
+      hiddenText={privateText(username)}
+      hiddenTestId={privateId(own)}
+      retry={list.retry}
+    >
       {({ items, hasMore }) =>
         items.length === 0 ? (
           <EmptyState title="Add films you want to watch" />
@@ -264,7 +405,12 @@ export function ListsTab({ username, own }: TabProps) {
   return (
     <div className="space-y-4">
       {own && (
-        <button type="button" onClick={() => setCreating(true)} className={buttonStyles.primary}>
+        <button
+          type="button"
+          data-testid="W-LISTS-02.new-list"
+          onClick={() => setCreating(true)}
+          className={buttonStyles.primary}
+        >
           New list
         </button>
       )}
@@ -281,7 +427,12 @@ export function ListsTab({ username, own }: TabProps) {
           }}
         />
       )}
-      <LoadState loaded={list.state} hiddenText={privateText(username)} retry={list.retry}>
+      <LoadState
+        loaded={list.state}
+        hiddenText={privateText(username)}
+        hiddenTestId={privateId(own)}
+        retry={list.retry}
+      >
         {({ items, hasMore }) =>
           items.length === 0 ? (
             <EmptyState title="No lists yet" text="Make lists for any mood, theme or friend." />

@@ -28,7 +28,7 @@ export function FilmReviews({ filmId }: { filmId: number }) {
     me !== null && me.username.toLowerCase() === review.username.toLowerCase();
 
   return (
-    <section aria-labelledby={headingId} className="space-y-4">
+    <section aria-labelledby={headingId} data-testid="W-FILM-01.reviews" className="space-y-4">
       <h2 id={headingId} className="text-2xl font-black uppercase">
         Reviews
       </h2>
@@ -72,7 +72,7 @@ function Average({ average, count }: { average: number | null; count: number }) 
       {average === null ? (
         <p className="font-semibold">No ratings yet</p>
       ) : (
-        <p className="flex flex-wrap items-baseline gap-x-2">
+        <p data-testid="W-FILM-01.average" className="flex flex-wrap items-baseline gap-x-2">
           <span aria-hidden="true" className="text-2xl text-amber-300">
             ★
           </span>

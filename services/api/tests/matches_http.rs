@@ -613,3 +613,73 @@ async fn a_private_diary_hides_the_detail_films(db: PgPool) {
     let (_, twins) = app.get("/api/matches/twins", "ada").await;
     assert_eq!(TestApp::twin_names(&twins), ["deniz"]);
 }
+
+/// F8 (regression plan, #162): the blue tick crosses identity → recommender. An admin's approval
+/// puts it on the twin in every twin answer at once, and a revocation takes it off again
+/// (FR-03.4, FR-03.5); the applicant can then apply again.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_approved_tick_shows_on_the_twin_and_a_revocation_removes_it(db: PgPool) {
+    let mut app = TestApp::new(db.clone(), &club(), &["tara"]).await;
+    sqlx::query("UPDATE identity.users SET role = 'admin' WHERE id = $1")
+        .bind(app.users["tara"].0)
+        .execute(&db)
+        .await
+        .unwrap();
+    let token = app.log_in("tara").await;
+    app.tokens.insert("tara", token);
+    let deniz = app.id("deniz");
+    let ticked = |body: &Value| body["twins"][0]["user"]["verified"].clone();
+
+    let form = json!({
+        "account_type": "critic",
+        "description": "I review new releases and festival films every week.",
+        "link": "https://example.org/deniz",
+    });
+    let (status, applied) = app
+        .api_call(
+            "POST",
+            "/api/verification/applications",
+            "deniz",
+            Some(form),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+    // Pending is not verified.
+    let (_, twins) = app.get("/api/matches/twins", "ada").await;
+    assert_eq!(ticked(&twins), false);
+
+    let approve = format!(
+        "/api/admin/verification/applications/{}/approve",
+        applied["id"].as_str().unwrap()
+    );
+    let (status, body) = app.api_call("POST", &approve, "tara", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (_, twins) = app.get("/api/matches/twins", "ada").await;
+    assert_eq!(TestApp::twin_names(&twins), ["deniz"]);
+    assert_eq!(ticked(&twins), true);
+    let (status, detail) = app.get(&format!("/api/matches/twins/{deniz}"), "ada").await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["user"]["verified"], true);
+
+    let revoke = format!("/api/admin/users/{deniz}/revoke-verification");
+    let (status, body) = app
+        .api_call(
+            "POST",
+            &revoke,
+            "tara",
+            Some(json!({"reason": "The critic site no longer links to this account."})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (_, twins) = app.get("/api/matches/twins", "ada").await;
+    assert_eq!(ticked(&twins), false);
+    let (_, detail) = app.get(&format!("/api/matches/twins/{deniz}"), "ada").await;
+    assert_eq!(detail["user"]["verified"], false);
+    let (status, mine) = app
+        .api_call("GET", "/api/verification/me", "deniz", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{mine}");
+    assert_eq!(mine["application"]["status"], "revoked");
+}
