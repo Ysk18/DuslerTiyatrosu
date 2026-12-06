@@ -140,7 +140,7 @@ describe('the verification queue (W-ADMIN-08)', () => {
     const note = await screen.findByTestId('W-ADMIN-08.already-decided');
     expect(note).toHaveTextContent('Already decided by another admin');
     expect(note).toHaveTextContent(
-      'aysedemir approved this application at 16:02. Nothing was changed by you.',
+      'aysedemir approved this application on Sun 8 Nov 2026, 16:02. Nothing was changed by you.',
     );
     expect(screen.queryByTestId('W-ADMIN-08.approve')).not.toBeInTheDocument();
   });
@@ -167,5 +167,45 @@ describe('the verification queue (W-ADMIN-08)', () => {
         name: 'Verification requests',
       }),
     ).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('an application I decided myself says so', async () => {
+    fakeApi({
+      [LIST]: pending([kadikoy]),
+      [`GET /api/admin/verification/applications/${moda.id}`]: json(
+        app({
+          status: 'rejected',
+          decided_at: '2026-11-08T16:02:00',
+          decided_by: ADMIN_ID,
+          decided_by_name: 'bkoc',
+        }),
+      ),
+    });
+
+    openAsAdmin(`/admin/verification/${moda.id}`);
+
+    const note = await screen.findByTestId('W-ADMIN-08.already-decided');
+    expect(note).toHaveTextContent('Already decided');
+    expect(note).toHaveTextContent('You rejected this application on Sun 8 Nov 2026, 16:02.');
+    expect(note).not.toHaveTextContent('another admin');
+  });
+
+  test('a full queue is read again when its last listed application is decided', async () => {
+    const approve = `POST /api/admin/verification/applications/${moda.id}/approve`;
+    const api = fakeApi({
+      [LIST]: [
+        json({ applications: [moda], page_size: 1 }),
+        json({ applications: [kadikoy], page_size: 1 }),
+      ],
+      [approve]: json(app({ status: 'approved' })),
+    });
+
+    openAsAdmin(`/admin/verification/${moda.id}`);
+    expect(await screen.findByTestId('W-ADMIN-08.count')).toHaveTextContent('1+ pending');
+    await userEvent.click(await screen.findByTestId('W-ADMIN-08.approve'));
+
+    expect(await screen.findByText('@kadikoysinema')).toBeInTheDocument();
+    expect(api.count(LIST)).toBe(2);
+    expect(screen.queryByTestId('W-ADMIN-08.empty')).not.toBeInTheDocument();
   });
 });
