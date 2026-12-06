@@ -18,3 +18,7 @@ The named accounts (ada, baran, cem, deniz, ece, firat) get the recommender's de
 (`crates/recommender/fixtures/demo_ratings.json`), so the demo shows the twins its tests check;
 demo01..demo24 rate their taste cluster. `services/api/tests/demo_seed.rs` loads the whole
 seed on a fresh database and checks the twins.
+
+`035_identity_demo_verification.sql` is written by hand: `deniz` is a verified critic (the blue
+tick) and `ece` has a pending film club application (Verification requests). `demo_seed.rs`
+checks both.
