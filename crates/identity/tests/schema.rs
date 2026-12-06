@@ -262,3 +262,91 @@ async fn a_google_identity_belongs_to_one_user_and_goes_with_it(db: PgPool) {
         .unwrap();
     assert_eq!(count(&db, "oauth_identities", ada).await, 0);
 }
+
+async fn insert_passkey(db: &PgPool, user: Uuid, credential_id: &[u8]) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO identity.passkeys (id, user_id, credential_id, passkey, name)
+         VALUES ($1, $2, $3, '{}'::jsonb, 'MacBook Pro')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(user)
+    .bind(credential_id)
+    .execute(db)
+    .await
+    .map(drop)
+}
+
+async fn insert_challenge(db: &PgPool, user: Option<Uuid>, kind: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO identity.webauthn_challenges (id, user_id, kind, state, expires_at)
+         VALUES ($1, $2, $3, '{}'::jsonb, now() + interval '5 minutes')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(user)
+    .bind(kind)
+    .execute(db)
+    .await
+    .map(drop)
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn passkeys_and_challenges_go_with_the_account(db: PgPool) {
+    // auth-passkey (spec §5, §31): a passkey and a registration challenge are the user's own data.
+    let ada = insert_user(&db, "ada@solaris.test", "ada", "user").await;
+    insert_passkey(&db, ada, b"credential-1").await.unwrap();
+    insert_challenge(&db, Some(ada), "register").await.unwrap();
+    // A login challenge belongs to nobody yet.
+    insert_challenge(&db, None, "login").await.unwrap();
+    assert_eq!(count(&db, "passkeys", ada).await, 1);
+    assert_eq!(count(&db, "webauthn_challenges", ada).await, 1);
+
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(ada)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(count(&db, "passkeys", ada).await, 0);
+    assert_eq!(count(&db, "webauthn_challenges", ada).await, 0);
+    let login_challenges: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity.webauthn_challenges")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(login_challenges, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_credential_belongs_to_one_passkey_and_kinds_and_names_are_checked(db: PgPool) {
+    let ada = insert_user(&db, "ada@solaris.test", "ada", "user").await;
+    let bob = insert_user(&db, "bob@solaris.test", "bob", "user").await;
+    insert_passkey(&db, ada, b"credential-1").await.unwrap();
+    let duplicate = insert_passkey(&db, bob, b"credential-1").await.unwrap_err();
+    assert_eq!(
+        duplicate.as_database_error().unwrap().code().as_deref(),
+        Some("23505")
+    );
+
+    let other_kind = insert_challenge(&db, None, "reset").await.unwrap_err();
+    assert_eq!(
+        other_kind.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    for name in ["", &"x".repeat(65)] {
+        let bad = sqlx::query(
+            "INSERT INTO identity.passkeys (id, user_id, credential_id, passkey, name)
+             VALUES ($1, $2, $3, '{}'::jsonb, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(ada)
+        .bind(Uuid::now_v7().into_bytes().as_slice())
+        .bind(name)
+        .execute(&db)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            bad.as_database_error().unwrap().code().as_deref(),
+            Some("23514"),
+            "{name:?}"
+        );
+    }
+}

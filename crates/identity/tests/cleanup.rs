@@ -96,3 +96,32 @@ async fn cleanup_sweeps_expired_tickets(db: PgPool) {
     clock.advance(61);
     assert_eq!(jobs::cleanup(&svc).await.unwrap().codes, 2);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cleanup_deletes_expired_passkey_challenges(db: PgPool) {
+    // auth-passkey (spec §31): anonymous login starts write a row each; expired ones go.
+    let (svc, _) = test_service(db.clone());
+    for expires in [
+        "now() - interval '1 second'",
+        "now() + interval '5 minutes'",
+    ] {
+        let sql = format!(
+            "INSERT INTO identity.webauthn_challenges (id, kind, state, expires_at)
+             VALUES (gen_random_uuid(), 'login', '{{}}'::jsonb, {expires})"
+        );
+        // Only the two constant expressions above are formatted in.
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(jobs::cleanup(&svc).await.unwrap().challenges, 1);
+    let left: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identity.webauthn_challenges WHERE expires_at > now()",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, 1);
+}

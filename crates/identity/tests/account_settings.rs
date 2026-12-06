@@ -35,6 +35,24 @@ async fn me_returns_the_current_user(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn me_counts_passkeys(db: PgPool) {
+    // auth-passkey (spec §31): `Me.passkey_count` is real.
+    let (svc, _, actor) = ada(&db).await;
+    for credential in [b"one".as_slice(), b"two".as_slice()] {
+        sqlx::query(
+            "INSERT INTO identity.passkeys (id, user_id, credential_id, passkey, name)
+             VALUES (gen_random_uuid(), $1, $2, '{}'::jsonb, 'Passkey')",
+        )
+        .bind(actor.id.0)
+        .bind(credential)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+    assert_eq!(svc.me(&actor).await.unwrap().passkey_count, 2);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn password_change_keeps_only_the_current_session(db: PgPool) {
     let (svc, mailer, _) = ada(&db).await;
     let a = svc
