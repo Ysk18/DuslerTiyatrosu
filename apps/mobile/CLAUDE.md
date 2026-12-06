@@ -96,8 +96,8 @@ assets/fonts/          bundled fonts with their OFL licenses
   `loggedOut` and `deleted` → Welcome ("Your account was deleted."). `updateMe` keeps the
   account (`Me`) for the settings screens. The router refreshes only when the login state or
   that reason changes, not on `updateMe` (a refresh would put back a screen just popped).
-- Screens: `features/auth/` (M-AUTH-01/03/04/07/08 and create account M-AUTH-02, shared parts in
-  `auth_parts.dart`), `features/account/` (M-SETTINGS-01/02, M-ACCOUNT-01–04, delete sheet).
+- Screens: `features/auth/` (M-AUTH-01/03/04/06/07/08 and create account M-AUTH-02, shared parts
+  in `auth_parts.dart`, Google parts in `google_parts.dart`), `features/account/` (M-SETTINGS-01/02, M-ACCOUNT-01–04, delete sheet).
   Settings open from the settings icon on the Profile tab (`SettingsButton`).
 - API errors on these screens: `401` wrong e-mail or password, `403 email_not_verified` offers
   a resend, `403 account_suspended` → M-AUTH-08, `429` counts down `Retry-After`
@@ -108,8 +108,19 @@ assets/fonts/          bundled fonts with their OFL licenses
   (`features/account/web_handoff.dart`) get a one-time code from `POST /api/auth/web-handoff`
   and open `{WEB_BASE_URL}/stats#code=…`. The code stays in the fragment and is never logged
   (SEC-MOB-05).
-- Google sign-in is hidden for now (no button, no "Connected accounts"); passkeys and deep links
-  wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
+- Google sign-in (auth-google, identity spec §27): `GoogleAuth` (`core/session/google_auth.dart`)
+  reaches screens as `AppScope.of(context).google`; `main.dart` gives `PluginGoogleAuth`
+  (`google_sign_in` 7.2), tests `FakeGoogle` (`test/support/google.dart`) and `TestApp.pump`
+  defaults to `NoGoogle` (no Google button anywhere). `serverClientId` is the **web** client id
+  (`googleServerClientId`, `--dart-define=GOOGLE_SERVER_CLIENT_ID=` overrides it): Credential
+  Manager on Android requires it and issues tokens for it, so no Android id is configured; Google
+  still needs an Android OAuth client (package + SHA-1) in its console. iOS reads `GIDClientID`,
+  `GIDServerClientID` and the reversed client id URL scheme from `ios/Runner/Info.plist`.
+  `SessionController.signInWithGoogle` stores the tokens; after a first sign-in
+  (`choosingUsername`, dropped by every other session change) the router holds M-AUTH-06
+  (`Routes.chooseUsername`). M-ACCOUNT-01 has CONNECTED ACCOUNTS (Connect opens
+  Google's picker at once, no password: ADR 0027); a Google-only account confirms deletion with Google. The ID token is never
+  logged or stored. Passkeys and deep links wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
   see Welcome, log in, create account and recovery only.
 
 ## Privacy and safety (T-02; identity spec §11.2 and "Blocks, privacy levels and suspensions")

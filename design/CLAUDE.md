@@ -1,7 +1,7 @@
 # `design/`
 
 The UI design of Solaris (WBS-16.5, whole team): every mobile, web, admin and moderation screen,
-the four account e-mails and the design tokens, made in Claude Design and handed off here
+the five account e-mails and the design tokens, made in Claude Design and handed off here
 (ADR 0019). It is the reference every web and Flutter screen is built from. `README.md` explains
 the folder for people; this file holds the rules.
 
