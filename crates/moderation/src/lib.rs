@@ -12,6 +12,11 @@ mod store;
 
 pub use counts::ModerationCounts;
 pub use domain::{
+    BlockedDomain, BlockedDomainList, ENTRY_MAX_CHARS, ENTRY_MAX_WORDS, LIST_MAX_ENTRIES,
+    ModerationSettings, NewBlockedDomain, NewWord, SettingsChange, WordChange, WordEntry, WordList,
+    WordListPage, WordListQuery,
+};
+pub use domain::{
     ContentKind, ContentRef, DECISION_DETAILS_MAX, Decision, DecisionAction, DecisionEntry,
     DecisionInput, DecisionPage, Filter, HISTORY_PAGE, HistoryQuery, ItemHistory, MyReport,
     MyReportPage, NewReport, QUEUE_PAGE, QUEUE_SUSPENSION_MAX_DAYS, QueueFlag, QueueItem,
