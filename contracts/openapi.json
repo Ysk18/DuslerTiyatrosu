@@ -679,7 +679,137 @@
             "description": "`conflict`: an Admin must be demoted by another Admin first"
           },
           "422": {
-            "description": "`validation`: wrong password or username"
+            "description": "`validation`: wrong password, or no valid and fresh Google confirmation"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/google": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Signs in or signs up with Google. A known Google account logs into its account; the e-mail\nof a verified account links to it; otherwise a verified account without a password is\ncreated (`created: true`, with a generated username). Like login, the web gets the refresh\ntoken as a cookie and `X-Client: mobile` gets it in the body.",
+        "operationId": "google_sign_in",
+        "parameters": [
+          {
+            "name": "x-client",
+            "in": "header",
+            "description": "`mobile` for the app",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleSignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleTokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: the ID token is invalid or expired"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "404": {
+            "description": "`not_found`: Google sign-in is not configured"
+          },
+          "409": {
+            "description": "`conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail"
+          },
+          "422": {
+            "description": "`validation`: no ID token"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
+    "/api/auth/google/link": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Links a Google account to the caller's account, so it can sign in with Google too. Asks for\nno password; a new link sends the notice e-mail \"Google was connected to your Solaris\naccount\" (E-05) to the account's address. Any Google account may be linked; linking the same\none again changes nothing and sends nothing.",
+        "operationId": "link_google",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Linked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "404": {
+            "description": "`not_found`: Google sign-in is not configured"
+          },
+          "409": {
+            "description": "`conflict`: the Google account is linked to another account, or this account has a Google account already (always so without a password)"
+          },
+          "422": {
+            "description": "`validation`: the ID token is missing, invalid or expired, or the body has another field (such as `password`)"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["auth"],
+        "summary": "Removes the caller's Google account. Needs a password, so the user can still log in.",
+        "operationId": "unlink_google",
+        "responses": {
+          "204": {
+            "description": "Unlinked (also when nothing was linked)"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "409": {
+            "description": "`conflict`: no password set"
           },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
@@ -5331,13 +5461,18 @@
       "DeleteAccountRequest": {
         "type": "object",
         "properties": {
+          "google_id_token": {
+            "type": ["string", "null"],
+            "description": "A Google ID token issued within the last 10 minutes, for accounts without a password\n(Google-only): sign in with Google again to confirm."
+          },
           "password": {
             "type": ["string", "null"],
             "description": "The current password (accounts with a password)."
           },
           "username": {
             "type": ["string", "null"],
-            "description": "The username, for accounts without a password (Google-only)."
+            "description": "No longer accepted: a Google-only account confirms with `google_id_token`. Ignored; the\nclients stop sending it in this PR, then it is removed.",
+            "deprecated": true
           }
         }
       },
@@ -5883,6 +6018,58 @@
           }
         }
       },
+      "GoogleLinkRequest": {
+        "type": "object",
+        "description": "No password (ADR 0027): a body with any other field, such as `password`, is `422`, so no\nclient sends a password where nothing checks it.",
+        "required": ["id_token"],
+        "properties": {
+          "id_token": {
+            "type": "string",
+            "description": "The ID token of the Google account to connect."
+          }
+        },
+        "additionalProperties": false
+      },
+      "GoogleSignInRequest": {
+        "type": "object",
+        "required": ["id_token"],
+        "properties": {
+          "id_token": {
+            "type": "string",
+            "description": "The ID token from Google Identity Services (web) or `google_sign_in` (app)."
+          }
+        }
+      },
+      "GoogleTokenResponse": {
+        "type": "object",
+        "description": "A Google sign-in answer (spec §8.3): a [`TokenResponse`] plus `created`.",
+        "required": ["access_token", "token_type", "expires_in", "user", "created"],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean",
+            "description": "`true` when this sign-in created the account (with a generated username the client\noffers to change)."
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until the access token expires (900)."
+          },
+          "refresh_token": {
+            "type": ["string", "null"],
+            "description": "Only for `X-Client: mobile`; the web gets an `HttpOnly` cookie instead."
+          },
+          "token_type": {
+            "type": "string",
+            "description": "Always `Bearer`."
+          },
+          "user": {
+            "$ref": "#/components/schemas/Me"
+          }
+        }
+      },
       "HealthResponse": {
         "type": "object",
         "required": ["status", "database"],
@@ -6304,9 +6491,13 @@
           "email": {
             "type": "string"
           },
+          "google_email": {
+            "type": ["string", "null"],
+            "description": "The linked Google account's address, shown in the account settings; `null` when none is\nlinked. It may differ from `email`, the account's own address."
+          },
           "google_linked": {
             "type": "boolean",
-            "description": "Always `false` until auth-google."
+            "description": "Whether a Google account is linked (sign in with Google, `POST /api/auth/google/link`)."
           },
           "has_password": {
             "type": "boolean",

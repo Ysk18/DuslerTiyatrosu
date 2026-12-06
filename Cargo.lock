@@ -1380,6 +1380,8 @@ dependencies = [
  "kernel",
  "lettre",
  "rand 0.10.3",
+ "reqwest",
+ "rsa",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -1391,6 +1393,7 @@ dependencies = [
  "tracing-test",
  "utoipa",
  "uuid",
+ "wiremock",
  "zxcvbn",
 ]
 

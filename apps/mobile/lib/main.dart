@@ -8,6 +8,7 @@ import 'app/app_scope.dart';
 import 'core/api/api_client.dart';
 import 'core/api/api_config.dart';
 import 'core/api/token_refresher.dart';
+import 'core/session/google_auth.dart';
 import 'core/session/session_controller.dart';
 import 'core/session/token_store.dart';
 import 'theme/font_licenses.dart';
@@ -28,6 +29,7 @@ void main() {
     AppScope(
       session: session,
       api: SolarisApi(dio),
+      google: PluginGoogleAuth(),
       child: SolarisApp(session: session),
     ),
   );

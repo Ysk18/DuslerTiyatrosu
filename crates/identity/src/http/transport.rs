@@ -55,19 +55,62 @@ pub(crate) struct TokenResponse {
     user: Me,
 }
 
+/// A Google sign-in answer (spec §8.3): a [`TokenResponse`] plus `created`.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct GoogleTokenResponse {
+    access_token: String,
+    /// Always `Bearer`.
+    token_type: String,
+    /// Seconds until the access token expires (900).
+    expires_in: i64,
+    /// Only for `X-Client: mobile`; the web gets an `HttpOnly` cookie instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refresh_token: Option<String>,
+    user: Me,
+    /// `true` when this sign-in created the account (with a generated username the client
+    /// offers to change).
+    created: bool,
+}
+
 pub(crate) fn token_response(tokens: IssuedTokens, transport: Transport) -> Response {
+    let (body, cookie) = split(tokens, transport);
+    with_cookie(Json(body).into_response(), cookie)
+}
+
+pub(crate) fn google_token_response(
+    tokens: IssuedTokens,
+    created: bool,
+    transport: Transport,
+) -> Response {
+    let (body, cookie) = split(tokens, transport);
+    let body = GoogleTokenResponse {
+        access_token: body.access_token,
+        token_type: body.token_type,
+        expires_in: body.expires_in,
+        refresh_token: body.refresh_token,
+        user: body.user,
+        created,
+    };
+    with_cookie(Json(body).into_response(), cookie)
+}
+
+/// The JSON part and, for the web, the refresh cookie.
+fn split(tokens: IssuedTokens, transport: Transport) -> (TokenResponse, Option<HeaderValue>) {
     let (refresh_token, cookie) = match transport {
         Transport::Mobile => (Some(tokens.refresh_token), None),
         Transport::Web => (None, Some(set_refresh_cookie(&tokens.refresh_token))),
     };
-    let body = Json(TokenResponse {
+    let body = TokenResponse {
         access_token: tokens.access_token,
         token_type: "Bearer".to_owned(),
         expires_in: tokens.expires_in,
         refresh_token,
         user: tokens.user,
-    });
-    let mut response = body.into_response();
+    };
+    (body, cookie)
+}
+
+fn with_cookie(mut response: Response, cookie: Option<HeaderValue>) -> Response {
     if let Some(cookie) = cookie {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }
