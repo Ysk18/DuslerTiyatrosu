@@ -265,8 +265,11 @@ function LevelRow({
         className="flex shrink-0 gap-1"
       >
         {LEVELS.map((level) => (
+          // The input is screen-reader only, so acceptance tests tap the label: its id is the
+          // app's (M-PRIVACY-01.<row>.<level>) with W-; the input keeps W-PRIVACY-01.<row>-<level>.
           <label
             key={level}
+            data-testid={`W-PRIVACY-01.${id}.${kebab(level)}`}
             className="cursor-pointer rounded-lg border border-neutral-700 px-3 py-2 text-sm text-neutral-300 has-checked:border-rose-400 has-checked:bg-rose-950 has-checked:text-neutral-50 has-focus-visible:outline-2 has-focus-visible:outline-rose-400"
           >
             <input
