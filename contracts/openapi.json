@@ -263,6 +263,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Revoked"
@@ -275,6 +285,9 @@
           },
           "404": {
             "description": "`not_found`: no such user, or not verified"
+          },
+          "422": {
+            "description": "`validation`: the reason is missing, blank or over 500 characters"
           }
         },
         "security": [
@@ -5159,6 +5172,15 @@
             "type": ["string", "null"],
             "description": "The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7)."
           },
+          "revocation_reason": {
+            "type": ["string", "null"],
+            "description": "The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`\nunless revoked, and for ticks revoked before reasons were kept."
+          },
+          "revoked_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When an Admin removed the blue tick; `null` unless `status` is `revoked`."
+          },
           "status": {
             "$ref": "#/components/schemas/VerificationStatus"
           },
@@ -6816,6 +6838,15 @@
             "type": ["string", "null"],
             "description": "The admin's optional note on a rejection (FR-03.2)."
           },
+          "revocation_reason": {
+            "type": ["string", "null"],
+            "description": "The admin's reason for removing the blue tick (`revoked` only; `null` for ticks revoked\nbefore reasons were kept)."
+          },
+          "revoked_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the blue tick was removed (`revoked` only)."
+          },
           "status": {
             "$ref": "#/components/schemas/VerificationStatus"
           }
@@ -7717,6 +7748,16 @@
           "text": {
             "type": "string",
             "description": "1 to 5000 characters after trimming; it passes the content filter."
+          }
+        }
+      },
+      "RevokeRequest": {
+        "type": "object",
+        "required": ["reason"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the blue tick is removed; the user sees it. Required, 1–500 characters."
           }
         }
       },
