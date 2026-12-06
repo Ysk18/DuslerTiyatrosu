@@ -298,13 +298,34 @@ impl ScreeningsService {
 
     /// E3: the caller's ticket cards, the 20 soonest: events that are not cancelled and started
     /// at most 36 hours ago. The client hides a card after the end of the event's day in the
-    /// user's own time zone (FR-14.4).
+    /// user's own time zone (FR-14.4). Only events of rooms the caller can see now (A1): a
+    /// private conversation hidden by a block sends no room event, so its participation stays
+    /// and the room is asked here, once per room.
     pub async fn tickets(&self, actor: &Actor) -> Result<Vec<FilmEvent>, AppError> {
         let since = self.now() - domain::TICKET_CARD_AFTER_START;
         let rows =
             store::events::with_ticket(&self.db, actor.id.0, since, domain::TICKET_CARDS as i64)
                 .await?;
-        self.views(actor, rows).await
+        let mut seen = HashMap::new();
+        let mut visible = Vec::with_capacity(rows.len());
+        for row in rows {
+            let shown = match seen.get(&row.room_id) {
+                Some(shown) => *shown,
+                None => {
+                    let shown = match self.member(actor, RoomId(row.room_id)).await {
+                        Ok(_) => true,
+                        Err(AppError::NotFound) => false,
+                        Err(error) => return Err(error),
+                    };
+                    seen.insert(row.room_id, shown);
+                    shown
+                }
+            };
+            if shown {
+                visible.push(row);
+            }
+        }
+        self.views(actor, visible).await
     }
 
     /// The event and the actor's membership of its room. `NotFound` for an unknown or removed

@@ -46,7 +46,8 @@ jobs, routes).
   DTOs `NewMovieNight`, `NightTimeChange`, `MovieNight`, `Candidate`, `CandidateSource`,
   `NightState`, `NightCancelReason`, `MyNightPart`.
 - Film Events (`service/events.rs`): `create_event`, `film_event`, `room_events`,
-  `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets`; DTOs
+  `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets` (asks
+  each card's room, A1); DTOs
   `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
 - HTTP (`http.rs`): every route of design section 12; tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
 - Minute job (`service/due.rs`): `run_due(now) -> DueReport`. A tie asks
