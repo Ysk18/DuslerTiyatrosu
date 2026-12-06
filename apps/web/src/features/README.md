@@ -89,6 +89,21 @@ import { blockedToast } from '../identity/safety.ts';
 }
 ```
 
+A page with a ⋯ menu uses `SafetyMenu` (C-SAFETY-MENU, design W-PROFILE-01.profile-menu)
+instead: it lists the page's own entries ("Share cinema"), then "Report …" and "Block @name",
+opens the two dialogs itself and calls `onBlocked(username)` after either way of blocking:
+
+```tsx
+<SafetyMenu
+  id="W-PROFILE-01.more" // entries: W-PROFILE-01.more.share / .report / .block
+  items={[{ name: 'share', label: 'Share cinema', icon: 'share', onSelect: share }]}
+  report={{ target: { kind: 'user', id: lobby.id }, username: lobby.username }}
+  reportLabel={`Report @${lobby.username}`}
+  blockable={{ id: lobby.id, username: lobby.username }}
+  onBlocked={(username) => showToast(blockedToast(username))}
+/>
+```
+
 `ReportDialog` titles itself from `target.kind` ("Report @name" needs `username` for `user`).
 Pass `blockable` only when the page has the author's user id. After a block, the page should
 leave or reload: the other user's content is now hidden both ways.
