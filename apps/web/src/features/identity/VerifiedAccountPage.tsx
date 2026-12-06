@@ -111,7 +111,7 @@ function Point({ text, yes }: { text: string; yes: boolean }) {
 /** W-VERIFIED-01: what the tick is, who it is for, what it unlocks and what it doesn't do. */
 function Intro({ onApply }: { onApply: () => void }) {
   return (
-    <>
+    <div data-testid="W-VERIFIED-01" className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
         <Eyebrow />
         <h1 className="text-4xl font-extrabold tracking-tight uppercase">The blue tick</h1>
@@ -140,19 +140,20 @@ function Intro({ onApply }: { onApply: () => void }) {
         <button
           type="button"
           onClick={onApply}
+          data-testid="W-VERIFIED-01.apply"
           className="rounded-full bg-rose-500 px-5 py-2 font-semibold text-neutral-950 hover:bg-rose-400"
         >
           Apply
         </button>
       </div>
-    </>
+    </div>
   );
 }
 
 /** W-VERIFIED-03: the latest application's status, with "Apply again" when allowed. */
 function Status({ app, onApply }: { app: MyApplication; onApply: () => void }) {
   return (
-    <>
+    <div data-testid="W-VERIFIED-03" className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
         <Eyebrow />
       </header>
@@ -162,12 +163,13 @@ function Status({ app, onApply }: { app: MyApplication; onApply: () => void }) {
           <button
             type="button"
             onClick={onApply}
+            data-testid="W-VERIFIED-03.apply-again"
             className="rounded-full border border-neutral-600 px-5 py-2 font-semibold hover:bg-neutral-800"
           >
             Apply again
           </button>
         </div>
       )}
-    </>
+    </div>
   );
 }
