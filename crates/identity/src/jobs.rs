@@ -5,7 +5,7 @@ use time::Duration;
 
 use crate::{
     IdentityService,
-    store::{email_tokens, sessions, users},
+    store::{email_tokens, passkeys, sessions, users},
 };
 
 /// Accounts not verified within this time are deleted, freeing e-mail and username (SEC-32).
@@ -22,9 +22,11 @@ pub struct CleanupReport {
     pub unverified_accounts: u64,
     /// Expired WebSocket tickets and hand-off codes.
     pub codes: usize,
+    /// Expired passkey ceremonies (auth-passkey).
+    pub challenges: u64,
 }
 
-/// Deletes expired sessions and tokens and stale unverified accounts, sweeps the in-memory codes
+/// Deletes expired sessions, tokens and passkey challenges and stale unverified accounts, sweeps the in-memory codes
 /// and forgets idle rate-limit keys. Used refresh tokens stay until they expire: they are what
 /// detects a replayed token (spec §7.2).
 pub async fn cleanup(service: &IdentityService) -> Result<CleanupReport, AppError> {
@@ -33,6 +35,7 @@ pub async fn cleanup(service: &IdentityService) -> Result<CleanupReport, AppErro
     let sessions = sessions::delete_ended(&mut conn, now, now - REVOKED_SESSION_RETENTION).await?;
     let refresh_tokens = sessions::delete_expired_refresh_tokens(&mut conn, now).await?;
     let email_tokens = email_tokens::delete_spent(&mut conn, now).await?;
+    let challenges = passkeys::delete_expired_challenges(&mut conn, now).await?;
     let unverified_accounts =
         users::delete_unverified_created_before(&mut conn, now - UNVERIFIED_ACCOUNT_LIFETIME)
             .await?;
@@ -46,5 +49,6 @@ pub async fn cleanup(service: &IdentityService) -> Result<CleanupReport, AppErro
         email_tokens,
         unverified_accounts,
         codes,
+        challenges,
     })
 }

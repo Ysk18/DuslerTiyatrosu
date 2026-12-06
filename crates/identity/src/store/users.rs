@@ -18,6 +18,8 @@ pub(crate) struct UserRow {
     pub(crate) country: String,
     /// The linked Google account's address (`oauth_identities`), `None` when none is linked.
     pub(crate) google_email: Option<String>,
+    /// How many passkeys the user has (`Me.passkey_count`, auth-passkey).
+    pub(crate) passkey_count: i64,
 }
 
 impl UserRow {
@@ -41,7 +43,9 @@ pub(crate) fn role_from_db(role: &str) -> Role {
 const COLUMNS: &str = "id, email::text AS email, username::text AS username, password_hash, \
                        role::text AS role, email_verified_at, created_at, country, \
                        (SELECT o.email::text FROM identity.oauth_identities o \
-                         WHERE o.user_id = users.id AND o.provider = 'google') AS google_email";
+                         WHERE o.user_id = users.id AND o.provider = 'google') AS google_email, \
+                       (SELECT count(*) FROM identity.passkeys p \
+                         WHERE p.user_id = users.id) AS passkey_count";
 
 pub(crate) async fn find_by_email(
     conn: &mut PgConnection,
