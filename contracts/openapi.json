@@ -2801,6 +2801,114 @@
         ]
       }
     },
+    "/api/moderation/domains": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "Every blocked domain, newest first (W-MOD-07). Moderators and Admins only.",
+        "operationId": "blocked_domains",
+        "responses": {
+          "200": {
+            "description": "The list (at most 2,000 domains)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedDomainList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Blocks a domain and its subdomains in new content (FR-15.3).",
+        "operationId": "block_domain",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBlockedDomain"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedDomain"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "409": {
+            "description": "`conflict`: already blocked, or the list is full"
+          },
+          "422": {
+            "description": "`validation`: not a domain like example.com"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/domains/{domain}": {
+      "delete": {
+        "tags": ["moderation"],
+        "summary": "Allows a domain again in new content; removed content stays removed.",
+        "operationId": "unblock_domain",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "description": "The blocked domain, e.g. example.com",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Allowed again (also when it was not blocked)"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/moderation/queue": {
       "get": {
         "tags": ["moderation"],
@@ -2961,6 +3069,77 @@
         ]
       }
     },
+    "/api/moderation/settings": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "Flag-only mode and who changed it last (W-MOD-08). Moderators and Admins read it.",
+        "operationId": "settings",
+        "responses": {
+          "200": {
+            "description": "The mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": ["moderation"],
+        "summary": "Turns flag-only mode on or off (FR-15.2). Admins only.",
+        "operationId": "set_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "422": {
+            "description": "`validation`: `flag_only` is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/moderation/users/{id}/decisions": {
       "get": {
         "tags": ["moderation"],
@@ -3009,6 +3188,185 @@
           },
           "422": {
             "description": "`validation`: `before` is not an id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/words": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "One word list, newest first (W-MOD-06). Moderators and Admins only.",
+        "operationId": "word_list",
+        "parameters": [
+          {
+            "name": "list",
+            "in": "query",
+            "description": "`en` or `tr`.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WordList"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole list (at most 2,000 entries)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordListPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "422": {
+            "description": "`validation`: `list` is not `en` or `tr`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Adds a word or phrase to a list; new content meets it at once (FR-15.9).",
+        "operationId": "add_word",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordEntry"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "409": {
+            "description": "`conflict`: already on the list (the message names the entry), or the list is full"
+          },
+          "422": {
+            "description": "`validation`: not one to four words of at most 60 characters"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/words/{id}": {
+      "delete": {
+        "tags": ["moderation"],
+        "summary": "Removes an entry; items already in the queue stay. Removing twice is `204`.",
+        "operationId": "remove_word",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["moderation"],
+        "summary": "Changes what an entry does (block or flag).",
+        "operationId": "change_word",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordEntry"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: `action` is not `block` or `flag`"
           }
         },
         "security": [
@@ -5240,6 +5598,40 @@
           }
         }
       },
+      "BlockedDomain": {
+        "type": "object",
+        "description": "One blocked domain.",
+        "required": ["domain", "added_by_name", "added_at"],
+        "properties": {
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "added_by": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "added_by_name": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          }
+        }
+      },
+      "BlockedDomainList": {
+        "type": "object",
+        "description": "Every blocked domain, newest first (at most [`LIST_MAX_ENTRIES`]).",
+        "required": ["entries"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedDomain"
+            }
+          }
+        }
+      },
       "BlockedPage": {
         "type": "object",
         "description": "One page of the caller's blocked users, newest block first.",
@@ -6661,6 +7053,25 @@
           }
         }
       },
+      "ModerationSettings": {
+        "type": "object",
+        "description": "The filter's mode (W-MOD-08).",
+        "required": ["flag_only"],
+        "properties": {
+          "changed_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "changed_by_name": {
+            "type": ["string", "null"],
+            "description": "Who changed the mode last; `null` before anyone did."
+          },
+          "flag_only": {
+            "type": "boolean",
+            "description": "Nothing is refused; every match is flagged instead (FR-15.2)."
+          }
+        }
+      },
       "MonthCountDto": {
         "type": "object",
         "description": "Viewings in one month.",
@@ -6941,6 +7352,17 @@
           }
         }
       },
+      "NewBlockedDomain": {
+        "type": "object",
+        "description": "A domain staff block (W-MOD-07).",
+        "required": ["domain"],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "`example.com`, without `https://` or a path; subdomains are included (design W3)."
+          }
+        }
+      },
       "NewFilmEvent": {
         "type": "object",
         "description": "A new Film Event (E1, FR-14.1). Times carry their UTC offset (NFR-34).",
@@ -7022,6 +7444,23 @@
           },
           "target": {
             "$ref": "#/components/schemas/ContentRef"
+          }
+        }
+      },
+      "NewWord": {
+        "type": "object",
+        "description": "A word or phrase staff add to a list (W-MOD-06).",
+        "required": ["list", "word", "action"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
+          },
+          "list": {
+            "$ref": "#/components/schemas/WordList"
+          },
+          "word": {
+            "type": "string",
+            "description": "One to four words, at most 60 characters (design W1)."
           }
         }
       },
@@ -7811,6 +8250,16 @@
           }
         }
       },
+      "SettingsChange": {
+        "type": "object",
+        "description": "An Admin's change of the mode.",
+        "required": ["flag_only"],
+        "properties": {
+          "flag_only": {
+            "type": "boolean"
+          }
+        }
+      },
       "ShelfFilmDto": {
         "type": "object",
         "description": "A film on the shelves: watched at least once.",
@@ -8202,6 +8651,75 @@
           "expires_in": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "WordAction": {
+        "type": "string",
+        "description": "What a word list entry does when it matches. In JSON and in the database: `block`, `flag`.",
+        "enum": ["block", "flag"]
+      },
+      "WordChange": {
+        "type": "object",
+        "description": "A new action for a list entry.",
+        "required": ["action"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
+          }
+        }
+      },
+      "WordEntry": {
+        "type": "object",
+        "description": "One word list entry.",
+        "required": ["id", "list", "word", "action", "added_by_name", "added_at"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
+          },
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "added_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` after that account was deleted; the name stays (ADR 0020)."
+          },
+          "added_by_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "list": {
+            "$ref": "#/components/schemas/WordList"
+          },
+          "word": {
+            "type": "string",
+            "description": "As staff typed it."
+          }
+        }
+      },
+      "WordList": {
+        "type": "string",
+        "description": "The word lists (W-MOD-06 tabs). In JSON and in the database: `en`, `tr`.",
+        "enum": ["en", "tr"]
+      },
+      "WordListPage": {
+        "type": "object",
+        "description": "A whole word list, newest first (at most [`LIST_MAX_ENTRIES`]).",
+        "required": ["list", "entries"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WordEntry"
+            }
+          },
+          "list": {
+            "$ref": "#/components/schemas/WordList"
           }
         }
       },

@@ -6,7 +6,8 @@ types and forward the call, with no rules of their own.
 
 ## Files
 
-- `src/main.rs`: config, connection pool, migrations on startup, server, graceful shutdown.
+- `src/main.rs`: config, connection pool, migrations on startup, moderation's stored word lists
+  (`load_filter`), server, graceful shutdown.
 - `src/config.rs`: environment variables, read with `Config::from_vars` (tests pass a map):
   `DATABASE_URL`, `API_PORT` (= 3000), `JWT_SECRET` (≥ 32 bytes), `PUBLIC_BASE_URL`, `SMTP_URL`,
   `MAIL_FROM` (bare address), `TRUSTED_PROXIES`, `GOOGLE_CLIENT_IDS` (auth-google);
