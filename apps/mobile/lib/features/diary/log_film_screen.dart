@@ -13,7 +13,8 @@ const _id = ScreenIds.logFilm;
 
 /// M-DIARY-01 Log sheet: find a film and log a viewing with its date, an optional half-star
 /// rating, the rewatch mark and an optional review with its spoiler mark (FR-08.1, FR-08.2,
-/// FR-08.3, FR-08.6). Same texts and rules as the web's `LogDialog`.
+/// FR-08.3, FR-08.6). Same texts and rules as the web's `LogDialog`. A film the user logged
+/// before starts with the rewatch mark on (UC-08.1 A2), unless the user already set it.
 ///
 /// Answers `true` through the navigator once the viewing is logged. The review is a second call
 /// after the log: when only the review is refused, the viewing stays logged and Save sends just
@@ -45,6 +46,36 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
   String? _entryId;
 
   bool get _logged => _entryId != null;
+
+  /// The user changed the rewatch mark, so the film's history no longer sets it.
+  bool _rewatchSet = false;
+
+  /// The film given by the caller was looked up in the user's diary.
+  bool _asked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final film = _film;
+    if (film != null && !_asked) {
+      _asked = true;
+      _markRewatch(film);
+    }
+  }
+
+  /// Turns the rewatch mark on when the user's diary already has [film] (UC-08.1 A2). Without
+  /// an answer the mark stays as it is: logging still works.
+  Future<void> _markRewatch(FilmCardDto film) async {
+    try {
+      final state = await AppScope.of(context).api.profile
+          .filmState(filmId: film.id);
+      if (!mounted || !state.logged || _rewatchSet || _logged) return;
+      if (_film?.id != film.id) return;
+      setState(() => _rewatch = true);
+    } catch (_) {
+      // The mark is a convenience; the log does not depend on it.
+    }
+  }
 
   @override
   void dispose() {
@@ -80,7 +111,7 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
           ),
         );
         entryId = logged.id;
-      } on Exception catch (error) {
+      } catch (error) {
         if (!mounted) return;
         setState(() {
           _busy = false;
@@ -101,7 +132,7 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
           entryId: entryId,
           body: ReviewRequest(text: _review.text, spoiler: _spoiler),
         );
-      } on Exception catch (error) {
+      } catch (error) {
         if (!mounted) return;
         setState(() {
           _busy = false;
@@ -129,10 +160,13 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
         if (film == null)
           FilmPicker(
             idPrefix: _id,
-            onPick: (picked) => setState(() {
-              _film = picked;
-              _error = null;
-            }),
+            onPick: (picked) {
+              setState(() {
+                _film = picked;
+                _error = null;
+              });
+              _markRewatch(picked);
+            },
           )
         else
           ListTile(
@@ -162,7 +196,10 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
           rating: _rating,
           onRating: (stars) => setState(() => _rating = stars),
           rewatch: _rewatch,
-          onRewatch: (value) => setState(() => _rewatch = value),
+          onRewatch: (value) => setState(() {
+            _rewatch = value;
+            _rewatchSet = true;
+          }),
         ),
         const SizedBox(height: SolarisSpacing.s4),
         ReviewFields(

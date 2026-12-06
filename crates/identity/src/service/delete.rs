@@ -9,11 +9,12 @@ use crate::{
     store::{sessions, users},
 };
 
-/// How the user confirms: the password, or the username for an account without one.
+/// How the user confirms: the password, or for an account without one (Google-only) a fresh
+/// Google ID token of its linked Google account (spec §6.1).
 #[derive(Debug, Default)]
 pub struct DeleteAccountInput {
     pub password: Option<String>,
-    pub username: Option<String>,
+    pub google_id_token: Option<String>,
 }
 
 const ADMIN_REFUSED: &str =
@@ -55,14 +56,8 @@ impl IdentityService {
                 }
             }
             None => {
-                let matches = input
-                    .username
-                    .is_some_and(|typed| typed.trim().eq_ignore_ascii_case(&user.username));
-                if !matches {
-                    return Err(AppError::Validation(
-                        "the username does not match".to_owned(),
-                    ));
-                }
+                self.confirm_with_google(user.id, input.google_id_token.as_deref())
+                    .await?;
             }
         }
 

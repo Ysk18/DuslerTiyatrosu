@@ -191,6 +191,7 @@ async fn the_filter_checks_the_name_and_the_bio_as_the_profile(db: PgPool) {
         db.clone(),
         EventBus::default(),
         identity,
+        identity::VerificationService::new(db.clone()),
         CatalogService::new(db.clone()),
         screen.clone(),
     );

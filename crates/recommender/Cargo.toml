@@ -20,7 +20,8 @@ utoipa.workspace = true
 identity.workspace = true
 catalog.workspace = true
 profile.workspace = true
+time.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-uuid.workspace = true

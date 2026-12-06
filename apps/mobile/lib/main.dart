@@ -9,6 +9,7 @@ import 'core/api/api_client.dart';
 import 'core/api/api_config.dart';
 import 'core/api/token_refresher.dart';
 import 'core/live/live_connection.dart';
+import 'core/session/google_auth.dart';
 import 'core/session/session_controller.dart';
 import 'core/session/token_store.dart';
 import 'theme/font_licenses.dart';
@@ -16,12 +17,14 @@ import 'theme/font_licenses.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   registerFontLicenses();
-  final session = SessionController(SecureTokenStore());
   final baseUrl = ApiConfig.baseUrl();
+  // Log in, log out and refresh carry no session and never start a refresh.
+  final sessionless = AuthClient(createBaseDio(baseUrl: baseUrl));
+  final session = SessionController(SecureTokenStore(), auth: sessionless);
   final dio = createDio(
     baseUrl: baseUrl,
     session: session,
-    refresher: ApiTokenRefresher(AuthClient(createBaseDio(baseUrl: baseUrl))),
+    refresher: ApiTokenRefresher(sessionless),
   );
   final api = SolarisApi(dio);
   final live = LiveConnection(
@@ -35,6 +38,7 @@ void main() {
       session: session,
       api: api,
       live: live,
+      google: PluginGoogleAuth(),
       child: SolarisApp(session: session),
     ),
   );

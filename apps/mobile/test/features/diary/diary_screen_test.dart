@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/features/diary/diary_screen.dart';
@@ -74,7 +75,10 @@ void main() {
     expect(find.text('1 Dec 2026'), findsOneWidget);
     expect(find.text('★★★★½'), findsOneWidget);
     expect(find.text('Rewatch'), findsOneWidget);
+    expect(byId('$_id.entry-e1.rewatch'), findsOneWidget);
+    expect(byId('$_id.entry-e2.rewatch'), findsNothing);
     expect(find.text('Red pill, every time.'), findsOneWidget);
+    expect(byId('$_id.entry-e1.text'), findsOneWidget);
     expect(byId('$_id.log'), findsOneWidget);
     expect(byId('$_id.entry-e1.edit'), findsOneWidget);
   });
@@ -84,9 +88,11 @@ void main() {
     await _pumpDiary(tester, api);
 
     expect(find.text('The ferry scene!'), findsNothing);
+    expect(byId('$_id.entry-e2.text'), findsNothing);
     expect(find.text('Contains spoilers'), findsOneWidget);
     await _tapEntryAction(tester, 'e2', 'show-spoiler');
     expect(find.text('The ferry scene!'), findsOneWidget);
+    expect(byId('$_id.entry-e2.text'), findsOneWidget);
   });
 
   testWidgets('a first diary invites the first log', (tester) async {
@@ -126,6 +132,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(_queryOf(api, 'GET /api/profiles/ada/diary'), {'page': 1});
     expect(find.text('The Matrix · 1999'), findsOneWidget);
+  });
+
+  testWidgets('filters by a whole year (FR-08.5)', (tester) async {
+    final api = FakeDiaryApi(
+      _routes(
+        (request) =>
+            request.queryParameters['year'] == 2025 ? diaryPage([]) : _two,
+      ),
+    );
+    await _pumpDiary(tester, api);
+
+    await tester.tap(byId('$_id.month'));
+    await tester.pumpAndSettle();
+    await tester.tap(byId('$_id.year-2026'));
+    await tester.pumpAndSettle();
+
+    expect(_queryOf(api, 'GET /api/profiles/ada/diary'), {
+      'year': 2026,
+      'page': 1,
+    });
+    expect(find.text('All of 2026'), findsOneWidget);
+    expect(find.text('The Matrix · 1999'), findsOneWidget);
+
+    // Last year comes before its December.
+    await tester.tap(byId('$_id.month'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      byId('$_id.year-2025'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(byId('$_id.year-2025'));
+    await tester.pumpAndSettle();
+
+    expect(_queryOf(api, 'GET /api/profiles/ada/diary'), {
+      'year': 2025,
+      'page': 1,
+    });
+    expect(find.text('No entries in 2025'), findsOneWidget);
   });
 
   testWidgets('loads the next page on Load more', (tester) async {

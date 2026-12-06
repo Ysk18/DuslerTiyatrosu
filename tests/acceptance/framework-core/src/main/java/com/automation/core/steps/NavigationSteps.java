@@ -5,12 +5,12 @@ import com.automation.core.config.FrameworkConfig;
 import com.automation.core.data.TestData;
 import com.automation.core.driver.DriverManager;
 import com.automation.core.driver.WebUrls;
-import com.automation.core.pages.PageException;
 import io.cucumber.java.en.Given;
+import io.cucumber.java.en.When;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Web-only navigation steps. */
+/** Web-only navigation steps: opening an address and the browser's Back and Forward buttons. */
 public class NavigationSteps {
 
     private static final Logger log = LoggerFactory.getLogger(NavigationSteps.class);
@@ -21,14 +21,29 @@ public class NavigationSteps {
      */
     @Given("I open {string}")
     public void iOpen(String target) {
+        StepGuards.requireWeb("I open \"" + target + "\"");
         FrameworkConfig config = ConfigManager.get();
-        if (config.platform().isMobile()) {
-            throw new PageException("'I open \"" + target + "\"' only works on web (platform=web); the current "
-                    + "platform is " + config.platform().key() + ". Tag web-only scenarios, e.g. @web, and filter "
-                    + "with -Dcucumber.filter.tags.");
-        }
         String url = WebUrls.resolve(config.find("web.baseUrl").orElse(null), TestData.resolve(target));
         log.info("Open {}", target.contains("${") ? target : url);
         DriverManager.get().get(url);
+    }
+
+    /**
+     * {@code When I go back in the browser}: the browser's Back button (web only). Follow it with
+     * {@code Then I should be on "<Page>" page}, which waits for the page to show.
+     */
+    @When("I go back in the browser")
+    public void iGoBack() {
+        StepGuards.requireWeb("I go back in the browser");
+        log.info("Browser back");
+        DriverManager.get().navigate().back();
+    }
+
+    /** {@code When I go forward in the browser}: the browser's Forward button (web only). */
+    @When("I go forward in the browser")
+    public void iGoForward() {
+        StepGuards.requireWeb("I go forward in the browser");
+        log.info("Browser forward");
+        DriverManager.get().navigate().forward();
     }
 }

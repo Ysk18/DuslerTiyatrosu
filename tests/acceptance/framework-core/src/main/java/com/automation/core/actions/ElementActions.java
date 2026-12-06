@@ -7,12 +7,15 @@ import com.automation.core.pages.ElementRef;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.openqa.selenium.By;
 import org.openqa.selenium.HasCapabilities;
 import org.openqa.selenium.Keys;
 import org.openqa.selenium.StaleElementReferenceException;
+import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebDriverException;
 import org.openqa.selenium.WebElement;
+import org.openqa.selenium.interactions.Actions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -110,6 +113,77 @@ public final class ElementActions {
             return Optional.of(waitVisible(element, timeout));
         } catch (ActionTimeoutException e) {
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Waits until no element matching {@code element} is visible: passes at once when none exists or
+     * all matches are hidden, otherwise waits up to {@code timeout} for it to disappear. A locator
+     * without a value still fails (a placeholder must never pass as "not visible").
+     */
+    public static void waitNotVisible(ElementRef element, Duration timeout) {
+        By by = element.by(platform());
+        waitNoneVisible(() -> DriverManager.get().findElements(by), timeout,
+                () -> describe(element) + " is still visible");
+    }
+
+    /**
+     * The polling behind {@link #waitNotVisible}; package-private for unit tests with fake elements.
+     * A stale match (the screen changed while checking) is looked up again on the next poll, so a
+     * re-rendered element that is still shown is not mistaken for a removed one.
+     */
+    static void waitNoneVisible(Supplier<List<WebElement>> finder, Duration timeout, Supplier<String> failure) {
+        Waits.until(timeout, () -> {
+            for (WebElement el : finder.get()) {
+                if (el.isDisplayed()) {
+                    return Boolean.FALSE;
+                }
+            }
+            return Boolean.TRUE;
+        }, failure);
+    }
+
+    /**
+     * Web: presses {@code key} (with its modifiers held) on whatever has the keyboard focus, like a
+     * user would, without choosing an element first.
+     */
+    public static void press(KeyPress key) {
+        log.info("Press {}", key.describe());
+        Actions actions = new Actions(DriverManager.get());
+        for (Keys modifier : key.modifiers()) {
+            actions = actions.keyDown(modifier);
+        }
+        actions = actions.sendKeys(key.key());
+        for (int i = key.modifiers().size() - 1; i >= 0; i--) {
+            actions = actions.keyUp(key.modifiers().get(i));
+        }
+        actions.perform();
+    }
+
+    /** Web: waits up to {@code timeout} until an element matching {@code element} has the keyboard focus. */
+    public static void waitFocused(ElementRef element, Duration timeout) {
+        By by = element.by(platform());
+        WebDriver driver = DriverManager.get();
+        Waits.until(timeout, () -> {
+            WebElement active = driver.switchTo().activeElement();
+            return driver.findElements(by).stream().anyMatch(el -> el.equals(active));
+        }, () -> describe(element) + " does not have the keyboard focus; the focus is on " + describeFocused(driver));
+    }
+
+    /** {@code <a id="x" data-testid="y" aria-label="z">}, for failure messages. */
+    private static String describeFocused(WebDriver driver) {
+        try {
+            WebElement active = driver.switchTo().activeElement();
+            StringBuilder sb = new StringBuilder("<").append(active.getTagName());
+            for (String attribute : List.of("id", "data-testid", "aria-label", "href", "name")) {
+                String value = active.getDomAttribute(attribute);
+                if (value != null && !value.isEmpty()) {
+                    sb.append(' ').append(attribute).append("=\"").append(value).append('"');
+                }
+            }
+            return sb.append('>').toString();
+        } catch (WebDriverException e) {
+            return "an element that cannot be described (" + e.getClass().getSimpleName() + ")";
         }
     }
 

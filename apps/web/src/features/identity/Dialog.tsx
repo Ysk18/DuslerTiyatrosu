@@ -6,23 +6,30 @@ const FOCUSABLE =
 /**
  * C-DIALOG: a modal over the page, named by its title. Focus moves into it (the first field, or
  * the first button) and stays there; Escape closes it; the focus goes back to the element that
- * opened it. A bottom sheet on phones, centred from 640 px.
+ * opened it (or to `returnFocusTo`, for a dialog that replaces another one, whose opener is
+ * already gone). A bottom sheet on phones, centred from 640 px.
  */
 export default function Dialog({
   testId,
   title,
   onClose,
+  returnFocusTo,
   children,
 }: {
   testId?: string;
   title: string;
   onClose: () => void;
+  returnFocusTo?: HTMLElement | null;
   children: ReactNode;
 }) {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
   const [opener] = useState(() =>
-    typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null),
+    returnFocusTo !== undefined
+      ? returnFocusTo
+      : typeof document === 'undefined'
+        ? null
+        : (document.activeElement as HTMLElement | null),
   );
   // The listener reads the latest `onClose` without re-subscribing.
   const close = useRef(onClose);

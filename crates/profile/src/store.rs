@@ -124,6 +124,17 @@ pub async fn is_on_watchlist(db: &PgPool, user: UserId, film: FilmId) -> Result<
     .await
 }
 
+/// Whether `user` has at least one diary entry for `film`.
+pub async fn has_logged(db: &PgPool, user: UserId, film: FilmId) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM profile.diary_entries WHERE user_id = $1 AND film_id = $2)",
+    )
+    .bind(user)
+    .bind(film)
+    .fetch_one(db)
+    .await
+}
+
 /// Every `(user, film)` pair where one of `films` is on the user's watchlist.
 pub async fn watchers(db: &PgPool, films: &[FilmId]) -> Result<Vec<(UserId, FilmId)>, sqlx::Error> {
     let film_ids: Vec<i64> = films.iter().map(|film| film.0).collect();
@@ -900,4 +911,15 @@ pub async fn clear_profile(db: &PgPool, user: UserId) -> Result<Option<String>, 
             .await?;
     tx.commit().await?;
     Ok(photo)
+}
+
+/// The admin statistics' counts (FR-04.7, ADR 0026): diary entries, and reviews moderation has
+/// not removed.
+pub async fn platform_counts(db: &PgPool) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM profile.diary_entries),
+                (SELECT count(*) FROM profile.reviews WHERE removed_at IS NULL)",
+    )
+    .fetch_one(db)
+    .await
 }

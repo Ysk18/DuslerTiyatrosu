@@ -7,6 +7,7 @@
 | `superpowers/specs/`           | feature designs written before implementation (`YYYY-MM-DD-<topic>-design.md`)          |
 | `superpowers/plans/`           | step-by-step implementation plans (`YYYY-MM-DD-<feature>.md`)                           |
 | `dev-log/`                     | short notes from working sessions: what changed, what went wrong, what we learned       |
+| `testing/integration-tests.md` | cross-feature integration flows, their tests and gaps, the final regression plan        |
 | `Charter.MD`, `ProjectPlan.md` | course deliverables (on their own branches until merged)                                |
 
 The UI design (screens, e-mails, tokens, screen IDs) is not here but in `/design` (ADR 0019).

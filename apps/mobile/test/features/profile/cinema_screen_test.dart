@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:solaris/theme/solaris_theme.dart';
+
 import 'harness.dart';
 
 const lobbyOfAda = 'GET /api/profiles/ada';
@@ -39,7 +41,7 @@ void main() {
       });
 
       expect(byId('M-PROFILE-01'), findsOneWidget);
-      expect(find.text('ada’s cinema'), findsOneWidget);
+      expect(find.text('@ada'), findsOneWidget);
       expect(find.text('My cinema'), findsNothing);
       expect(byId('M-PROFILE-01.favorite-1'), findsOneWidget);
       expect(byId('M-PROFILE-01.favorite-2'), findsOneWidget);
@@ -53,13 +55,50 @@ void main() {
     },
   );
 
+  testWidgets('a verified account shows the blue tick (FR-03.4)', (
+    tester,
+  ) async {
+    await visit(tester, {
+      lobbyOfAda: [ok(lobby(verified: true))],
+      shelvesOfAda: [ok(shelves([]))],
+    });
+
+    final tick = tester.widget<Icon>(
+      find.descendant(
+        of: byId('M-PROFILE-01.verified'),
+        matching: find.byType(Icon),
+      ),
+    );
+    final context = tester.element(byId('M-PROFILE-01'));
+    expect(tick.color, context.palette.verifiedTick);
+    expect(find.bySemanticsLabel('Verified account'), findsOneWidget);
+    // Right after the @username, in its row (Yavuz on #129).
+    final usernameRow = find
+        .ancestor(of: byId('M-PROFILE-01.username'), matching: find.byType(Row))
+        .first;
+    expect(
+      find.descendant(of: usernameRow, matching: byId('M-PROFILE-01.verified')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an account that is not verified has no tick', (tester) async {
+    await visit(tester, {
+      lobbyOfAda: [ok(lobby())],
+      shelvesOfAda: [ok(shelves([]))],
+    });
+
+    expect(byId('M-PROFILE-01'), findsOneWidget);
+    expect(byId('M-PROFILE-01.verified'), findsNothing);
+  });
+
   testWidgets('a hidden or unknown cinema is not found (M-SYSTEM-01)', (
     tester,
   ) async {
     await visit(tester, {});
 
     expect(byId('M-SYSTEM-01'), findsOneWidget);
-    expect(find.text('ada’s cinema'), findsNothing);
+    expect(find.text('@ada'), findsNothing);
   });
 
   testWidgets('a lobby that failed to load offers Try again', (tester) async {
@@ -75,7 +114,7 @@ void main() {
     await tester.tap(byId('M-PROFILE-01.try-again'));
     await settle(tester);
 
-    expect(find.text('ada’s cinema'), findsOneWidget);
+    expect(find.text('@ada'), findsOneWidget);
     expect(find.text('Nothing on this shelf yet'), findsOneWidget);
   });
 
@@ -86,8 +125,9 @@ void main() {
       lobbyOfAda: [ok(lobby())],
     });
 
-    expect(find.text('ada’s cinema'), findsOneWidget);
+    expect(find.text('@ada'), findsOneWidget);
     expect(find.text('ada keeps this section private.'), findsOneWidget);
+    expect(byId('M-PROFILE-01.section-private'), findsOneWidget);
   });
 
   testWidgets('the shelf is sorted by rating on request', (tester) async {
@@ -232,7 +272,7 @@ void main() {
 
       expect(byId('M-PROFILE-02'), findsOneWidget);
       expect(find.text('My cinema'), findsOneWidget);
-      expect(find.text('ada’s cinema'), findsOneWidget);
+      expect(find.text('@ada'), findsOneWidget);
       expect(api.requests, contains(lobbyOfAda));
     },
   );
