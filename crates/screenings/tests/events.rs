@@ -692,3 +692,27 @@ async fn a_public_room_works_like_a_private_one(db: PgPool) {
         .await
         .unwrap();
 }
+
+/// A1 on Home: a ticket card shows only events of rooms the actor can see now. A private
+/// conversation hidden by a block (chat, FR-11.12) sends no room event, so the participation
+/// stays; the card must still go. Simulated here by taking the membership away without one.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn ticket_cards_skip_rooms_the_actor_can_no_longer_see(db: PgPool) {
+    let r = Room::new(db.clone()).await;
+    let screenings = &r.world.screenings;
+    let event = screenings
+        .create_event(&r.ada, new_event(r.room))
+        .await
+        .unwrap();
+    screenings.set_ticket(&r.ada, event.id, true).await.unwrap();
+    assert_eq!(screenings.tickets(&r.ada).await.unwrap().len(), 1);
+
+    sqlx::query("DELETE FROM chat.members WHERE room_id = $1 AND user_id = $2")
+        .bind(r.room.0)
+        .bind(r.ada.id.0)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    assert!(screenings.tickets(&r.ada).await.unwrap().is_empty());
+}
