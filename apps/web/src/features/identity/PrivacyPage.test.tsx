@@ -56,7 +56,7 @@ describe('W-PRIVACY-01 · Privacy', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Account', 'Privacy', 'Blocked users', 'Region', 'Verified account']);
+    ).toEqual(['Account', 'Privacy', 'Blocked users', 'Verified account', 'Region']);
     expect(within(nav).getByRole('link', { name: 'Privacy' })).toHaveAttribute(
       'aria-current',
       'page',
