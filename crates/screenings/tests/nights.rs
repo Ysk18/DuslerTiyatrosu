@@ -9,7 +9,7 @@ use common::*;
 use kernel::{Actor, FilmId, MovieNightId, RoomId};
 use screenings::{
     CandidateSource, MAX_PAGE, MovieNight, NewMovieNight, NightCancelReason, NightState,
-    NightTimeChange, ROOM_LIST_PAGE,
+    NightTimeChange, ROOM_LIST_PAGE, ScreeningUser,
 };
 use sqlx::PgPool;
 use time::Duration;
@@ -24,7 +24,7 @@ fn new_night(room: RoomId) -> NewMovieNight {
 }
 
 fn films(night: &MovieNight) -> Vec<FilmId> {
-    night.candidates.iter().map(|c| c.film).collect()
+    night.candidates.iter().map(|c| c.film.id).collect()
 }
 
 /// Ada's private room with Bob and Cem.
@@ -76,12 +76,12 @@ async fn a_member_creates_a_night_and_is_its_first_participant(db: PgPool) {
 
     assert_eq!(night.room, r.room);
     assert_eq!(night.title.as_deref(), Some("Friday sci-fi"), "trimmed");
-    assert_eq!(night.created_by, Some(r.bob.id));
+    assert_eq!(night.created_by.as_ref().map(|u| u.id), Some(r.bob.id));
     assert_eq!(night.created_by_name, "bob");
     assert_eq!(night.state, NightState::Voting);
     assert_eq!(night.starts_at, NOW + Duration::days(2));
     assert_eq!(night.voting_deadline, NOW + Duration::days(1));
-    assert_eq!(night.participants, vec![r.bob.id]);
+    assert_eq!(ids(&night.participants), vec![r.bob.id]);
     assert_eq!(night.participant_count, 1);
     assert!(night.me.participant);
     assert_eq!(
@@ -113,10 +113,47 @@ async fn in_a_private_conversation_both_users_take_part(db: PgPool) {
         .unwrap();
 
     let mut both = vec![r.ada.id, r.bob.id];
-    let mut participants = night.participants.clone();
+    let mut participants = ids(&night.participants);
     both.sort();
     participants.sort();
     assert_eq!(participants, both);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn people_on_a_night_show_their_username_and_blue_tick(db: PgPool) {
+    let r = Room::new(db).await;
+    r.world.verify(&r.bob).await;
+    let screenings = &r.world.screenings;
+    let night = screenings
+        .create_night(&r.bob, new_night(r.room))
+        .await
+        .unwrap();
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+
+    let seen = r.seen_by(&r.ada, night.id).await;
+
+    let bob = ScreeningUser {
+        id: r.bob.id,
+        username: "bob".into(),
+        verified: true,
+    };
+    let cem = ScreeningUser {
+        id: r.cem.id,
+        username: "cem".into(),
+        verified: false,
+    };
+    assert_eq!(seen.participants, vec![bob.clone(), cem]);
+    assert_eq!(seen.created_by, Some(bob.clone()));
+    let added = seen
+        .candidates
+        .iter()
+        .find(|c| c.film.id == MATRIX)
+        .unwrap();
+    assert_eq!(added.added_by, Some(bob));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -226,7 +263,7 @@ async fn suggestions_never_pass_five_or_fill_the_list_beyond_ten(db: PgPool) {
     }
     for candidate in &night.candidates {
         screenings
-            .vote(&r.bob, night.id, candidate.film, true)
+            .vote(&r.bob, night.id, candidate.film.id, true)
             .await
             .unwrap();
     }
@@ -384,13 +421,13 @@ async fn members_join_and_leave_while_voting_is_open_and_repeating_changes_nothi
     screenings.join_night(&r.cem, night.id).await.unwrap();
     screenings.join_night(&r.cem, night.id).await.unwrap();
     let seen = r.seen_by(&r.cem, night.id).await;
-    assert_eq!(seen.participants, vec![r.bob.id, r.cem.id]);
+    assert_eq!(ids(&seen.participants), vec![r.bob.id, r.cem.id]);
     assert!(seen.me.participant);
 
     screenings.leave_night(&r.cem, night.id).await.unwrap();
     screenings.leave_night(&r.cem, night.id).await.unwrap();
     let seen = r.seen_by(&r.cem, night.id).await;
-    assert_eq!(seen.participants, vec![r.bob.id]);
+    assert_eq!(ids(&seen.participants), vec![r.bob.id]);
     assert!(!seen.me.participant);
 }
 
@@ -452,9 +489,10 @@ async fn a_participant_adds_films_and_others_may_not(db: PgPool) {
         .unwrap();
     let seen = r.seen_by(&r.cem, night.id).await;
     let added = &seen.candidates[0];
-    assert_eq!(added.film, MATRIX);
+    assert_eq!(added.film.id, MATRIX);
+    assert_eq!(added.film.title, "The Matrix");
     assert_eq!(added.source, CandidateSource::Added);
-    assert_eq!(added.added_by, Some(r.bob.id));
+    assert_eq!(added.added_by.as_ref().map(|u| u.id), Some(r.bob.id));
     assert_eq!(added.added_by_name.as_deref(), Some("bob"));
 }
 
@@ -679,7 +717,7 @@ async fn a_suspended_participant_is_left_out_of_the_list_but_counted(db: PgPool)
     identity::testing::suspend(&r.world.db, r.cem.id).await;
 
     let seen = r.seen_by(&r.ada, night.id).await;
-    assert_eq!(seen.participants, vec![r.bob.id]);
+    assert_eq!(ids(&seen.participants), vec![r.bob.id]);
     assert_eq!(seen.participant_count, 2);
 }
 
@@ -700,7 +738,7 @@ async fn a_blocked_user_is_hidden_from_participants_and_added_by(db: PgPool) {
     assert_eq!(seen.participant_count, 1);
     assert_eq!(
         (
-            seen.candidates[0].added_by,
+            seen.candidates[0].added_by.as_ref().map(|u| u.id),
             seen.candidates[0].added_by_name.as_deref()
         ),
         (None, None)

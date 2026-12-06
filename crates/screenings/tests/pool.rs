@@ -44,7 +44,7 @@ async fn the_group_suggestions_need_no_second_connection(
     world.screenings.join_night(&ada, night.id).await.unwrap();
 
     let seen = world.screenings.movie_night(&ada, night.id).await.unwrap();
-    let films: Vec<_> = seen.candidates.iter().map(|c| c.film).collect();
+    let films: Vec<_> = seen.candidates.iter().map(|c| c.film.id).collect();
     assert_eq!(films, vec![INCEPTION, ALIEN]);
     assert_eq!(world.films.last_group(), vec![bob.id, ada.id]);
 }

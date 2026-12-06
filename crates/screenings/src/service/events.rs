@@ -1,6 +1,6 @@
 //! Film Event use cases (design section 8; FR-14.1–FR-14.4, FR-14.6, FR-14.7).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chat::{RoomCard, RoomKind};
 use kernel::{Actor, AppError, FilmEventId, FilmId, RoomId, UserId};
@@ -10,6 +10,8 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::films::{FilmCards, ScreeningFilm};
+use super::people::ScreeningUser;
 use super::{ScreeningsService, acts_as_creator, may_manage};
 use crate::domain::{self, EventTexts, ROOM_LIST_PAGE};
 use crate::store::{self, events::EventFields, events::EventRow, events::NewEventRow};
@@ -101,11 +103,9 @@ pub struct FilmEvent {
     pub id: FilmEventId,
     #[schema(value_type = Uuid)]
     pub room: RoomId,
-    #[schema(value_type = i64)]
-    pub film: FilmId,
+    pub film: ScreeningFilm,
     /// `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
-    #[schema(value_type = Option<Uuid>)]
-    pub created_by: Option<UserId>,
+    pub created_by: Option<ScreeningUser>,
     pub created_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub starts_at: OffsetDateTime,
@@ -121,8 +121,7 @@ pub struct FilmEvent {
     pub going_count: i64,
     /// Who is going, in the order they joined, without users blocked with the caller or
     /// suspended (FR-14.7).
-    #[schema(value_type = Vec<Uuid>)]
-    pub going: Vec<UserId>,
+    pub going: Vec<ScreeningUser>,
     pub me: MyAttendance,
 }
 
@@ -375,6 +374,24 @@ impl ScreeningsService {
         for entry in store::events::going(&self.db, &ids).await? {
             going.entry(entry.event_id).or_default().push(entry);
         }
+        let cards =
+            FilmCards::of(&self.catalog, rows.iter().map(|row| FilmId(row.film_id))).await?;
+        let named: Vec<UserId> = going
+            .values()
+            .flatten()
+            .map(|entry| UserId(entry.user_id))
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let visible: HashSet<UserId> = self.visible(actor.id, named).await?.into_iter().collect();
+        let people = self
+            .people(
+                visible
+                    .iter()
+                    .copied()
+                    .chain(rows.iter().filter_map(|row| row.created_by.map(UserId))),
+            )
+            .await?;
         let mut views = Vec::with_capacity(rows.len());
         for row in rows {
             let entries = going.remove(&row.id).unwrap_or_default();
@@ -384,12 +401,17 @@ impl ScreeningsService {
                 has_ticket: mine.is_some_and(|entry| entry.has_ticket),
             };
             let going_count = i64::try_from(entries.len()).unwrap_or(i64::MAX);
-            let users = entries.iter().map(|entry| UserId(entry.user_id)).collect();
+            let shown = entries
+                .iter()
+                .map(|entry| UserId(entry.user_id))
+                .filter(|user| visible.contains(user))
+                .filter_map(|user| people.get(user))
+                .collect();
             views.push(FilmEvent {
                 id: FilmEventId(row.id),
                 room: RoomId(row.room_id),
-                film: FilmId(row.film_id),
-                created_by: row.created_by.map(UserId),
+                film: cards.get(FilmId(row.film_id))?,
+                created_by: row.created_by.and_then(|user| people.get(UserId(user))),
                 created_by_name: row.created_by_name,
                 starts_at: row.starts_at,
                 venue_name: row.venue_name,
@@ -404,7 +426,7 @@ impl ScreeningsService {
                     .map(EventCancelReason::parse)
                     .transpose()?,
                 going_count,
-                going: self.visible(actor.id, users).await?,
+                going: shown,
                 me,
             });
         }

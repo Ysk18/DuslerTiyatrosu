@@ -3,9 +3,10 @@
 
 use std::sync::Arc;
 
+use catalog::CatalogService;
 use chat::{ChatService, Membership};
 use identity::config::{Clock, SystemClock};
-use identity::{IdentityService, KeyedLimit, Quota};
+use identity::{IdentityService, KeyedLimit, Quota, VerificationService};
 use kernel::{Actor, AppError, RoomId, UserId};
 use moderation::ModerationService;
 use sqlx::PgPool;
@@ -14,6 +15,7 @@ use time::OffsetDateTime;
 pub mod events;
 pub mod films;
 pub mod nights;
+pub mod people;
 
 use films::GroupFilms;
 
@@ -26,6 +28,10 @@ pub const WRITES_PER_MINUTE: u32 = 60;
 pub struct ScreeningsService {
     pub(crate) db: PgPool,
     pub(crate) identity: IdentityService,
+    /// The blue tick next to every name (FR-03.4).
+    pub(crate) verification: VerificationService,
+    /// Film cards (`summaries`); the film foreign keys keep every referenced film there.
+    pub(crate) catalog: CatalogService,
     pub(crate) chat: ChatService,
     pub(crate) moderation: ModerationService,
     pub(crate) films: Arc<dyn GroupFilms>,
@@ -38,6 +44,8 @@ impl ScreeningsService {
     pub fn new(
         db: PgPool,
         identity: IdentityService,
+        verification: VerificationService,
+        catalog: CatalogService,
         chat: ChatService,
         moderation: ModerationService,
         films: Arc<dyn GroupFilms>,
@@ -45,6 +53,8 @@ impl ScreeningsService {
         Self {
             db,
             identity,
+            verification,
+            catalog,
             chat,
             moderation,
             films,
@@ -79,6 +89,14 @@ impl ScreeningsService {
     /// The actor's username, kept next to what they create (ADR 0020).
     pub(crate) async fn username(&self, actor: &Actor) -> Result<String, AppError> {
         Ok(self.identity.me(actor).await?.username)
+    }
+
+    /// Usernames and blue ticks of `users` (FR-03.4).
+    pub(crate) async fn people(
+        &self,
+        users: impl IntoIterator<Item = UserId>,
+    ) -> Result<people::People, AppError> {
+        people::People::of(&self.identity, &self.verification, users).await
     }
 
     /// A2: of `users`, the ones `viewer` may see in a list: not blocked with the viewer, not

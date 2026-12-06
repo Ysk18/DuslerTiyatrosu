@@ -2,6 +2,8 @@
 
 import 'event_cancel_reason.dart';
 import 'my_attendance.dart';
+import 'screening_film.dart';
+import 'screening_user.dart';
 
 /// A Film Event as its card shows it (FR-14.2). Upcoming, today, started and past come from
 /// `starts_at` (E6). Film title and poster come from the catalogue.
@@ -11,11 +13,13 @@ class FilmEvent {
 
     /// Shown as "changed" on the card and the ticket card (FR-14.6).
     required this.changed,
-
-    /// `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
     this.createdBy,
     required this.createdByName,
     this.festivalUrl,
+
+    /// A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the
+    /// catalogue's summaries. `runtime_minutes` is `None` until the film's details are stored
+    /// (FR-05.14); the overview is on the film page (`GET /api/films/{id}`).
     required this.film,
 
     /// Who is going, in the order they joined, without users blocked with the caller or
@@ -44,11 +48,17 @@ class FilmEvent {
               : EventCancelReason.fromJson(json["cancelled"])
         : null,
     changed: json["changed"] as bool,
-    createdBy: json.containsKey("created_by") ? json["created_by"] as String? : null,
+    createdBy: json.containsKey("created_by")
+        ? json["created_by"] == null
+              ? null
+              : ScreeningUser.fromJson(json["created_by"] as Map<String, Object?>)
+        : null,
     createdByName: json["created_by_name"] as String,
     festivalUrl: json.containsKey("festival_url") ? json["festival_url"] as String? : null,
-    film: json["film"] as int,
-    going: (json["going"] as List<Object?>).map((item) => item as String).toList(),
+    film: ScreeningFilm.fromJson(json["film"] as Map<String, Object?>),
+    going: (json["going"] as List<Object?>)
+        .map((item) => ScreeningUser.fromJson(item as Map<String, Object?>))
+        .toList(),
     goingCount: json["going_count"] as int,
     id: json["id"] as String,
     me: MyAttendance.fromJson(json["me"] as Map<String, Object?>),
@@ -69,18 +79,20 @@ class FilmEvent {
   /// Shown as "changed" on the card and the ticket card (FR-14.6).
   final bool changed;
 
-  /// `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
-  final String? createdBy;
+  final ScreeningUser? createdBy;
 
   final String createdByName;
 
   final String? festivalUrl;
 
-  final int film;
+  /// A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the
+  /// catalogue's summaries. `runtime_minutes` is `None` until the film's details are stored
+  /// (FR-05.14); the overview is on the film page (`GET /api/films/{id}`).
+  final ScreeningFilm film;
 
   /// Who is going, in the order they joined, without users blocked with the caller or
   /// suspended (FR-14.7).
-  final List<String> going;
+  final List<ScreeningUser> going;
 
   /// Everyone going, the same number for every viewer (A2).
   final int goingCount;
@@ -128,11 +140,11 @@ class FilmEvent {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     if (this.cancelled != null) "cancelled": this.cancelled?.toJson(),
     "changed": this.changed,
-    if (this.createdBy != null) "created_by": this.createdBy,
+    if (this.createdBy != null) "created_by": this.createdBy?.toJson(),
     "created_by_name": this.createdByName,
     if (this.festivalUrl != null) "festival_url": this.festivalUrl,
-    "film": this.film,
-    "going": this.going.map((item) => item).toList(),
+    "film": this.film.toJson(),
+    "going": this.going.map((item) => item.toJson()).toList(),
     "going_count": this.goingCount,
     "id": this.id,
     "me": this.me.toJson(),

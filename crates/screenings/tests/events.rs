@@ -8,6 +8,7 @@ use common::*;
 use kernel::{Actor, RoomId};
 use screenings::{
     EventCancelReason, FilmEvent, FilmEventChange, MAX_PAGE, NewFilmEvent, ROOM_LIST_PAGE,
+    ScreeningUser,
 };
 use sqlx::PgPool;
 use time::Duration;
@@ -76,12 +77,12 @@ async fn a_member_creates_an_event_with_its_card_and_is_the_first_one_going(db: 
         .unwrap();
 
     assert_eq!(event.room, r.room);
-    assert_eq!(event.film, MATRIX);
-    assert_eq!(event.created_by, Some(r.bob.id));
+    assert_eq!(event.film.id, MATRIX);
+    assert_eq!(event.created_by.as_ref().map(|u| u.id), Some(r.bob.id));
     assert_eq!(event.created_by_name, "bob");
     assert_eq!(event.venue_name, "Atlas 1948", "trimmed");
     assert_eq!(event.starts_at, NOW + Duration::days(3));
-    assert_eq!(event.going, vec![r.bob.id]);
+    assert_eq!(ids(&event.going), vec![r.bob.id]);
     assert_eq!(event.going_count, 1);
     assert!(event.me.going && !event.me.has_ticket);
     assert_eq!(event.cancelled, None);
@@ -95,6 +96,65 @@ async fn a_member_creates_an_event_with_its_card_and_is_the_first_one_going(db: 
     .await
     .unwrap();
     assert_eq!(cards, 1, "the card is in the room timeline (FR-11.15)");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_card_shows_the_films_title_year_and_poster(db: PgPool) {
+    let r = Room::new(db).await;
+    describe_film(&r.world.db, MATRIX, "1999-03-31", "/matrix.jpg").await;
+
+    let event = r
+        .world
+        .screenings
+        .create_event(&r.bob, new_event(r.room))
+        .await
+        .unwrap();
+    let listed = r
+        .world
+        .screenings
+        .room_events(&r.cem, r.room, 1)
+        .await
+        .unwrap()
+        .items;
+
+    for film in [&event.film, &listed[0].film] {
+        assert_eq!(film.id, MATRIX);
+        assert_eq!(film.title, "The Matrix");
+        assert_eq!(film.release_year, Some(1999));
+        assert_eq!(film.poster_path.as_deref(), Some("/matrix.jpg"));
+        assert_eq!(film.runtime_minutes, None, "no stored details");
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn people_going_show_their_username_and_blue_tick(db: PgPool) {
+    let r = Room::new(db).await;
+    r.world.verify(&r.ada).await;
+    let screenings = &r.world.screenings;
+    let event = screenings
+        .create_event(&r.bob, new_event(r.room))
+        .await
+        .unwrap();
+    screenings.join_event(&r.ada, event.id).await.unwrap();
+
+    let seen = screenings.film_event(&r.cem, event.id).await.unwrap();
+
+    assert_eq!(
+        seen.going,
+        vec![
+            ScreeningUser {
+                id: r.bob.id,
+                username: "bob".into(),
+                verified: false,
+            },
+            ScreeningUser {
+                id: r.ada.id,
+                username: "ada".into(),
+                verified: true,
+            },
+        ]
+    );
+    assert_eq!(seen.created_by.map(|u| u.username), Some("bob".into()));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -302,14 +362,14 @@ async fn members_join_and_leave_until_the_start_and_repeating_changes_nothing(db
     screenings.join_event(&r.bob, event.id).await.unwrap();
     screenings.join_event(&r.bob, event.id).await.unwrap();
     let seen = screenings.film_event(&r.bob, event.id).await.unwrap();
-    assert_eq!(seen.going, vec![r.ada.id, r.bob.id]);
+    assert_eq!(ids(&seen.going), vec![r.ada.id, r.bob.id]);
     assert_eq!(seen.going_count, 2);
     assert!(seen.me.going);
 
     screenings.leave_event(&r.bob, event.id).await.unwrap();
     screenings.leave_event(&r.bob, event.id).await.unwrap();
     let seen = screenings.film_event(&r.bob, event.id).await.unwrap();
-    assert_eq!(seen.going, vec![r.ada.id]);
+    assert_eq!(ids(&seen.going), vec![r.ada.id]);
     assert!(!seen.me.going);
 }
 
@@ -596,7 +656,7 @@ async fn a_suspended_user_is_left_out_of_the_going_list_but_counted(db: PgPool) 
     identity::testing::suspend(&r.world.db, r.bob.id).await;
 
     let seen = screenings.film_event(&r.cem, event.id).await.unwrap();
-    assert_eq!(seen.going, vec![r.ada.id]);
+    assert_eq!(ids(&seen.going), vec![r.ada.id]);
     assert_eq!(seen.going_count, 2);
 }
 
@@ -613,7 +673,7 @@ async fn a_blocked_user_is_hidden_from_the_going_list_of_the_user_who_blocked_th
     // Cem blocks Bob (FR-02.6).
     identity::testing::block(&r.world.db, r.cem.id, r.bob.id).await;
     let seen = screenings.film_event(&r.cem, event.id).await.unwrap();
-    assert_eq!(seen.going, vec![r.ada.id]);
+    assert_eq!(ids(&seen.going), vec![r.ada.id]);
     assert_eq!(
         seen.going_count, 2,
         "counts stay the same for every viewer (A2)"

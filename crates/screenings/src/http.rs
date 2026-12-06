@@ -21,7 +21,8 @@ use uuid::Uuid;
 use crate::{
     Candidate, CandidateSource, EventCancelReason, FilmEvent, FilmEventChange, FilmEventPage,
     MovieNight, MovieNightPage, MyAttendance, MyNightPart, NewFilmEvent, NewMovieNight,
-    NightCancelReason, NightState, NightTimeChange, ScreeningsService, domain::PAGE_HINT,
+    NightCancelReason, NightState, NightTimeChange, ScreeningFilm, ScreeningUser,
+    ScreeningsService, domain::PAGE_HINT,
 };
 
 /// OpenAPI description of the screenings routes. List every handler under `paths(...)` and every
@@ -59,6 +60,8 @@ use crate::{
         NightState,
         NightCancelReason,
         MyNightPart,
+        ScreeningFilm,
+        ScreeningUser,
         CandidateInput,
         VoteInput,
         NewFilmEvent,
