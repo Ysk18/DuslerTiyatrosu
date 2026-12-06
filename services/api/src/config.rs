@@ -58,6 +58,8 @@ impl Config {
                 .unwrap_or(defaults.max_body_bytes),
             timeout: positive(&get, "API_REQUEST_TIMEOUT_SECS")?
                 .map_or(defaults.timeout, Duration::from_secs),
+            // Not configurable: `limits.rs` never gives an upload less than `timeout`.
+            upload_timeout: defaults.upload_timeout,
         };
 
         Ok(Self {
