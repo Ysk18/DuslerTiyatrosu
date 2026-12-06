@@ -567,4 +567,75 @@ mod tests {
             ));
         }
     }
+
+    // Passkeys (spec §31).
+
+    #[test]
+    fn passkey_names_are_trimmed_and_one_to_sixty_four_characters() {
+        assert_eq!(parse_passkey_name("  MacBook Pro ").unwrap(), "MacBook Pro");
+        let long = "ç".repeat(64);
+        assert_eq!(parse_passkey_name(&long).unwrap(), long);
+        for bad in [
+            "",
+            "  ",
+            "Pixel\u{0}8",
+            "a\tb",
+            "line\nbreak",
+            &"x".repeat(65),
+        ] {
+            assert!(
+                matches!(parse_passkey_name(bad), Err(AppError::Validation(_))),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn known_aaguids_name_their_provider() {
+        let gpm = Uuid::parse_str("ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4").unwrap();
+        assert_eq!(passkey_provider(gpm), Some("Google Password Manager"));
+        let icloud = Uuid::parse_str("fbfc3007-154e-4ecc-8c0b-6e020557d7bd").unwrap();
+        assert_eq!(passkey_provider(icloud), Some("iCloud Keychain"));
+        let hello = Uuid::parse_str("08987058-cadc-4b81-b6e1-30de50dcbe96").unwrap();
+        assert_eq!(passkey_provider(hello), Some("Windows Hello"));
+        assert_eq!(passkey_provider(Uuid::nil()), None);
+        assert_eq!(passkey_provider(Uuid::now_v7()), None);
+    }
+
+    /// An attestation object (`fmt: none`) whose authenticator data carries `aaguid`.
+    fn attestation_object(flags: u8, aaguid: [u8; 16]) -> Vec<u8> {
+        let mut auth_data = vec![0u8; 32];
+        auth_data.push(flags);
+        auth_data.extend_from_slice(&0u32.to_be_bytes());
+        if flags & 0x40 != 0 {
+            auth_data.extend_from_slice(&aaguid);
+            auth_data.extend_from_slice(&[0, 1, 7]);
+        }
+        let value = serde_cbor_2::Value::Map(std::collections::BTreeMap::from([
+            (
+                serde_cbor_2::Value::Text("fmt".into()),
+                serde_cbor_2::Value::Text("none".into()),
+            ),
+            (
+                serde_cbor_2::Value::Text("authData".into()),
+                serde_cbor_2::Value::Bytes(auth_data),
+            ),
+        ]));
+        serde_cbor_2::to_vec(&value).unwrap()
+    }
+
+    #[test]
+    fn the_aaguid_comes_from_the_attested_credential_data() {
+        let gpm = Uuid::parse_str("ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4").unwrap();
+        assert_eq!(
+            aaguid_of(&attestation_object(0x45, *gpm.as_bytes())),
+            Some(gpm)
+        );
+        // All zeros (iCloud Keychain, most `none` attestations) says nothing.
+        assert_eq!(aaguid_of(&attestation_object(0x45, [0; 16])), None);
+        // No attested credential data, or no CBOR at all.
+        assert_eq!(aaguid_of(&attestation_object(0x05, *gpm.as_bytes())), None);
+        assert_eq!(aaguid_of(b"not cbor"), None);
+        assert_eq!(aaguid_of(&[]), None);
+    }
 }

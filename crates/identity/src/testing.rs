@@ -2,8 +2,10 @@
 //! Enabled with the `test-util` feature: add
 //! `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
 
+mod authenticator;
 mod google_keys;
 
+pub use authenticator::TestAuthenticator;
 pub use google_keys::{GoogleTestKeys, TEST_GOOGLE_CLIENT_ID};
 
 use std::collections::HashSet;
