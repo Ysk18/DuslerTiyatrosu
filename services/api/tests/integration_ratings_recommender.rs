@@ -156,7 +156,7 @@ async fn the_recommender_learns_from_ratings_logged_over_http(db: PgPool) {
     .await
     .unwrap();
 
-    // Taking a rating back over HTTP leaves nine: too few for a personal list.
+    // Taking a rating back over HTTP leaves nine: too few for a personal list, one short.
     let removed = app.delete("/api/ratings/1", eve.bearer()).await;
     expect(&removed, StatusCode::NO_CONTENT);
     forward(&app, &mut events).await;
@@ -164,7 +164,8 @@ async fn the_recommender_learns_from_ratings_logged_over_http(db: PgPool) {
     expect(&for_you, StatusCode::OK);
     assert_eq!(
         for_you.1,
-        json!({"source": "popular", "reason": "too_few_ratings", "films": for_you.1["films"]})
+        json!({"source": "popular", "reason": "too_few_ratings", "ratings": 9,
+               "ratings_needed": 1, "films": for_you.1["films"]})
     );
     // Film 2 is left out: Eve rated it. Film 1 is back: she took its rating back.
     assert_eq!(
