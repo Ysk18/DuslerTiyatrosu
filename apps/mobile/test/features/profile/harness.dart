@@ -131,9 +131,11 @@ Map<String, Object?> lobby({
   String username = 'ada',
   String? photoVersion,
   List<Object?>? favorites,
+  bool verified = false,
 }) => {
   'username': username,
   'photo_version': photoVersion,
+  'verified': verified,
   'favorites': favorites ?? [winterSleep, fallenLeaves],
 };
 

@@ -21,8 +21,18 @@ vi.mock('./photo.ts', async (original) => ({
 
 const emptyShelf = { films: [], page: 1, has_more: false };
 type Lobby = Schemas['LobbyDto'];
-const withPhoto: Lobby = { username: 'deniz', favorites: [], photo_version: 'v1' };
-const withoutPhoto: Lobby = { username: 'deniz', favorites: [], photo_version: null };
+const withPhoto: Lobby = {
+  username: 'deniz',
+  favorites: [],
+  photo_version: 'v1',
+  verified: false,
+};
+const withoutPhoto: Lobby = {
+  username: 'deniz',
+  favorites: [],
+  photo_version: null,
+  verified: false,
+};
 
 beforeEach(() => {
   signIn('token');

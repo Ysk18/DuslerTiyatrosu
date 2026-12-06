@@ -6,7 +6,7 @@ import { DiaryTab, ListsTab, ShelvesTab, WatchlistTab } from './CinemaTabs.tsx';
 import { paths, useMe, useResource, useToast } from './data.ts';
 import { FavoritesDialog } from './ListDialogs.tsx';
 import { LogDialog } from './OwnerDialogs.tsx';
-import { FilmCaption, LoadState, Poster, Toast } from './parts.tsx';
+import { FilmCaption, LoadState, Poster, Toast, VerifiedTick } from './parts.tsx';
 import { PhotoEditor, ProfilePhoto } from './ProfilePhoto.tsx';
 import { StatsTab } from './StatsTab.tsx';
 import { buttonStyles } from './styles.ts';
@@ -123,6 +123,7 @@ function Cinema({
             </div>
             <p data-testid={`${id}.username`} className="text-sm text-neutral-400">
               @{lobby.username}
+              {lobby.verified && <VerifiedTick testId={`${id}.verified`} />}
             </p>
             {(lobby.bio != null || own) && (
               <p

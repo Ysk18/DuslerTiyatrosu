@@ -38,6 +38,7 @@ pub fn profile_service(db: &PgPool, events: EventBus) -> ProfileService {
         db.clone(),
         events,
         identity,
+        identity::VerificationService::new(db.clone()),
         CatalogService::new(db.clone()),
         Arc::new(FakeScreen),
     )
@@ -58,6 +59,7 @@ pub fn profile_service_with_matches(
         db.clone(),
         events,
         identity,
+        identity::VerificationService::new(db.clone()),
         CatalogService::new(db.clone()),
         Arc::new(FakeScreen),
     );

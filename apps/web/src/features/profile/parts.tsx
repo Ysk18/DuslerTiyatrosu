@@ -191,6 +191,33 @@ export function ErrorLine({ text }: { text: string | null }) {
   ) : null;
 }
 
+/**
+ * The blue tick of a verified account (FR-03.4), right after the @username. The colour is the design
+ * token `verified.tick` (8.0:1 on the page background).
+ */
+export function VerifiedTick({ testId }: { testId: string }) {
+  return (
+    <svg
+      role="img"
+      aria-label="Verified account"
+      data-testid={testId}
+      viewBox="0 0 24 24"
+      className="ml-1 inline-block size-4 shrink-0 align-[-0.2em] text-[#5AA9FF]"
+    >
+      <title>Verified account</title>
+      <circle cx="12" cy="12" r="11" fill="currentColor" />
+      <path
+        d="m7 12.5 3.2 3.2L17 9"
+        fill="none"
+        stroke="#0D0A0A"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 /** Shows the current toast, read out politely by screen readers. */
 export function Toast({ toast }: { toast: ToastMessage | null }) {
   if (!toast) return null;

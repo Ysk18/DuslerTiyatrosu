@@ -5,7 +5,7 @@ use std::{
 
 use axum::body::Bytes;
 use catalog::CatalogService;
-use identity::{AccessPolicy, IdentityService, KeyedLimit, Quota, Scope};
+use identity::{AccessPolicy, IdentityService, KeyedLimit, Quota, Scope, VerificationService};
 use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, UserId};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -149,6 +149,8 @@ pub struct Lobby {
     pub favorites: Vec<FilmCard>,
     /// Changes with every new photo (FR-07.4); `None`: no photo, the apps show the default image.
     pub photo_version: Option<String>,
+    /// A verified account (FR-03.4): the apps show the blue tick after the username.
+    pub verified: bool,
 }
 
 /// A profile photo as it is served.
@@ -214,6 +216,8 @@ pub struct ProfileService {
     db: PgPool,
     events: EventBus,
     identity: IdentityService,
+    /// Identity's verified accounts, for the blue tick in the lobby (FR-03.4).
+    verification: VerificationService,
     catalog: CatalogService,
     /// Moderation's filter for reviews, names, bios and list texts (FR-15.1).
     screen: Arc<dyn TextScreen>,
@@ -230,6 +234,7 @@ impl ProfileService {
         db: PgPool,
         events: EventBus,
         identity: IdentityService,
+        verification: VerificationService,
         catalog: CatalogService,
         screen: Arc<dyn TextScreen>,
     ) -> Self {
@@ -237,6 +242,7 @@ impl ProfileService {
             db,
             events,
             identity,
+            verification,
             catalog,
             screen,
             write_limit: KeyedLimit::new(
@@ -917,6 +923,11 @@ impl ProfileService {
             Some(about) => (Some(about.display_name), about.bio),
             None => (None, None),
         };
+        let verified = self
+            .verification
+            .is_verified(&[owner])
+            .await?
+            .contains(&owner);
         Ok(Lobby {
             user: owner,
             username,
@@ -924,6 +935,7 @@ impl ProfileService {
             bio,
             favorites: self.cards(&favorites).await?,
             photo_version: photo.map(|(key, _)| photo_version(&key).to_owned()),
+            verified,
         })
     }
 

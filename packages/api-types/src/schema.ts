@@ -2456,6 +2456,8 @@ export interface components {
        */
       photo_version?: string | null;
       username: string;
+      /** @description A verified account (FR-03.4): show the blue tick after the @username. */
+      verified: boolean;
     };
     LogFilmRequest: {
       /** Format: int64 */

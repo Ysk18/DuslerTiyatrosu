@@ -236,14 +236,33 @@ class _CinemaViewState extends State<CinemaView> {
               ),
           ],
         ),
-        TestId(
-          '$id.username',
-          child: Text(
-            '@${lobby.username}',
-            style: text.bodyMedium?.copyWith(
-              color: context.palette.textSecondary,
+        Row(
+          children: [
+            Flexible(
+              child: TestId(
+                '$id.username',
+                child: Text(
+                  '@${lobby.username}',
+                  style: text.bodyMedium?.copyWith(
+                    color: context.palette.textSecondary,
+                  ),
+                ),
+              ),
             ),
-          ),
+            // The blue tick right after the @username (FR-03.4).
+            if (lobby.verified) ...[
+              const SizedBox(width: SolarisSpacing.s1),
+              TestId(
+                '$id.verified',
+                child: Icon(
+                  Icons.verified,
+                  size: 18,
+                  color: context.palette.verifiedTick,
+                  semanticLabel: 'Verified account',
+                ),
+              ),
+            ],
+          ],
         ),
       ],
     );
