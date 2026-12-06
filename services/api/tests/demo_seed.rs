@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use api::AppState;
 use identity::{mail::MemoryMailer, testing};
-use kernel::{FilmId, UserId};
+use kernel::{Actor, FilmId, Role, SessionId, UserId};
 use profile::ProfileService;
 use recommender::taste::TasteModel;
 use sqlx::PgPool;
@@ -146,4 +146,37 @@ async fn demo_accounts_find_their_first_twin_in_their_own_group(db: PgPool) {
             "demo{n:02}'s first twin is in another group"
         );
     }
+}
+
+/// `035_identity_demo_verification.sql`: deniz has the blue tick, and ece's application waits
+/// for an admin, so both the tick and Verification requests have something to show.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_demo_has_a_verified_account_and_a_pending_application(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let (deniz, ece) = (named("deniz"), named("ece"));
+
+    let verified = state
+        .verification
+        .is_verified(&[deniz, ece, named("ada")])
+        .await
+        .expect("verified users");
+    assert_eq!(verified, HashSet::from([deniz]));
+
+    let admin = Actor {
+        id: id("01900000-0000-7000-8000-000000000001"),
+        role: Role::Admin,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let pending = state
+        .verification
+        .pending(&admin, 0)
+        .await
+        .expect("pending applications");
+    let applicants: Vec<UserId> = pending.iter().map(|app| app.user).collect();
+    assert_eq!(applicants, vec![ece]);
 }

@@ -302,12 +302,16 @@ pub fn expect_error(answer: &Answer, status: StatusCode, code: &str) {
     assert_eq!(answer.1["error"]["code"], code, "{}", answer.1);
 }
 
-/// The film ids of a JSON array of ids.
+/// The film ids of a JSON array of ids or of film cards (`{"id": …, "title": …}`).
 pub fn ids(value: &Value) -> Vec<i64> {
     value
         .as_array()
         .unwrap_or_else(|| panic!("not an array: {value}"))
         .iter()
-        .map(|id| id.as_i64().unwrap())
+        .map(|film| {
+            film.as_i64()
+                .or_else(|| film["id"].as_i64())
+                .unwrap_or_else(|| panic!("not a film id or card: {film}"))
+        })
         .collect()
 }
