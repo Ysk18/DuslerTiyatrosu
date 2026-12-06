@@ -38,8 +38,8 @@ review the rules before any table exists.
 | `ensure_member`, `members`, `post_card`              | `chat` room contract                               | #57, approved |
 | `RoomMemberLeft`, `RoomClosed` events                | `chat` (asked on #57 and #60)                      | to be added   |
 | `broadcast(room, kind, data)` for live counts        | `chat` (room contract spec §8 question 2)          | to be added   |
-| `group_suggestions`, `group_scores`                  | `recommender` (spec 2026-11-16, §3.3)              | designed      |
-| `summaries(&[FilmId])`: title, poster, year, runtime | `catalog`                                          | #61           |
+| `group_suggestions`, `group_scores`                  | `recommender` (spec 2026-11-16, §3.3)              | #81, merged   |
+| `summaries(&[FilmId])`: title, poster, year, runtime | `catalog`                                          | #61, merged   |
 | short summary (overview) of a film                   | `catalog`: not in `FilmSummary` yet (FR-13.5 card) | to be asked   |
 | `blocked_with`, `is_suspended`, `Actor`              | `identity` auth-core                               | #69           |
 | `screen`, `check_link`, `ContentSource`              | `moderation`                                       | on `develop`  |
@@ -171,9 +171,9 @@ night or event, a winner and `ends_at` together (V6), text lengths and `https://
   because of the engine.
 
   `screenings` asks through its own small trait, `GroupFilms::suggestions(group, exclude,
-limit)`, passed to `ScreeningsService::new`. Until `recommender` has `group_suggestions`,
-  `services/api` passes `PopularFilms` (catalog's popular films, the same NFR-22 answer); then
-  an implementation over the recommender replaces it, and the tests use a fake. The refresh
+limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedFilms`, which
+  forwards `RecommenderService::group_suggestions` and returns its `films` (#81); the tests use
+  a fake. The refresh
   holds the night's row lock, so two joins cannot add the same suggestions twice.
 
 - **C4.** If the recommender call fails, the night is still created or the join still happens;
@@ -217,7 +217,7 @@ limit)`, passed to `ScreeningsService::new`. Until `recommender` has `group_sugg
   (UC-14.2 E1).
 - **E3. Ticket.** A participant marks and unmarks "I have a ticket". `GET
 /api/film-events/tickets` returns the caller's ticket cards for events that are not cancelled
-  and started at most 36 hours ago, ordered by `starts_at`; the client hides a card after the
+  and started at most 36 hours ago, the 20 soonest by `starts_at` (SEC-SCR-05); the client hides a card after the
   end of the event's day in the user's own time zone (FR-14.4).
 - **E4. Change and cancel (FR-14.6).** The creator or a room moderator (the owner included)
   changes the time, venue, links or note, or cancels, before `starts_at`. The edit form sends
@@ -239,7 +239,10 @@ limit)`, passed to `ScreeningsService::new`. Until `recommender` has `group_sugg
 - **A2. Blocks and suspension.** Participant lists, "added by" names and the "going" list leave
   out users in `policy.blocked_with(viewer)` and suspended users. The counts (`7 participants`,
   `6 of 7 voted`) count everyone, so they stay the same for every viewer. Suspended users are
-  also left out of the group passed to the recommender.
+  also left out of the group passed to the recommender. The creator is the exception: the
+  card always names them (`created_by`, `created_by_name`), also to a viewer they are blocked
+  with, because the creator is who can change, cancel or pick for the night or event (N6, N7,
+  V5, E4), and a member needs to know whose plan it is (#89 review).
 - **A3. Room events.** On `RoomMemberLeft` and `RoomMemberRemoved` the user leaves the room's
   nights that are not live or over, and its upcoming events (with their ticket marks). Before
   the voting deadline this is a normal leave (N3, N4); after it, only the participant list
@@ -271,7 +274,15 @@ limit)`, passed to `ScreeningsService::new`. Until `recommender` has `group_sugg
   5. send Film Event reminders (E5).
 
   Every step is a conditional update, so running the job twice, or after a restart, does each
-  step once (NFR-33). The job takes `now` as a parameter, so tests use a fixed clock.
+  step once (NFR-33). The job takes `now` as a parameter, so tests use a fixed clock. A night
+  that is behind takes every due step in one run; a night whose step fails is logged and tried
+  again the next minute without holding up the others. One run looks at 500 nights at most.
+  Known limit (#90 review): a night whose step keeps failing stays at the front of the due list
+  (`ORDER BY least(voting_deadline, starts_at)`), so 500 or more such nights would keep the
+  rest waiting. Each failure is logged; at our scale this is accepted, and the fix, if it is
+  ever needed, is to skip a night for a while after it failed.
+  Steps 2–4 are built (`run_due`, `jobs::every_minute`); steps 1 and 5 send notifications and
+  come with them (J2).
 
 - **J2. Notifications (FR-13.12, FR-14.5, FR-14.6).** `notification` cannot ask `chat` who is in
   a room (layer 3 below layer 4), so `screenings` puts the recipients into the event (agreed on
@@ -298,29 +309,49 @@ limit)`, passed to `ScreeningsService::new`. Until `recommender` has `group_sugg
 
 All routes take `actor: Actor` (login required). Bodies use `kernel::JsonBody` (ADR 0022).
 
-| Method and path                                     | Use case                        | Errors                          |
-| --------------------------------------------------- | ------------------------------- | ------------------------------- |
-| `POST /api/movie-nights`                            | create (N2)                     | 404 room, 422 times or text     |
-| `GET /api/movie-nights/{id}`                        | detail with candidates          | 404                             |
-| `GET /api/rooms/{room}/movie-nights`                | the room's nights, newest first | 404                             |
-| `PATCH /api/movie-nights/{id}`                      | change the time (N6)            | 404, 403 not allowed, 409 state |
-| `POST /api/movie-nights/{id}/cancel`                | cancel (N7)                     | 404, 403, 409                   |
-| `PUT`/`DELETE /api/movie-nights/{id}/participation` | join / leave (N3)               | 404, 409 voting closed          |
-| `POST /api/movie-nights/{id}/candidates`            | add a film (C2)                 | 404, 409 closed, 422 full/dup   |
-| `PUT /api/movie-nights/{id}/votes/{film}`           | vote (V1)                       | 404, 403 not a participant, 409 |
-| `POST /api/movie-nights/{id}/pick`                  | creator's pick (V5)             | 404, 403, 409                   |
-| `POST /api/film-events`                             | create (E1)                     | 404, 422                        |
-| `GET /api/film-events/{id}`                         | detail                          | 404                             |
-| `GET /api/rooms/{room}/film-events`                 | the room's events               | 404                             |
-| `PATCH /api/film-events/{id}`                       | change (E4)                     | 404, 403, 409, 422              |
-| `POST /api/film-events/{id}/cancel`                 | cancel (E4)                     | 404, 403, 409                   |
-| `PUT`/`DELETE /api/film-events/{id}/participation`  | going / not going (E2)          | 404, 409 started                |
-| `PUT`/`DELETE /api/film-events/{id}/ticket`         | ticket mark (E3)                | 404, 403 not going              |
-| `GET /api/film-events/tickets`                      | my ticket cards (E3)            |                                 |
+| Method and path                                     | Use case                                        | Errors                          |
+| --------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
+| `POST /api/movie-nights`                            | create (N2)                                     | 404 room, 422 times or text     |
+| `GET /api/movie-nights/{id}`                        | detail with candidates                          | 404                             |
+| `GET /api/rooms/{room}/movie-nights?page=`          | the room's nights, newest first, 20 a page      | 404, 422 page                   |
+| `PATCH /api/movie-nights/{id}`                      | change the time (N6)                            | 404, 403 not allowed, 409 state |
+| `POST /api/movie-nights/{id}/cancel`                | cancel (N7)                                     | 404, 403, 409                   |
+| `PUT`/`DELETE /api/movie-nights/{id}/participation` | join / leave (N3)                               | 404, 409 voting closed          |
+| `POST /api/movie-nights/{id}/candidates`            | add a film (C2)                                 | 404, 409 closed, 422 full/dup   |
+| `PUT /api/movie-nights/{id}/votes/{film}`           | vote (V1)                                       | 404, 403 not a participant, 409 |
+| `POST /api/movie-nights/{id}/pick`                  | the pick (V5)                                   | 404, 403, 409, 422              |
+| `POST /api/film-events`                             | create (E1)                                     | 404, 422                        |
+| `GET /api/film-events/{id}`                         | detail                                          | 404                             |
+| `GET /api/rooms/{room}/film-events?page=`           | the room's events, latest date first, 20 a page | 404, 422 page                   |
+| `PATCH /api/film-events/{id}`                       | change (E4)                                     | 404, 403, 409, 422              |
+| `POST /api/film-events/{id}/cancel`                 | cancel (E4)                                     | 404, 403, 409                   |
+| `PUT`/`DELETE /api/film-events/{id}/participation`  | going / not going (E2)                          | 404, 409 started                |
+| `PUT`/`DELETE /api/film-events/{id}/ticket`         | ticket mark (E3)                                | 404, 403 not going              |
+| `GET /api/film-events/tickets`                      | my ticket cards (E3)                            |                                 |
+
+Bodies: `NewMovieNight`, `NightTimeChange` (`voting_deadline` optional), `CandidateInput`
+(`{ film }`), `VoteInput` (`{ yes }`), `NewFilmEvent`, `FilmEventChange` (the whole edit form).
+Creating answers `201` with the night or event; join, leave, candidate, vote, pick and ticket
+answer `204`. An id in the path that does not parse is `404` like an unknown one. The two room
+lists are paged (`SEC-SCR-05`): `?page=` from 1 to 1000 (1 when left out), 20 a page, answered
+as `{ items, page, has_more }` like identity's blocked list; a page out of range is `422`,
+checked before the membership. `POST …/pick` takes `CandidateInput`; `403` is a member who is
+neither the creator nor, once the creator has left the room, a room moderator; `409` is a
+night not waiting for a pick or a start that has passed; `422` is a film that is not a
+candidate.
+
+Every film in an answer (a candidate, the winner, an event's film) is a `ScreeningFilm`: id,
+title, original title, year, poster path and runtime, from `catalog`'s `summaries` in one lookup
+per answer. The overview is not in `FilmSummary`; the swipe card reads it from the film page
+(`GET /api/films/{id}`, #76) until catalog offers it in bulk.
+
+Every person in an answer (the creator, a participant, someone going, who added a candidate) is
+a `ScreeningUser`: id, current username and `verified`, the blue tick shown wherever a name is
+(FR-03.4, #82). One `usernames` and one `is_verified` lookup per answer. `created_by_name` and
+`added_by_name` stay as the snapshot for a deleted account (ADR 0020).
 
 `403` is used only where the caller can already see the night or event (a member who is not
-the creator or a room moderator, or not a participant); everything hidden is `404`. Write
-routes get the shared per-user rate limit (ADR 0015) as `SEC-SCR-01`.
+the creator or a room moderator, or not a participant); everything hidden is `404`. Every write use case counts against one limit, 60 writes a minute per user (`identity::KeyedLimit`, ADR 0015/0021), as `SEC-SCR-01`; `jobs::hourly` forgets idle keys.
 
 ## 13. Tests
 

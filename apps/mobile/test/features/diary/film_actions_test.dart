@@ -65,6 +65,7 @@ void main() {
       await api.pump(tester, _page(const RatingControl(filmId: 7)));
 
       expect(find.text('Not rated'), findsOneWidget);
+      expect(byId('${RatingControl.id}.value.not-rated'), findsOneWidget);
       await tester.tap(byId('${RatingControl.id}.stars-4-5'));
       await tester.pumpAndSettle();
       expect(api.calls, ['PUT /api/ratings/7']);
@@ -72,6 +73,8 @@ void main() {
         'stars': 4.5,
       });
       expect(find.text('Your rating: 4.5'), findsOneWidget);
+      expect(byId('${RatingControl.id}.value.stars-4-5'), findsOneWidget);
+      expect(byId('${RatingControl.id}.value.not-rated'), findsNothing);
 
       await tester.tap(byId('${RatingControl.id}.clear'));
       await tester.pumpAndSettle();
@@ -104,6 +107,7 @@ void main() {
         'GET /api/profiles/me/films/7': (request) => {
           'on_watchlist': true,
           'rating': 3,
+          'logged': true,
         },
       });
       await api.pump(tester, _page(const FilmActions(filmId: 7)));
@@ -117,8 +121,9 @@ void main() {
     ) async {
       var fail = true;
       final api = FakeDiaryApi({
-        'GET /api/profiles/me/films/7': (request) =>
-            fail ? apiError(500, 'internal', 'Boom.') : {'on_watchlist': false},
+        'GET /api/profiles/me/films/7': (request) => fail
+            ? apiError(500, 'internal', 'Boom.')
+            : {'on_watchlist': false, 'logged': false},
       });
       await api.pump(tester, _page(const FilmActions(filmId: 7)));
 

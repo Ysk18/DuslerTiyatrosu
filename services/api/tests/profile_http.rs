@@ -146,11 +146,17 @@ async fn a_user_rates_watchlists_logs_and_a_visitor_sees_it(db: PgPool) {
         .get(&format!("/api/profiles/me/films/{DUNE}"), token)
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(state, json!({"rating": 4.5, "on_watchlist": false}));
+    assert_eq!(
+        state,
+        json!({"rating": 4.5, "on_watchlist": false, "logged": false})
+    );
     let (_, state) = app
         .get(&format!("/api/profiles/me/films/{ARRIVAL}"), token)
         .await;
-    assert_eq!(state, json!({"rating": null, "on_watchlist": true}));
+    assert_eq!(
+        state,
+        json!({"rating": null, "on_watchlist": true, "logged": false})
+    );
 
     let (status, watchlist) = app.get("/api/profiles/ada/watchlist", None).await;
     assert_eq!(status, StatusCode::OK, "{watchlist}");
@@ -172,6 +178,14 @@ async fn a_user_rates_watchlists_logs_and_a_visitor_sees_it(db: PgPool) {
     // Logging took the film off the watchlist (FR-08.6).
     let (_, watchlist) = app.get("/api/profiles/ada/watchlist", None).await;
     assert_eq!(watchlist["films"], json!([]));
+    // ... and marks it as logged, so the next log is a rewatch (UC-08.1 A2).
+    let (_, state) = app
+        .get(&format!("/api/profiles/me/films/{ARRIVAL}"), token)
+        .await;
+    assert_eq!(
+        state,
+        json!({"rating": 4.0, "on_watchlist": false, "logged": true})
+    );
 
     let edited = app
         .call(
@@ -1150,4 +1164,54 @@ async fn display_name_changes_count_against_the_write_limit(db: PgPool) {
         )
         .await;
     assert_error(&limited, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+}
+
+/// FR-03.4 over HTTP: the lobby says whether the owner is a verified account, to anyone, also
+/// without a login; the tick follows approval and revocation.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_lobby_says_whether_the_owner_is_verified(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, _) = app.user("ada").await;
+    let (root, _) = app.user("verifier").await;
+    testing::set_role(&app.db, root, kernel::Role::Admin).await;
+    let admin = kernel::Actor {
+        id: root,
+        role: kernel::Role::Admin,
+        session: kernel::SessionId(uuid::Uuid::now_v7()),
+    };
+
+    let (status, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(status, StatusCode::OK, "{lobby}");
+    assert_eq!(lobby["verified"], false);
+
+    let applicant = kernel::Actor {
+        id: ada,
+        role: kernel::Role::User,
+        session: kernel::SessionId(uuid::Uuid::now_v7()),
+    };
+    let application = app
+        .state
+        .verification
+        .apply(
+            &applicant,
+            identity::ApplicationForm {
+                account_type: identity::AccountType::FilmClub,
+                description: "Kadraj Film Club, weekly screenings since 2019.".into(),
+                link: "https://kadraj.org".into(),
+            },
+        )
+        .await
+        .unwrap();
+    app.state
+        .verification
+        .approve(&admin, application.id)
+        .await
+        .unwrap();
+
+    let (_, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(lobby["verified"], true);
+
+    app.state.verification.revoke(&admin, ada).await.unwrap();
+    let (_, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(lobby["verified"], false);
 }

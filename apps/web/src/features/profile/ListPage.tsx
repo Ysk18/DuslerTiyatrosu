@@ -2,6 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../api/client.ts';
+import ReportDialog from '../identity/ReportDialog.tsx';
 import { failureText, moved, paths, useMe, usePaged, useToast } from './data.ts';
 import { AddFilmsDialog, DeleteListDialog, ListTextsDialog } from './ListDialogs.tsx';
 import { EmptyState, FilmCaption, LoadMore, LoadState, Poster, Toast } from './parts.tsx';
@@ -77,6 +78,7 @@ function ListView({
   const me = useMe();
   const own = me !== null && me.username.toLowerCase() === list.username.toLowerCase();
   const [open, setOpen] = useState<Open>(null);
+  const [reporting, setReporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function changed(message: string) {
@@ -104,7 +106,7 @@ function ListView({
   }
 
   return (
-    <article className="space-y-6 py-8">
+    <article data-testid="W-LISTS-03" className="space-y-6 py-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-3xl font-bold">{list.title}</h1>
@@ -121,19 +123,48 @@ function ListView({
             <p className="max-w-2xl whitespace-pre-line text-neutral-300">{list.description}</p>
           )}
         </div>
+        {me !== null && !own && (
+          // FR-02.11: a signed-in visitor reports someone else's list (W-SAFETY-03).
+          <button
+            type="button"
+            data-testid="W-LISTS-03.report"
+            onClick={() => setReporting(true)}
+            className={buttonStyles.quiet}
+          >
+            Report list
+          </button>
+        )}
+        {reporting && (
+          <ReportDialog
+            target={{ kind: 'list', id: list.id }}
+            context={`${list.title} by @${list.username}`}
+            onClose={() => setReporting(false)}
+          />
+        )}
         {own && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setOpen('add')} className={buttonStyles.primary}>
+            <button
+              type="button"
+              data-testid="W-LISTS-03.add-films"
+              onClick={() => setOpen('add')}
+              className={buttonStyles.primary}
+            >
               Add films
             </button>
             <button
               type="button"
+              data-testid="W-LISTS-03.edit"
               onClick={() => setOpen('edit')}
               className={buttonStyles.secondary}
             >
               Edit list
             </button>
-            <button type="button" onClick={() => setOpen('delete')} className={buttonStyles.quiet}>
+            <button
+              type="button"
+              data-testid="W-LISTS-03.delete"
+              onClick={() => setOpen('delete')}
+              className={buttonStyles.quiet}
+            >
               Delete list
             </button>
           </div>

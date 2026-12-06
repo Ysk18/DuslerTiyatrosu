@@ -99,8 +99,14 @@ class _ListScreenState extends State<ListScreen> {
     }
   }
 
-  /// Runs an owner's change, then shows [done] and reads the list again; a refusal shows why.
-  Future<void> _write(Future<void> Function() run, String done) async {
+  /// Runs an owner's change, then shows [done] and reads the list again, or, with [apply],
+  /// applies the change to the loaded films instead (a move keeps every loaded page); a
+  /// refusal shows why.
+  Future<void> _write(
+    Future<void> Function() run,
+    String done, {
+    List<ProfileFilmCard> Function()? apply,
+  }) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -110,7 +116,11 @@ class _ListScreenState extends State<ListScreen> {
       await run();
       if (!mounted) return;
       showToast(context, done);
-      await _load();
+      if (apply == null) {
+        await _load();
+      } else {
+        setState(() => _films = apply());
+      }
     } catch (error) {
       if (mounted) {
         setState(
@@ -187,7 +197,8 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   void _move(ListDto list, int index, int step) {
-    final order = moved(_films, index, step).map((film) => film.id).toList();
+    final films = moved(_films, index, step);
+    final order = films.map((film) => film.id).toList();
     final api = AppScope.of(context).api.profile;
     _write(
       () => api.reorderList(
@@ -195,6 +206,7 @@ class _ListScreenState extends State<ListScreen> {
         body: ListOrderRequest(films: order),
       ),
       'Order saved',
+      apply: () => films,
     );
   }
 

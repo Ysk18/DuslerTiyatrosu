@@ -41,9 +41,16 @@ export function Stars({ rating }: { rating: number }) {
 }
 
 /**
- * A review (FR-08.3). A spoiler review stays hidden until the reader chooses to show it.
+ * A review (FR-08.3). A spoiler review stays hidden until the reader chooses to show it. `testId`
+ * marks the text once it is shown.
  */
-export function ReviewText({ review }: { review: Pick<Schemas['ReviewDto'], 'text' | 'spoiler'> }) {
+export function ReviewText({
+  review,
+  testId,
+}: {
+  review: Pick<Schemas['ReviewDto'], 'text' | 'spoiler'>;
+  testId?: string;
+}) {
   const [shown, setShown] = useState(!review.spoiler);
   if (!shown) {
     return (
@@ -59,7 +66,11 @@ export function ReviewText({ review }: { review: Pick<Schemas['ReviewDto'], 'tex
       </p>
     );
   }
-  return <p className="text-sm whitespace-pre-line text-neutral-200">{review.text}</p>;
+  return (
+    <p data-testid={testId} className="text-sm whitespace-pre-line text-neutral-200">
+      {review.text}
+    </p>
+  );
 }
 
 /** A grid of posters that adapts from 360 px phones to desktop. */
@@ -67,9 +78,17 @@ export function PosterGrid({ children }: { children: ReactNode }) {
   return <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">{children}</ul>;
 }
 
-export function EmptyState({ title, text }: { title: string; text?: string }) {
+export function EmptyState({
+  title,
+  text,
+  testId,
+}: {
+  title: string;
+  text?: string;
+  testId?: string;
+}) {
   return (
-    <div className="py-10 text-center">
+    <div data-testid={testId} className="py-10 text-center">
       <p className="font-semibold">{title}</p>
       {text && <p className="mt-1 text-sm text-neutral-400">{text}</p>}
     </div>
@@ -78,16 +97,18 @@ export function EmptyState({ title, text }: { title: string; text?: string }) {
 
 /**
  * The common states of a read: loading, private or missing, failed (with Try again), or the
- * content.
+ * content. `hiddenTestId` marks the private-or-missing text.
  */
 export function LoadState<T>({
   loaded,
   hiddenText,
+  hiddenTestId,
   retry,
   children,
 }: {
   loaded: Loaded<T>;
   hiddenText: string;
+  hiddenTestId?: string;
   retry: () => void;
   children: (data: T) => ReactNode;
 }) {
@@ -99,7 +120,7 @@ export function LoadState<T>({
         </p>
       );
     case 'hidden':
-      return <EmptyState title={hiddenText} />;
+      return <EmptyState title={hiddenText} testId={hiddenTestId} />;
     case 'failed':
       return (
         <div className="py-10 text-center">
@@ -135,14 +156,17 @@ export function LoadMore({ onClick, busy }: { onClick: () => void; busy: boolean
 
 /**
  * A modal dialog (`C-DIALOG`): a sheet on phones, centred on wider screens. Escape or the
- * backdrop closes it; focus moves into it when it opens and back when it closes.
+ * backdrop closes it; focus moves into it when it opens and back when it closes. `testId` is the
+ * dialog's design ID.
  */
 export function Dialog({
   title,
+  testId,
   onClose,
   children,
 }: {
   title: string;
+  testId?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -166,6 +190,7 @@ export function Dialog({
       <div
         ref={box}
         role="dialog"
+        data-testid={testId}
         aria-modal="true"
         aria-labelledby={titleId}
         onKeyDown={(event) => {
@@ -179,6 +204,46 @@ export function Dialog({
         {children}
       </div>
     </div>
+  );
+}
+
+/** A failure inside a dialog, read out at once. */
+export function ErrorLine({ text, testId }: { text: string | null; testId?: string }) {
+  return text ? (
+    <p
+      role="alert"
+      data-testid={testId}
+      className="rounded bg-red-950 px-3 py-2 text-sm text-red-200"
+    >
+      {text}
+    </p>
+  ) : null;
+}
+
+/**
+ * The blue tick of a verified account (FR-03.4), right after the @username. The colour is the design
+ * token `verified.tick` (8.0:1 on the page background).
+ */
+export function VerifiedTick({ testId }: { testId: string }) {
+  return (
+    <svg
+      role="img"
+      aria-label="Verified account"
+      data-testid={testId}
+      viewBox="0 0 24 24"
+      className="ml-1 inline-block size-4 shrink-0 align-[-0.2em] text-[#5AA9FF]"
+    >
+      <title>Verified account</title>
+      <circle cx="12" cy="12" r="11" fill="currentColor" />
+      <path
+        d="m7 12.5 3.2 3.2L17 9"
+        fill="none"
+        stroke="#0D0A0A"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
