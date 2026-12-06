@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
@@ -8,6 +8,7 @@ import { useCountdown } from './hooks.ts';
 import { safeNext } from './next.ts';
 import { GoogleProblemBanner, GoogleSection } from './GoogleSignIn.tsx';
 import { useGoogleSignIn, welcomePath } from './googleSignIn.ts';
+import { usePasskeySignIn } from './passkeySignIn.ts';
 import { AuthFrame, Banner, Field, PasswordField } from './parts.tsx';
 import { copy, formatWait } from './rules.ts';
 import { buttonStyles, linkStyle } from './styles.ts';
@@ -22,8 +23,9 @@ type Problem =
 /**
  * W-AUTH-02 · Log in. After logging in the user goes to `next` (a same-site path only) or Home;
  * a logged-in user who opens this page goes there at once. Google comes first when configured
- * (`VITE_GOOGLE_CLIENT_ID`); a first Google sign-in goes through W-AUTH-06. Passkeys are not
- * offered yet (W-ACCOUNT-03).
+ * (`VITE_GOOGLE_CLIENT_ID`); a first Google sign-in goes through W-AUTH-06. Where the browser
+ * and the server allow passkeys, "Sign in with a passkey" comes under Google and the e-mail
+ * field's autofill offers them too (spec §31); passkeys are added in Account (W-ACCOUNT-03).
  */
 export default function LoginPage() {
   const session = useSession();
@@ -36,15 +38,26 @@ export default function LoginPage() {
   const [wait, startWait] = useCountdown();
   const next = safeNext(params.get('next'));
   const google = useGoogleSignIn({ onLimited: startWait });
+  const passkey = usePasskeySignIn({ onLimited: startWait });
+  const passkeyButton = useRef<HTMLButtonElement>(null);
 
   if (session.status === 'authenticated') {
     return <Navigate to={google.created ? welcomePath(next) : next} replace />;
   }
 
   function signInWithGoogle(credential: string) {
-    if (busy || wait > 0) return;
+    if (busy || passkey.busy || wait > 0) return;
     setProblem(null);
+    passkey.clearProblem();
     void google.signIn(credential);
+  }
+
+  async function signInWithPasskey() {
+    if (busy || google.busy || wait > 0) return;
+    setProblem(null);
+    google.clearProblem();
+    // Cancelled: no banner, and the focus is back on the button (W-AUTH-02 notes).
+    if ((await passkey.signIn()) === 'cancelled') passkeyButton.current?.focus();
   }
 
   async function logIn(event: FormEvent) {
@@ -53,6 +66,7 @@ export default function LoginPage() {
     setBusy(true);
     setProblem(null);
     google.clearProblem();
+    passkey.clearProblem();
     // A startup refresh still in flight must answer first: arriving after the login, it would
     // replace the new session (and its cookie). If it signed the user in, the page goes on.
     if (getSession().status === 'unknown') await refreshSession();
@@ -87,6 +101,7 @@ export default function LoginPage() {
 
   const ended = session.status === 'anonymous' ? session.ended : undefined;
   const limited = wait > 0;
+  const otherProblem = google.problem ?? passkey.problem;
 
   return (
     <AuthFrame testId="W-AUTH-02" eyebrow="WELCOME BACK" title="Log in">
@@ -132,25 +147,62 @@ export default function LoginPage() {
         </Banner>
       )}
       <GoogleProblemBanner testId="W-AUTH-02.banner" problem={google.problem} limited={limited} />
-      {!problem && !google.problem && ended === 'other-tab' && (
+      {passkey.problem?.kind === 'not-recognised' && (
+        <Banner testId="W-AUTH-02.banner" tone="info" title="That passkey didn't work">
+          Log in with your e-mail and password. You can add a passkey for this browser in Settings →
+          Account.
+        </Banner>
+      )}
+      {passkey.problem?.kind === 'limited' && limited && (
+        <Banner testId="W-AUTH-02.banner" tone="danger" title="Too many attempts">
+          For your security, logging in is paused for a moment.
+        </Banner>
+      )}
+      {passkey.problem?.kind === 'offline' && (
+        <Banner testId="W-AUTH-02.banner" tone="danger" title="No connection">
+          {copy.noConnection}
+        </Banner>
+      )}
+      {passkey.problem?.kind === 'failed' && (
+        <Banner testId="W-AUTH-02.banner" tone="danger" title="Couldn't load this.">
+          Check your connection and try again.
+        </Banner>
+      )}
+      {!problem && !otherProblem && ended === 'other-tab' && (
         <Banner testId="W-AUTH-02.banner" tone="info" title="You were logged out in another tab.">
           Log in again to continue.
         </Banner>
       )}
-      {!problem && !google.problem && ended === 'elsewhere' && (
+      {!problem && !otherProblem && ended === 'elsewhere' && (
         <Banner testId="W-AUTH-02.banner" tone="info" title="You've been logged out">
           Your session ended, or you logged out on another device. Log in again to continue.
         </Banner>
       )}
 
-      <GoogleSection page="W-AUTH-02" text="signin_with" onCredential={signInWithGoogle} />
+      <GoogleSection page="W-AUTH-02" text="signin_with" onCredential={signInWithGoogle}>
+        {passkey.available && (
+          <button
+            ref={passkeyButton}
+            type="button"
+            data-testid="W-AUTH-02.passkey"
+            onClick={() => void signInWithPasskey()}
+            disabled={busy || google.busy || limited}
+            aria-busy={passkey.busy}
+            className={buttonStyles.secondary}
+          >
+            <KeyIcon />
+            Sign in with a passkey
+          </button>
+        )}
+      </GoogleSection>
       <form onSubmit={(event) => void logIn(event)} className="flex flex-col gap-4">
         <Field
           testId="W-AUTH-02.email"
           label="E-mail"
           type="email"
           name="email"
-          autoComplete="username"
+          // `webauthn`: the browser offers passkeys in its suggestions (conditional request).
+          autoComplete={passkey.autofill ? 'username webauthn' : 'username'}
           required
           value={email}
           onChange={(event) => setEmail(event.target.value)}
@@ -176,7 +228,7 @@ export default function LoginPage() {
         <button
           type="submit"
           data-testid="W-AUTH-02.log-in"
-          disabled={busy || google.busy || limited}
+          disabled={busy || google.busy || passkey.busy || limited}
           aria-busy={busy}
           className={buttonStyles.primary}
         >
@@ -190,6 +242,14 @@ export default function LoginPage() {
         </Link>
       </p>
     </AuthFrame>
+  );
+}
+
+function KeyIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-current">
+      <path d="M7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm5.65-4A6 6 0 1 0 7 18a6 6 0 0 0 5.65-4H17v4h4v-4h2v-4H12.65Z" />
+    </svg>
   );
 }
 

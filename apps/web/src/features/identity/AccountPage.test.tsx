@@ -713,7 +713,7 @@ describe('W-ACCOUNT-01 · Passkeys', () => {
   });
 
   test('adding: the browser asks, then the passkey is named; Save renames it', async () => {
-    const browser = fakeWebAuthn();
+    const browser = fakeWebAuthn({ holdCreate: true });
     const server = fakeApi({
       ...meRoute(),
       [list]: json([]),
@@ -729,6 +729,9 @@ describe('W-ACCOUNT-01 · Passkeys', () => {
     expect(asking).toHaveTextContent(
       'Your browser will ask you to confirm with your fingerprint, face or screen lock.',
     );
+    expect(within(asking).getByTestId('W-ACCOUNT-03.cancel')).toHaveFocus();
+    await vi.waitFor(() => expect(browser.create).toHaveBeenCalledOnce());
+    act(() => browser.confirm());
 
     const naming = await screen.findByTestId('W-ACCOUNT-03.name-the-passkey');
     expect(within(naming).getByRole('heading', { name: 'Passkey added' })).toBeInTheDocument();
@@ -793,7 +796,7 @@ describe('W-ACCOUNT-01 · Passkeys', () => {
   });
 
   test('Cancel in the dialog stops the browser asking', async () => {
-    const browser = fakeWebAuthn();
+    const browser = fakeWebAuthn({ holdCreate: true });
     const server = fakeApi({ ...meRoute(), [list]: json([]), [start]: json(passkeyChallenge()) });
     renderAccount();
 

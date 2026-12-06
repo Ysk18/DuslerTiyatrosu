@@ -186,13 +186,17 @@ function domError(name: string) {
  * encoded); `cancelNext()` makes the next one fail as when the user closes the browser's
  * dialog. With `conditional`, the browser offers passkeys in the e-mail field's autofill: the
  * page's conditional request waits until `chooseSuggestion()` (or until the page aborts it).
+ * With `holdCreate`, `create` waits until `confirm()`, as while the user looks at the browser's
+ * dialog.
  */
 export function fakeWebAuthn({
   conditional = false,
+  holdCreate = false,
   userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-}: { conditional?: boolean; userAgent?: string } = {}) {
+}: { conditional?: boolean; holdCreate?: boolean; userAgent?: string } = {}) {
   let cancel = false;
   let choose: (() => void) | undefined;
+  let confirm: (() => void) | undefined;
   const nextResult = <T>(value: T) => {
     if (cancel) {
       cancel = false;
@@ -223,8 +227,8 @@ export function fakeWebAuthn({
     if (cancel) return nextResult(attestation);
     return new Promise((resolve, reject) => {
       options.signal?.addEventListener('abort', () => reject(domError('AbortError')));
-      // Answers on the next task, so a test sees the dialog the page shows meanwhile.
-      setTimeout(() => resolve(attestation), 0);
+      if (holdCreate) confirm = () => resolve(attestation);
+      else setTimeout(() => resolve(attestation), 0);
     });
   });
   const get = vi.fn((options: CredentialRequestOptions & { mediation?: string }) => {
@@ -248,6 +252,8 @@ export function fakeWebAuthn({
     cancelNext: () => {
       cancel = true;
     },
+    /** The user confirms in the browser's dialog (`holdCreate`). */
+    confirm: () => confirm?.(),
     /** The user picks the passkey the browser offers under the e-mail field. */
     chooseSuggestion: () => choose?.(),
   };

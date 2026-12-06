@@ -90,6 +90,14 @@ admin and moderation screens (web only).
   `features/identity/testing.ts`. The production Content-Security-Policy allows
   `accounts.google.com/gsi/` and sends `Cross-Origin-Opener-Policy: same-origin-allow-popups`
   (ADR 0028); keep both if the policy changes.
+- Passkeys (auth-passkey, spec §31): `features/identity/webauthn.ts` converts the server's
+  WebAuthn JSON (base64url) to and from what `navigator.credentials` takes. Log in uses
+  `usePasskeySignIn` (one challenge per page view; the button's request and, where the browser
+  offers it, the e-mail field's autofill request with `autocomplete="username webauthn"`);
+  Account's PASSKEYS group (`PasskeysGroup`) adds, names and removes them (W-ACCOUNT-03). No
+  passkey UI shows without `window.PublicKeyCredential` or when the server answers `404`
+  (passkeys off for an IP host). The browser checks the origin, so try passkeys at
+  `http://localhost:8080`, not `127.0.0.1`. Tests use `fakeWebAuthn()` from `testing.ts`.
 - Production sends a Content-Security-Policy (ADR 0028, `docs/deployment.md`), and development
   sends none, so a break shows up only on staging. No inline `<script>` or `style=` in
   `index.html`, no `eval`. React's `style` prop and Motion are fine (they set styles through

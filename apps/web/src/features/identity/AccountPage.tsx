@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
@@ -11,9 +11,11 @@ import {
   PasswordDialog,
   UsernameDialog,
 } from './AccountDialogs.tsx';
+import { Group, Row } from './AccountRows.tsx';
 import GoogleButton from './GoogleButton.tsx';
 import { googleClientId } from './google.ts';
 import { leaveForHome } from './leave.ts';
+import PasskeysGroup from './PasskeysGroup.tsx';
 import { copy } from './rules.ts';
 import { buttonStyles } from './styles.ts';
 import Toast from './Toast.tsx';
@@ -23,7 +25,8 @@ type Open = 'username' | 'password' | 'log-out-everywhere' | 'delete' | null;
 
 /**
  * W-ACCOUNT-01 · Account (Settings): e-mail (read-only), username, password, the connected Google
- * account, sessions and account deletion. Passkeys (W-ACCOUNT-03) are not shown yet.
+ * account, sessions and account deletion. Passkeys (W-ACCOUNT-03) show where the browser and the
+ * server allow them.
  */
 export default function AccountPage() {
   const me = useCurrentUser();
@@ -185,6 +188,8 @@ export default function AccountPage() {
         )}
       </Group>
 
+      <PasskeysGroup onToast={setToast} />
+
       {(me.google_linked || googleClientId()) && (
         <Group title="CONNECTED ACCOUNTS">
           {me.google_linked ? (
@@ -328,46 +333,6 @@ export default function AccountPage() {
       )}
       {toast && <Toast testId="W-ACCOUNT-01.toast" message={toast} onDone={clearToast} />}
     </section>
-  );
-}
-
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2">
-      <h2 className="font-mono text-xs tracking-widest text-neutral-400">{title}</h2>
-      <ul className="divide-y divide-neutral-950 overflow-hidden rounded-2xl bg-neutral-900">
-        {children}
-      </ul>
-    </section>
-  );
-}
-
-function Row({
-  testId,
-  label,
-  value,
-  help,
-  action,
-  danger = false,
-}: {
-  testId?: string;
-  label: string;
-  value?: ReactNode;
-  help?: ReactNode;
-  action?: ReactNode;
-  danger?: boolean;
-}) {
-  return (
-    <li data-testid={testId} className="flex flex-col gap-2 px-4 py-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className={`font-medium ${danger ? 'text-orange-300' : ''}`}>{label}</span>
-          {value && <span className="text-sm text-neutral-400">{value}</span>}
-        </div>
-        {action}
-      </div>
-      {help && <p className="text-xs text-neutral-400">{help}</p>}
-    </li>
   );
 }
 
