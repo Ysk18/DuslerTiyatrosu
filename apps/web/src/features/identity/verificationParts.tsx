@@ -52,7 +52,7 @@ function lines(app: MyApplication): [string, string][] {
     case 'rejected':
       return app.rejection_reason ? [['REASON', app.rejection_reason]] : [];
     case 'revoked':
-      return [];
+      return app.revocation_reason ? [['REASON', app.revocation_reason]] : [];
   }
 }
 
@@ -71,7 +71,7 @@ export function StatusCard({ app, compact = false }: { app: MyApplication; compa
       <p className="flex items-center gap-2 text-xs font-semibold tracking-widest">
         <span aria-hidden="true">{status.icon}</span>
         {compact
-          ? `${status.eyebrow} · ${shortDate(app.decided_at ?? app.created_at)}`
+          ? `${status.eyebrow} · ${shortDate(app.revoked_at ?? app.decided_at ?? app.created_at)}`
           : status.eyebrow}
       </p>
       <h2

@@ -42,6 +42,8 @@ const application = (over: Partial<MyApplication> = {}): MyApplication => ({
   created_at: '2026-11-13T10:00:00Z',
   decided_at: null,
   rejection_reason: null,
+  revoked_at: null,
+  revocation_reason: null,
   ...over,
 });
 
@@ -280,6 +282,24 @@ test('a removed blue tick says what changes and offers to apply again', async ()
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Apply again' })).toBeInTheDocument();
+});
+
+test("a removed blue tick shows the admin's reason", async () => {
+  fakeApi({
+    'GET /api/verification/me': me(
+      application({
+        status: 'revoked',
+        decided_at: '2026-11-14T10:00:00Z',
+        revoked_at: '2026-12-01T10:00:00Z',
+        revocation_reason: 'The club website no longer links to this account.',
+      }),
+    ),
+  });
+
+  renderPage();
+
+  expect(await screen.findByText('REASON')).toBeInTheDocument();
+  expect(screen.getByText('The club website no longer links to this account.')).toBeInTheDocument();
 });
 
 test('a conflict reads the status again instead of failing (409)', async () => {
