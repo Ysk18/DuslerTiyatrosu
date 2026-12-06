@@ -555,15 +555,18 @@ class _EntryTile extends StatelessWidget {
                     ),
                   ),
                 if (entry.rewatch)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: SolarisSpacing.s2,
+                  TestId(
+                    '$prefix.rewatch',
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: SolarisSpacing.s2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.surface3,
+                        borderRadius: BorderRadius.circular(SolarisRadius.xs),
+                      ),
+                      child: Text('Rewatch', style: theme.textTheme.labelSmall),
                     ),
-                    decoration: BoxDecoration(
-                      color: palette.surface3,
-                      borderRadius: BorderRadius.circular(SolarisRadius.xs),
-                    ),
-                    child: Text('Rewatch', style: theme.textTheme.labelSmall),
                   ),
               ],
             ),

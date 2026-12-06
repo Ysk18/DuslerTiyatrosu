@@ -127,6 +127,7 @@ void main() {
 
     expect(find.text('@ada'), findsOneWidget);
     expect(find.text('ada keeps this section private.'), findsOneWidget);
+    expect(byId('M-PROFILE-01.section-private'), findsOneWidget);
   });
 
   testWidgets('the shelf is sorted by rating on request', (tester) async {

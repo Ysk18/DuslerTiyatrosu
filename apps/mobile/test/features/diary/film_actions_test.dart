@@ -65,6 +65,7 @@ void main() {
       await api.pump(tester, _page(const RatingControl(filmId: 7)));
 
       expect(find.text('Not rated'), findsOneWidget);
+      expect(byId('${RatingControl.id}.value.not-rated'), findsOneWidget);
       await tester.tap(byId('${RatingControl.id}.stars-4-5'));
       await tester.pumpAndSettle();
       expect(api.calls, ['PUT /api/ratings/7']);
@@ -72,6 +73,8 @@ void main() {
         'stars': 4.5,
       });
       expect(find.text('Your rating: 4.5'), findsOneWidget);
+      expect(byId('${RatingControl.id}.value.stars-4-5'), findsOneWidget);
+      expect(byId('${RatingControl.id}.value.not-rated'), findsNothing);
 
       await tester.tap(byId('${RatingControl.id}.clear'));
       await tester.pumpAndSettle();

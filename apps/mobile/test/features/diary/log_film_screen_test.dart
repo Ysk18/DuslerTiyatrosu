@@ -116,6 +116,7 @@ void main() {
     await _save(tester);
 
     expect(find.text('Choose the film you watched.'), findsOneWidget);
+    expect(byId('$_id.error'), findsOneWidget);
     expect(api.calls, isNot(contains('POST /api/diary')));
   });
 

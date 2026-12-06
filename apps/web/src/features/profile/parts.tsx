@@ -41,9 +41,16 @@ export function Stars({ rating }: { rating: number }) {
 }
 
 /**
- * A review (FR-08.3). A spoiler review stays hidden until the reader chooses to show it.
+ * A review (FR-08.3). A spoiler review stays hidden until the reader chooses to show it. `testId`
+ * marks the text once it is shown.
  */
-export function ReviewText({ review }: { review: Pick<Schemas['ReviewDto'], 'text' | 'spoiler'> }) {
+export function ReviewText({
+  review,
+  testId,
+}: {
+  review: Pick<Schemas['ReviewDto'], 'text' | 'spoiler'>;
+  testId?: string;
+}) {
   const [shown, setShown] = useState(!review.spoiler);
   if (!shown) {
     return (
@@ -59,7 +66,11 @@ export function ReviewText({ review }: { review: Pick<Schemas['ReviewDto'], 'tex
       </p>
     );
   }
-  return <p className="text-sm whitespace-pre-line text-neutral-200">{review.text}</p>;
+  return (
+    <p data-testid={testId} className="text-sm whitespace-pre-line text-neutral-200">
+      {review.text}
+    </p>
+  );
 }
 
 /** A grid of posters that adapts from 360 px phones to desktop. */
@@ -67,9 +78,17 @@ export function PosterGrid({ children }: { children: ReactNode }) {
   return <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">{children}</ul>;
 }
 
-export function EmptyState({ title, text }: { title: string; text?: string }) {
+export function EmptyState({
+  title,
+  text,
+  testId,
+}: {
+  title: string;
+  text?: string;
+  testId?: string;
+}) {
   return (
-    <div className="py-10 text-center">
+    <div data-testid={testId} className="py-10 text-center">
       <p className="font-semibold">{title}</p>
       {text && <p className="mt-1 text-sm text-neutral-400">{text}</p>}
     </div>
@@ -78,16 +97,18 @@ export function EmptyState({ title, text }: { title: string; text?: string }) {
 
 /**
  * The common states of a read: loading, private or missing, failed (with Try again), or the
- * content.
+ * content. `hiddenTestId` marks the private-or-missing text.
  */
 export function LoadState<T>({
   loaded,
   hiddenText,
+  hiddenTestId,
   retry,
   children,
 }: {
   loaded: Loaded<T>;
   hiddenText: string;
+  hiddenTestId?: string;
   retry: () => void;
   children: (data: T) => ReactNode;
 }) {
@@ -99,7 +120,7 @@ export function LoadState<T>({
         </p>
       );
     case 'hidden':
-      return <EmptyState title={hiddenText} />;
+      return <EmptyState title={hiddenText} testId={hiddenTestId} />;
     case 'failed':
       return (
         <div className="py-10 text-center">
@@ -135,14 +156,17 @@ export function LoadMore({ onClick, busy }: { onClick: () => void; busy: boolean
 
 /**
  * A modal dialog (`C-DIALOG`): a sheet on phones, centred on wider screens. Escape or the
- * backdrop closes it; focus moves into it when it opens and back when it closes.
+ * backdrop closes it; focus moves into it when it opens and back when it closes. `testId` is the
+ * dialog's design ID.
  */
 export function Dialog({
   title,
+  testId,
   onClose,
   children,
 }: {
   title: string;
+  testId?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -166,6 +190,7 @@ export function Dialog({
       <div
         ref={box}
         role="dialog"
+        data-testid={testId}
         aria-modal="true"
         aria-labelledby={titleId}
         onKeyDown={(event) => {
@@ -183,9 +208,13 @@ export function Dialog({
 }
 
 /** A failure inside a dialog, read out at once. */
-export function ErrorLine({ text }: { text: string | null }) {
+export function ErrorLine({ text, testId }: { text: string | null; testId?: string }) {
   return text ? (
-    <p role="alert" className="rounded bg-red-950 px-3 py-2 text-sm text-red-200">
+    <p
+      role="alert"
+      data-testid={testId}
+      className="rounded bg-red-950 px-3 py-2 text-sm text-red-200"
+    >
       {text}
     </p>
   ) : null;

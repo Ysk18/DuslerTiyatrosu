@@ -5,6 +5,12 @@ import { FilmSearch, type FilmResult } from './FilmSearch.tsx';
 import { Dialog, ErrorLine } from './parts.tsx';
 import { buttonStyles, fieldStyle } from './styles.ts';
 
+/** Test ids: the design IDs of the dialogs (apps/web/CLAUDE.md). */
+const ID = 'W-LISTS-04';
+const ADD_ID = 'W-LISTS-03.add-dialog';
+const DELETE_ID = 'W-LISTS-03.delete-dialog';
+const FAVORITES_ID = 'W-PROFILE-03';
+
 /**
  * New list, or Edit list (W-LISTS-04): title and optional description (FR-07.7). Both pass the
  * content filter on the server; a refusal keeps the texts.
@@ -38,11 +44,12 @@ export function ListTextsDialog({
   }
 
   return (
-    <Dialog title={heading} onClose={onClose}>
+    <Dialog title={heading} testId={ID} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         <label className="block space-y-1 text-sm">
           <span>Title</span>
           <input
+            data-testid={`${ID}.title`}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={100}
@@ -53,6 +60,7 @@ export function ListTextsDialog({
         <label className="block space-y-1 text-sm">
           <span>Description · optional</span>
           <textarea
+            data-testid={`${ID}.description`}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             maxLength={1000}
@@ -60,12 +68,23 @@ export function ListTextsDialog({
             className={fieldStyle}
           />
         </label>
-        <ErrorLine text={error} />
+        <ErrorLine text={error} testId={`${ID}.error`} />
         <div className="flex justify-end gap-2">
-          <button type="button" data-close onClick={onClose} className={buttonStyles.quiet}>
+          <button
+            type="button"
+            data-close
+            data-testid={`${ID}.cancel`}
+            onClick={onClose}
+            className={buttonStyles.quiet}
+          >
             Cancel
           </button>
-          <button type="submit" disabled={busy || !title.trim()} className={buttonStyles.primary}>
+          <button
+            type="submit"
+            data-testid={`${ID}.save`}
+            disabled={busy || !title.trim()}
+            className={buttonStyles.primary}
+          >
             {busy ? 'Saving…' : 'Save list'}
           </button>
         </div>
@@ -100,12 +119,18 @@ export function AddFilmsDialog({
   }
 
   return (
-    <Dialog title="Add films" onClose={onClose}>
+    <Dialog title="Add films" testId={ADD_ID} onClose={onClose}>
       <div className="space-y-3">
-        <FilmSearch onPick={add} />
-        <ErrorLine text={error} />
+        <FilmSearch id={ADD_ID} onPick={add} />
+        <ErrorLine text={error} testId={`${ADD_ID}.error`} />
         <div className="flex justify-end">
-          <button type="button" data-close onClick={onClose} className={buttonStyles.quiet}>
+          <button
+            type="button"
+            data-close
+            data-testid={`${ADD_ID}.done`}
+            onClick={onClose}
+            className={buttonStyles.quiet}
+          >
             Done
           </button>
         </div>
@@ -127,17 +152,24 @@ export function DeleteListDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <Dialog title="Delete this list?" onClose={onClose}>
+    <Dialog title="Delete this list?" testId={DELETE_ID} onClose={onClose}>
       <p className="text-sm text-neutral-300">
         “{title}” and its order will be gone. The films stay in your diary and watchlist.
       </p>
-      <ErrorLine text={error} />
+      <ErrorLine text={error} testId={`${DELETE_ID}.error`} />
       <div className="flex justify-end gap-2 pt-4">
-        <button type="button" data-close onClick={onClose} className={buttonStyles.quiet}>
+        <button
+          type="button"
+          data-close
+          data-testid={`${DELETE_ID}.cancel`}
+          onClick={onClose}
+          className={buttonStyles.quiet}
+        >
           Cancel
         </button>
         <button
           type="button"
+          data-testid={`${DELETE_ID}.confirm`}
           disabled={busy}
           onClick={() => {
             setBusy(true);
@@ -188,7 +220,7 @@ export function FavoritesDialog({
   }
 
   return (
-    <Dialog title="Favorite films" onClose={onClose}>
+    <Dialog title="Favorite films" testId={FAVORITES_ID} onClose={onClose}>
       <div className="space-y-4">
         <ol className="space-y-2">
           {films.map((film, n) => (
@@ -228,6 +260,7 @@ export function FavoritesDialog({
           <p className="text-sm text-neutral-400">Your four are full. Remove one to add another.</p>
         ) : (
           <FilmSearch
+            id={FAVORITES_ID}
             label="Add a favorite"
             onPick={(film) =>
               setFilms((all) =>
@@ -246,12 +279,24 @@ export function FavoritesDialog({
             }
           />
         )}
-        <ErrorLine text={error} />
+        <ErrorLine text={error} testId={`${FAVORITES_ID}.error`} />
         <div className="flex justify-end gap-2">
-          <button type="button" data-close onClick={onClose} className={buttonStyles.quiet}>
+          <button
+            type="button"
+            data-close
+            data-testid={`${FAVORITES_ID}.cancel`}
+            onClick={onClose}
+            className={buttonStyles.quiet}
+          >
             Cancel
           </button>
-          <button type="button" disabled={busy} onClick={save} className={buttonStyles.primary}>
+          <button
+            type="button"
+            data-testid={`${FAVORITES_ID}.save`}
+            disabled={busy}
+            onClick={save}
+            className={buttonStyles.primary}
+          >
             {busy ? 'Saving…' : 'Save'}
           </button>
         </div>
