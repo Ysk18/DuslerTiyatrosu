@@ -71,8 +71,9 @@ impl AppState {
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
         // Application links also meet moderation's blocked domains (SEC-VER-02).
-        let verification =
-            VerificationService::new(db.clone()).with_link_check(Arc::new(moderation.clone()));
+        let verification = VerificationService::new(db.clone())
+            .with_link_check(Arc::new(moderation.clone()))
+            .with_events(events.clone());
         let profile = ProfileService::new(
             db.clone(),
             events.clone(),
