@@ -49,6 +49,12 @@ test('a cinema that does not exist or is hidden says so, without telling which',
 
   expect(await screen.findByRole('heading', { name: 'Cinema not found' })).toBeInTheDocument();
   expect(screen.getByText(/does not exist, or its owner keeps it private/)).toBeInTheDocument();
+  // The same test id as the other not-found page, as the app's one not-found screen.
+  expect(screen.getByTestId('W-SYSTEM-01')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to the lobby' })).toHaveAttribute(
+    'data-testid',
+    'W-SYSTEM-01.back-to-lobby',
+  );
 });
 
 test('the shelves can be sorted by rating and filtered by the year watched', async () => {
@@ -106,12 +112,114 @@ test('W-DIARY-03: the diary lists entries and keeps a spoiler review hidden unti
   open('/u/deniz?tab=diary');
 
   expect(await screen.findByText('Quiet and big.')).toBeInTheDocument();
-  expect(screen.getByText('Rewatch')).toBeInTheDocument();
+  expect(screen.getByText('Rewatch')).toHaveAttribute(
+    'data-testid',
+    expect.stringMatching(/^W-DIARY-03\.entry-.+\.rewatch$/),
+  );
+  expect(screen.getByText('Quiet and big.')).toHaveAttribute(
+    'data-testid',
+    expect.stringMatching(/^W-DIARY-03\.entry-.+\.text$/),
+  );
   expect(screen.queryByText('Paul drinks the water.')).not.toBeInTheDocument();
 
   await user.click(screen.getByRole('button', { name: 'Show spoiler' }));
 
   expect(screen.getByText('Paul drinks the water.')).toBeInTheDocument();
+});
+
+test('FR-03.4: a verified account shows the blue tick next to the username', async () => {
+  stubApi({
+    '/api/profiles/deniz': { ...lobby, verified: true },
+    '/api/profiles/deniz/shelves?page=1&sort=watched': { films: [], page: 1, has_more: false },
+  });
+  open('/u/deniz');
+
+  // The name is the heading; the tick sits right after the @username.
+  expect(await screen.findByRole('heading', { level: 1, name: 'deniz' })).toBeInTheDocument();
+  const username = screen.getByTestId('W-PROFILE-01.username');
+  expect(username).toHaveTextContent('@deniz');
+  expect(within(username).getByRole('img', { name: 'Verified account' })).toBeInTheDocument();
+  expect(screen.getByTestId('W-PROFILE-01.verified')).toBeInTheDocument();
+});
+
+test('an account that is not verified has no tick', async () => {
+  stubApi({
+    '/api/profiles/deniz': { ...lobby, verified: false },
+    '/api/profiles/deniz/shelves?page=1&sort=watched': { films: [], page: 1, has_more: false },
+  });
+  open('/u/deniz');
+
+  expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: 'Verified account' })).not.toBeInTheDocument();
+});
+
+test('W-DIARY-03: the diary is filtered by year and then by month (FR-08.5)', async () => {
+  const year = String(new Date().getFullYear());
+  const entry = (id: string, film: typeof DUNE, watched_on: string) => ({
+    id,
+    film,
+    watched_on,
+    rating: null,
+    rewatch: false,
+    review: null,
+  });
+  const fetchMock = stubApi({
+    // No favorites: their posters would repeat the titles.
+    '/api/profiles/deniz': { ...lobby, favorites: [] },
+    '/api/profiles/deniz/diary?page=1': {
+      entries: [entry('e1', DUNE, `${year}-11-02`), entry('e2', ARRIVAL, '2016-10-01')],
+      page: 1,
+      has_more: false,
+    },
+    [`/api/profiles/deniz/diary?page=1&year=${year}`]: {
+      entries: [entry('e1', DUNE, `${year}-11-02`)],
+      page: 1,
+      has_more: false,
+    },
+    [`/api/profiles/deniz/diary?page=1&year=${year}&month=11`]: {
+      entries: [entry('e1', DUNE, `${year}-11-02`)],
+      page: 1,
+      has_more: false,
+    },
+    [`/api/profiles/deniz/diary?page=1&year=${year}&month=3`]: {
+      entries: [],
+      page: 1,
+      has_more: false,
+    },
+  });
+  const user = userEvent.setup();
+  open('/u/deniz?tab=diary');
+
+  expect(await screen.findByText('Arrival')).toBeInTheDocument();
+  const yearSelect = screen.getByRole('combobox', { name: 'Year' });
+  expect(yearSelect).toHaveAttribute('data-testid', 'W-DIARY-03.year');
+  // Months only make sense within a year (the API takes `month` only with `year`).
+  expect(screen.queryByRole('radiogroup', { name: 'Month' })).not.toBeInTheDocument();
+
+  await user.selectOptions(yearSelect, year);
+
+  expect(await screen.findByText('Dune')).toBeInTheDocument();
+  expect(screen.queryByText('Arrival')).not.toBeInTheDocument();
+  const months = screen.getByRole('radiogroup', { name: 'Month' });
+  expect(within(months).getByRole('radio', { name: 'All' })).toBeChecked();
+
+  await user.click(within(months).getByRole('radio', { name: 'Nov' }));
+  expect(await screen.findByText('Dune')).toBeInTheDocument();
+
+  await user.click(within(months).getByRole('radio', { name: 'Mar' }));
+  expect(await screen.findByText(`No entries in March ${year}`)).toBeInTheDocument();
+
+  // Back to every year: the month is cleared with it.
+  await user.selectOptions(yearSelect, '');
+  expect(await screen.findByText('Arrival')).toBeInTheDocument();
+  expect(screen.queryByRole('radiogroup', { name: 'Month' })).not.toBeInTheDocument();
+  expect(requestedPaths(fetchMock)).toEqual(
+    expect.arrayContaining([
+      `/api/profiles/deniz/diary?page=1&year=${year}`,
+      `/api/profiles/deniz/diary?page=1&year=${year}&month=11`,
+      `/api/profiles/deniz/diary?page=1&year=${year}&month=3`,
+    ]),
+  );
 });
 
 test('a private section says it is private and the rest of the cinema still works', async () => {
@@ -122,6 +230,9 @@ test('a private section says it is private and the rest of the cinema still work
   await user.click(await screen.findByRole('tab', { name: 'Diary' }));
 
   expect(await screen.findByText('deniz keeps this section private.')).toBeInTheDocument();
+  expect(screen.getByTestId('W-PROFILE-01.section-private')).toHaveTextContent(
+    'deniz keeps this section private.',
+  );
   expect(screen.getByRole('heading', { level: 1, name: 'deniz' })).toBeInTheDocument();
 });
 

@@ -260,27 +260,33 @@ class _Average extends StatelessWidget {
           if (value == null)
             Text('No ratings yet', style: theme.textTheme.titleMedium)
           else
-            Semantics(
-              label: '${_average(value)} stars out of 5, from $ratings',
-              excludeSemantics: true,
-              child: Wrap(
-                spacing: SolarisSpacing.s2,
-                crossAxisAlignment: WrapCrossAlignment.end,
-                children: [
-                  Text(
-                    '★',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      color: theme.colorScheme.primary,
+            TestId(
+              '${FilmReviews.id}.average',
+              child: Semantics(
+                label: '${_average(value)} stars out of 5, from $ratings',
+                excludeSemantics: true,
+                child: Wrap(
+                  spacing: SolarisSpacing.s2,
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  children: [
+                    Text(
+                      '★',
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        color: theme.colorScheme.primary,
+                      ),
                     ),
-                  ),
-                  Text(_average(value), style: theme.textTheme.headlineMedium),
-                  Text(
-                    ratings,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: palette.textSecondary,
+                    Text(
+                      _average(value),
+                      style: theme.textTheme.headlineMedium,
                     ),
-                  ),
-                ],
+                    Text(
+                      ratings,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
         ],

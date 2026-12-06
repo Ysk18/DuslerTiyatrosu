@@ -62,9 +62,6 @@ const _monthNames = [
 /// A month as a heading: `November 2026`.
 String monthTitle(int year, int month) => '${_monthNames[month - 1]} $year';
 
-/// The name of a month (1–12), short: `Nov`.
-String monthShort(int month) => _months[month - 1];
-
 /// Stars as text: `★★★½`.
 String starsText(num stars) =>
     '${'★' * stars.floor()}${stars % 1 == 0 ? '' : '½'}';
@@ -116,25 +113,3 @@ String grouped(int value) {
   }
   return out.toString();
 }
-
-/// `2 films`, `1 film`.
-String counted(int value, String one, String many) =>
-    '${grouped(value)} ${value == 1 ? one : many}';
-
-/// 495 minutes as `8 h 15 min`.
-String duration(int minutes) {
-  final hours = minutes ~/ 60;
-  final rest = minutes % 60;
-  if (hours == 0) return '$rest min';
-  return rest == 0 ? '${grouped(hours)} h' : '${grouped(hours)} h $rest min';
-}
-
-/// 4.5 as `4½`, 0.5 as `½`, for the narrow labels under rating columns.
-String starLabel(num stars) {
-  final whole = stars.floor();
-  if (stars % 1 == 0) return '$whole';
-  return '${whole == 0 ? '' : whole}½';
-}
-
-/// The full name of a month (1–12).
-String monthName(int month) => _monthNames[month - 1];

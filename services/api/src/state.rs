@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use catalog::CatalogService;
 use chat::{AccountDeletion, ChatService, MessageSource, RoomSource};
-use identity::{IdentityService, VerificationService, config::IdentityConfig, mail::Mailer};
+use identity::{
+    AdminService, IdentityService, VerificationService, config::IdentityConfig, mail::Mailer,
+};
 use kernel::EventBus;
 use moderation::{ContentKind, ModerationService};
 use notification::NotificationService;
@@ -32,6 +34,8 @@ pub struct AppState {
     pub identity: IdentityService,
     /// Verified accounts (T-03): the blue tick and who may open public rooms.
     pub verification: VerificationService,
+    /// The admin panel (T-04): roles, suspensions, users, history and statistics.
+    pub admin: AdminService,
     pub catalog: CatalogService,
     pub profile: ProfileService,
     pub moderation: ModerationService,
@@ -52,7 +56,8 @@ impl AppState {
         let catalog = CatalogService::new(db.clone()).with_events(events.clone());
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
-        let moderation = ModerationService::new(db.clone(), identity.clone());
+        let moderation =
+            ModerationService::new(db.clone(), identity.clone()).with_events(events.clone());
         let chat = ChatService::new(
             db.clone(),
             events.clone(),
@@ -65,10 +70,14 @@ impl AppState {
         // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
+        // Application links also meet moderation's blocked domains (SEC-VER-02).
+        let verification =
+            VerificationService::new(db.clone()).with_link_check(Arc::new(moderation.clone()));
         let profile = ProfileService::new(
             db.clone(),
             events.clone(),
             identity.clone(),
+            verification.clone(),
             catalog.clone(),
             Arc::new(ModerationTextScreen::new(moderation.clone())),
         );
@@ -93,21 +102,34 @@ impl AppState {
             Arc::new(ProfileRatingsSource::new(profile.clone())),
         )
         // Popular films for the fallback of every recommendation list (FR-10.4).
-        .with_popular(Arc::new(catalog.clone()));
+        .with_popular(Arc::new(catalog.clone()))
+        // Names, blue ticks and the access policy of the match routes; film posters.
+        .with_people(identity.clone(), verification.clone())
+        .with_film_summaries(catalog.clone());
         // The `matches_only` privacy level asks recommender's matches (spec §11.2). The lookup
         // holds only the pool, so no reference cycle; every identity clone made above sees it.
         identity.bind_relationships(Arc::new(recommender.match_lookup()));
+        // The admin statistics: each area counts its own records (ADR 0026). The sources hold
+        // only the pool, so no reference cycle.
+        let admin = AdminService::new(identity.clone(), verification.clone())
+            .with_stats_source(Arc::new(profile::ProfileCounts::new(db.clone())))
+            .with_stats_source(Arc::new(chat::ChatCounts::new(db.clone())))
+            .with_stats_source(Arc::new(screenings::ScreeningsCounts::new(db.clone())))
+            .with_stats_source(Arc::new(moderation::ModerationCounts::new(db.clone())));
         Self {
             screenings: ScreeningsService::new(
                 db.clone(),
                 identity.clone(),
+                verification.clone(),
+                catalog.clone(),
                 chat.clone(),
                 moderation.clone(),
-                // Until recommender has group suggestions (NFR-22 fallback, screenings C3).
-                Arc::new(screenings::PopularFilms::new(catalog.clone())),
+                // The Movie Night candidates (screenings C3, FR-10.3).
+                Arc::new(screenings::RecommendedFilms::new(recommender.clone())),
             ),
             identity,
-            verification: VerificationService::new(db.clone()),
+            verification,
+            admin,
             moderation,
             recommender,
             profile,

@@ -2,6 +2,10 @@
 //! Enabled with the `test-util` feature: add
 //! `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
 
+mod google_keys;
+
+pub use google_keys::{GoogleTestKeys, TEST_GOOGLE_CLIENT_ID};
+
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
@@ -80,6 +84,79 @@ pub fn service_with_mailer(db: PgPool, mailer: Arc<MemoryMailer>) -> IdentitySer
     IdentityService::new(db, test_config(), mailer, EventBus::default())
 }
 
+/// The test configuration with Google sign-in enabled for [`TEST_GOOGLE_CLIENT_ID`].
+pub fn google_test_config() -> IdentityConfig {
+    IdentityConfig {
+        google_client_ids: vec![TEST_GOOGLE_CLIENT_ID.to_owned()],
+        ..test_config()
+    }
+}
+
+/// A service with Google sign-in enabled; its keys come from the returned [`GoogleTestKeys`],
+/// which also signs the tokens ([`google_sign_in`]).
+pub fn google_test_service(db: PgPool) -> (IdentityService, Arc<MemoryMailer>, GoogleTestKeys) {
+    let mailer = Arc::new(MemoryMailer::default());
+    let keys = GoogleTestKeys::new();
+    let svc = IdentityService::new(
+        db,
+        google_test_config(),
+        mailer.clone(),
+        EventBus::default(),
+    )
+    .with_google_keys(Arc::new(keys.clone()));
+    (svc, mailer, keys)
+}
+
+/// A Google ID token for `subject` and `email`, issued now, as the client would send it.
+pub fn google_token(keys: &GoogleTestKeys, subject: &str, email: &str) -> String {
+    keys.sign(&GoogleTestKeys::claims(
+        subject,
+        email,
+        OffsetDateTime::now_utc(),
+    ))
+}
+
+/// Signs in with Google as a client would (a fresh token for `subject` and `email`).
+pub async fn google_sign_in(
+    svc: &IdentityService,
+    keys: &GoogleTestKeys,
+    subject: &str,
+    email: &str,
+) -> Result<crate::GoogleSignIn, kernel::AppError> {
+    svc.google_sign_in(crate::GoogleSignInInput {
+        id_token: google_token(keys, subject, email),
+        user_agent: Some("tests".to_owned()),
+        ip: IpAddr::from([10, 0, 0, 2]),
+    })
+    .await
+}
+
+/// The confirmation `DELETE /api/auth/account` needs for an account without a password (such
+/// as [`user`]): a fresh Google ID token of its Google account, linked here first if it has
+/// none. The service must have Google enabled ([`google_test_service`]); every
+/// [`GoogleTestKeys`] signs with the same test keys.
+pub async fn google_only_confirmation(
+    svc: &IdentityService,
+    actor: &Actor,
+) -> crate::DeleteAccountInput {
+    let subject = format!("test-google-{}", actor.id.0);
+    sqlx::query(
+        "INSERT INTO identity.oauth_identities (provider, subject, user_id, email, created_at)
+         VALUES ('google', $1, $2, $1 || '@gmail.test', now())
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(&subject)
+    .bind(actor.id.0)
+    .execute(&svc.inner.db)
+    .await
+    .expect("link a test Google account");
+    let email = format!("{subject}@gmail.test");
+    crate::DeleteAccountInput {
+        password: None,
+        google_id_token: Some(google_token(&GoogleTestKeys::new(), &subject, &email)),
+    }
+}
+
 /// Logs in (a real web session) and returns the `Actor` a handler would get for that token.
 pub async fn log_in(svc: &IdentityService, email: &str, password: &str) -> Actor {
     let tokens = svc
@@ -115,8 +192,9 @@ pub async fn log_in_mobile(svc: &IdentityService, email: &str, password: &str) -
         .expect("the new token resolves")
 }
 
-/// Suspends `user` indefinitely, as a moderator would, until authz-hardening and admin-api add
-/// the routes. The suspension starts a minute ago, so it is active for the system clock at once.
+/// Suspends `user` indefinitely by SQL, without the rules or a decider (the admin panel and the
+/// moderation queue use `AdminService::suspend` / `IdentityService::suspend`). The suspension
+/// starts a minute ago, so it is active for the system clock at once.
 pub async fn suspend(db: &PgPool, user: UserId) {
     sqlx::query(
         "INSERT INTO identity.suspensions (id, user_id, reason, starts_at)
@@ -226,7 +304,8 @@ impl RelationshipLookup for Matches {
     }
 }
 
-/// Gives `user` a role directly, until admin-api adds the route. Takes effect on the next request.
+/// Gives `user` a role directly by SQL, without the audit row `AdminService::change_role`
+/// writes. Takes effect on the next request.
 pub async fn set_role(db: &PgPool, user: UserId, role: Role) {
     let role = match role {
         Role::User => "user",
