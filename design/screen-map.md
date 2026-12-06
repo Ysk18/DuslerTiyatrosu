@@ -576,12 +576,13 @@ Blue tick: intro, application, status
 
 Transactional e-mail
 
-| ID                              | Screen                                    | Purpose / states | Devices | Reached from        | Goes to | Requirements       |
-| ------------------------------- | ----------------------------------------- | ---------------- | ------- | ------------------- | ------- | ------------------ |
-| [E-01](email/verify.html#E-01)  | Verify your Solaris e-mail                | —                | —       | Sent by the backend | —       | FR-01.1, FR-01.4   |
-| [E-02](email/attempt.html#E-02) | Someone tried to sign up with your e-mail | —                | —       | Sent by the backend | —       | FR-01.6            |
-| [E-03](email/reset.html#E-03)   | Reset your Solaris password               | —                | —       | Sent by the backend | —       | FR-01.12           |
-| [E-04](email/changed.html#E-04) | Your Solaris password was changed         | —                | —       | Sent by the backend | —       | FR-01.12, FR-01.13 |
+| ID                                    | Screen                                       | Purpose / states                                                                                                              | Devices | Reached from        | Goes to | Requirements       |
+| ------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------- | ------- | ------------------ |
+| [E-01](email/verify.html#E-01)        | Verify your Solaris e-mail                   | —                                                                                                                             | —       | Sent by the backend | —       | FR-01.1, FR-01.4   |
+| [E-02](email/attempt.html#E-02)       | Someone tried to sign up with your e-mail    | —                                                                                                                             | —       | Sent by the backend | —       | FR-01.6            |
+| [E-03](email/reset.html#E-03)         | Reset your Solaris password                  | —                                                                                                                             | —       | Sent by the backend | —       | FR-01.12           |
+| [E-04](email/changed.html#E-04)       | Your Solaris password was changed            | —                                                                                                                             | —       | Sent by the backend | —       | FR-01.12, FR-01.13 |
+| [E-05](email/google-linked.html#E-05) | Google was connected to your Solaris account | A Google account was linked: Connect in Account settings, or a Google sign-in that auto-linked an existing account (ADR 0027) | —       | Sent by the backend | —       | FR-01.8, FR-01.15  |
 
 ## Requirements without a screen
 

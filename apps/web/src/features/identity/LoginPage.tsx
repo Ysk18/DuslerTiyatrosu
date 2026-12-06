@@ -6,6 +6,8 @@ import { ApiError } from '../../api/errors.ts';
 import { getSession, refreshSession, startSessionWith, useSession } from '../../api/session.ts';
 import { useCountdown } from './hooks.ts';
 import { safeNext } from './next.ts';
+import { GoogleProblemBanner, GoogleSection } from './GoogleSignIn.tsx';
+import { useGoogleSignIn, welcomePath } from './googleSignIn.ts';
 import { AuthFrame, Banner, Field, PasswordField } from './parts.tsx';
 import { copy, formatWait } from './rules.ts';
 import { buttonStyles, linkStyle } from './styles.ts';
@@ -19,8 +21,9 @@ type Problem =
 
 /**
  * W-AUTH-02 · Log in. After logging in the user goes to `next` (a same-site path only) or Home;
- * a logged-in user who opens this page goes there at once. Google and passkeys are not offered
- * yet (W-AUTH-06, W-ACCOUNT-03).
+ * a logged-in user who opens this page goes there at once. Google comes first when configured
+ * (`VITE_GOOGLE_CLIENT_ID`); a first Google sign-in goes through W-AUTH-06. Passkeys are not
+ * offered yet (W-ACCOUNT-03).
  */
 export default function LoginPage() {
   const session = useSession();
@@ -32,14 +35,24 @@ export default function LoginPage() {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [wait, startWait] = useCountdown();
   const next = safeNext(params.get('next'));
+  const google = useGoogleSignIn({ onLimited: startWait });
 
-  if (session.status === 'authenticated') return <Navigate to={next} replace />;
+  if (session.status === 'authenticated') {
+    return <Navigate to={google.created ? welcomePath(next) : next} replace />;
+  }
+
+  function signInWithGoogle(credential: string) {
+    if (busy || wait > 0) return;
+    setProblem(null);
+    void google.signIn(credential);
+  }
 
   async function logIn(event: FormEvent) {
     event.preventDefault();
     if (busy || wait > 0) return;
     setBusy(true);
     setProblem(null);
+    google.clearProblem();
     // A startup refresh still in flight must answer first: arriving after the login, it would
     // replace the new session (and its cookie). If it signed the user in, the page goes on.
     if (getSession().status === 'unknown') await refreshSession();
@@ -118,17 +131,19 @@ export default function LoginPage() {
           Check your connection and try again.
         </Banner>
       )}
-      {!problem && ended === 'other-tab' && (
+      <GoogleProblemBanner testId="W-AUTH-02.banner" problem={google.problem} limited={limited} />
+      {!problem && !google.problem && ended === 'other-tab' && (
         <Banner testId="W-AUTH-02.banner" tone="info" title="You were logged out in another tab.">
           Log in again to continue.
         </Banner>
       )}
-      {!problem && ended === 'elsewhere' && (
+      {!problem && !google.problem && ended === 'elsewhere' && (
         <Banner testId="W-AUTH-02.banner" tone="info" title="You've been logged out">
           Your session ended, or you logged out on another device. Log in again to continue.
         </Banner>
       )}
 
+      <GoogleSection page="W-AUTH-02" text="signin_with" onCredential={signInWithGoogle} />
       <form onSubmit={(event) => void logIn(event)} className="flex flex-col gap-4">
         <Field
           testId="W-AUTH-02.email"
@@ -161,7 +176,7 @@ export default function LoginPage() {
         <button
           type="submit"
           data-testid="W-AUTH-02.log-in"
-          disabled={busy || limited}
+          disabled={busy || google.busy || limited}
           aria-busy={busy}
           className={buttonStyles.primary}
         >
