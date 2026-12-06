@@ -8,6 +8,12 @@ import { buttonStyles, fieldStyle } from './styles.ts';
 
 type Entry = Schemas['DiaryEntryDto'];
 
+/** Test ids: the design IDs of the dialogs (apps/web/CLAUDE.md), named as the app's screens. */
+const LOG_ID = 'W-DIARY-01';
+const REVIEW_ID = 'W-DIARY-02';
+const EDIT_ID = 'W-DIARY-03.edit-dialog';
+const DELETE_ID = 'W-DIARY-03.delete-dialog';
+
 /** 0.5 to 5 in half-star steps (FR-08.2). */
 const RATINGS = Array.from({ length: 10 }, (_, n) => (n + 1) / 2);
 
@@ -19,14 +25,37 @@ function localToday(): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-function RatingSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+/**
+ * The rating list. Test ids as the app's stars: `<id>.rating`, each choice `<id>.rating.stars-3-5`,
+ * "Not rated" `<id>.rating.clear`.
+ */
+function RatingSelect({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
   return (
     <label className="block space-y-1 text-sm">
       <span>Rating</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className={fieldStyle}>
-        <option value="">Not rated</option>
+      <select
+        data-testid={`${id}.rating`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={fieldStyle}
+      >
+        <option value="" data-testid={`${id}.rating.clear`}>
+          Not rated
+        </option>
         {RATINGS.map((stars) => (
-          <option key={stars} value={String(stars)}>
+          <option
+            key={stars}
+            value={String(stars)}
+            data-testid={`${id}.rating.stars-${String(stars).replace('.', '-')}`}
+          >
             {'★'.repeat(Math.floor(stars))}
             {stars % 1 ? '½' : ''} ({stars})
           </option>
@@ -37,6 +66,7 @@ function RatingSelect({ value, onChange }: { value: string; onChange: (value: st
 }
 
 function ViewingFields({
+  id,
   date,
   setDate,
   rating,
@@ -44,6 +74,7 @@ function ViewingFields({
   rewatch,
   setRewatch,
 }: {
+  id: string;
   date: string;
   setDate: (value: string) => void;
   rating: string;
@@ -57,6 +88,7 @@ function ViewingFields({
         <span>Date watched</span>
         <input
           type="date"
+          data-testid={`${id}.date`}
           value={date}
           max={localToday()}
           required
@@ -64,22 +96,48 @@ function ViewingFields({
           className={fieldStyle}
         />
       </label>
-      <RatingSelect value={rating} onChange={setRating} />
+      <RatingSelect id={id} value={rating} onChange={setRating} />
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={rewatch} onChange={(e) => setRewatch(e.target.checked)} />
+        <input
+          type="checkbox"
+          data-testid={`${id}.rewatch`}
+          checked={rewatch}
+          onChange={(e) => setRewatch(e.target.checked)}
+        />
         Rewatch
       </label>
     </>
   );
 }
 
-function Actions({ busy, onCancel, save }: { busy: boolean; onCancel: () => void; save: string }) {
+function Actions({
+  id,
+  busy,
+  onCancel,
+  save,
+}: {
+  id: string;
+  busy: boolean;
+  onCancel: () => void;
+  save: string;
+}) {
   return (
     <div className="flex justify-end gap-2 pt-2">
-      <button type="button" data-close onClick={onCancel} className={buttonStyles.quiet}>
+      <button
+        type="button"
+        data-close
+        data-testid={`${id}.close`}
+        onClick={onCancel}
+        className={buttonStyles.quiet}
+      >
         Cancel
       </button>
-      <button type="submit" disabled={busy} className={buttonStyles.primary}>
+      <button
+        type="submit"
+        data-testid={`${id}.save`}
+        disabled={busy}
+        className={buttonStyles.primary}
+      >
         {busy ? 'Saving…' : save}
       </button>
     </div>
@@ -148,7 +206,7 @@ export function LogDialog({
   }
 
   return (
-    <Dialog title="Log a film" onClose={onClose}>
+    <Dialog title="Log a film" testId={LOG_ID} onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
         {film ? (
           <p className="flex items-center justify-between rounded bg-neutral-800 px-3 py-2 text-sm">
@@ -156,14 +214,20 @@ export function LogDialog({
               {film.title}
               {film.release_year != null && ` · ${film.release_year}`}
             </span>
-            <button type="button" onClick={() => setFilm(null)} className={buttonStyles.quiet}>
+            <button
+              type="button"
+              data-testid={`${LOG_ID}.change-film`}
+              onClick={() => setFilm(null)}
+              className={buttonStyles.quiet}
+            >
               Change
             </button>
           </p>
         ) : (
-          <FilmSearch onPick={setFilm} />
+          <FilmSearch id={LOG_ID} onPick={setFilm} />
         )}
         <ViewingFields
+          id={LOG_ID}
           date={date}
           setDate={setDate}
           rating={rating}
@@ -174,8 +238,8 @@ export function LogDialog({
             setRewatch(value);
           }}
         />
-        <ErrorLine text={error} />
-        <Actions busy={busy} onCancel={onClose} save="Save" />
+        <ErrorLine text={error} testId={`${LOG_ID}.error`} />
+        <Actions id={LOG_ID} busy={busy} onCancel={onClose} save="Save" />
       </form>
     </Dialog>
   );
@@ -214,10 +278,11 @@ export function EntryDialog({
   }
 
   return (
-    <Dialog title="Edit entry" onClose={onClose}>
+    <Dialog title="Edit entry" testId={EDIT_ID} onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
         <p className="text-sm text-neutral-400">{entry.film.title}</p>
         <ViewingFields
+          id={EDIT_ID}
           date={date}
           setDate={setDate}
           rating={rating}
@@ -225,8 +290,8 @@ export function EntryDialog({
           rewatch={rewatch}
           setRewatch={setRewatch}
         />
-        <ErrorLine text={error} />
-        <Actions busy={busy} onCancel={onClose} save="Save" />
+        <ErrorLine text={error} testId={`${EDIT_ID}.error`} />
+        <Actions id={EDIT_ID} busy={busy} onCancel={onClose} save="Save" />
       </form>
     </Dialog>
   );
@@ -258,17 +323,29 @@ export function DeleteEntryDialog({
   }
 
   return (
-    <Dialog title="Delete this entry?" onClose={onClose}>
+    <Dialog title="Delete this entry?" testId={DELETE_ID} onClose={onClose}>
       <p className="text-sm text-neutral-300">
         {entry.film.title}, watched {watchDate(entry.watched_on)}, and its review will be removed
         from your diary. Your rating for the film stays.
       </p>
-      <ErrorLine text={error} />
+      <ErrorLine text={error} testId={`${DELETE_ID}.error`} />
       <div className="flex justify-end gap-2 pt-4">
-        <button type="button" data-close onClick={onClose} className={buttonStyles.quiet}>
+        <button
+          type="button"
+          data-close
+          data-testid={`${DELETE_ID}.cancel`}
+          onClick={onClose}
+          className={buttonStyles.quiet}
+        >
           Cancel
         </button>
-        <button type="button" disabled={busy} onClick={remove} className={buttonStyles.danger}>
+        <button
+          type="button"
+          data-testid={`${DELETE_ID}.confirm`}
+          disabled={busy}
+          onClick={remove}
+          className={buttonStyles.danger}
+        >
           Delete
         </button>
       </div>
@@ -325,11 +402,12 @@ export function ReviewDialog({
   }
 
   return (
-    <Dialog title={`Review of ${entry.film.title}`} onClose={onClose}>
+    <Dialog title={`Review of ${entry.film.title}`} testId={REVIEW_ID} onClose={onClose}>
       <form onSubmit={save} className="space-y-3">
         <label className="block space-y-1 text-sm">
           <span>Review</span>
           <textarea
+            data-testid={`${REVIEW_ID}.text`}
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={8}
@@ -342,21 +420,39 @@ export function ReviewDialog({
           {length} / {MAX_REVIEW}
         </p>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={spoiler} onChange={(e) => setSpoiler(e.target.checked)} />
+          <input
+            type="checkbox"
+            data-testid={`${REVIEW_ID}.spoiler`}
+            checked={spoiler}
+            onChange={(e) => setSpoiler(e.target.checked)}
+          />
           Contains spoilers
         </label>
-        <ErrorLine text={error} />
+        <ErrorLine text={error} testId={`${REVIEW_ID}.error`} />
         <div className="flex flex-wrap justify-end gap-2 pt-2">
           {entry.review && (
-            <button type="button" disabled={busy} onClick={remove} className={buttonStyles.quiet}>
+            <button
+              type="button"
+              data-testid={`${REVIEW_ID}.delete`}
+              disabled={busy}
+              onClick={remove}
+              className={buttonStyles.quiet}
+            >
               Delete review
             </button>
           )}
-          <button type="button" data-close onClick={onClose} className={buttonStyles.quiet}>
+          <button
+            type="button"
+            data-close
+            data-testid={`${REVIEW_ID}.close`}
+            onClick={onClose}
+            className={buttonStyles.quiet}
+          >
             Cancel
           </button>
           <button
             type="submit"
+            data-testid={`${REVIEW_ID}.save`}
             disabled={busy || length === 0 || length > MAX_REVIEW}
             className={buttonStyles.primary}
           >

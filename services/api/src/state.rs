@@ -70,10 +70,14 @@ impl AppState {
         // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
+        // Application links also meet moderation's blocked domains (SEC-VER-02).
+        let verification =
+            VerificationService::new(db.clone()).with_link_check(Arc::new(moderation.clone()));
         let profile = ProfileService::new(
             db.clone(),
             events.clone(),
             identity.clone(),
+            verification.clone(),
             catalog.clone(),
             Arc::new(ModerationTextScreen::new(moderation.clone())),
         );
@@ -91,9 +95,6 @@ impl AppState {
             ContentKind::List,
             Arc::new(ProfileListSource::new(profile.list_source())),
         );
-        // Application links also meet moderation's blocked domains (SEC-VER-02).
-        let verification =
-            VerificationService::new(db.clone()).with_link_check(Arc::new(moderation.clone()));
         // Ratings and watched films come from profile (recommender D10).
         let recommender = RecommenderService::new(
             db.clone(),

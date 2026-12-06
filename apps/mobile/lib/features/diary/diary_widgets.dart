@@ -77,7 +77,10 @@ class _ReviewTextState extends State<ReviewText> {
     final theme = Theme.of(context);
     final palette = context.palette;
     if (_shown) {
-      return Text(widget.text, style: theme.textTheme.bodyMedium);
+      return TestId(
+        '${widget.idPrefix}.text',
+        child: Text(widget.text, style: theme.textTheme.bodyMedium),
+      );
     }
     return Container(
       padding: const EdgeInsets.symmetric(

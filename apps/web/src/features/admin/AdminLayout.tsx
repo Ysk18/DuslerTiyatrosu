@@ -12,7 +12,7 @@ const linkStyle = ({ isActive }: { isActive: boolean }) =>
 
 /**
  * The staff area around every admin page (design "Projection booth", W-ADMIN-01…08): the staff
- * navigation (Admin: Statistics, Users; Moderation next to it, #141), the breadcrumb, the
+ * navigation (Admin: Statistics, Users, Verification requests; Moderation next to it, #141), the breadcrumb, the
  * "actions are logged" note and Back to Solaris. No motion, no velvet: a work room.
  */
 export default function AdminLayout() {
@@ -34,6 +34,9 @@ export default function AdminLayout() {
             </NavLink>
             <NavLink to="/admin/users" className={linkStyle}>
               Users
+            </NavLink>
+            <NavLink to="/admin/verification" className={linkStyle}>
+              Verification requests
             </NavLink>
           </div>
           <Link

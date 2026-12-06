@@ -631,6 +631,8 @@ pub struct LobbyDto {
     /// `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
     /// photo, so the URL can be cached.
     photo_version: Option<String>,
+    /// A verified account (FR-03.4): show the blue tick after the @username.
+    verified: bool,
 }
 
 impl From<Lobby> for LobbyDto {
@@ -641,6 +643,7 @@ impl From<Lobby> for LobbyDto {
             bio: lobby.bio,
             favorites: lobby.favorites.into_iter().map(Into::into).collect(),
             photo_version: lobby.photo_version,
+            verified: lobby.verified,
         }
     }
 }

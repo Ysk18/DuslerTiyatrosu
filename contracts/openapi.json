@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Solaris API",
-    "description": "REST API of the Solaris social film platform.",
+    "description": "REST API of the Solaris social film platform. The guide `docs/api.md` in the repository explains everything below in full, plus the live connection (`/ws`), which this page cannot show.\n\n- **Log in:** `POST /api/auth/login` answers an access token for 15 minutes. Send it as `Authorization: Bearer <token>` (the **Authorize** button here). Operations with a lock need it; \"Login is optional\" ones answer guests too. `POST /api/auth/refresh` gives a new one: the web sends its `HttpOnly` cookie, the app sends `X-Client: mobile` and the refresh token in the body. Refresh tokens work once.\n- **Errors** always look like `{\"error\": {\"code\": \"not_found\", \"message\": \"…\"}}`; the message can be shown to users. A thing the caller may not see answers `404`, the same as one that does not exist.\n- **Pages** start at `page=1`; ask for the next while `has_more` is `true`.\n- **Limits:** `429 rate_limited` with `Retry-After: <seconds>`.\n- **Times** are RFC 3339 in UTC; field names are `snake_case`.\n",
     "license": {
       "name": "Private course project"
     },
@@ -5078,6 +5078,17 @@
           },
           "user": {
             "$ref": "#/components/schemas/AdminUser"
+          },
+          "verification": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserVerification",
+                "description": "The blue tick's account type and approval time (\"Film club · since …\"); `null` when\nthe user is not verified."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -5097,7 +5108,17 @@
       "Application": {
         "type": "object",
         "description": "A verification application with its current status.",
-        "required": ["id", "user", "account_type", "description", "link", "status", "created_at"],
+        "required": [
+          "id",
+          "user",
+          "account_type",
+          "description",
+          "link",
+          "status",
+          "created_at",
+          "username",
+          "registered_at"
+        ],
         "properties": {
           "account_type": {
             "$ref": "#/components/schemas/AccountType"
@@ -5129,6 +5150,11 @@
           "link": {
             "type": "string"
           },
+          "registered_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the applicant's account was created (\"Joined\" on W-ADMIN-08)."
+          },
           "rejection_reason": {
             "type": ["string", "null"],
             "description": "The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7)."
@@ -5139,6 +5165,10 @@
           "user": {
             "type": "string",
             "format": "uuid"
+          },
+          "username": {
+            "type": "string",
+            "description": "The applicant's current username (W-ADMIN-08 lists applications by applicant)."
           }
         }
       },
@@ -6158,6 +6188,17 @@
         "description": "One entry of a user's history. The fields a kind does not have are `null`.",
         "required": ["kind", "at"],
         "properties": {
+          "account_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountType",
+                "description": "On a verification entry, the application's account type."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "at": {
             "type": "string",
             "format": "date-time"
@@ -6221,7 +6262,14 @@
       "HistoryKind": {
         "type": "string",
         "description": "What happened.",
-        "enum": ["role_changed", "suspended", "suspension_lifted"]
+        "enum": [
+          "role_changed",
+          "suspended",
+          "suspension_lifted",
+          "verification_approved",
+          "verification_rejected",
+          "verification_revoked"
+        ]
       },
       "HistoryPage": {
         "type": "object",
@@ -6396,7 +6444,7 @@
       },
       "LobbyDto": {
         "type": "object",
-        "required": ["username", "favorites"],
+        "required": ["username", "favorites", "verified"],
         "properties": {
           "bio": {
             "type": ["string", "null"],
@@ -6419,6 +6467,10 @@
           },
           "username": {
             "type": "string"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "A verified account (FR-03.4): show the blue tick after the @username."
           }
         }
       },
@@ -8037,6 +8089,21 @@
         "description": "Account status filter.",
         "enum": ["active", "suspended"]
       },
+      "UserVerification": {
+        "type": "object",
+        "description": "A verified user's blue tick on their admin page (W-ADMIN-03, T-03).",
+        "required": ["account_type", "since"],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When an Admin approved the application."
+          }
+        }
+      },
       "VerificationStatus": {
         "type": "string",
         "description": "The status of an application as the applicant and the admin see it (FR-03.2, V6).",
@@ -8199,5 +8266,35 @@
         "description": "Access token from login or refresh (15 minutes)."
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "auth",
+      "description": "Accounts, sessions and tokens: register, verify, log in, refresh, log out, passwords, account deletion, the live connection ticket and the web hand-off."
+    },
+    {
+      "name": "users",
+      "description": "The caller's username, country, privacy settings and blocks."
+    },
+    {
+      "name": "catalog",
+      "description": "Films, people, genres and Coming Soon, from TMDB and cached. No login needed."
+    },
+    {
+      "name": "profile",
+      "description": "Cinemas: the lobby, diary, ratings, reviews, watchlist, shelves, lists, photos and yearly statistics."
+    },
+    {
+      "name": "recommendations",
+      "description": "\"For you\" and \"People who liked this also liked\"."
+    },
+    {
+      "name": "moderation",
+      "description": "Reports from users, and the queue for moderators and admins."
+    },
+    {
+      "name": "system",
+      "description": "Health of the API and its database."
+    }
+  ]
 }
