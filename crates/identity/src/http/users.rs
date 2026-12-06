@@ -134,7 +134,16 @@ pub(crate) async fn change_country(
 pub(crate) struct DeleteAccountRequest {
     /// The current password (accounts with a password).
     password: Option<String>,
-    /// The username, for accounts without a password (Google-only).
+    /// A Google ID token issued within the last 10 minutes, for accounts without a password
+    /// (Google-only): sign in with Google again to confirm.
+    google_id_token: Option<String>,
+    /// No longer accepted: a Google-only account confirms with `google_id_token`. Ignored; the
+    /// clients stop sending it in this PR, then it is removed.
+    #[schema(deprecated)]
+    #[allow(
+        dead_code,
+        reason = "accepted and ignored until the clients stop sending it"
+    )]
     username: Option<String>,
 }
 
@@ -149,7 +158,7 @@ pub(crate) struct DeleteAccountRequest {
         (status = 204, description = "Deleted; the refresh cookie is cleared"),
         (status = 401, description = "`unauthorized`"),
         (status = 409, description = "`conflict`: an Admin must be demoted by another Admin first"),
-        (status = 422, description = "`validation`: wrong password or username"),
+        (status = 422, description = "`validation`: wrong password, or no valid and fresh Google confirmation"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
 )]
@@ -163,7 +172,7 @@ pub(crate) async fn delete_account(
             &actor,
             DeleteAccountInput {
                 password: body.password,
-                username: body.username,
+                google_id_token: body.google_id_token,
             },
         )
         .await?;
