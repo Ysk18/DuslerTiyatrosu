@@ -3598,7 +3598,7 @@
     "/api/profiles/me/films/{film_id}": {
       "get": {
         "tags": ["profile"],
-        "summary": "The caller's rating of a film and whether it is on their watchlist, for a film page.",
+        "summary": "The caller's rating of a film, whether it is on their watchlist and whether they logged it\nbefore, for a film page and the Log dialog.",
         "operationId": "film_state",
         "parameters": [
           {
@@ -6033,8 +6033,12 @@
       },
       "FilmStateDto": {
         "type": "object",
-        "required": ["on_watchlist"],
+        "required": ["on_watchlist", "logged"],
         "properties": {
+          "logged": {
+            "type": "boolean",
+            "description": "The caller has logged this film before: a new log is a rewatch (UC-08.1 A2)."
+          },
           "on_watchlist": {
             "type": "boolean"
           },
