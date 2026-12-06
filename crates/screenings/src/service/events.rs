@@ -1,6 +1,6 @@
 //! Film Event use cases (design section 8; FR-14.1–FR-14.4, FR-14.6, FR-14.7).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chat::{RoomCard, RoomKind};
 use kernel::{Actor, AppError, FilmEventId, FilmId, RoomId, UserId};
@@ -10,8 +10,10 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::films::{FilmCards, ScreeningFilm};
+use super::people::ScreeningUser;
 use super::{ScreeningsService, acts_as_creator, may_manage};
-use crate::domain::{self, EventTexts};
+use crate::domain::{self, EventTexts, ROOM_LIST_PAGE};
 use crate::store::{self, events::EventFields, events::EventRow, events::NewEventRow};
 
 /// A new Film Event (E1, FR-14.1). Times carry their UTC offset (NFR-34).
@@ -84,6 +86,15 @@ pub struct MyAttendance {
     pub has_ticket: bool,
 }
 
+/// One page of a room's Film Events, latest date first (FR-14.2).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct FilmEventPage {
+    pub items: Vec<FilmEvent>,
+    pub page: u32,
+    /// Whether the next page has events.
+    pub has_more: bool,
+}
+
 /// A Film Event as its card shows it (FR-14.2). Upcoming, today, started and past come from
 /// `starts_at` (E6). Film title and poster come from the catalogue.
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -92,11 +103,9 @@ pub struct FilmEvent {
     pub id: FilmEventId,
     #[schema(value_type = Uuid)]
     pub room: RoomId,
-    #[schema(value_type = i64)]
-    pub film: FilmId,
+    pub film: ScreeningFilm,
     /// `None` after the creator deleted their account; `created_by_name` stays (ADR 0020).
-    #[schema(value_type = Option<Uuid>)]
-    pub created_by: Option<UserId>,
+    pub created_by: Option<ScreeningUser>,
     pub created_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub starts_at: OffsetDateTime,
@@ -112,8 +121,7 @@ pub struct FilmEvent {
     pub going_count: i64,
     /// Who is going, in the order they joined, without users blocked with the caller or
     /// suspended (FR-14.7).
-    #[schema(value_type = Vec<Uuid>)]
-    pub going: Vec<UserId>,
+    pub going: Vec<ScreeningUser>,
     pub me: MyAttendance,
 }
 
@@ -125,6 +133,7 @@ impl ScreeningsService {
         actor: &Actor,
         input: NewFilmEvent,
     ) -> Result<FilmEvent, AppError> {
+        self.count_write(actor)?;
         let membership = self.member(actor, input.room).await?;
         if membership.kind == RoomKind::Direct {
             return Err(AppError::Validation(
@@ -174,15 +183,25 @@ impl ScreeningsService {
         Ok(self.views(actor, vec![row]).await?.remove(0))
     }
 
-    /// The room's Film Events, latest date first (FR-14.2).
+    /// One page of the room's Film Events, latest date first (FR-14.2), [`ROOM_LIST_PAGE`] a
+    /// page (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     pub async fn room_events(
         &self,
         actor: &Actor,
         room: RoomId,
-    ) -> Result<Vec<FilmEvent>, AppError> {
+        page: u32,
+    ) -> Result<FilmEventPage, AppError> {
+        let offset = domain::page_offset(page)?;
         self.member(actor, room).await?;
-        let rows = store::events::of_room(&self.db, room.0).await?;
-        self.views(actor, rows).await
+        let mut rows =
+            store::events::of_room(&self.db, room.0, offset, super::page_rows()?).await?;
+        let has_more = rows.len() > ROOM_LIST_PAGE;
+        rows.truncate(ROOM_LIST_PAGE);
+        Ok(FilmEventPage {
+            items: self.views(actor, rows).await?,
+            page,
+            has_more,
+        })
     }
 
     /// E4: the creator or a room moderator changes the event before it starts. Texts and links
@@ -193,6 +212,7 @@ impl ScreeningsService {
         id: FilmEventId,
         change: FilmEventChange,
     ) -> Result<FilmEvent, AppError> {
+        self.count_write(actor)?;
         let (row, membership) = self.visible_event(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
@@ -215,6 +235,7 @@ impl ScreeningsService {
         actor: &Actor,
         id: FilmEventId,
     ) -> Result<FilmEvent, AppError> {
+        self.count_write(actor)?;
         let (row, membership) = self.visible_event(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
@@ -234,6 +255,7 @@ impl ScreeningsService {
 
     /// E2: a room member says "Going" until the start. Joining twice changes nothing.
     pub async fn join_event(&self, actor: &Actor, id: FilmEventId) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_event(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
@@ -244,6 +266,7 @@ impl ScreeningsService {
 
     /// E2: leaving until the start also drops the ticket mark. Leaving twice changes nothing.
     pub async fn leave_event(&self, actor: &Actor, id: FilmEventId) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_event(actor, id).await?;
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
@@ -259,6 +282,7 @@ impl ScreeningsService {
         id: FilmEventId,
         has_ticket: bool,
     ) -> Result<(), AppError> {
+        self.count_write(actor)?;
         self.visible_event(actor, id).await?;
         if store::events::set_ticket(&self.db, id.0, actor.id.0, has_ticket).await? {
             Ok(())
@@ -267,12 +291,14 @@ impl ScreeningsService {
         }
     }
 
-    /// E3: the caller's ticket cards, soonest first: events that are not cancelled and started
+    /// E3: the caller's ticket cards, the 20 soonest: events that are not cancelled and started
     /// at most 36 hours ago. The client hides a card after the end of the event's day in the
     /// user's own time zone (FR-14.4).
     pub async fn tickets(&self, actor: &Actor) -> Result<Vec<FilmEvent>, AppError> {
         let since = self.now() - domain::TICKET_CARD_AFTER_START;
-        let rows = store::events::with_ticket(&self.db, actor.id.0, since).await?;
+        let rows =
+            store::events::with_ticket(&self.db, actor.id.0, since, domain::TICKET_CARDS as i64)
+                .await?;
         self.views(actor, rows).await
     }
 
@@ -348,6 +374,24 @@ impl ScreeningsService {
         for entry in store::events::going(&self.db, &ids).await? {
             going.entry(entry.event_id).or_default().push(entry);
         }
+        let cards =
+            FilmCards::of(&self.catalog, rows.iter().map(|row| FilmId(row.film_id))).await?;
+        let named: Vec<UserId> = going
+            .values()
+            .flatten()
+            .map(|entry| UserId(entry.user_id))
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let visible: HashSet<UserId> = self.visible(actor.id, named).await?.into_iter().collect();
+        let people = self
+            .people(
+                visible
+                    .iter()
+                    .copied()
+                    .chain(rows.iter().filter_map(|row| row.created_by.map(UserId))),
+            )
+            .await?;
         let mut views = Vec::with_capacity(rows.len());
         for row in rows {
             let entries = going.remove(&row.id).unwrap_or_default();
@@ -357,12 +401,17 @@ impl ScreeningsService {
                 has_ticket: mine.is_some_and(|entry| entry.has_ticket),
             };
             let going_count = i64::try_from(entries.len()).unwrap_or(i64::MAX);
-            let users = entries.iter().map(|entry| UserId(entry.user_id)).collect();
+            let shown = entries
+                .iter()
+                .map(|entry| UserId(entry.user_id))
+                .filter(|user| visible.contains(user))
+                .filter_map(|user| people.get(user))
+                .collect();
             views.push(FilmEvent {
                 id: FilmEventId(row.id),
                 room: RoomId(row.room_id),
-                film: FilmId(row.film_id),
-                created_by: row.created_by.map(UserId),
+                film: cards.get(FilmId(row.film_id))?,
+                created_by: row.created_by.and_then(|user| people.get(UserId(user))),
                 created_by_name: row.created_by_name,
                 starts_at: row.starts_at,
                 venue_name: row.venue_name,
@@ -377,7 +426,7 @@ impl ScreeningsService {
                     .map(EventCancelReason::parse)
                     .transpose()?,
                 going_count,
-                going: self.visible(actor.id, users).await?,
+                going: shown,
                 me,
             });
         }

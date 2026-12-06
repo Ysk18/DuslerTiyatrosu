@@ -6,13 +6,21 @@ regenerated .sql files. Never edit those files by hand.
 
     python3 scripts/generate-demo-seed.py
 
-Taste clusters: every demo user belongs to one cluster and mostly rates its films, so matching
-(film twins) and recommendations have something real to find in the demo.
+Taste clusters: every extra demo user (demo01..demo24) belongs to one cluster, rates most of its
+films highly and a few films of the other clusters low, so matching (film twins) and
+recommendations have something real to find in the demo. The named accounts of
+010_identity_users.sql take the recommender's demo ratings instead (NAMED_RATINGS). Ratings,
+diary entries and watchlists need profile's tables (#54).
+
+Checked by services/api/tests/demo_seed.rs.
 """
 
+import json
+from datetime import date, timedelta
 from pathlib import Path
 
-SEED = Path(__file__).resolve().parent.parent / "db" / "seed"
+ROOT = Path(__file__).resolve().parent.parent
+SEED = ROOT / "db" / "seed"
 
 # Same hash as db/seed/010_identity_users.sql: password `solaris-demo-2026`.
 PASSWORD_HASH = (
@@ -73,15 +81,31 @@ CLUSTERS = {
     ],
 }
 
-# Accounts of db/seed/010_identity_users.sql (fixed ids) and their cluster.
-SEEDED_USERS = {
-    "01900000-0000-7000-8000-000000000003": "scifi",  # ada
-    "01900000-0000-7000-8000-000000000004": "scifi",  # baran
-    "01900000-0000-7000-8000-000000000005": "drama",  # cem
-    "01900000-0000-7000-8000-000000000006": "horror",  # deniz
-    "01900000-0000-7000-8000-000000000007": "horror",  # ece
-    "01900000-0000-7000-8000-000000000008": "animation",  # firat
-}
+# The accounts of db/seed/010_identity_users.sql (ada, baran, cem, deniz, ece, firat) get the
+# recommender's demo ratings, so the demo shows the twins its tests check
+# (crates/recommender/tests/demo_twins.rs: ada and deniz, baran and cem).
+NAMED_RATINGS = ROOT / "crates" / "recommender" / "fixtures" / "demo_ratings.json"
+
+# The films of those ratings that no cluster has. TMDB ids, titles and genres checked on
+# themoviedb.org, dates as Wikidata's earliest publication date (P577), on 2026-12-02.
+# (id, title, original title, release date, TMDB genre ids)
+NAMED_FILMS = [
+    (843, "In the Mood for Love", "花樣年華", "2000-05-20", [18, 10749]),
+    (
+        531428,
+        "Portrait of a Lady on Fire",
+        "Portrait de la jeune fille en feu",
+        "2019-05-19",
+        [18, 10749],
+    ),
+    (376867, "Moonlight", "Moonlight", "2016-09-02", [18]),
+    (153, "Lost in Translation", "Lost in Translation", "2003-08-29", [18, 35, 10749]),
+    (1398, "Stalker", "Сталкер", "1979-05-25", [878, 18]),
+    (155, "The Dark Knight", "The Dark Knight", "2008-07-18", [28, 53, 80]),
+    (245891, "John Wick", "John Wick", "2014-10-24", [28, 53]),
+    (98, "Gladiator", "Gladiator", "2000-05-05", [28, 18, 12]),
+    (680, "Pulp Fiction", "Pulp Fiction", "1994-05-21", [53, 80, 35]),
+]
 
 # Extra demo accounts demo01..demo24, six per cluster, ids ...000000000101 to ...000000000124.
 DEMO_USERS_PER_CLUSTER = 6
@@ -136,14 +160,23 @@ def demo_popularity(rank):
 def films_sql():
     rows = []
     clusters = list(CLUSTERS.values())
+
+    def row(film, rank):
+        fid, title, original, released, genres = film
+        genre_list = "{" + ",".join(str(g) for g in genres) + "}"
+        popularity, average, votes = demo_popularity(rank)
+        return (
+            f"    ({fid}, {sql_text(title)}, {sql_text(original)}, '{released}', '{genre_list}',"
+            f" {popularity}, {average}, {votes})"
+        )
+
     for c, films in enumerate(clusters):
-        for i, (fid, title, original, released, genres) in enumerate(films):
-            genre_list = "{" + ",".join(str(g) for g in genres) + "}"
-            popularity, average, votes = demo_popularity(i * len(clusters) + c)
-            rows.append(
-                f"    ({fid}, {sql_text(title)}, {sql_text(original)}, '{released}', '{genre_list}',"
-                f" {popularity}, {average}, {votes})"
-            )
+        for i, film in enumerate(films):
+            rows.append(row(film, i * len(clusters) + c))
+    # The named accounts' films come after the clusters' in the popular list.
+    first = sum(len(films) for films in clusters)
+    for k, film in enumerate(NAMED_FILMS):
+        rows.append(row(film, first + k))
     return (
         HEADER
         + "-- Films the demo ratings refer to, before the TMDB import (WBS-5.1) runs. The importer\n"
@@ -165,10 +198,135 @@ def films_sql():
     )
 
 
+def named_accounts():
+    """(id, username, {film id: rating}, film ids in the JSON's order) of the named accounts."""
+    raw = json.loads(NAMED_RATINGS.read_text(encoding="utf-8"))
+    order = [film["id"] for film in raw["films"]]
+    return [
+        (
+            user["id"],
+            user["username"],
+            {int(film): rating for film, rating in raw["ratings"].get(user["username"], {}).items()},
+            order,
+        )
+        for user in raw["users"]
+    ]
+
+
+# How a cluster rates its own films, by position in its list: the accounts of a cluster share
+# this taste, with a small personal difference.
+OWN_TASTE = [5.0, 5.0, 4.5, 4.5, 4.0, 4.0, 4.5, 5.0, 4.0, 3.5]
+
+
+def cluster_ratings(c, i):
+    """{film id: rating} of the i-th demo account of cluster c.
+
+    It rates 8 of its cluster's 10 films as OWN_TASTE says and leaves out 2 (left for "For you"
+    and its watchlist). It gives the first 3 films of every other cluster 1.5 to 2.5 stars, the
+    same films as the rest of its cluster, so the clusters pull apart.
+    """
+    names = list(CLUSTERS)
+    ratings = {}
+    for j, film in enumerate(CLUSTERS[names[c]]):
+        if j % 5 != i % 5:
+            ratings[film[0]] = min(5.0, OWN_TASTE[j] + (0.5 if (i + j) % 5 == 0 else 0.0))
+    for d, name in enumerate(names):
+        if d != c:
+            for j, film in enumerate(CLUSTERS[name][:3]):
+                ratings[film[0]] = [1.5, 2.0, 2.5][(i + j + d) % 3]
+    return ratings
+
+
+def accounts():
+    """(id, username, ratings, watchlist) of every demo account with profile data, in a fixed
+    order. A watchlist holds two films the account has not rated."""
+    result = []
+    for uid, name, ratings, order in named_accounts():
+        unrated = [film for film in order if film not in ratings]
+        result.append((uid, name, ratings, unrated[:2]))
+    names = list(CLUSTERS)
+    for n, (uid, name, cluster) in enumerate(demo_users()):
+        c, i = names.index(cluster), n % DEMO_USERS_PER_CLUSTER
+        ratings = cluster_ratings(c, i)
+        unrated = [film[0] for film in CLUSTERS[cluster] if film[0] not in ratings]
+        result.append((uid, name, ratings, unrated[:2]))
+    return result
+
+
+# Diary dates fall between these two days, so the yearly statistics (2026) have data and
+# nothing is logged after the seed was written.
+FIRST_DAY = date(2026, 1, 3)
+DAYS = 330
+
+
+def diary(u, ratings):
+    """[(film, watched on, rating, rewatch)] of account number u: one log per rated film on a
+    fixed spread of days, and a rewatch of some five-star films three weeks later."""
+    entries = []
+    for k, (film, rating) in enumerate(sorted(ratings.items())):
+        watched = FIRST_DAY + timedelta(days=(u * 37 + k * 23) % DAYS)
+        entries.append((film, watched, rating, False))
+        if rating == 5.0 and (u + k) % 3 == 0:
+            again = min(watched + timedelta(days=21), FIRST_DAY + timedelta(days=DAYS - 1))
+            entries.append((film, again, rating, True))
+    return entries
+
+
+def profile_sql():
+    """The ratings, diary entries and watchlists, as one file per table."""
+    ratings, entries, watchlist = [], [], []
+    n = 0
+    for u, (uid, _, given, wanted) in enumerate(accounts()):
+        logs = diary(u, given)
+        last = {}
+        for film, watched, _, _ in logs:
+            last[film] = max(last.get(film, watched), watched)
+        for film, rating in sorted(given.items()):
+            ratings.append(
+                f"    ({sql_text(uid)}, {film}, {int(rating * 2)}, '{last[film]} 20:00:00+00')"
+            )
+        for k, (film, watched, rating, rewatch) in enumerate(sorted(logs, key=lambda e: e[1])):
+            n += 1
+            entries.append(
+                f"    ('01900000-0000-7000-9000-{n:012d}', {sql_text(uid)}, {film}, '{watched}',"
+                f" {int(rating * 2)}, {'true' if rewatch else 'false'},"
+                f" '{watched} 21:00:{k % 60:02d}+00')"
+            )
+        for k, film in enumerate(wanted):
+            watchlist.append(f"    ({sql_text(uid)}, {film}, '2026-11-28 18:0{k}:00+00')")
+
+    note = (
+        HEADER
+        + "-- Demo profile data for matching and recommendations (R-05). DEVELOPMENT ONLY.\n"
+        + "-- ada, baran, cem, deniz, ece and firat have the recommender's demo ratings\n"
+        + "-- (crates/recommender/fixtures/demo_ratings.json); demo01..demo24 rate their cluster.\n"
+        + "-- Ratings are half stars: 1 = 0.5 stars ... 10 = 5 stars.\n\n"
+    )
+    return {
+        "050_profile_demo_ratings.sql": note
+        + "INSERT INTO profile.ratings (user_id, film_id, half_stars, rated_at) VALUES\n"
+        + ",\n".join(ratings)
+        + "\nON CONFLICT (user_id, film_id) DO NOTHING;\n",
+        "060_profile_demo_diary.sql": note
+        + "-- One log per rated film in 2026, and a rewatch of some five-star films.\n\n"
+        + "INSERT INTO profile.diary_entries\n"
+        + "    (id, user_id, film_id, watched_on, half_stars, rewatch, created_at)\n"
+        + "VALUES\n"
+        + ",\n".join(entries)
+        + "\nON CONFLICT (id) DO NOTHING;\n",
+        "070_profile_demo_watchlist.sql": note
+        + "-- Two films each account has not rated.\n\n"
+        + "INSERT INTO profile.watchlist (user_id, film_id, added_at) VALUES\n"
+        + ",\n".join(watchlist)
+        + "\nON CONFLICT (user_id, film_id) DO NOTHING;\n",
+    }
+
+
 def main():
     outputs = {
         "030_identity_demo_users.sql": users_sql(),
         "040_catalog_demo_films.sql": films_sql(),
+        **profile_sql(),
     }
     for name, text in outputs.items():
         (SEED / name).write_bytes(text.encode("utf-8"))

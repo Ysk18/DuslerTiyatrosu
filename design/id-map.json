@@ -8021,6 +8021,19 @@
   "title": "Your Solaris password was changed"
  },
  {
+  "id": "E-05",
+  "full": "E-05",
+  "screen": "Google was connected to your Solaris account",
+  "state": null,
+  "flowStep": false,
+  "platform": "email",
+  "area": "EMAIL",
+  "device": "",
+  "path": "email/google-linked.html",
+  "frame": "",
+  "title": "Google was connected to your Solaris account"
+ },
+ {
   "id": "W-VERIFIED-02",
   "full": "W-VERIFIED-02.reapply-after-rejection",
   "screen": "Verification form",

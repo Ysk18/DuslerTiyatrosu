@@ -2,6 +2,7 @@
 //!
 //! Plan tasks: T-07, T-08. See `CLAUDE.md` in this crate for the rules.
 
+mod counts;
 mod domain;
 mod http;
 mod photos;
@@ -9,6 +10,7 @@ mod screen;
 mod service;
 mod store;
 
+pub use counts::ProfileCounts;
 pub use domain::ShelfSort;
 pub use domain::photo::{PHOTO_MAX_BYTES, samples as photo_samples};
 pub use domain::stats::{DirectorCount, GenreCount, YearStats};

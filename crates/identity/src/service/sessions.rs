@@ -3,7 +3,7 @@
 use std::net::IpAddr;
 
 use kernel::{Actor, AppError, DomainEvent, Role, SessionId, UserId};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -13,7 +13,7 @@ use crate::{
     domain::parse_email,
     password::{hash_password, needs_rehash, verify_password},
     rate_limit::Rule,
-    store::{sessions, suspensions, users},
+    store::{oauth, sessions, suspensions, users},
     tokens::{ACCESS_TOKEN_SECS, hash_opaque, issue_access_token, new_opaque_token},
 };
 
@@ -50,8 +50,9 @@ impl SessionClient {
     }
 }
 
-/// The role as clients see it (`Me.role`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+/// The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
+/// /api/admin/users/{id}/role`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum UserRole {
     User,
@@ -88,8 +89,11 @@ pub struct Me {
     pub role: UserRole,
     /// `false` for Google-only accounts.
     pub has_password: bool,
-    /// Always `false` until auth-google.
+    /// Whether a Google account is linked (sign in with Google, `POST /api/auth/google/link`).
     pub google_linked: bool,
+    /// The linked Google account's address, shown in the account settings; `null` when none is
+    /// linked. It may differ from `email`, the account's own address.
+    pub google_email: Option<String>,
     /// Always `0` until auth-passkey.
     pub passkey_count: i64,
     #[serde(with = "time::serde::rfc3339")]
@@ -108,7 +112,8 @@ impl From<&users::UserRow> for Me {
             username: user.username.clone(),
             role: user.role().into(),
             has_password: user.password_hash.is_some(),
-            google_linked: false,
+            google_linked: user.google_email.is_some(),
+            google_email: user.google_email.clone(),
             passkey_count: 0,
             created_at: user.created_at,
             country: user.country.clone(),
@@ -123,6 +128,9 @@ pub(crate) enum SessionProof {
     PasswordHash(String),
     /// The session that issued a hand-off code: it must still pass `session_access`.
     IssuingSession(SessionId),
+    /// The Google account (`sub`) that signed in: it must still be linked to the user, so an
+    /// unlink that commits meanwhile cannot miss it.
+    GoogleLink(String),
 }
 
 /// What a login or refresh hands out. The HTTP layer decides where the refresh token goes
@@ -236,6 +244,11 @@ impl IdentityService {
             }
             SessionProof::IssuingSession(issuer) => {
                 session_access(&mut tx, user.user_id(), issuer, now).await?;
+            }
+            SessionProof::GoogleLink(subject) => {
+                if oauth::user_of(&mut tx, &subject).await? != Some(user.id) {
+                    return Err(AppError::Unauthorized);
+                }
             }
         }
         sessions::insert_session(

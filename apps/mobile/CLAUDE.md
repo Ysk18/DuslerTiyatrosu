@@ -96,8 +96,8 @@ assets/fonts/          bundled fonts with their OFL licenses
   `loggedOut` and `deleted` → Welcome ("Your account was deleted."). `updateMe` keeps the
   account (`Me`) for the settings screens. The router refreshes only when the login state or
   that reason changes, not on `updateMe` (a refresh would put back a screen just popped).
-- Screens: `features/auth/` (M-AUTH-01/03/04/07/08 and create account M-AUTH-02, shared parts in
-  `auth_parts.dart`), `features/account/` (M-SETTINGS-01/02, M-ACCOUNT-01–04, delete sheet).
+- Screens: `features/auth/` (M-AUTH-01/03/04/06/07/08 and create account M-AUTH-02, shared parts
+  in `auth_parts.dart`, Google parts in `google_parts.dart`), `features/account/` (M-SETTINGS-01/02, M-ACCOUNT-01–04, delete sheet).
   Settings open from the settings icon on the Profile tab (`SettingsButton`).
 - API errors on these screens: `401` wrong e-mail or password, `403 email_not_verified` offers
   a resend, `403 account_suspended` → M-AUTH-08, `429` counts down `Retry-After`
@@ -109,9 +109,44 @@ assets/fonts/          bundled fonts with their OFL licenses
   and open `{WEB_BASE_URL}/stats#code=…`. The code stays in the fragment and is never logged
   (SEC-MOB-05). The way in is the "Your year in film" card on the own cinema
   (`YearInFilmCard`, `features/diary/year_in_film_card.dart`, FR-08.9).
-- Google sign-in is hidden for now (no button, no "Connected accounts"); passkeys and deep links
-  wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
+- Google sign-in (auth-google, identity spec §27): `GoogleAuth` (`core/session/google_auth.dart`)
+  reaches screens as `AppScope.of(context).google`; `main.dart` gives `PluginGoogleAuth`
+  (`google_sign_in` 7.2), tests `FakeGoogle` (`test/support/google.dart`) and `TestApp.pump`
+  defaults to `NoGoogle` (no Google button anywhere). `serverClientId` is the **web** client id
+  (`googleServerClientId`, `--dart-define=GOOGLE_SERVER_CLIENT_ID=` overrides it): Credential
+  Manager on Android requires it and issues tokens for it, so no Android id is configured; Google
+  still needs an Android OAuth client (package + SHA-1) in its console. iOS reads `GIDClientID`,
+  `GIDServerClientID` and the reversed client id URL scheme from `ios/Runner/Info.plist`.
+  `SessionController.signInWithGoogle` stores the tokens; after a first sign-in
+  (`choosingUsername`, dropped by every other session change) the router holds M-AUTH-06
+  (`Routes.chooseUsername`). M-ACCOUNT-01 has CONNECTED ACCOUNTS (Connect opens
+  Google's picker at once, no password: ADR 0027); a Google-only account confirms deletion with Google. The ID token is never
+  logged or stored. Passkeys and deep links wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
   see Welcome, log in, create account and recovery only.
+
+## Privacy and safety (T-02; identity spec §11.2 and "Blocks, privacy levels and suspensions")
+
+- Screens: `features/privacy/` (M-PRIVACY-01 Privacy settings, M-PRIVACY-02 Profile preview;
+  the rules the app explains are pure functions in `privacy_rules.dart`) and `features/safety/`
+  (M-SAFETY-03 Blocked users). Both open from the settings hub's PRIVACY AND SAFETY rows.
+- Privacy changes save one field per `PATCH /api/users/me/privacy`, one after another, so an
+  earlier answer never undoes a later change, and keep saving after the user leaves the screen. A
+  failed change returns its control to the saved level and "Try again" resends it (a toast once
+  the screen is closed); the controls lock while a `429` counts down.
+- The safety sheets open with `enableDrag: false`: a swipe closes a bottom sheet past `PopScope`,
+  so a block or report on its way would look cancelled. Blocked users rows are keyed by user id
+  (`M-SAFETY-03.row.<id>`), since usernames like `_abc` make no valid test id.
+- **Report and Block on other owners' screens (FR-02.11):** never build your own. Put
+  `SafetyMenuButton(id: '<screen ID>.<element>.more', target: ReportTarget.review(...), onBlocked: …)`
+  in the ⋯ of a cinema, review, list, conversation, room, Movie Night or Film Event, or call
+  `showReportSheet(context, target)` and `showBlockSheet(context, userId:, username:)` from your
+  own sheet (a message's long-press). Block is offered only for what a user wrote (user, review,
+  list, message); rooms, nights and events get Report only. Never on my own cinema or content.
+  `onBlocked` (or `BlockResult.blocked`, `ReportResult.sentAndBlocked`) means: leave the author's
+  content now (close the cinema, drop the review or message, no placeholder).
+- What the sheets show is fixed so nothing reveals a block: blocking answers the same for every
+  existing account; an account that is gone opens M-SYSTEM-01; a report target that is gone or
+  hidden shows `.report-content-no-longer-available`; `429` counts down "Try again in {m:ss}".
 
 ## API address
 

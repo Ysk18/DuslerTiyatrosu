@@ -7,6 +7,7 @@ abstract final class ScreenIds {
   static const createAccount = 'M-AUTH-02';
   static const checkInbox = 'M-AUTH-03';
   static const logIn = 'M-AUTH-04';
+  static const chooseUsername = 'M-AUTH-06';
   static const forgotPassword = 'M-AUTH-07';
   static const suspended = 'M-AUTH-08';
   static const home = 'M-HOME-01';
@@ -15,10 +16,13 @@ abstract final class ScreenIds {
   static const visitedCinema = 'M-PROFILE-01';
   static const myCinema = 'M-PROFILE-02';
   static const profilePhoto = 'M-PROFILE-03';
+  static const aboutEditor = 'M-PROFILE-04';
   static const favoritesPicker = 'M-PROFILE-05';
   static const listEditor = 'M-LISTS-03';
   static const listDetail = 'M-LISTS-04';
   static const notifications = 'M-NOTIF-01';
+  static const twins = 'M-TWINS-02';
+  static const twinDetail = 'M-TWINS-01';
   static const settings = 'M-SETTINGS-01';
   static const region = 'M-SETTINGS-02';
   static const account = 'M-ACCOUNT-01';
@@ -28,12 +32,22 @@ abstract final class ScreenIds {
   static const film = 'M-FILM-01';
   static const searchFilters = 'M-SEARCH-01';
   static const person = 'M-PERSON-01';
+  static const privacy = 'M-PRIVACY-01';
+  static const privacyPreview = 'M-PRIVACY-02';
+  static const blockSheet = 'M-SAFETY-01';
+  static const reportSheet = 'M-SAFETY-02';
+  static const blockedUsers = 'M-SAFETY-03';
+  static const comingSoon = 'M-SOON-01';
 
   // Diary (WBS-8.3).
   static const logFilm = 'M-DIARY-01';
   static const reviewEditor = 'M-DIARY-02';
   static const diaryEntry = 'M-DIARY-03';
   static const diary = 'M-DIARY-04';
+
+  static const verifiedIntro = 'M-VERIFIED-02';
+  static const verifiedForm = 'M-VERIFIED-03';
+  static const verifiedStatus = 'M-VERIFIED-04';
 
   static const all = [
     launch,
@@ -42,6 +56,7 @@ abstract final class ScreenIds {
     createAccount,
     checkInbox,
     logIn,
+    chooseUsername,
     forgotPassword,
     suspended,
     home,
@@ -50,10 +65,13 @@ abstract final class ScreenIds {
     visitedCinema,
     myCinema,
     profilePhoto,
+    aboutEditor,
     favoritesPicker,
     listEditor,
     listDetail,
     notifications,
+    twins,
+    twinDetail,
     settings,
     region,
     account,
@@ -63,9 +81,18 @@ abstract final class ScreenIds {
     film,
     searchFilters,
     person,
+    privacy,
+    privacyPreview,
+    blockSheet,
+    reportSheet,
+    blockedUsers,
+    comingSoon,
     logFilm,
     reviewEditor,
     diaryEntry,
     diary,
+    verifiedIntro,
+    verifiedForm,
+    verifiedStatus,
   ];
 }

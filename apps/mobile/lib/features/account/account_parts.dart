@@ -74,6 +74,7 @@ class SettingsRow extends StatelessWidget {
     this.trailing,
     this.danger = false,
     this.warnValue = false,
+    this.enabled,
   });
 
   final String id;
@@ -88,11 +89,15 @@ class SettingsRow extends StatelessWidget {
   /// Shows [value] in the warning color ("Not set · Set a password").
   final bool warnValue;
 
+  /// Whether the row looks active; by default when it has [onTap]. A row whose action is its
+  /// [trailing] button passes `true`.
+  final bool? enabled;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
-    final enabled = onTap != null;
+    final enabled = this.enabled ?? onTap != null;
     final labelColor = !enabled
         ? palette.textTertiary
         : danger
