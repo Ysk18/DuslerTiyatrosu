@@ -24,17 +24,23 @@ jobs, routes).
   schema guarantees is tested in `tests/schema.rs`. `build.rs` reruns the build when a migration
   is added.
 - Routes: `/api/movie-nights/*`, `/api/film-events/*`, `/api/rooms/{room}/movie-nights`,
-  `/api/rooms/{room}/film-events`
-- Jobs: `run_due(now)` every minute (voting reminder, closing, live, end, event reminder)
+  `/api/rooms/{room}/film-events` (both `?page=`, 20 a page: `MovieNightPage`, `FilmEventPage`)
+- Jobs (run by `services/api`): `jobs::hourly` (forget idle write-limit keys, SEC-SCR-01);
+  `jobs::every_minute` (`run_due(now)`: closing the vote and the winner, cancelling an unpicked
+  night, live, end; design J1 steps 2–4). Planned with the notifications: the voting and event
+  reminders (J1 steps 1 and 5).
 - Events: publishes `ScreeningNotice` with its recipients (spec J2); listens to
   `RoomMemberLeft`, `RoomMemberRemoved`, `RoomClosed`
 
 ## Public API
 
-- `ScreeningsService::new(db, identity, chat, moderation, films)`, `.with_clock(clock)`
+- `ScreeningsService::new(db, identity, verification, catalog, chat, moderation, films)`,
+  `.with_clock(clock)`
   (tests: `identity::testing::FixedClock`). `films: Arc<dyn GroupFilms>` gives the group
-  suggestions: `PopularFilms` (catalog) until recommender has `group_suggestions`; tests use
-  `FakeFilms` from `tests/common`.
+  suggestions: `RecommendedFilms` (recommender's `group_suggestions`, which falls back to
+  popular films itself); tests use `FakeFilms` from `tests/common`. Every film in an answer
+  is a `ScreeningFilm` (title, year, poster, runtime from catalog's `summaries`); every person
+  is a `ScreeningUser` (current username and blue tick, FR-03.4).
 - Movie Nights (`service/nights.rs`): `create_night`, `movie_night`, `room_nights`,
   `join_night`, `leave_night`, `add_candidate`, `vote`, `change_night_time`, `cancel_night`;
   DTOs `NewMovieNight`, `NightTimeChange`, `MovieNight`, `Candidate`, `CandidateSource`,
@@ -42,8 +48,16 @@ jobs, routes).
 - Film Events (`service/events.rs`): `create_event`, `film_event`, `room_events`,
   `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets`; DTOs
   `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
-- Planned: closing the vote and the pick (V3–V6), `run_due`, and `MovieNightSource` / `FilmEventSource`
-  (moderation's `ContentSource` for the two kinds).
+- HTTP (`http.rs`): every route of design section 12; tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
+- Minute job (`service/due.rs`): `run_due(now) -> DueReport`. A tie asks
+  `GroupFilms::scores` (`TieScore`); a failing engine counts as no engine (V4). Closing the
+  vote is prepared before the row lock (the tie, the winner's runtime) and applied only if the
+  count is unchanged; `pick_film` asks the runtime first too. Never ask another area while
+  holding a transaction or a connection (#174, `tests/pool.rs`).
+- The pick (V5, FR-13.7 as amended on #87): `pick_film`; the creator, or a room moderator once
+  the creator is no longer in the room.
+- Planned: `MovieNightSource` / `FilmEventSource` (moderation's `ContentSource` for the two
+  kinds), room event handlers, notices and live updates (`--service`).
 - `ScreeningsCounts::new(db)`: Movie Nights and Film Events not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area

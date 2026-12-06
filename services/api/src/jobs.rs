@@ -12,6 +12,7 @@ pub fn spawn(state: &AppState) {
     forward_events(state);
     close_ended_connections(state);
     recompute_twins(state);
+    screenings_steps(state);
     sync_upcoming(state);
 }
 
@@ -111,6 +112,20 @@ fn recompute_twins(state: &AppState) {
                     tracing::error!(%error, "taste model refresh failed; retrying next run")
                 }
             }
+        }
+    });
+}
+
+/// The Movie Night steps that are due (closing the vote, going live, ending), every
+/// `screenings::jobs::DUE_EVERY`.
+fn screenings_steps(state: &AppState) {
+    let screenings = state.screenings.clone();
+    tokio::spawn(async move {
+        let mut ticks = interval(screenings::jobs::DUE_EVERY);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            ticks.tick().await;
+            screenings::jobs::every_minute(&screenings).await;
         }
     });
 }

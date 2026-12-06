@@ -119,10 +119,12 @@ impl AppState {
             screenings: ScreeningsService::new(
                 db.clone(),
                 identity.clone(),
+                verification.clone(),
+                catalog.clone(),
                 chat.clone(),
                 moderation.clone(),
-                // Until recommender has group suggestions (NFR-22 fallback, screenings C3).
-                Arc::new(screenings::PopularFilms::new(catalog.clone())),
+                // The Movie Night candidates (screenings C3, FR-10.3).
+                Arc::new(screenings::RecommendedFilms::new(recommender.clone())),
             ),
             identity,
             verification,
