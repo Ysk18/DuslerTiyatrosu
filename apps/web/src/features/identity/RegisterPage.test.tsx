@@ -3,9 +3,18 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { signOutLocally } from '../../api/session.ts';
+import { getAccessToken, signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
-import { empty, FakeChannel, failure, fakeApi } from './testing.ts';
+import {
+  empty,
+  FakeChannel,
+  failure,
+  fakeApi,
+  fakeGoogle,
+  json,
+  tokenResponse,
+  user,
+} from './testing.ts';
 
 function renderAt(path: string) {
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
@@ -43,7 +52,52 @@ describe('W-AUTH-03 · Create account', () => {
     expect(within(page).getByLabelText('Password')).toHaveAttribute('autocomplete', 'new-password');
     expect(within(page).getByText('3–30 characters: a–z, 0–9 and _')).toBeInTheDocument();
     expect(within(page).getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
+    // No Google client id configured: Google is not offered.
     expect(within(page).queryByText(/google/i)).not.toBeInTheDocument();
+  });
+
+  test('offers signing up with Google first, then e-mail', async () => {
+    const gis = fakeGoogle();
+    renderAt('/register');
+
+    const page = await screen.findByTestId('W-AUTH-03');
+    const google = within(page).getByTestId('W-AUTH-03.google');
+    expect(
+      await within(google).findByRole('button', { name: 'Sign up with Google' }),
+    ).toBeInTheDocument();
+    expect(within(page).getByText('or with e-mail')).toBeInTheDocument();
+    expect(gis.id.renderButton).toHaveBeenCalledWith(
+      google,
+      expect.objectContaining({ text: 'signup_with' }),
+    );
+  });
+
+  test('signing up with Google opens Choose your username', async () => {
+    fakeGoogle('sign-up-token');
+    const ece = user({ username: 'ece', has_password: false, google_linked: true });
+    const server = fakeApi({
+      'POST /api/auth/google': json({ ...tokenResponse('access-g', ece), created: true }),
+    });
+    const router = renderAt('/register');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign up with Google' }));
+
+    expect(await screen.findByTestId('W-AUTH-06')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/welcome/username');
+    expect(server.bodies('POST /api/auth/google')).toEqual([{ id_token: 'sign-up-token' }]);
+    expect(getAccessToken()).toBe('access-g');
+  });
+
+  test('a failed Google sign-up says so', async () => {
+    fakeGoogle();
+    fakeApi({ 'POST /api/auth/google': failure(500, 'internal') });
+    renderAt('/register');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign up with Google' }));
+
+    expect(await screen.findByTestId('W-AUTH-03.banner')).toHaveTextContent(
+      "Couldn't sign in with Google",
+    );
   });
 
   test('a new account is sent, then Check your inbox names the e-mail', async () => {

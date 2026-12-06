@@ -49,6 +49,12 @@ pub const NEIGHBORS_L: usize = 20;
 /// Provisional — to be reconsidered later.
 pub const DECLINED_REQUEST_RETRY_DAYS: i32 = 30;
 
+/// Most new match requests one user may send per day (abuse rule; spec 2026-11-25). A request
+/// over the limit is `429` with `Retry-After`.
+///
+/// Provisional — to be reconsidered later.
+pub const MATCH_REQUESTS_PER_DAY: u32 = 30;
+
 /// Shortest time between two refits of the taste model (D6). The job refits only when ratings
 /// changed since the last fit; in between, changed users are folded in at once.
 ///

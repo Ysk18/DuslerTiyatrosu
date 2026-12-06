@@ -35,6 +35,9 @@ async fn main() -> anyhow::Result<()> {
 
     let mailer = SmtpMailer::new(&config.smtp_url, &config.mail_from)
         .map_err(|error| anyhow::anyhow!("mail settings: {error}"))?;
+    if let Some(warning) = identity::config::google_sign_in_warning(&config.identity) {
+        tracing::warn!("{warning}");
+    }
     let request_limits = config.request_limits;
     let mut state = AppState::new(db, config.identity, Arc::new(mailer));
     state.request_limits = api::limits::RequestLimits::new(request_limits);
@@ -73,6 +76,8 @@ fn spawn_hourly_jobs(state: &AppState) {
     let moderation = state.moderation.clone();
     let verification = state.verification.clone();
     let notification = state.notification.clone();
+    let screenings = state.screenings.clone();
+    let admin = state.admin.clone();
     let profile = state.profile.clone();
     tokio::spawn(async move {
         let mut every_hour = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
@@ -84,6 +89,8 @@ fn spawn_hourly_jobs(state: &AppState) {
             }
             moderation::jobs::hourly(&moderation);
             verification.retain_recent();
+            screenings::jobs::hourly(&screenings);
+            admin.retain_recent();
             profile.retain_recent();
             match notification
                 .delete_older_than(time::OffsetDateTime::now_utc())

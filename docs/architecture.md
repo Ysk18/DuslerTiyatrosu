@@ -79,11 +79,11 @@ service.
 
 ## 5. Communication between areas
 
-| Mechanism                | Use when                                        | Example                                                           |
-| ------------------------ | ----------------------------------------------- | ----------------------------------------------------------------- |
-| Direct call (downward)   | the answer is needed now; all security checks   | `chat` → `identity` block check, `profile` → `catalog::summaries` |
-| Trait inversion (upward) | a lower crate needs an answer from a higher one | `identity::RelationshipLookup`, implemented by `recommender`      |
-| `kernel::EventBus` event | something happened and others react later       | `RatingLogged` → `recommender` marks the user for recompute       |
+| Mechanism                | Use when                                        | Example                                                                                                                     |
+| ------------------------ | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Direct call (downward)   | the answer is needed now; all security checks   | `chat` → `identity` block check, `profile` → `catalog::summaries`                                                           |
+| Trait inversion (upward) | a lower crate needs an answer from a higher one | `identity::RelationshipLookup`, implemented by `recommender`; `identity::StatsSource`, implemented by four areas (ADR 0026) |
+| `kernel::EventBus` event | something happened and others react later       | `RatingLogged` → `recommender` marks the user for recompute                                                                 |
 
 Events are published after the transaction commits. Handlers are idempotent. An event lost on
 restart is caught up by the next scheduled job; if that is ever not good enough, the same
@@ -104,6 +104,7 @@ restart is caught up by the next scheduled job; if that is ever not good enough,
 | `MovieNightCreated`                                         | none (unused, screenings J2) | none                                                                        |
 | `ReleaseUpcoming`                                           | catalog (job)                | none yet (notification's release reminders come after #105, design B4)      |
 | `ContentRemoved`                                            | moderation                   | notification (the author's notice; hiding is a direct call)                 |
+| `ReportsReviewed`                                           | moderation                   | none yet (notification's `report_reviewed` notice comes after #105)         |
 
 ## 6. Security
 
