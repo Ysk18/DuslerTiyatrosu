@@ -956,6 +956,307 @@
         ]
       }
     },
+    "/api/auth/passkeys": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "The caller's passkeys, newest first.",
+        "operationId": "list_passkeys",
+        "responses": {
+          "200": {
+            "description": "The caller's passkeys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PasskeyInfo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "404": {
+            "description": "`not_found`: passkeys are off on this server"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/passkeys/login/finish": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Logs in with a passkey. Like `POST /api/auth/login`, the web gets the refresh token as an\n`HttpOnly` cookie and `X-Client: mobile` gets it in the body.",
+        "operationId": "finish_login",
+        "parameters": [
+          {
+            "name": "x-client",
+            "in": "header",
+            "description": "`mobile` for the app",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyLoginFinishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Logged in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: that passkey didn't work (unknown, removed, wrong site, expired or used challenge)"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "404": {
+            "description": "`not_found`: passkeys are off on this server"
+          },
+          "422": {
+            "description": "`validation`: the body is not a WebAuthn answer"
+          }
+        }
+      }
+    },
+    "/api/auth/passkeys/login/start": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Starts a passkey login: options for `navigator.credentials.get()` without an account (the\nbrowser offers the passkeys it has for this site) and the challenge id (5 minutes).",
+        "operationId": "start_login",
+        "responses": {
+          "200": {
+            "description": "Options for the browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyChallenge"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: passkeys are off on this server"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
+    "/api/auth/passkeys/register/finish": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Finishes adding a passkey with the browser's answer.",
+        "operationId": "finish_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRegisterFinishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "404": {
+            "description": "`not_found`: passkeys are off on this server"
+          },
+          "409": {
+            "description": "`conflict`: 10 passkeys already, or this passkey is already added"
+          },
+          "422": {
+            "description": "`validation`: the ceremony failed (expired, used or someone else's challenge, wrong site, no user verification) or a bad name"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/passkeys/register/start": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Starts adding a passkey: options for `navigator.credentials.create()` (a discoverable\ncredential, user verification required) and the challenge id for the finish (5 minutes).",
+        "operationId": "start_registration",
+        "responses": {
+          "200": {
+            "description": "Options for the browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyChallenge"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "404": {
+            "description": "`not_found`: passkeys are off on this server"
+          },
+          "409": {
+            "description": "`conflict`: the account has 10 passkeys"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/passkeys/{id}": {
+      "delete": {
+        "tags": ["auth"],
+        "summary": "Removes one of the caller's passkeys. Sessions stay; \"log out of all devices\" ends them.",
+        "operationId": "remove_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The passkey",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "404": {
+            "description": "`not_found`: no such passkey of the caller"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["auth"],
+        "summary": "Renames one of the caller's passkeys.",
+        "operationId": "rename_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The passkey",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenamePasskeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "404": {
+            "description": "`not_found`: no such passkey of the caller"
+          },
+          "422": {
+            "description": "`validation`: the name"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/auth/password/change": {
       "post": {
         "tags": ["auth"],
@@ -6978,6 +7279,95 @@
           }
         }
       },
+      "PasskeyChallenge": {
+        "type": "object",
+        "description": "The options for `navigator.credentials.create()` / `.get()` and the id the finish sends back.",
+        "required": ["challenge_id", "options"],
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "options": {
+            "type": "object",
+            "description": "WebAuthn options as JSON (`{ \"publicKey\": … }`, binary values in base64url). Pass\n`publicKey` to the browser after decoding them.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PasskeyInfo": {
+        "type": "object",
+        "description": "One of the user's passkeys, as Account lists it.",
+        "required": ["id", "name", "created_at"],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_used_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "The last login with it; `null` before the first."
+          },
+          "name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": ["string", "null"],
+            "description": "Where the passkey is kept (\"iCloud Keychain\", \"Google Password Manager\"), when the\nauthenticator says; `null` otherwise."
+          }
+        }
+      },
+      "PasskeyLoginFinishRequest": {
+        "type": "object",
+        "required": ["challenge_id", "credential"],
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "credential": {
+            "type": "object",
+            "description": "What `navigator.credentials.get()` returned, as JSON (binary values in base64url).",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasskeyRegisterFinishRequest": {
+        "type": "object",
+        "required": ["challenge_id", "credential"],
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "`challenge_id` of the start's answer."
+          },
+          "credential": {
+            "type": "object",
+            "description": "What `navigator.credentials.create()` returned, as JSON (binary values in base64url).",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": ["string", "null"],
+            "description": "A name to recognise it by (1–64 characters); the provider's name or \"Passkey\" if left out."
+          }
+        },
+        "additionalProperties": false
+      },
       "PendingApplications": {
         "type": "object",
         "description": "One page of pending applications, oldest first.",
@@ -7598,6 +7988,17 @@
         "type": "string",
         "description": "One user's view of their relation to another user.",
         "enum": ["none", "request_sent", "request_received", "matched"]
+      },
+      "RenamePasskeyRequest": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "1–64 characters after trimming."
+          }
+        },
+        "additionalProperties": false
       },
       "ReportReason": {
         "type": "string",

@@ -11,6 +11,7 @@ pub(crate) mod admin;
 pub(crate) mod auth;
 pub(crate) mod blocks;
 pub(crate) mod google;
+pub(crate) mod passkeys;
 pub(crate) mod privacy;
 pub(crate) mod transport;
 pub(crate) mod users;
@@ -36,6 +37,13 @@ pub(crate) mod verification;
         google::google_sign_in,
         google::link_google,
         google::unlink_google,
+        passkeys::start_registration,
+        passkeys::finish_registration,
+        passkeys::start_login,
+        passkeys::finish_login,
+        passkeys::list_passkeys,
+        passkeys::rename_passkey,
+        passkeys::remove_passkey,
         users::me,
         users::change_password,
         users::change_username,
@@ -76,6 +84,11 @@ pub(crate) mod verification;
         transport::GoogleTokenResponse,
         google::GoogleSignInRequest,
         google::GoogleLinkRequest,
+        passkeys::PasskeyRegisterFinishRequest,
+        passkeys::PasskeyLoginFinishRequest,
+        passkeys::RenamePasskeyRequest,
+        crate::PasskeyChallenge,
+        crate::PasskeyInfo,
         users::ChangePasswordRequest,
         users::ChangeUsernameRequest,
         users::ChangeCountryRequest,
@@ -121,6 +134,7 @@ pub fn router(service: IdentityService) -> Router {
     Router::new()
         .merge(auth::router())
         .merge(google::router())
+        .merge(passkeys::router())
         .merge(users::router())
         .merge(blocks::router())
         .merge(privacy::router())

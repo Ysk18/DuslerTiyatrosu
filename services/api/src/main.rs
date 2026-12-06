@@ -38,6 +38,9 @@ async fn main() -> anyhow::Result<()> {
     if let Some(warning) = identity::config::google_sign_in_warning(&config.identity) {
         tracing::warn!("{warning}");
     }
+    if let Some(warning) = identity::passkey_warning(&config.identity) {
+        tracing::warn!("{warning}");
+    }
     let request_limits = config.request_limits;
     let mut state = AppState::new(db, config.identity, Arc::new(mailer));
     state.request_limits = api::limits::RequestLimits::new(request_limits);

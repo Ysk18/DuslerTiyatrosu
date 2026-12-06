@@ -13,7 +13,7 @@ use crate::{
     domain::parse_email,
     password::{hash_password, needs_rehash, verify_password},
     rate_limit::Rule,
-    store::{oauth, sessions, suspensions, users},
+    store::{oauth, passkeys, sessions, suspensions, users},
     tokens::{ACCESS_TOKEN_SECS, hash_opaque, issue_access_token, new_opaque_token},
 };
 
@@ -131,6 +131,9 @@ pub(crate) enum SessionProof {
     /// The Google account (`sub`) that signed in: it must still be linked to the user, so an
     /// unlink that commits meanwhile cannot miss it.
     GoogleLink(String),
+    /// The passkey that logged in: it must still be the user's, so a removal that commits
+    /// meanwhile cannot miss it (auth-passkey, spec §31).
+    Passkey(Uuid),
 }
 
 /// What a login or refresh hands out. The HTTP layer decides where the refresh token goes
@@ -247,6 +250,11 @@ impl IdentityService {
             }
             SessionProof::GoogleLink(subject) => {
                 if oauth::user_of(&mut tx, &subject).await? != Some(user.id) {
+                    return Err(AppError::Unauthorized);
+                }
+            }
+            SessionProof::Passkey(passkey) => {
+                if !passkeys::exists(&mut tx, passkey, user.id).await? {
                     return Err(AppError::Unauthorized);
                 }
             }

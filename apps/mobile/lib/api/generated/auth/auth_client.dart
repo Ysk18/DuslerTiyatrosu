@@ -12,9 +12,14 @@ import 'models/google_sign_in_request.dart' as models show GoogleSignInRequest;
 import 'models/google_token_response.dart' as models show GoogleTokenResponse;
 import 'models/login_request.dart' as models show LoginRequest;
 import 'models/me.dart' as models show Me;
+import 'models/passkey_challenge.dart' as models show PasskeyChallenge;
+import 'models/passkey_info.dart' as models show PasskeyInfo;
+import 'models/passkey_login_finish_request.dart' as models show PasskeyLoginFinishRequest;
+import 'models/passkey_register_finish_request.dart' as models show PasskeyRegisterFinishRequest;
 import 'models/redeem_handoff_request.dart' as models show RedeemHandoffRequest;
 import 'models/refresh_request.dart' as models show RefreshRequest;
 import 'models/register_request.dart' as models show RegisterRequest;
+import 'models/rename_passkey_request.dart' as models show RenamePasskeyRequest;
 import 'models/resend_request.dart' as models show ResendRequest;
 import 'models/reset_password_request.dart' as models show ResetPasswordRequest;
 import 'models/token_response.dart' as models show TokenResponse;
@@ -301,6 +306,254 @@ class AuthClient {
       cancelToken: cancelToken,
     );
     return models.Me.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// The caller's passkeys, newest first.
+  Future<List<models.PasskeyInfo>> listPasskeys({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/passkeys",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return (response.data as List<Object?>)
+        .map((item) => models.PasskeyInfo.fromJson(item as Map<String, Object?>))
+        .toList();
+  }
+
+  /// Logs in with a passkey. Like `POST /api/auth/login`, the web gets the refresh token as an
+  /// `HttpOnly` cookie and `X-Client: mobile` gets it in the body.
+  Future<models.TokenResponse> finishLogin({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// `mobile` for the app
+    String? xClient,
+    required models.PasskeyLoginFinishRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        if (xClient != null) "x-client": xClient,
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/passkeys/login/finish",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.TokenResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Starts a passkey login: options for `navigator.credentials.get()` without an account (the
+  /// browser offers the passkeys it has for this site) and the challenge id (5 minutes).
+  Future<models.PasskeyChallenge> startLogin({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/passkeys/login/start",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.PasskeyChallenge.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Finishes adding a passkey with the browser's answer.
+  Future<models.PasskeyInfo> finishRegistration({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required models.PasskeyRegisterFinishRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 201),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/passkeys/register/finish",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.PasskeyInfo.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Starts adding a passkey: options for `navigator.credentials.create()` (a discoverable
+  /// credential, user verification required) and the challenge id for the finish (5 minutes).
+  Future<models.PasskeyChallenge> startRegistration({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/passkeys/register/start",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.PasskeyChallenge.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Removes one of the caller's passkeys. Sessions stay; "log out of all devices" ends them.
+  Future<void> removePasskey({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// The passkey
+    required String id,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/auth/passkeys/" + Uri.encodeComponent(id),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Renames one of the caller's passkeys.
+  Future<models.PasskeyInfo> renamePasskey({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// The passkey
+    required String id,
+    required models.RenamePasskeyRequest body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "PATCH",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/passkeys/" + Uri.encodeComponent(id),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.PasskeyInfo.fromJson(response.data as Map<String, Object?>);
   }
 
   /// Changes the password; every other session ends, this one stays.

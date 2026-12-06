@@ -427,6 +427,8 @@ async fn suspended_user_gets_account_suspended_and_no_session(db: PgPool) {
     let mut auth = TestAuthenticator::new();
     f.add(&ada, &mut auth, None).await.unwrap();
     suspend(&db, ada.id.0).await;
+    // The fixture starts at the database's `now()`; the service's clock is fixed (CLAUDE.md).
+    f.clock.advance(60);
     let before = sessions(&db, ada.id.0).await;
     assert_err!(f.log_in_with(&mut auth).await, AppError::AccountSuspended);
     assert_eq!(sessions(&db, ada.id.0).await, before);

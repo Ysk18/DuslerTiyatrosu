@@ -1,9 +1,6 @@
 //! `identity.passkeys` and `identity.webauthn_challenges` (spec §5, §31). JSON columns are
 //! bound and read as text (`$n::jsonb`, `col::text`): the workspace's sqlx has no `json` feature.
 
-// The use cases arrive with the routes (auth-passkey `--api`); this allowance goes with them.
-#![allow(dead_code)]
-
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
