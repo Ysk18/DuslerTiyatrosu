@@ -1,7 +1,8 @@
 # Uploads get 120 s instead of the 30 s request limit
 
 **Where:** `services/api/src/limits.rs`, `services/api/tests/request_limits.rs`,
-`services/api/tests/upload_routes.rs` (review of #153, point 1; ADR 0028, identity auth spec §28).
+`services/api/tests/upload_routes.rs` (review of #153, point 1; ADR 0030, which amends ADR 0028's
+30 s rule; identity auth spec §28).
 
 ## The timeout counts the body
 
@@ -9,7 +10,9 @@ The 30 s limit of `limits.rs` wraps the whole request, reading the body included
 streams the body to the API without buffering it. A 5 MB profile photo needs about 1.4 Mbit/s
 upload to finish in 30 s; on a weak phone connection it ended in `503 timeout`. The routes in
 `limits::UPLOAD_ROUTES` (today only `PUT /api/profiles/me/photo`) now get 120 s (about
-350 kbit/s for 5 MB); every other route keeps 30 s. Caddy does not cut it sooner: the Caddyfile
+350 kbit/s for 5 MB); every other route keeps 30 s. Both are named constants in `limits.rs`
+(`UPLOAD_TIMEOUT`, `REQUEST_TIMEOUT`), used by the defaults and the tests; the upload time has no
+environment variable (ADR 0030). Caddy does not cut it sooner: the Caddyfile
 sets no timeouts, and Caddy's defaults have no limit on reading a whole body, writing, or the
 API's answer (`read_body`, `write`, `response_header_timeout`); only the headers (1 min), a
 connection (3 s dial) and idle time limits apply, none of which a slow but steady upload meets.
