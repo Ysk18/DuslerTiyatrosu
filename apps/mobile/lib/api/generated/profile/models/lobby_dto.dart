@@ -13,6 +13,10 @@ class LobbyDto {
     /// At most four, in the owner's order.
     required this.favorites,
 
+    /// The owner's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report (target
+    /// `user`) address them by it (FR-02.6, FR-02.8).
+    required this.id,
+
     /// `null`: no photo, show the default image. Otherwise the photo is at
     /// `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
     /// photo, so the URL can be cached.
@@ -30,6 +34,7 @@ class LobbyDto {
     favorites: (json["favorites"] as List<Object?>)
         .map((item) => ProfileFilmCard.fromJson(item as Map<String, Object?>))
         .toList(),
+    id: json["id"] as String,
     photoVersion: json.containsKey("photo_version") ? json["photo_version"] as String? : null,
     username: json["username"] as String,
     verified: json["verified"] as bool,
@@ -48,6 +53,10 @@ class LobbyDto {
   /// At most four, in the owner's order.
   final List<ProfileFilmCard> favorites;
 
+  /// The owner's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report (target
+  /// `user`) address them by it (FR-02.6, FR-02.8).
+  final String id;
+
   /// `null`: no photo, show the default image. Otherwise the photo is at
   /// `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
   /// photo, so the URL can be cached.
@@ -62,6 +71,7 @@ class LobbyDto {
     "bio",
     "display_name",
     "favorites",
+    "id",
     "photo_version",
     "username",
     "verified",
@@ -75,6 +85,7 @@ class LobbyDto {
     if (this.bio != null) "bio": this.bio,
     if (this.displayName != null) "display_name": this.displayName,
     "favorites": this.favorites.map((item) => item.toJson()).toList(),
+    "id": this.id,
     if (this.photoVersion != null) "photo_version": this.photoVersion,
     "username": this.username,
     "verified": this.verified,
