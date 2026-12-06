@@ -170,13 +170,15 @@ async fn a_spoiler_about_an_unknown_film_is_refused(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_history_comes_in_pages_of_50_newest_first(db: PgPool) {
     let h = harness(&db);
-    let ada = user(&db).await;
-    let room = private_room(&h.chat, &ada, &[]).await;
+    let (ada, bora) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &ada, &[&bora]).await;
     let mut sent = Vec::new();
+    // Two authors: one user sends at most 30 messages a minute (tests/limits.rs).
     for n in 0..55 {
+        let author = if n % 2 == 0 { &ada } else { &bora };
         sent.push(
             h.chat
-                .send(&ada, room, text(&format!("#{n}")))
+                .send(author, room, text(&format!("#{n}")))
                 .await
                 .unwrap()
                 .id,

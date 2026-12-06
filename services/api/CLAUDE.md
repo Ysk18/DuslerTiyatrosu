@@ -70,8 +70,9 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
 - The request log (`TraceLayer`) records method and **path only**, never the query string
   (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
 - `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly`,
-  `screenings::jobs::hourly`, `AdminService::retain_recent` and `ProfileService::retain_recent`
-  (forget idle write-limit keys) every hour.
+  `screenings::jobs::hourly`, `verification.retain_recent()`, `AdminService::retain_recent`,
+  `chat.retain_recent_limits()` and `ProfileService::retain_recent` (forget idle write-limit
+  keys) every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
 - `/ws` (`src/ws.rs`): redeem the ticket through `state.identity` before the upgrade, hand over

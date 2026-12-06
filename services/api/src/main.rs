@@ -75,6 +75,7 @@ fn spawn_hourly_jobs(state: &AppState) {
     let identity = state.identity.clone();
     let moderation = state.moderation.clone();
     let verification = state.verification.clone();
+    let chat = state.chat.clone();
     let screenings = state.screenings.clone();
     let admin = state.admin.clone();
     let profile = state.profile.clone();
@@ -91,6 +92,7 @@ fn spawn_hourly_jobs(state: &AppState) {
             screenings::jobs::hourly(&screenings);
             admin.retain_recent();
             profile.retain_recent();
+            chat.retain_recent_limits();
             // Photo files no profile names (replaced, failed, deleted accounts; SEC-ID-09).
             match profile.sweep_photos().await {
                 Ok(removed) => tracing::info!(removed, "profile photo clean-up"),

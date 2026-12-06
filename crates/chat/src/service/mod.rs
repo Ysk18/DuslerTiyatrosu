@@ -2,14 +2,18 @@
 //! (and the room contract design for `ensure_member`, `members` and `post_card`).
 
 mod deletion;
+mod limits;
 mod members;
 mod messages;
+mod people;
 mod rooms;
 mod sources;
 
 pub use deletion::AccountDeletion;
+pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};
 
+use identity::{IdentityService, VerificationService};
 use kernel::{AppError, EventBus, MessageId, RoomId, UserId};
 use moderation::ModerationService;
 use realtime::{Envelope, Hub, Topic};
@@ -19,6 +23,7 @@ use uuid::Uuid;
 
 use crate::domain::{ItemContent, Membership, RoomCard, RoomKind, RoomRole, Spoiler, TimelineItem};
 use crate::store;
+use limits::Limits;
 
 /// Use cases of the chat area. Other crates reach chat data only through this type.
 #[derive(Clone)]
@@ -27,17 +32,38 @@ pub struct ChatService {
     pub(crate) events: EventBus,
     moderation: ModerationService,
     hub: Hub,
+    /// Usernames for the answers of the routes (FR-03.4).
+    identity: IdentityService,
+    /// The blue tick: public rooms (FR-03.6) and names (FR-03.4).
+    verification: VerificationService,
+    limits: Limits,
 }
 
 impl ChatService {
-    /// `events`, `moderation` and `hub` are the shared ones of `services/api` (design D10).
-    pub fn new(db: PgPool, events: EventBus, moderation: ModerationService, hub: Hub) -> Self {
+    /// `events`, `moderation`, `hub`, `identity` and `verification` are the shared ones of
+    /// `services/api` (design D10).
+    pub fn new(
+        db: PgPool,
+        events: EventBus,
+        moderation: ModerationService,
+        hub: Hub,
+        identity: IdentityService,
+        verification: VerificationService,
+    ) -> Self {
         Self {
             db,
             events,
             moderation,
             hub,
+            identity,
+            verification,
+            limits: Limits::new(),
         }
+    }
+
+    /// Forgets rate-limit keys with no recent attempt. The API's hourly job calls it.
+    pub fn retain_recent_limits(&self) {
+        self.limits.retain_recent();
     }
 
     // The room contract for `screenings` (docs/superpowers/specs/2026-11-16-chat-room-contract-design.md).
