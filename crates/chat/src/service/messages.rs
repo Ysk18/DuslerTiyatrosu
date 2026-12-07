@@ -6,15 +6,16 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{ChatService, timeline_item};
-use crate::domain::{self, HISTORY_PAGE, ItemContent, NewMessage, TimelineItem};
+use crate::domain::{self, HISTORY_PAGE, ItemContent, NewMessage, RoomKind, TimelineItem};
 use crate::store;
 
 impl ChatService {
     /// A member sends a text message to `room` (FR-11.8), optionally tagged as a spoiler with
     /// the film it is about (FR-11.11). The text passes the content filter first (FR-15.1,
     /// FR-15.3); a blocked text is refused and nothing is stored. The message is stored, then
-    /// `MessageSent` is published and the frame goes to the room (design D6). At most 30
-    /// messages a minute per user (design D12).
+    /// `MessageSent` is published and the frame goes to the room (design D6). In a private
+    /// conversation `DirectMessageSent` follows, naming the other user for the notification. At
+    /// most 30 messages a minute per user (design D12).
     pub async fn send(
         &self,
         actor: &Actor,
@@ -22,7 +23,7 @@ impl ChatService {
         message: NewMessage,
     ) -> Result<TimelineItem, AppError> {
         self.limits.send.check(&actor.id.to_string())?;
-        self.ensure_member(actor.id, room).await?;
+        let membership = self.ensure_member(actor.id, room).await?;
         let text = domain::message_text(&message.text)?;
         let id = Uuid::now_v7();
         let target = ContentRef {
@@ -49,6 +50,21 @@ impl ChatService {
             message: MessageId(id),
             author: actor.id,
         });
+        if membership.kind == RoomKind::Direct {
+            let other = self
+                .members(room)
+                .await?
+                .into_iter()
+                .find(|m| *m != actor.id);
+            if let Some(recipient) = other {
+                self.events.publish(DomainEvent::DirectMessageSent {
+                    room,
+                    message: MessageId(id),
+                    author: actor.id,
+                    recipient,
+                });
+            }
+        }
         // Members blocked with the author, in either direction, do not get it live (FR-11.13).
         let blocked: Vec<UserId> = self
             .identity
