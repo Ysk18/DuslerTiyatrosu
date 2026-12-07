@@ -615,7 +615,7 @@ class ChatClient {
 
   /// The 50 newest timeline items before `before`, newest first: messages, "message deleted" and
   /// Movie Night / Film Event cards (FR-11.9, FR-11.15).
-  Future<List<models.MessageView>> history({
+  Future<List<models.MessageView>> roomHistory({
     Map<String, Object?> extra = const {
       "openapi.security": [
         {"bearer": []},

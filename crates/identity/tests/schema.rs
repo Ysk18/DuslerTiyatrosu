@@ -212,3 +212,53 @@ async fn a_user_starts_in_turkey_and_the_country_is_two_capital_letters(db: PgPo
         );
     }
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_google_identity_belongs_to_one_user_and_goes_with_it(db: PgPool) {
+    let ada = insert_user(&db, "ada@solaris.test", "ada", "user").await;
+    let baran = insert_user(&db, "baran@solaris.test", "baran", "user").await;
+    let link = |user: Uuid, provider: &'static str, subject: &'static str| {
+        let db = db.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO identity.oauth_identities (provider, subject, user_id, email, created_at)
+                 VALUES ($1, $2, $3, 'g@gmail.test', now())",
+            )
+            .bind(provider)
+            .bind(subject)
+            .bind(user)
+            .execute(&db)
+            .await
+        }
+    };
+    link(ada, "google", "1").await.unwrap();
+    // One Solaris account per Google account, one Google account per Solaris account.
+    let code = |result: Result<_, sqlx::Error>| {
+        result
+            .unwrap_err()
+            .as_database_error()
+            .unwrap()
+            .code()
+            .map(|code| code.into_owned())
+    };
+    assert_eq!(
+        code(link(baran, "google", "1").await).as_deref(),
+        Some("23505")
+    );
+    assert_eq!(
+        code(link(ada, "google", "2").await).as_deref(),
+        Some("23505")
+    );
+    // Only known providers.
+    assert_eq!(
+        code(link(baran, "github", "3").await).as_deref(),
+        Some("23514")
+    );
+
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(ada)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(count(&db, "oauth_identities", ada).await, 0);
+}

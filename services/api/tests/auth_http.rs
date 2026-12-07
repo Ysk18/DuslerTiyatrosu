@@ -429,6 +429,29 @@ async fn handoff_code(app: &TestApp) -> String {
     code["code"].as_str().unwrap().to_owned()
 }
 
+/// SEC-ID-05: a web session (a stolen web access token) cannot issue a hand-off code; its `POST`
+/// gets the same answer as a `POST` to a missing route.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_web_session_gets_the_answer_of_a_missing_route(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (tokens, _) = app.web_login().await;
+    let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+    let issue = app
+        .post("/api/auth/web-handoff", &[("authorization", &bearer)], None)
+        .await;
+    let missing = app
+        .post(
+            "/api/auth/no-such-route",
+            &[("authorization", &bearer)],
+            None,
+        )
+        .await;
+    assert_eq!(issue.0, StatusCode::NOT_FOUND, "{}", issue.2);
+    assert_eq!((issue.0, &issue.2), (missing.0, &missing.2));
+    assert_eq!(issue.2["error"]["code"], "not_found");
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn redeem_sets_the_web_cookie(db: PgPool) {
     let app = TestApp::new(db);
@@ -605,4 +628,38 @@ async fn reset_attempts_answer_429_with_retry_after(db: PgPool) {
     assert_eq!(body["error"]["code"], "rate_limited");
     let retry: u64 = headers["retry-after"].to_str().unwrap().parse().unwrap();
     assert!((1..=60).contains(&retry), "{retry}");
+}
+
+/// CSRF on the staff tools (SEC-ID-25): staff routes, like every route but refresh and logout,
+/// read only the `Authorization` header, which a foreign page cannot set. A moderator's refresh
+/// cookie, which the browser would attach to a forged request, authenticates nothing there.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_refresh_cookie_alone_does_not_reach_a_staff_route(db: PgPool) {
+    let app = TestApp::new(db.clone());
+    let moderator = testing::register_and_verify(
+        &app.state.identity,
+        &app.mailer,
+        "ada@solaris.test",
+        "ada",
+        PASSWORD,
+    )
+    .await;
+    testing::set_role(&db, moderator, kernel::Role::Moderator).await;
+    let (tokens, cookie) = app.web_login().await;
+
+    let queue = |auth: Option<(&'static str, String)>| {
+        let mut request = Request::get("/api/moderation/queue")
+            .header("origin", "https://evil.example")
+            .header(header::COOKIE, cookie.clone());
+        if let Some((name, value)) = auth {
+            request = request.header(name, value);
+        }
+        request.body(Body::empty()).unwrap()
+    };
+    let (status, _, body) = app.send(queue(None)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    // The same moderator with the bearer token reaches it, so the 401 is about the cookie.
+    let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+    let (status, _, body) = app.send(queue(Some(("authorization", bearer)))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
