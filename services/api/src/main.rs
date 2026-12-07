@@ -82,6 +82,7 @@ fn spawn_hourly_jobs(state: &AppState) {
     let identity = state.identity.clone();
     let moderation = state.moderation.clone();
     let verification = state.verification.clone();
+    let chat = state.chat.clone();
     let notification = state.notification.clone();
     let screenings = state.screenings.clone();
     let admin = state.admin.clone();
@@ -99,6 +100,7 @@ fn spawn_hourly_jobs(state: &AppState) {
             screenings::jobs::hourly(&screenings);
             admin.retain_recent();
             profile.retain_recent();
+            chat.retain_recent_limits();
             match notification
                 .delete_older_than(time::OffsetDateTime::now_utc())
                 .await

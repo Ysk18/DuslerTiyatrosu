@@ -1,0 +1,500 @@
+//! The chat routes over HTTP (FR-11.1–FR-11.11, FR-11.14, FR-11.16; SEC-CHAT-01–04). Design:
+//! `docs/superpowers/specs/2026-11-16-chat-backend-design.md`, D12–D15. The rules themselves
+//! are tested in `crates/chat/tests`; these check the routes, the answers' shape and the error
+//! contract.
+
+use std::{net::IpAddr, sync::Arc};
+
+use api::AppState;
+use axum::{
+    Router,
+    body::Body,
+    http::{HeaderMap, Method, Request, StatusCode, header},
+};
+use http_body_util::BodyExt;
+use identity::{AccountType, ApplicationForm, LoginInput, mail::MemoryMailer, testing};
+use kernel::{Actor, Role, SessionId, UserId};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+struct TestApp {
+    app: Router,
+    state: AppState,
+    mailer: Arc<MemoryMailer>,
+}
+
+struct Account {
+    id: UserId,
+    token: String,
+}
+
+impl TestApp {
+    fn new(db: PgPool) -> Self {
+        let mailer = Arc::new(MemoryMailer::default());
+        let state = AppState::new(db, testing::test_config(), mailer.clone());
+        Self {
+            app: api::app(state.clone()),
+            state,
+            mailer,
+        }
+    }
+
+    async fn user(&self, name: &str) -> Account {
+        let email = format!("{name}@solaris.test");
+        let id = testing::register_and_verify(
+            &self.state.identity,
+            &self.mailer,
+            &email,
+            name,
+            PASSWORD,
+        )
+        .await;
+        let tokens = self
+            .state
+            .identity
+            .login(LoginInput {
+                email,
+                password: PASSWORD.into(),
+                user_agent: None,
+                ip: IpAddr::from([10, 0, 0, 1]),
+            })
+            .await
+            .unwrap();
+        Account {
+            id,
+            token: tokens.access_token,
+        }
+    }
+
+    /// Gives `who` the blue tick: an application that an Admin approves (T-03).
+    async fn verify(&self, who: &Account) {
+        let actor = |id| Actor {
+            id,
+            role: Role::User,
+            session: SessionId(Uuid::now_v7()),
+        };
+        let application = self
+            .state
+            .verification
+            .apply(
+                &actor(who.id),
+                ApplicationForm {
+                    account_type: AccountType::FilmClub,
+                    description: "A film club that meets every Friday night.".into(),
+                    link: "https://example.org/club".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let admin = identity::testing::user(&self.state.db).await;
+        testing::set_role(&self.state.db, admin, Role::Admin).await;
+        let admin = Actor {
+            role: Role::Admin,
+            ..actor(admin)
+        };
+        self.state
+            .verification
+            .approve(&admin, application.id)
+            .await
+            .unwrap();
+    }
+
+    async fn call(
+        &self,
+        method: Method,
+        uri: &str,
+        who: &Account,
+        body: Option<Value>,
+    ) -> (StatusCode, HeaderMap, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {}", who.token));
+        let request = match body {
+            Some(body) => request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string())),
+            None => request.body(Body::empty()),
+        };
+        let response = self.app.clone().oneshot(request.unwrap()).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        (status, headers, body)
+    }
+
+    async fn get(&self, uri: &str, who: &Account) -> (StatusCode, Value) {
+        let (status, _, body) = self.call(Method::GET, uri, who, None).await;
+        (status, body)
+    }
+
+    async fn post(&self, uri: &str, who: &Account, body: Value) -> (StatusCode, Value) {
+        let (status, _, body) = self.call(Method::POST, uri, who, Some(body)).await;
+        (status, body)
+    }
+
+    async fn delete(&self, uri: &str, who: &Account) -> StatusCode {
+        self.call(Method::DELETE, uri, who, None).await.0
+    }
+
+    /// A private room of `owner`; returns its id.
+    async fn private_room(&self, owner: &Account, name: &str) -> String {
+        let (status, room) = self
+            .post(
+                "/api/rooms",
+                owner,
+                json!({"kind": "private", "name": name}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{room}");
+        room["id"].as_str().unwrap().to_owned()
+    }
+
+    /// `member` joins `owner`'s private room with a fresh invite code.
+    async fn invite(&self, owner: &Account, room: &str, member: &Account) {
+        let (status, invite) = self
+            .post(&format!("/api/rooms/{room}/invites"), owner, json!({}))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{invite}");
+        let (status, joined) = self
+            .post("/api/invites/join", member, json!({"code": invite["code"]}))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{joined}");
+    }
+}
+
+fn user_json(account: &Account, name: &str, verified: bool) -> Value {
+    json!({"id": account.id, "username": name, "verified": verified})
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_verified_user_opens_a_public_room_that_others_find_and_join(db: PgPool) {
+    let app = TestApp::new(db);
+    let (club, bora) = (app.user("kadraj").await, app.user("bora").await);
+    app.verify(&club).await;
+
+    let (status, room) = app
+        .post(
+            "/api/rooms",
+            &club,
+            json!({"kind": "public", "name": "Kadraj Screenings", "description": "Fridays"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{room}");
+    assert_eq!(room["kind"], "public");
+    assert_eq!(room["role"], "owner");
+    assert_eq!(room["members"], 1);
+    let id = room["id"].as_str().unwrap();
+
+    let (status, listed) = app.get("/api/rooms/public?search=kadraj", &bora).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed[0]["id"], id);
+    assert_eq!(listed[0]["owner"], user_json(&club, "kadraj", true));
+
+    let (status, joined) = app
+        .post(&format!("/api/rooms/{id}/join"), &bora, json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{joined}");
+    assert_eq!(
+        joined,
+        json!({"room": id, "kind": "public", "role": "member"})
+    );
+
+    let (status, members) = app.get(&format!("/api/rooms/{id}/members"), &bora).await;
+    assert_eq!(status, StatusCode::OK, "{members}");
+    assert_eq!(
+        members,
+        json!([
+            {"user": user_json(&club, "kadraj", true), "role": "owner"},
+            {"user": user_json(&bora, "bora", false), "role": "member"},
+        ])
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_unverified_user_cannot_open_a_public_room(db: PgPool) {
+    let app = TestApp::new(db);
+    let ada = app.user("ada").await;
+
+    let (status, body) = app
+        .post(
+            "/api/rooms",
+            &ada,
+            json!({"kind": "public", "name": "Open room"}),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "forbidden");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn members_send_read_and_delete_messages(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, bora) = (app.user("ada").await, app.user("bora").await);
+    let room = app.private_room(&ada, "Film night").await;
+    app.invite(&ada, &room, &bora).await;
+    let messages = format!("/api/rooms/{room}/messages");
+
+    let (status, sent) = app
+        .post(
+            &messages,
+            &bora,
+            json!({"text": "The ending!", "spoiler": {"film": null}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{sent}");
+    assert_eq!(sent["author"], user_json(&bora, "bora", false));
+    assert_eq!(sent["kind"], "text");
+    assert_eq!(sent["body"], "The ending!");
+    assert_eq!(sent["spoiler"], json!({"film": null}));
+
+    let (status, mine) = app.get("/api/rooms/mine", &ada).await;
+    assert_eq!(status, StatusCode::OK, "{mine}");
+    assert_eq!(mine[0]["id"], room.as_str());
+    assert_eq!(mine[0]["unread"], 1);
+    assert_eq!(mine[0]["other"], Value::Null);
+
+    let (status, _) = app
+        .post(&format!("/api/rooms/{room}/read"), &ada, json!({}))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(app.get("/api/rooms/mine", &ada).await.1[0]["unread"], 0);
+
+    let (status, history) = app.get(&messages, &ada).await;
+    assert_eq!(status, StatusCode::OK, "{history}");
+    assert_eq!(history.as_array().unwrap().len(), 1);
+    assert_eq!(history[0]["id"], sent["id"]);
+
+    let id = sent["id"].as_str().unwrap();
+    assert_eq!(
+        app.delete(&format!("{messages}/{id}"), &ada).await,
+        StatusCode::NO_CONTENT,
+        "the owner deletes a member's message"
+    );
+    let (_, history) = app.get(&format!("{messages}?before={id}"), &ada).await;
+    assert_eq!(history, json!([]));
+    let (_, history) = app.get(&messages, &bora).await;
+    assert_eq!(history[0]["kind"], "deleted");
+    assert_eq!(history[0].get("body"), None, "the text is gone");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn owners_manage_members_roles_removals_and_codes(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, bora, cem) = (
+        app.user("ada").await,
+        app.user("bora").await,
+        app.user("cem").await,
+    );
+    let room = app.private_room(&ada, "Film night").await;
+    app.invite(&ada, &room, &bora).await;
+    app.invite(&ada, &room, &cem).await;
+
+    let (status, _, body) = app
+        .call(
+            Method::PUT,
+            &format!("/api/rooms/{room}/members/{}/role", bora.id),
+            &ada,
+            Some(json!({"role": "moderator"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let status = app
+        .delete(&format!("/api/rooms/{room}/members/{}", cem.id), &bora)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "a room moderator removes");
+    let (status, removed) = app
+        .get(&format!("/api/rooms/{room}/removals?page=0"), &ada)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    assert_eq!(removed, json!([user_json(&cem, "cem", false)]));
+    assert_eq!(
+        app.get(&format!("/api/rooms/{room}"), &cem).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let status = app
+        .delete(&format!("/api/rooms/{room}/removals/{}", cem.id), &ada)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        app.get(&format!("/api/rooms/{room}/removals"), &ada)
+            .await
+            .1,
+        json!([])
+    );
+
+    let (_, invite) = app
+        .post(&format!("/api/rooms/{room}/invites"), &ada, json!({}))
+        .await;
+    let code = invite["code"].as_str().unwrap();
+    let (status, codes) = app.get(&format!("/api/rooms/{room}/invites"), &bora).await;
+    assert_eq!(status, StatusCode::OK, "{codes}");
+    assert_eq!(codes[0]["code"], code);
+    let status = app
+        .delete(&format!("/api/rooms/{room}/invites/{code}"), &ada)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, body) = app
+        .post("/api/invites/join", &cem, json!({"code": code}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["message"], "Invalid invite code.");
+
+    let (status, _, edited) = app
+        .call(
+            Method::PATCH,
+            &format!("/api/rooms/{room}"),
+            &ada,
+            Some(json!({"name": "Friday night", "description": "Bring snacks"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    assert_eq!(edited["name"], "Friday night");
+
+    let (status, _) = app
+        .post(&format!("/api/rooms/{room}/leave"), &ada, json!({}))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, room) = app.get(&format!("/api/rooms/{room}"), &bora).await;
+    assert_eq!(
+        room["role"], "owner",
+        "the room moderator takes over (FR-11.7)"
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_private_room_does_not_exist_for_a_non_member(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, eve) = (app.user("ada").await, app.user("eve").await);
+    let room = app.private_room(&ada, "Film night").await;
+
+    for uri in [
+        format!("/api/rooms/{room}"),
+        format!("/api/rooms/{room}/members"),
+        format!("/api/rooms/{room}/messages"),
+    ] {
+        let (status, body) = app.get(&uri, &eve).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}: {body}");
+        assert_eq!(body["error"]["code"], "not_found");
+    }
+    let (status, _) = app
+        .post(
+            &format!("/api/rooms/{room}/messages"),
+            &eve,
+            json!({"text": "hi"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn malformed_ids_and_queries_answer_in_the_error_contract(db: PgPool) {
+    let app = TestApp::new(db);
+    let ada = app.user("ada").await;
+    let room = app.private_room(&ada, "Film night").await;
+
+    // A malformed id is a room or message that does not exist (design D14).
+    for uri in [
+        "/api/rooms/not-a-room".to_owned(),
+        format!("/api/rooms/{room}/members/not-a-user"),
+        format!("/api/rooms/{room}/messages/42"),
+    ] {
+        let method = if uri.ends_with("not-a-room") {
+            Method::GET
+        } else {
+            Method::DELETE
+        };
+        let (status, _, body) = app.call(method, &uri, &ada, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}: {body}");
+        assert_eq!(body["error"]["code"], "not_found", "{uri}");
+    }
+
+    // A wrong query value is a validation error that does not quote the value.
+    for uri in [
+        format!("/api/rooms/{room}/messages?before=yesterday"),
+        "/api/rooms/public?page=-1".to_owned(),
+        format!("/api/rooms/{room}/removals?page=first"),
+    ] {
+        let (status, body) = app.get(&uri, &ada).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {body}");
+        assert_eq!(body["error"]["code"], "validation", "{uri}");
+        let message = body["error"]["message"].as_str().unwrap();
+        for value in ["yesterday", "-1", "first"] {
+            assert!(!message.contains(value), "{uri}: {message}");
+        }
+    }
+
+    // A wrong body is the usual JSON body error (ADR 0022).
+    let (status, body) = app
+        .post(
+            "/api/rooms",
+            &ada,
+            json!({"kind": "lounge", "name": "Room"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn ten_wrong_codes_answer_429_with_retry_after(db: PgPool) {
+    let app = TestApp::new(db);
+    let ada = app.user("ada").await;
+    for _ in 0..10 {
+        let (status, _) = app
+            .post("/api/invites/join", &ada, json!({"code": "WRONGCOD"}))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    let (status, headers, body) = app
+        .call(
+            Method::POST,
+            "/api/invites/join",
+            &ada,
+            Some(json!({"code": "WRONGCOD"})),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(body["error"]["code"], "rate_limited");
+    assert!(headers.contains_key(header::RETRY_AFTER));
+}
+
+#[test]
+fn every_chat_route_is_in_the_contract() {
+    let doc = api::openapi::document();
+    let paths: Vec<&str> = doc.paths.paths.keys().map(String::as_str).collect();
+    for path in [
+        "/api/rooms",
+        "/api/rooms/mine",
+        "/api/rooms/public",
+        "/api/rooms/{room}",
+        "/api/rooms/{room}/join",
+        "/api/rooms/{room}/leave",
+        "/api/rooms/{room}/read",
+        "/api/rooms/{room}/members",
+        "/api/rooms/{room}/members/{user}",
+        "/api/rooms/{room}/members/{user}/role",
+        "/api/rooms/{room}/removals",
+        "/api/rooms/{room}/removals/{user}",
+        "/api/rooms/{room}/invites",
+        "/api/rooms/{room}/invites/{code}",
+        "/api/invites/join",
+        "/api/rooms/{room}/messages",
+        "/api/rooms/{room}/messages/{message}",
+    ] {
+        assert!(paths.contains(&path), "{path} is missing: {paths:?}");
+    }
+}

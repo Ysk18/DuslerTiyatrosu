@@ -3,13 +3,6 @@
 //! write the body and keep the name.
 
 #[test]
-#[ignore = "needs identity's verified accounts (FR-03.6)"]
-fn a_verified_user_creates_a_public_room() {
-    // create_room(Public) refuses everyone today; with identity it accepts verified users only.
-    todo!()
-}
-
-#[test]
 #[ignore = "needs identity in ChatService (#100/#135): AccessPolicy blocks exist since authz-policy"]
 fn messages_of_a_blocked_user_are_missing_from_the_history() {
     // FR-11.9: in both directions of a block; the unread counters skip them too.
