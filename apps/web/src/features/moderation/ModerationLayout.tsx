@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
-import { useLoad, type Load } from './data.ts';
-import { SettingsContext, type ModerationSettings } from './settings.ts';
+import { buttonStyles, useLoad, type Load } from './data.ts';
+import { changedBy, SettingsContext, useFlagOnly, type ModerationSettings } from './settings.ts';
 
 const LINKS: [string, string, boolean][] = [
   ['/moderation', 'Queue', true],
@@ -49,7 +49,48 @@ export default function ModerationLayout() {
           </ul>
         </nav>
       )}
+      {settings.kind === 'ready' && settings.data.flag_only && (
+        <FlagOnlyBanner settings={settings.data} />
+      )}
       <Outlet />
     </SettingsContext.Provider>
+  );
+}
+
+/**
+ * C-BANNER (flag-only mode, W-MOD-01.flag-only-mode-on, W-MOD-08.on-banner): across every
+ * moderation page while the mode is on. Admins get Turn off.
+ */
+function FlagOnlyBanner({ settings }: { settings: ModerationSettings }) {
+  const { admin, busy, error, set } = useFlagOnly();
+  const by = changedBy(settings, 'Turned on');
+  return (
+    <div
+      role="status"
+      data-testid="C-BANNER.flag-only"
+      className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-800 bg-amber-950 px-4 py-3 text-sm"
+    >
+      <p className="flex-1">
+        <b>Flag-only mode is on.</b> Nothing is refused: content with blocked words, blocked domains
+        or insecure links is published and flagged to this queue.
+        {by && <span className="text-amber-200"> {by}</span>}
+      </p>
+      {admin && (
+        <button
+          type="button"
+          data-testid="C-BANNER.flag-only.turn-off"
+          className={buttonStyles.secondary}
+          disabled={busy}
+          onClick={() => set(false)}
+        >
+          Turn off
+        </button>
+      )}
+      {error && (
+        <p role="alert" className="w-full text-orange-300">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
