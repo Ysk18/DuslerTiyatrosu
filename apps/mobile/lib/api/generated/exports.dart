@@ -68,6 +68,8 @@ export 'matches/models/twin_detail.dart';
 export 'matches/models/twin_list.dart';
 export 'matches/models/twin_list_status.dart';
 export 'matches/models/user_card.dart';
+export 'models/notification_frame.dart';
+export 'models/notification_read_frame.dart';
 export 'moderation/models/blocked_domain.dart';
 export 'moderation/models/blocked_domain_list.dart';
 export 'moderation/models/content_kind.dart';
