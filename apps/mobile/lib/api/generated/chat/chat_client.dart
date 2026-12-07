@@ -752,7 +752,7 @@ class ChatClient {
   }
 
   /// Marks the room as read now: its unread counter goes to 0 (FR-11.14).
-  Future<void> markRead({
+  Future<void> markRoomRead({
     Map<String, Object?> extra = const {
       "openapi.security": [
         {"bearer": []},

@@ -1,14 +1,371 @@
-use sqlx::PgPool;
+//! Use cases of the notification area (WBS-12.1). Design:
+//! `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
 
-/// Use cases of the notification area. Other crates reach notification data only through this type.
+use std::collections::{HashMap, HashSet};
+
+use identity::{IdentityService, VerificationService};
+use kernel::{Actor, AppError, DomainEvent, UserId};
+use realtime::{Envelope, Hub, Topic};
+use serde_json::json;
+use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+
+use crate::domain::{
+    self, CONTENT_KINDS, KEEP_DAYS, NotificationKind, NotificationPage, NotificationUser,
+    NotificationView, PAGE, UnreadCount,
+};
+use crate::store::{self, NewRow, Row};
+
+/// The answer to a page outside 1 to [`domain::MAX_PAGE`].
+pub(crate) const PAGE_RULE: &str = "`page` is a whole number from 1 to 1000.";
+
+/// Use cases of the notification area. Other crates reach notification data only through this
+/// type; notifications are created only from domain events (`handle_event`).
 #[derive(Clone)]
 pub struct NotificationService {
-    #[expect(dead_code, reason = "read by the first use case (WBS-12.1)")]
     db: PgPool,
+    identity: IdentityService,
+    verification: VerificationService,
+    hub: Hub,
+}
+
+/// A notification for one recipient, before the checks.
+struct Notice {
+    recipient: UserId,
+    kind: NotificationKind,
+    actor: Option<UserId>,
+    target_kind: &'static str,
+    target_id: Uuid,
+    room: Option<Uuid>,
+    detail: Option<String>,
+    event_key: String,
+    /// The event's own id when it has one; otherwise the key.
+    source: Option<String>,
+}
+
+impl Notice {
+    fn new(
+        recipient: UserId,
+        kind: NotificationKind,
+        target_kind: &'static str,
+        target_id: Uuid,
+    ) -> Self {
+        Self {
+            recipient,
+            kind,
+            actor: None,
+            target_kind,
+            target_id,
+            room: None,
+            detail: None,
+            event_key: format!("{}:{target_id}", kind.as_str()),
+            source: None,
+        }
+    }
 }
 
 impl NotificationService {
-    pub fn new(db: PgPool) -> Self {
-        Self { db }
+    pub fn new(
+        db: PgPool,
+        identity: IdentityService,
+        verification: VerificationService,
+        hub: Hub,
+    ) -> Self {
+        Self {
+            db,
+            identity,
+            verification,
+            hub,
+        }
+    }
+
+    /// Turns a domain event into the notifications it causes, or hides the ones it makes
+    /// invisible (FR-12.1, FR-12.5). `services/api` calls it for every event; other events are
+    /// ignored. Handling the same event twice is harmless (FR-12.6).
+    pub async fn handle_event(&self, event: &DomainEvent) -> Result<(), AppError> {
+        match event {
+            DomainEvent::MatchRequested { requester, target } => {
+                let mut notice = Notice::new(
+                    *target,
+                    NotificationKind::MatchRequested,
+                    "user",
+                    requester.0,
+                );
+                notice.actor = Some(*requester);
+                self.notify(notice).await
+            }
+            // `a` asked first; `b` accepted, or asked back (recommender `announce_match`).
+            DomainEvent::MatchApproved { a, b } => {
+                let mut notice = Notice::new(*a, NotificationKind::MatchApproved, "user", b.0);
+                notice.actor = Some(*b);
+                self.notify(notice).await
+            }
+            DomainEvent::DirectMessageSent {
+                room,
+                message,
+                author,
+                recipient,
+            } => {
+                let mut notice = Notice::new(
+                    *recipient,
+                    NotificationKind::DirectMessage,
+                    "conversation",
+                    room.0,
+                );
+                notice.actor = Some(*author);
+                notice.room = Some(room.0);
+                notice.source = Some(message.0.to_string());
+                self.notify(notice).await
+            }
+            DomainEvent::RoomModeratorAppointed { room, user } => {
+                let mut notice =
+                    Notice::new(*user, NotificationKind::RoomModerator, "room", room.0);
+                notice.room = Some(room.0);
+                self.notify(notice).await
+            }
+            DomainEvent::RoomMemberRemoved { room, user } => {
+                store::delete_of_member(&self.db, user.0, room.0).await?;
+                // No `room`: the notice stays after the room's other notices went.
+                let notice = Notice::new(*user, NotificationKind::RemovedFromRoom, "room", room.0);
+                self.notify(notice).await
+            }
+            DomainEvent::RoomMemberLeft { room, user } => {
+                store::delete_of_member(&self.db, user.0, room.0).await?;
+                Ok(())
+            }
+            DomainEvent::RoomClosed { room } => {
+                store::delete_of_room(&self.db, room.0).await?;
+                Ok(())
+            }
+            DomainEvent::ContentRemoved {
+                author,
+                kind,
+                id,
+                reason,
+            } => {
+                let Some(target_kind) = CONTENT_KINDS.into_iter().find(|k| k == kind) else {
+                    tracing::warn!(
+                        kind,
+                        "a removal of an unknown content kind; no notification"
+                    );
+                    return Ok(());
+                };
+                store::delete_of_target(&self.db, target_kind, *id).await?;
+                if target_kind == "room" {
+                    store::delete_of_room(&self.db, *id).await?;
+                }
+                let mut notice =
+                    Notice::new(*author, NotificationKind::ContentRemoved, target_kind, *id);
+                notice.event_key = format!("content_removed:{target_kind}:{id}");
+                notice.detail = Some(domain::detail(reason));
+                self.notify(notice).await
+            }
+            DomainEvent::ScreeningNotice {
+                kind,
+                room,
+                target,
+                recipients,
+            } => {
+                let Some((kind, target_kind)) = NotificationKind::of_screening(kind) else {
+                    tracing::warn!(kind, "an unknown screening notice; no notification");
+                    return Ok(());
+                };
+                for recipient in recipients {
+                    let mut notice = Notice::new(*recipient, kind, target_kind, *target);
+                    notice.room = Some(room.0);
+                    self.notify(notice).await?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Page `page` (from 1) of `actor`'s notifications, newest first, with the unread counter
+    /// (FR-12.4). Notifications caused by a user blocked with `actor` are left out (FR-12.5).
+    pub async fn list(&self, actor: &Actor, page: u32) -> Result<NotificationPage, AppError> {
+        if !domain::valid_page(page) {
+            return Err(AppError::Validation(PAGE_RULE.into()));
+        }
+        let hidden = self.hidden(actor.id).await?;
+        let offset = i64::from(page - 1) * PAGE;
+        // One more than a page tells whether another page follows.
+        let mut rows = store::page(&self.db, actor.id.0, &hidden, PAGE + 1, offset).await?;
+        let has_more = rows.len() > PAGE as usize;
+        rows.truncate(PAGE as usize);
+        let unread = store::unread(&self.db, actor.id.0, &hidden).await?;
+        Ok(NotificationPage {
+            items: self.views(rows).await?,
+            page,
+            has_more,
+            unread,
+        })
+    }
+
+    /// The bell's counter (FR-12.9).
+    pub async fn unread(&self, actor: &Actor) -> Result<UnreadCount, AppError> {
+        let hidden = self.hidden(actor.id).await?;
+        Ok(UnreadCount {
+            unread: store::unread(&self.db, actor.id.0, &hidden).await?,
+        })
+    }
+
+    /// `actor` opened notification `id` (FR-12.4). Someone else's, an unknown or a hidden one
+    /// is `NotFound`. The user's other connections get `notification.read`.
+    pub async fn mark_read(&self, actor: &Actor, id: Uuid) -> Result<(), AppError> {
+        let hidden = self.hidden(actor.id).await?;
+        if !store::mark_read(&self.db, id, actor.id.0, &hidden).await? {
+            return Err(AppError::NotFound);
+        }
+        let unread = store::unread(&self.db, actor.id.0, &hidden).await?;
+        self.push(
+            actor.id,
+            "notification.read",
+            json!({ "id": id, "unread": unread }),
+        );
+        Ok(())
+    }
+
+    /// "Mark all as read" (FR-12.4).
+    pub async fn mark_all_read(&self, actor: &Actor) -> Result<(), AppError> {
+        store::mark_all_read(&self.db, actor.id.0).await?;
+        self.push(
+            actor.id,
+            "notification.read",
+            json!({ "id": null, "unread": 0 }),
+        );
+        Ok(())
+    }
+
+    /// Deletes the notifications not updated for 90 days before `now` (FR-12.8); returns how
+    /// many. The hourly job in `services/api` calls it.
+    pub async fn delete_older_than(&self, now: OffsetDateTime) -> Result<u64, AppError> {
+        Ok(store::delete_updated_before(&self.db, now - Duration::days(KEEP_DAYS)).await?)
+    }
+
+    /// Checks who caused `notice`, stores it, then delivers it live (UC-12.1).
+    async fn notify(&self, notice: Notice) -> Result<(), AppError> {
+        if let Some(actor) = notice.actor {
+            if actor == notice.recipient {
+                return Ok(());
+            }
+            let policy = self.identity.policy();
+            // FR-12.5: nothing from a suspended user, or across a block.
+            if policy.is_suspended(actor).await?
+                || policy.is_blocked(actor, notice.recipient).await?
+            {
+                return Ok(());
+            }
+        }
+        let source = notice.source.as_deref().unwrap_or(&notice.event_key);
+        let new = NewRow {
+            recipient: notice.recipient.0,
+            kind: notice.kind.as_str(),
+            actor: notice.actor.map(|a| a.0),
+            target_kind: notice.target_kind,
+            target_id: notice.target_id,
+            room: notice.room,
+            detail: notice.detail.as_deref(),
+            event_key: &notice.event_key,
+            source,
+            combine: notice.kind == NotificationKind::DirectMessage,
+        };
+        let row = match store::insert(&self.db, &new).await {
+            Ok(Some(row)) => row,
+            // The same event again (FR-12.6).
+            Ok(None) => return Ok(()),
+            // The recipient or the actor is gone (account deleted in between).
+            Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => {
+                return Ok(());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let created = row.count == 1;
+        let hidden = self.hidden(notice.recipient).await?;
+        let unread = store::unread(&self.db, notice.recipient.0, &hidden).await?;
+        let view = self.views(vec![row]).await?.remove(0);
+        let kind = if created {
+            "notification.created"
+        } else {
+            "notification.updated"
+        };
+        self.push(
+            notice.recipient,
+            kind,
+            json!({ "notification": view, "unread": unread }),
+        );
+        Ok(())
+    }
+
+    /// The users whose notifications `user` does not see: blocked in either direction (FR-12.5)
+    /// or suspended now.
+    async fn hidden(&self, user: UserId) -> Result<Vec<Uuid>, AppError> {
+        let policy = self.identity.policy();
+        let mut hidden = policy.blocked_with(user).await?;
+        // Suspended users leave the list while the suspension lasts, as their reviews leave the
+        // film pages (SEC-03); the rows stay and come back when it ends.
+        hidden.extend(policy.suspended_now().await?);
+        Ok(hidden.into_iter().map(|u| u.0).collect())
+    }
+
+    /// The views of `rows`, with the actors' names and blue ticks read once.
+    async fn views(&self, rows: Vec<Row>) -> Result<Vec<NotificationView>, AppError> {
+        let actors: Vec<UserId> = rows
+            .iter()
+            .filter_map(|row| row.actor_id.map(UserId))
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let (names, verified): (HashMap<UserId, String>, HashSet<UserId>) = if actors.is_empty() {
+            Default::default()
+        } else {
+            (
+                self.identity.usernames(&actors).await?,
+                self.verification.is_verified(&actors).await?,
+            )
+        };
+        rows.into_iter()
+            .map(|row| {
+                let kind = NotificationKind::parse(&row.kind).ok_or_else(|| {
+                    AppError::Internal(format!("unknown notification kind {}", row.kind).into())
+                })?;
+                let actor = row.actor_id.map(UserId).and_then(|id| {
+                    names.get(&id).map(|username| NotificationUser {
+                        id,
+                        username: username.clone(),
+                        verified: verified.contains(&id),
+                    })
+                });
+                Ok(NotificationView {
+                    id: row.id,
+                    kind,
+                    text: domain::text(
+                        kind,
+                        actor.as_ref().map(|a| a.username.as_str()),
+                        row.count,
+                        &row.target_kind,
+                        row.detail.as_deref(),
+                    ),
+                    actor,
+                    target_kind: row.target_kind,
+                    target_id: row.target_id,
+                    room: row.room_id,
+                    count: row.count,
+                    read: row.read,
+                    time: row.updated_at,
+                })
+            })
+            .collect()
+    }
+
+    fn push(&self, user: UserId, kind: &str, data: serde_json::Value) {
+        self.hub.publish(
+            Topic::User(user),
+            Envelope {
+                kind: kind.into(),
+                data,
+            },
+        );
     }
 }
