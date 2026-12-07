@@ -3,6 +3,7 @@ import DomainsPage from './DomainsPage.tsx';
 import { ContentHistoryPage, UserHistoryPage } from './HistoryPages.tsx';
 import ModerationLayout from './ModerationLayout.tsx';
 import QueuePage from './QueuePage.tsx';
+import SettingsPage from './SettingsPage.tsx';
 import WordListsPage from './WordListsPage.tsx';
 
 /**
@@ -19,6 +20,7 @@ export const moderationRoutes: RouteObject[] = [
       { path: 'moderation/words', element: <WordListsPage /> },
       { path: 'moderation/words/:list', element: <WordListsPage /> },
       { path: 'moderation/domains', element: <DomainsPage /> },
+      { path: 'moderation/settings', element: <SettingsPage /> },
     ],
   },
 ];
