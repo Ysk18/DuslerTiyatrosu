@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { useLive } from '../../api/live.ts';
+import BlockDialog from '../identity/BlockDialog.tsx';
+import ReportDialog from '../identity/ReportDialog.tsx';
 import Composer from './Composer.tsx';
 import Dialog from './Dialog.tsx';
-import { chatFrame, HISTORY_PAGE, type Message, type RoomRole, roomPath } from './data.ts';
+import {
+  type ChatUser,
+  chatFrame,
+  HISTORY_PAGE,
+  type Message,
+  type RoomRole,
+  roomPath,
+} from './data.ts';
 import { useFilmTitle } from './films.ts';
 import { LoadFailed, Loading, UserName } from './parts.tsx';
 import { buttonStyles } from './styles.ts';
@@ -13,8 +22,12 @@ interface Props {
   /** The viewer's role: the owner and room moderators delete any message (FR-11.10). */
   role: RoomRole;
   meId: string;
+  /** The line under a report's title ("In Slow Cinema Club"); none in a private conversation. */
+  reportContext?: string;
   /** Another member's message arrived live (the room marks itself read). */
   onIncoming?: () => void;
+  /** The viewer blocked a message's author here (their messages are already gone). */
+  onBlocked?: (username: string) => void;
 }
 
 /** The items shown, oldest first, and whether older ones exist. */
@@ -37,11 +50,20 @@ const ENDED_TEXT: Record<Ended, string> = {
 };
 
 /** The room's timeline, oldest first, and the composer under it (FR-11.8–FR-11.11, FR-11.15). */
-export default function Timeline({ roomId, role, meId, onIncoming }: Props) {
+export default function Timeline({
+  roomId,
+  role,
+  meId,
+  reportContext,
+  onIncoming,
+  onBlocked,
+}: Props) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [version, setVersion] = useState(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [deleting, setDeleting] = useState<Message | null>(null);
+  const [reporting, setReporting] = useState<Message | null>(null);
+  const [blocking, setBlocking] = useState<ChatUser | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [ended, setEnded] = useState<Ended | null>(null);
   // Changes that arrive live before the history has loaded wait here, so none is lost.
@@ -172,6 +194,14 @@ export default function Timeline({ roomId, role, meId, onIncoming }: Props) {
     }
   }
 
+  /** After a block (here or "Also block" after a report): their messages leave at once. */
+  function blocked(author: ChatUser, username: string) {
+    setReporting(null);
+    setBlocking(null);
+    update((current) => current.filter((item) => item.author?.id !== author.id));
+    onBlocked?.(username);
+  }
+
   const moderates = role === 'owner' || role === 'moderator';
 
   return (
@@ -207,6 +237,9 @@ export default function Timeline({ roomId, role, meId, onIncoming }: Props) {
                     message.kind !== 'deleted' && message.kind !== 'card' && (mine || moderates)
                   }
                   onDelete={() => setDeleting(message)}
+                  canReport={!mine && message.kind === 'text' && message.author != null}
+                  onReport={() => setReporting(message)}
+                  onBlock={() => message.author && setBlocking(message.author)}
                 />
               );
             })}
@@ -222,6 +255,28 @@ export default function Timeline({ roomId, role, meId, onIncoming }: Props) {
           roomId={roomId}
           onSent={(message) => update((current) => withMessage(current, message))}
           onRemoved={() => setEnded('removed')}
+        />
+      )}
+      {reporting?.author && (
+        <ReportDialog
+          target={{ kind: 'message', id: reporting.id }}
+          context={reportContext}
+          // A spoiler stays hidden in the dialog too.
+          quote={
+            reporting.spoiler || !reporting.body
+              ? undefined
+              : { text: reporting.body, author: reporting.author.username }
+          }
+          blockable={{ id: reporting.author.id, username: reporting.author.username }}
+          onClose={() => setReporting(null)}
+          onBlocked={(username) => reporting.author && blocked(reporting.author, username)}
+        />
+      )}
+      {blocking && (
+        <BlockDialog
+          user={{ id: blocking.id, username: blocking.username }}
+          onClose={() => setBlocking(null)}
+          onBlocked={(username) => blocked(blocking, username)}
         />
       )}
       {deleting && (
@@ -285,12 +340,20 @@ function Item({
   mine,
   canDelete,
   onDelete,
+  canReport,
+  onReport,
+  onBlock,
 }: {
   message: Message;
   mine: boolean;
   canDelete: boolean;
   onDelete: () => void;
+  /** Report and Block, on someone else's message (FR-02.11; not on a card or a deleted one). */
+  canReport: boolean;
+  onReport: () => void;
+  onBlock: () => void;
 }) {
+  const author = message.author?.username;
   const time = new Date(message.created_at);
   return (
     <li
@@ -306,16 +369,38 @@ function Item({
           {time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </time>
         {message.removed && <span className="text-amber-300">Removed by moderation</span>}
-        {canDelete && (
-          <button
-            type="button"
-            aria-label="Delete message"
-            className="ml-auto text-neutral-400 hover:text-neutral-100"
-            onClick={onDelete}
-          >
-            Delete
-          </button>
-        )}
+        <span className="ml-auto flex gap-3">
+          {canDelete && (
+            <button
+              type="button"
+              aria-label="Delete message"
+              className="text-neutral-400 hover:text-neutral-100"
+              onClick={onDelete}
+            >
+              Delete
+            </button>
+          )}
+          {canReport && (
+            <>
+              <button
+                type="button"
+                aria-label={`Report message by ${author}`}
+                className="text-neutral-400 hover:text-neutral-100"
+                onClick={onReport}
+              >
+                Report
+              </button>
+              <button
+                type="button"
+                aria-label={`Block @${author}`}
+                className="text-rose-300 hover:text-rose-200"
+                onClick={onBlock}
+              >
+                Block
+              </button>
+            </>
+          )}
+        </span>
       </div>
       <Content message={message} />
     </li>
