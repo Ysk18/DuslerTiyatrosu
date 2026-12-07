@@ -7,6 +7,9 @@ import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 import 'models/change_password_request.dart' as models show ChangePasswordRequest;
 import 'models/delete_account_request.dart' as models show DeleteAccountRequest;
 import 'models/forgot_password_request.dart' as models show ForgotPasswordRequest;
+import 'models/google_link_request.dart' as models show GoogleLinkRequest;
+import 'models/google_sign_in_request.dart' as models show GoogleSignInRequest;
+import 'models/google_token_response.dart' as models show GoogleTokenResponse;
 import 'models/login_request.dart' as models show LoginRequest;
 import 'models/me.dart' as models show Me;
 import 'models/redeem_handoff_request.dart' as models show RedeemHandoffRequest;
@@ -59,6 +62,115 @@ class AuthClient {
       "/api/auth/account",
       options: _options,
       data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Signs in or signs up with Google. A known Google account logs into its account; the e-mail
+  /// of a verified account links to it; otherwise a verified account without a password is
+  /// created (`created: true`, with a generated username). Like login, the web gets the refresh
+  /// token as a cookie and `X-Client: mobile` gets it in the body.
+  Future<models.GoogleTokenResponse> googleSignIn({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// `mobile` for the app
+    String? xClient,
+    required models.GoogleSignInRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        if (xClient != null) "x-client": xClient,
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/google",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.GoogleTokenResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Links a Google account to the caller's account, so it can sign in with Google too. Asks for
+  /// no password; a new link sends the notice e-mail "Google was connected to your Solaris
+  /// account" (E-05) to the account's address. Any Google account may be linked; linking the same
+  /// one again changes nothing and sends nothing.
+  Future<void> linkGoogle({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required models.GoogleLinkRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/auth/google/link",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Removes the caller's Google account. Needs a password, so the user can still log in.
+  Future<void> unlinkGoogle({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/auth/google/link",
+      options: _options,
       cancelToken: cancelToken,
     );
   }

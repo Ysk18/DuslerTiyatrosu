@@ -64,7 +64,7 @@ class FormScreen extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(
                   horizontal: SolarisSpacing.s4,
                 ),
-                child: ErrorLine(text: error!),
+                child: TestId('$id.error', child: ErrorLine(text: error!)),
               ),
             Expanded(
               child: ListView(

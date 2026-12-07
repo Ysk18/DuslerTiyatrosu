@@ -422,7 +422,7 @@ async fn forgot_racing_deletion_never_fails_internally(db: PgPool) {
                 &actor,
                 identity::DeleteAccountInput {
                     password: Some(PASSWORD.to_owned()),
-                    username: None,
+                    google_id_token: None,
                 },
             )
             .await

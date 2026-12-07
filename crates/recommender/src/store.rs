@@ -5,6 +5,7 @@
 
 use kernel::UserId;
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 
 use crate::domain::relation::RequestState;
 use crate::thresholds::DECLINED_REQUEST_RETRY_DAYS;
@@ -214,6 +215,47 @@ pub(crate) async fn pending_requests_to(db: &PgPool, target: UserId) -> sqlx::Re
     .await
 }
 
+/// Pending requests to `target` with the time each was sent, newest first, at most `limit`
+/// (the Requests tab, "Received").
+pub(crate) async fn received_requests(
+    db: &PgPool,
+    target: UserId,
+    limit: i64,
+) -> sqlx::Result<Vec<(UserId, OffsetDateTime)>> {
+    sqlx::query_as(
+        "SELECT requester_id, created_at FROM recommender.match_requests
+         WHERE target_id = $1 AND declined_at IS NULL
+         ORDER BY created_at DESC, requester_id
+         LIMIT $2",
+    )
+    .bind(target)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
+/// Requests `requester` sent that still show as "request sent", newest first, at most `limit`
+/// (the Requests tab, "Sent"). A declined request stays here until
+/// `DECLINED_REQUEST_RETRY_DAYS` have passed, so the sender never learns it was declined.
+pub(crate) async fn sent_requests(
+    db: &PgPool,
+    requester: UserId,
+    limit: i64,
+) -> sqlx::Result<Vec<(UserId, OffsetDateTime)>> {
+    sqlx::query_as(
+        "SELECT target_id, created_at FROM recommender.match_requests
+         WHERE requester_id = $1
+           AND (declined_at IS NULL OR declined_at >= now() - make_interval(days => $2))
+         ORDER BY created_at DESC, target_id
+         LIMIT $3",
+    )
+    .bind(requester)
+    .bind(DECLINED_REQUEST_RETRY_DAYS)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
 /// Declines the pending request from `requester` to `target`. `false` when there is none.
 pub(crate) async fn decline_request(
     db: &PgPool,
@@ -337,6 +379,24 @@ pub(crate) async fn matches_of(db: &PgPool, user: UserId) -> sqlx::Result<Vec<Us
          ORDER BY matched_at DESC, 1",
     )
     .bind(user)
+    .fetch_all(db)
+    .await
+}
+
+/// [`matches_of`] with the time of each match, at most `limit` (the Matches tab).
+pub(crate) async fn recent_matches(
+    db: &PgPool,
+    user: UserId,
+    limit: i64,
+) -> sqlx::Result<Vec<(UserId, OffsetDateTime)>> {
+    sqlx::query_as(
+        "SELECT CASE WHEN user_a = $1 THEN user_b ELSE user_a END, matched_at
+         FROM recommender.matches WHERE user_a = $1 OR user_b = $1
+         ORDER BY matched_at DESC, 1
+         LIMIT $2",
+    )
+    .bind(user)
+    .bind(limit)
     .fetch_all(db)
     .await
 }

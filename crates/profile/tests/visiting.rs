@@ -272,7 +272,7 @@ async fn a_visited_watchlist_is_newest_first(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn the_film_state_is_the_callers_rating_and_watchlist_mark(db: PgPool) {
+async fn the_film_state_is_the_callers_rating_watchlist_mark_and_log(db: PgPool) {
     let service = setup(&db).await;
     let user = new_user(&db).await;
     service.rate(user, DUNE, 3.5).await.unwrap();
@@ -282,16 +282,32 @@ async fn the_film_state_is_the_callers_rating_and_watchlist_mark(db: PgPool) {
         service.film_state(user, DUNE).await.unwrap(),
         FilmState {
             rating: Some(3.5),
-            on_watchlist: false
+            on_watchlist: false,
+            logged: false
         }
     );
     assert_eq!(
         service.film_state(user, ARRIVAL).await.unwrap(),
         FilmState {
             rating: None,
-            on_watchlist: true
+            on_watchlist: true,
+            logged: false
         }
     );
+
+    // A logged film is marked, so the Log dialog can pre-select "rewatch" (UC-08.1 A2); another
+    // user's log of the same film does not count.
+    let other = new_user(&db).await;
+    service
+        .log_film(other, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    assert!(!service.film_state(user, DUNE).await.unwrap().logged);
+    service
+        .log_film(user, log(DUNE, "2026-11-02"))
+        .await
+        .unwrap();
+    assert!(service.film_state(user, DUNE).await.unwrap().logged);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

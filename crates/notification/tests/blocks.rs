@@ -6,8 +6,10 @@
 mod common;
 
 use common::*;
-use kernel::{AppError, DomainEvent};
+use identity::{AdminService, VerificationService};
+use kernel::{Actor, AppError, DomainEvent, Role, SessionId};
 use sqlx::PgPool;
+use uuid::Uuid;
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_blocked_user_causes_no_notification(db: PgPool) {
@@ -94,4 +96,18 @@ async fn a_suspended_users_notifications_are_hidden_while_the_suspension_lasts(d
         h.notifications.mark_read(&ada, from_bob).await,
         Err(AppError::NotFound)
     ));
+
+    // The row is kept: when an Admin lifts the suspension, the notice comes back, still unread.
+    let admin = Actor {
+        id: identity::testing::user(&db).await,
+        role: Role::Admin,
+        session: SessionId(Uuid::now_v7()),
+    };
+    identity::testing::set_role(&db, admin.id, Role::Admin).await;
+    AdminService::new(h.identity.clone(), VerificationService::new(db.clone()))
+        .lift_suspension(&admin, bob.id, "Appeal accepted")
+        .await
+        .unwrap();
+    assert_eq!(h.list(&ada).await[0].id, from_bob);
+    assert_eq!(h.unread(&ada).await, 1);
 }

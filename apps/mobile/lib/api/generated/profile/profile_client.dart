@@ -642,7 +642,8 @@ class ProfileClient {
     );
   }
 
-  /// The caller's rating of a film and whether it is on their watchlist, for a film page.
+  /// The caller's rating of a film, whether it is on their watchlist and whether they logged it
+  /// before, for a film page and the Log dialog.
   Future<models.FilmStateDto> filmState({
     Map<String, Object?> extra = const {
       "openapi.security": [

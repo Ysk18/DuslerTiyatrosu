@@ -2,13 +2,670 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Solaris API",
-    "description": "REST API of the Solaris social film platform.",
+    "description": "REST API of the Solaris social film platform. The guide `docs/api.md` in the repository explains everything below in full, plus the live connection (`/ws`), which this page cannot show.\n\n- **Log in:** `POST /api/auth/login` answers an access token for 15 minutes. Send it as `Authorization: Bearer <token>` (the **Authorize** button here). Operations with a lock need it; \"Login is optional\" ones answer guests too. `POST /api/auth/refresh` gives a new one: the web sends its `HttpOnly` cookie, the app sends `X-Client: mobile` and the refresh token in the body. Refresh tokens work once.\n- **Errors** always look like `{\"error\": {\"code\": \"not_found\", \"message\": \"…\"}}`; the message can be shown to users. A thing the caller may not see answers `404`, the same as one that does not exist.\n- **Pages** start at `page=1`; ask for the next while `has_more` is `true`.\n- **Limits:** `429 rate_limited` with `Retry-After: <seconds>`.\n- **Times** are RFC 3339 in UTC; field names are `snake_case`.\n",
     "license": {
       "name": "Private course project"
     },
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/statistics": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "The platform's counts (FR-04.7, W-ADMIN-01): users, logged films, reviews, rooms, Movie\nNights, Film Events and reports, each from the area that owns the records.",
+        "operationId": "statistics",
+        "responses": {
+          "200": {
+            "description": "The counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformStatistics"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "500": {
+            "description": "`internal`: a count could not be read; no partial numbers"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Verified accounts page by page, with role, blue tick, suspension and registration date\n(FR-04.2). Search and filters combine.",
+        "operationId": "users",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of a username or an e-mail address, any case; at most 254 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UserRole"
+            }
+          },
+          {
+            "name": "verified",
+            "in": "query",
+            "description": "The blue tick.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UserStatus"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "By registration date; `newest` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RegisteredSort"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 10 000; 1 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "description": "1 to 100; 25 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "422": {
+            "description": "`validation`: an unknown filter value, a page or page size out of range, or a search over 254 characters"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "One user's page: the account and the active suspension with who gave it (W-ADMIN-03). The\nhistory is `GET /api/admin/users/{id}/history`.",
+        "operationId": "user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}/history": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "The user's role changes, suspensions and lifts with who decided and when, newest first, 50 a\npage (FR-04.5).",
+        "operationId": "history",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "422": {
+            "description": "`validation`: page out of range"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}/revoke-verification": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Removes a user's blue tick; they may apply again (FR-03.5, UC-03.2). Admins only.",
+        "operationId": "revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or not verified"
+          },
+          "422": {
+            "description": "`validation`: the reason is missing, blank or over 500 characters"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}/role": {
+      "put": {
+        "tags": ["admin"],
+        "summary": "Gives another user a role (FR-04.3). It applies from their next request. Giving the role they\nalready have changes nothing and is also `204`.",
+        "operationId": "change_role",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The user has the role"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, or the Admin's own role"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "409": {
+            "description": "`conflict`: a staff role for a suspended user"
+          },
+          "422": {
+            "description": "`validation`: unknown role or malformed body"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}/suspension": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Suspends another user directly (FR-04.4): from their next request they are refused with\n`account_suspended`, their live connections close, and their profile and content are hidden\nfrom everyone but staff (FR-02.10). Moderators suspend from the moderation queue instead.",
+        "operationId": "suspend",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Suspended"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, oneself, or a Moderator or Admin (demote them first)"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "409": {
+            "description": "`conflict`: already suspended"
+          },
+          "422": {
+            "description": "`validation`: empty or too long reason, an end in the past, or a malformed body"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["admin"],
+        "summary": "Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next\nrequest. The body carries the reason, which the user's history shows.",
+        "operationId": "lift_suspension",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftSuspensionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Lifted"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such (verified) account"
+          },
+          "409": {
+            "description": "`conflict`: not suspended (never, lifted, or ended by itself)"
+          },
+          "422": {
+            "description": "`validation`: no body, or an empty or too long reason"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications": {
+      "get": {
+        "tags": ["verification"],
+        "summary": "Pending applications, oldest first, 50 per page (FR-04.6). Admins only.",
+        "operationId": "pending",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page number, from 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingApplications"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "422": {
+            "description": "`validation`: `page` is not a number"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications/{id}": {
+      "get": {
+        "tags": ["verification"],
+        "summary": "One application, whatever its status. Admins only.",
+        "operationId": "application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Application id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The application",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications/{id}/approve": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Approves a pending application: the applicant gets the blue tick (FR-03.3). Admins only.",
+        "operationId": "approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Application id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, or the admin's own application"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: already decided (names the admin and the time), or the applicant is already verified"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/verification/applications/{id}/reject": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Rejects a pending application; the applicant may apply again (FR-03.3). Admins only.",
+        "operationId": "reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Application id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin, or the admin's own application"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: already decided"
+          },
+          "422": {
+            "description": "`validation`: reason over 500 characters"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/auth/account": {
       "delete": {
         "tags": ["auth"],
@@ -35,7 +692,137 @@
             "description": "`conflict`: an Admin must be demoted by another Admin first"
           },
           "422": {
-            "description": "`validation`: wrong password or username"
+            "description": "`validation`: wrong password, or no valid and fresh Google confirmation"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/google": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Signs in or signs up with Google. A known Google account logs into its account; the e-mail\nof a verified account links to it; otherwise a verified account without a password is\ncreated (`created: true`, with a generated username). Like login, the web gets the refresh\ntoken as a cookie and `X-Client: mobile` gets it in the body.",
+        "operationId": "google_sign_in",
+        "parameters": [
+          {
+            "name": "x-client",
+            "in": "header",
+            "description": "`mobile` for the app",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleSignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleTokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: the ID token is invalid or expired"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "404": {
+            "description": "`not_found`: Google sign-in is not configured"
+          },
+          "409": {
+            "description": "`conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail"
+          },
+          "422": {
+            "description": "`validation`: no ID token"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
+    "/api/auth/google/link": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Links a Google account to the caller's account, so it can sign in with Google too. Asks for\nno password; a new link sends the notice e-mail \"Google was connected to your Solaris\naccount\" (E-05) to the account's address. Any Google account may be linked; linking the same\none again changes nothing and sends nothing.",
+        "operationId": "link_google",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Linked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "404": {
+            "description": "`not_found`: Google sign-in is not configured"
+          },
+          "409": {
+            "description": "`conflict`: the Google account is linked to another account, or this account has a Google account already (always so without a password)"
+          },
+          "422": {
+            "description": "`validation`: the ID token is missing, invalid or expired, or the body has another field (such as `password`)"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["auth"],
+        "summary": "Removes the caller's Google account. Needs a password, so the user can still log in.",
+        "operationId": "unlink_google",
+        "responses": {
+          "204": {
+            "description": "Unlinked (also when nothing was linked)"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "409": {
+            "description": "`conflict`: no password set"
           },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
@@ -727,6 +1514,376 @@
         ]
       }
     },
+    "/api/film-events": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Creates a Film Event in a public or private room (FR-14.1). The creator is the first one\ngoing.",
+        "operationId": "create_event",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFilmEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such room for the caller"
+          },
+          "422": {
+            "description": "`validation`: date, venue, note, link, film or a private conversation"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/film-events/tickets": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "The caller's ticket cards, the 20 soonest (FR-14.4, SEC-SCR-05).",
+        "operationId": "tickets",
+        "responses": {
+          "200": {
+            "description": "Events the caller has a ticket for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FilmEvent"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/film-events/{id}": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "One Film Event (FR-14.2, FR-14.7).",
+        "operationId": "film_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["screenings"],
+        "summary": "Changes a Film Event before it starts (FR-14.6). The edit form is sent whole: a link left\nout is removed.",
+        "operationId": "change_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilmEventChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the creator or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: started or cancelled"
+          },
+          "422": {
+            "description": "`validation`: date, venue, note or link"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/film-events/{id}/cancel": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Cancels a Film Event before it starts (FR-14.6).",
+        "operationId": "cancel_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the creator or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: started or already cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/film-events/{id}/participation": {
+      "put": {
+        "tags": ["screenings"],
+        "summary": "\"Going\" until the start (FR-14.3). Joining twice changes nothing.",
+        "operationId": "join_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Going"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: started or cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["screenings"],
+        "summary": "\"Not going\" until the start; drops the ticket mark (FR-14.3).",
+        "operationId": "leave_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not going"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: started or cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/film-events/{id}/ticket": {
+      "put": {
+        "tags": ["screenings"],
+        "summary": "\"I have a ticket\" (FR-14.4).",
+        "operationId": "mark_ticket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not going"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["screenings"],
+        "summary": "Undoes \"I have a ticket\" (FR-14.4).",
+        "operationId": "unmark_ticket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Film Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unmarked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not going"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/films": {
       "get": {
         "tags": ["catalog"],
@@ -1309,6 +2466,449 @@
         ]
       }
     },
+    "/api/matches": {
+      "get": {
+        "tags": ["matches"],
+        "summary": "Everyone the caller is matched with, newest first.",
+        "operationId": "match_list",
+        "responses": {
+          "200": {
+            "description": "The caller's matches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/requests": {
+      "get": {
+        "tags": ["matches"],
+        "summary": "The caller's received (pending) and sent match requests, newest first.",
+        "operationId": "match_requests",
+        "responses": {
+          "200": {
+            "description": "Received and sent requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchRequests"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["matches"],
+        "summary": "Sends a match request (FR-09.4). If the other user already asked the caller, the two are\nmatched at once. At most 30 new requests per day.",
+        "operationId": "send_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sent, or matched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchRequestSent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or hidden from the caller"
+          },
+          "409": {
+            "description": "`conflict`: already sent or already matched"
+          },
+          "422": {
+            "description": "`validation`: a request to yourself"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/requests/{user_id}": {
+      "delete": {
+        "tags": ["matches"],
+        "summary": "Withdraws the caller's request to `user_id`. The other user is not told.",
+        "operationId": "withdraw_request",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user the caller asked",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Withdrawn"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: the caller never asked this user"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/requests/{user_id}/approve": {
+      "post": {
+        "tags": ["matches"],
+        "summary": "Approves the pending request from `user_id`: the two users are matched (FR-09.4).",
+        "operationId": "approve_request",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user who sent the request",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Matched"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no pending request from this user"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/requests/{user_id}/decline": {
+      "post": {
+        "tags": ["matches"],
+        "summary": "Declines the pending request from `user_id`. The sender is not told: they keep seeing\n\"request sent\" for 30 days.",
+        "operationId": "decline_request",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The user who sent the request",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Declined"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no pending request from this user"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/twins": {
+      "get": {
+        "tags": ["matches"],
+        "summary": "\"Find your film twin\" (FR-09.2, W-TWINS-02): the caller's closest matches by taste, best\nfirst, at most 20. Blocked, opted-out and suspended users are never listed (FR-09.6,\nFR-02.12).",
+        "operationId": "twin_list",
+        "responses": {
+          "200": {
+            "description": "The list, or why it is empty (`status`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/twins/{user_id}": {
+      "get": {
+        "tags": ["matches"],
+        "summary": "A twin's detail (FR-09.3): shared favorites and the films they loved that the caller has not\nwatched, following the twin's privacy level. Only for users on the caller's twin list.",
+        "operationId": "twin_detail",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "A user on the caller's twin list",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not on the caller's twin list"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/content/{kind}/{id}/history": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "Every queue item of one content item, newest first, with its decision (W-MOD-05). Moderators\nand Admins only.",
+        "operationId": "content_history",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "Content kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContentKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The owner area's id of the content",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The items, newest first (at most 50)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemHistory"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "422": {
+            "description": "`validation`: unknown kind or an id that is not one"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/domains": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "Every blocked domain, newest first (W-MOD-07). Moderators and Admins only.",
+        "operationId": "blocked_domains",
+        "responses": {
+          "200": {
+            "description": "The list (at most 2,000 domains)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedDomainList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Blocks a domain and its subdomains in new content (FR-15.3).",
+        "operationId": "block_domain",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBlockedDomain"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedDomain"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "409": {
+            "description": "`conflict`: already blocked, or the list is full"
+          },
+          "422": {
+            "description": "`validation`: not a domain like example.com"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/domains/{domain}": {
+      "delete": {
+        "tags": ["moderation"],
+        "summary": "Allows a domain again in new content; removed content stays removed.",
+        "operationId": "unblock_domain",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "description": "The blocked domain, e.g. example.com",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Allowed again (also when it was not blocked)"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/moderation/queue": {
       "get": {
         "tags": ["moderation"],
@@ -1408,10 +3008,816 @@
         ]
       }
     },
+    "/api/moderation/queue/{id}/decision": {
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Closes a queue item: dismiss or remove, with a reason the author sees (FR-15.6, FR-15.8).\nModerators and Admins only; the role is checked before the body is read.",
+        "operationId": "decide",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Queue item id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The recorded decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin, or the item is about the caller's own content (D9)"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: already closed; the message names that decision"
+          },
+          "422": {
+            "description": "`validation`: a reason is missing, details are too long"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/settings": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "Flag-only mode and who changed it last (W-MOD-08). Moderators and Admins read it.",
+        "operationId": "settings",
+        "responses": {
+          "200": {
+            "description": "The mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": ["moderation"],
+        "summary": "Turns flag-only mode on or off (FR-15.2). Admins only.",
+        "operationId": "set_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "422": {
+            "description": "`validation`: `flag_only` is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/users/{id}/decisions": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "The decisions about a user's content, newest first, 50 a page (FR-15.8, W-MOD-04).\nModerators and Admins only.",
+        "operationId": "user_history",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of decisions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "404": {
+            "description": "`not_found`: no such account"
+          },
+          "422": {
+            "description": "`validation`: `before` is not an id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/words": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "One word list, newest first (W-MOD-06). Moderators and Admins only.",
+        "operationId": "word_list",
+        "parameters": [
+          {
+            "name": "list",
+            "in": "query",
+            "description": "`en` or `tr`.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WordList"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole list (at most 2,000 entries)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordListPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "422": {
+            "description": "`validation`: `list` is not `en` or `tr`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Adds a word or phrase to a list; new content meets it at once (FR-15.9).",
+        "operationId": "add_word",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordEntry"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "409": {
+            "description": "`conflict`: already on the list (the message names the entry), or the list is full"
+          },
+          "422": {
+            "description": "`validation`: not one to four words of at most 60 characters"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/words/{id}": {
+      "delete": {
+        "tags": ["moderation"],
+        "summary": "Removes an entry; items already in the queue stay. Removing twice is `204`.",
+        "operationId": "remove_word",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["moderation"],
+        "summary": "Changes what an entry does (block or flag).",
+        "operationId": "change_word",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordEntry"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: `action` is not `block` or `flag`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Plans a Movie Night in a room or a private conversation (FR-13.1, FR-13.2). The creator is\nthe first participant; group suggestions are added.",
+        "operationId": "create_night",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMovieNight"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNight"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such room for the caller"
+          },
+          "422": {
+            "description": "`validation`: times (N1) or title"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights/{id}": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "One Movie Night with its candidates; the caller's own votes only (V2).",
+        "operationId": "movie_night",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The night",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNight"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["screenings"],
+        "summary": "Moves a Movie Night (FR-13.10): the creator or a room moderator. The voting deadline moves\nonly while voting is open.",
+        "operationId": "change_night_time",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NightTimeChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Moved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNight"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the creator or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: live, ended or cancelled"
+          },
+          "422": {
+            "description": "`validation`: times (N1, N6)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights/{id}/cancel": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Cancels a Movie Night that is not live or over (FR-13.10).",
+        "operationId": "cancel_night",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNight"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the creator or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: live, ended or already cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights/{id}/candidates": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Adds a catalogue film to a Movie Night (FR-13.4): participants, while voting is open.",
+        "operationId": "add_candidate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Added"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a participant"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: voting closed or cancelled"
+          },
+          "422": {
+            "description": "`validation`: already a candidate, 10 candidates, or not in the catalogue"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights/{id}/participation": {
+      "put": {
+        "tags": ["screenings"],
+        "summary": "Joins a Movie Night while voting is open (FR-13.3). Joining twice changes nothing.",
+        "operationId": "join_night",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Taking part"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: voting closed or cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["screenings"],
+        "summary": "Leaves a Movie Night while voting is open, with one's votes (FR-13.3). The last one leaving\ncancels it.",
+        "operationId": "leave_night",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not taking part"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: voting closed or cancelled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights/{id}/pick": {
+      "post": {
+        "tags": ["screenings"],
+        "summary": "Picks the film of a night that closed without a \"yes\" vote (FR-13.7, V5): the creator, or a\nroom moderator when the creator is no longer in the room, before the start.",
+        "operationId": "pick_film",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Picked; the night is scheduled"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the creator, or a room moderator while the creator is in the room"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: not waiting for a pick, or the start has passed"
+          },
+          "422": {
+            "description": "`validation`: not one of the candidates"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/movie-nights/{id}/votes/{film}": {
+      "put": {
+        "tags": ["screenings"],
+        "summary": "Votes \"yes\" or \"no\" on a candidate (FR-13.5). The same vote again changes nothing.",
+        "operationId": "vote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie Night id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "film",
+            "in": "path",
+            "description": "Candidate film id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Voted"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a participant"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: voting closed or cancelled"
+          },
+          "422": {
+            "description": "`validation`: not a candidate"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/notifications": {
       "get": {
         "tags": ["notification"],
-        "summary": "The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4);\nwith `unread=true` only the unread ones.",
+        "summary": "The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4).",
         "operationId": "list_notifications",
         "parameters": [
           {
@@ -1424,15 +3830,6 @@
               "format": "int32",
               "maximum": 1000,
               "minimum": 1
-            }
-          },
-          {
-            "name": "unread",
-            "in": "query",
-            "description": "`true`: only the unread notifications (the \"Unread\" tab).",
-            "required": false,
-            "schema": {
-              "type": "boolean"
             }
           }
         ],
@@ -1451,7 +3848,7 @@
             "description": "`unauthorized`"
           },
           "422": {
-            "description": "`validation`: `page` is not a number from 1 to 1000, or `unread` not `true` or `false`"
+            "description": "`validation`: `page` is not a number from 1 to 1000"
           }
         },
         "security": [
@@ -1698,7 +4095,7 @@
     "/api/profiles/me/films/{film_id}": {
       "get": {
         "tags": ["profile"],
-        "summary": "The caller's rating of a film and whether it is on their watchlist, for a film page.",
+        "summary": "The caller's rating of a film, whether it is on their watchlist and whether they logged it\nbefore, for a film page and the Log dialog.",
         "operationId": "film_state",
         "parameters": [
           {
@@ -2271,10 +4668,40 @@
         ]
       }
     },
+    "/api/recommendations/because-you-liked": {
+      "get": {
+        "tags": ["recommendations"],
+        "summary": "Home's \"People who liked X also liked\" (M-HOME-01.for-you, FR-10.2): X is a film the caller\nrated highly, a different one each day, and the list leaves out the films they watched. Both\nare empty before the first model and for a caller without such a film.",
+        "operationId": "because_you_liked",
+        "responses": {
+          "200": {
+            "description": "The film and its list, with what a poster tile needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BecauseYouLiked"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/recommendations/films/{film_id}/also-liked": {
       "get": {
         "tags": ["recommendations"],
-        "summary": "Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same\nlist for every viewer; login is optional. Empty before the first model and for a film\nwithout enough raters.",
+        "summary": "Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same\nlist for every viewer; login is optional. Empty before the first model and for a film\nwithout enough raters; `404` for a film the catalog does not know.",
         "operationId": "also_liked",
         "parameters": [
           {
@@ -2290,7 +4717,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The list; film details come from the catalog routes",
+            "description": "The list, with what a poster tile needs",
             "content": {
               "application/json": {
                 "schema": {
@@ -2303,7 +4730,7 @@
             "description": "`unauthorized`: an invalid token (no token is fine)"
           },
           "404": {
-            "description": "`not_found`: not a film id"
+            "description": "`not_found`: not a film id, or a film the catalog does not know"
           }
         }
       }
@@ -2311,15 +4738,15 @@
     "/api/recommendations/for-you": {
       "get": {
         "tags": ["recommendations"],
-        "summary": "The caller's \"For you\" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too\nfew ratings, or while the engine cannot answer, popular films the caller has not watched\n(FR-10.4); `reason` says why.",
+        "summary": "The caller's \"For you\" list (FR-10.1, UC-10.1): film cards, best first, at most 20. With too\nfew ratings, or while the engine cannot answer, popular films the caller has not watched\n(FR-10.4); `reason` says why.",
         "operationId": "for_you",
         "responses": {
           "200": {
-            "description": "The list; film details come from the catalog routes",
+            "description": "The list, with what a poster tile needs",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Recommendations"
+                  "$ref": "#/components/schemas/RecommendedFilms"
                 }
               }
             }
@@ -2413,6 +4840,159 @@
           },
           "429": {
             "description": "`rate_limited`: more than 20 reports in an hour, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/reports/mine": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "The caller's own reports, newest first, 50 a page: each `open` or `reviewed`, never the\ndecision (FR-15.8).",
+        "operationId": "my_reports",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the caller's reports",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyReportPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: `before` is not an id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/film-events": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "The room's Film Events, latest date first (FR-14.2).",
+        "operationId": "room_events",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Chat room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out. 20 a page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmEventPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such room for the caller"
+          },
+          "422": {
+            "description": "`validation`: a page outside 1 to 1000"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/movie-nights": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "One page of the room's Movie Nights, newest first, 20 a page.",
+        "operationId": "room_nights",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Chat room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out. 20 a page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The nights",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNightPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such room for the caller"
+          },
+          "422": {
+            "description": "`validation`: a page outside 1 to 1000"
           }
         },
         "security": [
@@ -2693,6 +5273,79 @@
         ]
       }
     },
+    "/api/verification/applications": {
+      "post": {
+        "tags": ["verification"],
+        "summary": "Sends a verification application (FR-03.1, UC-03.1).",
+        "operationId": "apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Stored as pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyApplication"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "409": {
+            "description": "`conflict`: already verified, or an application is pending"
+          },
+          "422": {
+            "description": "`validation`: a field is invalid; the message names it"
+          },
+          "429": {
+            "description": "`rate_limited`: more than 3 applications in a day, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/verification/me": {
+      "get": {
+        "tags": ["verification"],
+        "summary": "The caller's latest application and its status (FR-03.2).",
+        "operationId": "my_status",
+        "responses": {
+          "200": {
+            "description": "The latest application, or `null`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyVerification"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/watchlist/{film_id}": {
       "put": {
         "tags": ["profile"],
@@ -2798,6 +5451,11 @@
           }
         }
       },
+      "AccountType": {
+        "type": "string",
+        "description": "What kind of account applies for the blue tick (FR-03.1).",
+        "enum": ["film_club", "independent_cinema", "festival", "critic"]
+      },
       "ActedFilmDto": {
         "type": "object",
         "required": ["film"],
@@ -2807,6 +5465,47 @@
           },
           "film": {
             "$ref": "#/components/schemas/FilmCardDto"
+          }
+        }
+      },
+      "ActiveSuspension": {
+        "type": "object",
+        "description": "The active suspension on the user page.",
+        "required": ["reason", "starts_at"],
+        "properties": {
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Decider",
+                "description": "`null` when no decider was recorded."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "`null`: until an Admin lifts it."
+          },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuspensionOrigin",
+                "description": "`null` for suspensions given before origins were recorded."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -2820,16 +5519,241 @@
           }
         }
       },
+      "AdminUser": {
+        "type": "object",
+        "description": "One user in the admin panel.",
+        "required": ["id", "username", "email", "role", "verified", "registered_at"],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "registered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "role": {
+            "$ref": "#/components/schemas/UserRole"
+          },
+          "suspension": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuspensionSummary",
+                "description": "The active suspension; `null` when the user is active."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "username": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "The blue tick (T-03)."
+          }
+        }
+      },
+      "AdminUserDetail": {
+        "type": "object",
+        "description": "The user page's header (W-ADMIN-03); the history is a separate route.",
+        "required": ["user"],
+        "properties": {
+          "suspension": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActiveSuspension"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user": {
+            "$ref": "#/components/schemas/AdminUser"
+          },
+          "verification": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserVerification",
+                "description": "The blue tick's account type and approval time (\"Film club · since …\"); `null` when\nthe user is not verified."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "AlsoLikedFilms": {
         "type": "object",
-        "description": "\"People who liked this also liked\" (FR-10.2): film ids only, best first.",
+        "description": "\"People who liked this also liked\" (FR-10.2): film cards, best first.",
         "required": ["films"],
         "properties": {
           "films": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/FilmCard"
+            }
+          }
+        }
+      },
+      "Application": {
+        "type": "object",
+        "description": "A verification application with its current status.",
+        "required": [
+          "id",
+          "user",
+          "account_type",
+          "description",
+          "link",
+          "status",
+          "created_at",
+          "username",
+          "registered_at"
+        ],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When an admin approved or rejected it."
+          },
+          "decided_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The admin who approved or rejected it. Shown to admins only: `my_status` leaves it out,\nso an applicant does not learn which admin decided."
+          },
+          "decided_by_name": {
+            "type": ["string", "null"],
+            "description": "The deciding admin's username at decision time. It stays when that admin's account is\ndeleted (`decided_by` becomes `None`), so the screen can show \"<name> (deleted)\".\nAdmins only, like `decided_by`."
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ApplicationId"
+          },
+          "link": {
+            "type": "string"
+          },
+          "registered_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the applicant's account was created (\"Joined\" on W-ADMIN-08)."
+          },
+          "rejection_reason": {
+            "type": ["string", "null"],
+            "description": "The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7)."
+          },
+          "revocation_reason": {
+            "type": ["string", "null"],
+            "description": "The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`\nunless revoked, and for ticks revoked before reasons were kept."
+          },
+          "revoked_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When an Admin removed the blue tick; `null` unless `status` is `revoked`."
+          },
+          "status": {
+            "$ref": "#/components/schemas/VerificationStatus"
+          },
+          "user": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string",
+            "description": "The applicant's current username (W-ADMIN-08 lists applications by applicant)."
+          }
+        }
+      },
+      "ApplicationForm": {
+        "type": "object",
+        "description": "A verification application as the user sends it (FR-03.1).",
+        "required": ["account_type", "description", "link"],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "description": {
+            "type": "string",
+            "description": "Who the account is and why it should be verified; 20–1000 characters."
+          },
+          "link": {
+            "type": "string",
+            "description": "A page that supports the application (website, festival page, published reviews)."
+          }
+        }
+      },
+      "ApplicationId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Id of one verification application."
+      },
+      "BecauseYouLiked": {
+        "type": "object",
+        "description": "Home's \"People who liked X also liked\" (M-HOME-01.for-you): `film` is X, one the caller rated\nhighly, and `films` its \"also liked\" list without the films the caller watched. Both empty\nwhen there is none.",
+        "required": ["films"],
+        "properties": {
+          "film": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FilmCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCard"
+            }
+          }
+        }
+      },
+      "BlockedDomain": {
+        "type": "object",
+        "description": "One blocked domain.",
+        "required": ["domain", "added_by_name", "added_at"],
+        "properties": {
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "added_by": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "added_by_name": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          }
+        }
+      },
+      "BlockedDomainList": {
+        "type": "object",
+        "description": "Every blocked domain, newest first (at most [`LIST_MAX_ENTRIES`]).",
+        "required": ["entries"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedDomain"
             }
           }
         }
@@ -2873,6 +5797,52 @@
           }
         }
       },
+      "Candidate": {
+        "type": "object",
+        "description": "One candidate film. Votes stay private: only the caller's own vote is shown (V2).",
+        "required": ["film", "source"],
+        "properties": {
+          "added_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningUser",
+                "description": "Who added it; `None` for a suggestion, a deleted account, or a user the caller may not\nsee (A2)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "added_by_name": {
+            "type": ["string", "null"]
+          },
+          "film": {
+            "$ref": "#/components/schemas/ScreeningFilm"
+          },
+          "my_vote": {
+            "type": ["boolean", "null"]
+          },
+          "source": {
+            "$ref": "#/components/schemas/CandidateSource"
+          }
+        }
+      },
+      "CandidateInput": {
+        "type": "object",
+        "description": "A film to add to a Movie Night (C2).",
+        "required": ["film"],
+        "properties": {
+          "film": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CandidateSource": {
+        "type": "string",
+        "description": "Where a candidate came from (C1): the group suggestions or a participant.",
+        "enum": ["suggested", "added"]
+      },
       "CastMemberDto": {
         "type": "object",
         "required": ["id", "name"],
@@ -2915,6 +5885,17 @@
           }
         }
       },
+      "ChangeRoleRequest": {
+        "type": "object",
+        "description": "The role to give.",
+        "required": ["role"],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/UserRole"
+          }
+        },
+        "additionalProperties": false
+      },
       "ChangeUsernameRequest": {
         "type": "object",
         "required": ["username"],
@@ -2953,16 +5934,174 @@
           }
         }
       },
+      "Decider": {
+        "type": "object",
+        "description": "The Admin or Moderator who made a decision, as the admin panel shows them (FR-04.5).",
+        "required": ["name", "deleted"],
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "description": "Their account is deleted."
+          },
+          "id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` once their account is deleted."
+          },
+          "name": {
+            "type": "string",
+            "description": "The username they had at that moment, ready to show: \"<name> (deleted)\" once their\naccount is gone (ADR 0020)."
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRole",
+                "description": "Their role at that moment; `null` when it was not recorded (before admin-api)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Decision": {
+        "type": "object",
+        "description": "A recorded decision (FR-15.8). Staff see it; the author sees the reason with the notice.",
+        "required": ["id", "item_id", "action", "decided_by_name", "decided_at"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DecisionAction"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` after the staff member's account was deleted; the name stays (ADR 0020)."
+          },
+          "decided_by_name": {
+            "type": "string"
+          },
+          "details": {
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReportReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suspended_until": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        }
+      },
+      "DecisionAction": {
+        "type": "string",
+        "description": "What a decision does with a queue item (FR-15.6, design D2).",
+        "enum": ["dismiss", "remove"]
+      },
+      "DecisionEntry": {
+        "type": "object",
+        "description": "A decision with the content it was about, as staff read it in a user's history (W-MOD-04).",
+        "required": ["decision", "target", "author_name", "text"],
+        "properties": {
+          "author_name": {
+            "type": "string",
+            "description": "The author's name when the item was opened; it outlives the account (ADR 0020)."
+          },
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ContentRef"
+          },
+          "text": {
+            "type": "string",
+            "description": "The content as it was when staff decided."
+          }
+        }
+      },
+      "DecisionInput": {
+        "type": "object",
+        "description": "A staff member's decision on a queue item (`POST /api/moderation/queue/{id}/decision`).",
+        "required": ["action"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DecisionAction"
+          },
+          "details": {
+            "type": ["string", "null"],
+            "description": "Optional explanation for the author, at most 500 characters."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReportReason",
+                "description": "Required to remove or to suspend; the author sees it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suspend_days": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Also suspends the author for this many days (1–30, FR-15.7).",
+            "minimum": 0
+          }
+        }
+      },
+      "DecisionPage": {
+        "type": "object",
+        "description": "One page of a user's history, newest first.",
+        "required": ["decisions"],
+        "properties": {
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DecisionEntry"
+            }
+          },
+          "next": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Pass as `before` for the next (older) page; `null` on the last page."
+          }
+        }
+      },
       "DeleteAccountRequest": {
         "type": "object",
         "properties": {
+          "google_id_token": {
+            "type": ["string", "null"],
+            "description": "A Google ID token issued within the last 10 minutes, for accounts without a password\n(Google-only): sign in with Google again to confirm."
+          },
           "password": {
             "type": ["string", "null"],
             "description": "The current password (accounts with a password)."
           },
           "username": {
             "type": ["string", "null"],
-            "description": "The username, for accounts without a password (Google-only)."
+            "description": "No longer accepted: a Google-only account confirms with `google_id_token`. Ignored; the\nclients stop sending it in this PR, then it is removed.",
+            "deprecated": true
           }
         }
       },
@@ -3073,6 +6212,11 @@
           }
         }
       },
+      "EventCancelReason": {
+        "type": "string",
+        "description": "Why a Film Event was cancelled.",
+        "enum": ["creator", "room_moderator", "room_closed", "moderation"]
+      },
       "FallbackReason": {
         "type": "string",
         "description": "Why popular films were returned instead of a personal list (D8).",
@@ -3089,6 +6233,28 @@
               "format": "int64"
             },
             "description": "The whole new list in order: at most four films, none twice."
+          }
+        }
+      },
+      "FilmCard": {
+        "type": "object",
+        "description": "A film with what a poster tile needs.",
+        "required": ["id", "title"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "poster_path": {
+            "type": ["string", "null"],
+            "description": "TMDB image path (`/abc.jpg`); clients build the image URL."
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -3166,6 +6332,146 @@
               "$ref": "#/components/schemas/PlatformDto"
             },
             "description": "Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide\n\"Where to watch\" (FR-05.11)."
+          }
+        }
+      },
+      "FilmEvent": {
+        "type": "object",
+        "description": "A Film Event as its card shows it (FR-14.2). Upcoming, today, started and past come from\n`starts_at` (E6). Film title and poster come from the catalogue.",
+        "required": [
+          "id",
+          "room",
+          "film",
+          "created_by_name",
+          "starts_at",
+          "venue_name",
+          "venue_address",
+          "changed",
+          "going_count",
+          "going",
+          "me"
+        ],
+        "properties": {
+          "cancelled": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventCancelReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "Shown as \"changed\" on the card and the ticket card (FR-14.6)."
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningUser",
+                "description": "`None` after the creator deleted their account; `created_by_name` stays (ADR 0020)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "festival_url": {
+            "type": ["string", "null"]
+          },
+          "film": {
+            "$ref": "#/components/schemas/ScreeningFilm"
+          },
+          "going": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScreeningUser"
+            },
+            "description": "Who is going, in the order they joined, without users blocked with the caller or\nsuspended (FR-14.7)."
+          },
+          "going_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Everyone going, the same number for every viewer (A2)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "me": {
+            "$ref": "#/components/schemas/MyAttendance"
+          },
+          "note": {
+            "type": ["string", "null"]
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ticket_url": {
+            "type": ["string", "null"]
+          },
+          "venue_address": {
+            "type": "string"
+          },
+          "venue_name": {
+            "type": "string"
+          }
+        }
+      },
+      "FilmEventChange": {
+        "type": "object",
+        "description": "The edit form of a Film Event (E4, FR-14.6): every editable field, sent whole.",
+        "required": ["starts_at", "venue_name", "venue_address"],
+        "properties": {
+          "festival_url": {
+            "type": ["string", "null"]
+          },
+          "note": {
+            "type": ["string", "null"]
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ticket_url": {
+            "type": ["string", "null"]
+          },
+          "venue_address": {
+            "type": "string"
+          },
+          "venue_name": {
+            "type": "string"
+          }
+        }
+      },
+      "FilmEventPage": {
+        "type": "object",
+        "description": "One page of a room's Film Events, latest date first (FR-14.2).",
+        "required": ["items", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether the next page has events."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmEvent"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -3297,8 +6603,12 @@
       },
       "FilmStateDto": {
         "type": "object",
-        "required": ["on_watchlist"],
+        "required": ["on_watchlist", "logged"],
         "properties": {
+          "logged": {
+            "type": "boolean",
+            "description": "The caller has logged this film before: a new log is a rewatch (UC-08.1 A2)."
+          },
           "on_watchlist": {
             "type": "boolean"
           },
@@ -3345,6 +6655,58 @@
           }
         }
       },
+      "GoogleLinkRequest": {
+        "type": "object",
+        "description": "No password (ADR 0027): a body with any other field, such as `password`, is `422`, so no\nclient sends a password where nothing checks it.",
+        "required": ["id_token"],
+        "properties": {
+          "id_token": {
+            "type": "string",
+            "description": "The ID token of the Google account to connect."
+          }
+        },
+        "additionalProperties": false
+      },
+      "GoogleSignInRequest": {
+        "type": "object",
+        "required": ["id_token"],
+        "properties": {
+          "id_token": {
+            "type": "string",
+            "description": "The ID token from Google Identity Services (web) or `google_sign_in` (app)."
+          }
+        }
+      },
+      "GoogleTokenResponse": {
+        "type": "object",
+        "description": "A Google sign-in answer (spec §8.3): a [`TokenResponse`] plus `created`.",
+        "required": ["access_token", "token_type", "expires_in", "user", "created"],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean",
+            "description": "`true` when this sign-in created the account (with a generated username the client\noffers to change)."
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until the access token expires (900)."
+          },
+          "refresh_token": {
+            "type": ["string", "null"],
+            "description": "Only for `X-Client: mobile`; the web gets an `HttpOnly` cookie instead."
+          },
+          "token_type": {
+            "type": "string",
+            "description": "Always `Bearer`."
+          },
+          "user": {
+            "$ref": "#/components/schemas/Me"
+          }
+        }
+      },
       "HealthResponse": {
         "type": "object",
         "required": ["status", "database"],
@@ -3360,6 +6722,154 @@
       "HealthStatus": {
         "type": "string",
         "enum": ["ok", "unavailable"]
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "description": "One entry of a user's history. The fields a kind does not have are `null`.",
+        "required": ["kind", "at"],
+        "properties": {
+          "account_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountType",
+                "description": "On a verification entry, the application's account type."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Decider",
+                "description": "Who decided; `null` on a role change is the operator's `grant_admin` on the server\n(FR-04.9), and on a suspension one written without a decider."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the suspension ends by itself; `null` on a suspension: until lifted."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/HistoryKind"
+          },
+          "new_role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "old_role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuspensionOrigin",
+                "description": "Where the suspension was given; `null` for suspensions before admin-api."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": ["string", "null"],
+            "description": "On a suspension, its reason as the user saw it; on a lift, the Admin's reason for\nlifting (`null` for lifts before the reason was asked)."
+          }
+        }
+      },
+      "HistoryKind": {
+        "type": "string",
+        "description": "What happened.",
+        "enum": [
+          "role_changed",
+          "suspended",
+          "suspension_lifted",
+          "verification_approved",
+          "verification_rejected",
+          "verification_revoked"
+        ]
+      },
+      "HistoryPage": {
+        "type": "object",
+        "description": "One page of a user's history, newest first.",
+        "required": ["entries", "page", "page_size"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "ItemHistory": {
+        "type": "object",
+        "description": "One queue item of a content item, open or closed, with its decision (W-MOD-05).",
+        "required": ["item"],
+        "properties": {
+          "closed_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Decision",
+                "description": "`null` while the item is open."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "$ref": "#/components/schemas/QueueItem"
+          }
+        }
+      },
+      "LiftSuspensionRequest": {
+        "type": "object",
+        "description": "Why an Admin lifts a suspension (W-ADMIN-06).",
+        "required": ["reason"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "1–1000 characters after surrounding spaces; shown in the user's history to staff only."
+          }
+        },
+        "additionalProperties": false
       },
       "ListDto": {
         "type": "object",
@@ -3474,7 +6984,7 @@
       },
       "LobbyDto": {
         "type": "object",
-        "required": ["username", "favorites"],
+        "required": ["username", "favorites", "verified"],
         "properties": {
           "bio": {
             "type": ["string", "null"],
@@ -3497,6 +7007,10 @@
           },
           "username": {
             "type": "string"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "A verified account (FR-03.4): show the blue tick after the @username."
           }
         }
       },
@@ -3546,6 +7060,69 @@
           }
         }
       },
+      "MatchEntry": {
+        "type": "object",
+        "description": "A match on the Matches tab.",
+        "required": ["user", "matched_at"],
+        "properties": {
+          "matched_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserCard"
+          }
+        }
+      },
+      "MatchList": {
+        "type": "object",
+        "description": "Everyone the actor is matched with, newest first, at most 200.",
+        "required": ["matches"],
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchEntry"
+            }
+          }
+        }
+      },
+      "MatchRequestResult": {
+        "type": "string",
+        "description": "What sending a match request did.",
+        "enum": ["requested", "matched"]
+      },
+      "MatchRequestSent": {
+        "type": "object",
+        "description": "Answer of `POST /api/matches/requests`.",
+        "required": ["outcome"],
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/MatchRequestResult"
+          }
+        }
+      },
+      "MatchRequests": {
+        "type": "object",
+        "description": "The Requests tab, newest first, at most 100 each.",
+        "required": ["received", "sent"],
+        "properties": {
+          "received": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestEntry"
+            },
+            "description": "Pending requests to the actor."
+          },
+          "sent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestEntry"
+            },
+            "description": "The actor's requests that show as \"request sent\"."
+          }
+        }
+      },
       "Me": {
         "type": "object",
         "description": "The logged-in user's own account (spec §9.1).",
@@ -3573,9 +7150,13 @@
           "email": {
             "type": "string"
           },
+          "google_email": {
+            "type": ["string", "null"],
+            "description": "The linked Google account's address, shown in the account settings; `null` when none is\nlinked. It may differ from `email`, the account's own address."
+          },
           "google_linked": {
             "type": "boolean",
-            "description": "Always `false` until auth-google."
+            "description": "Whether a Google account is linked (sign in with Google, `POST /api/auth/google/link`)."
           },
           "has_password": {
             "type": "boolean",
@@ -3598,6 +7179,25 @@
           }
         }
       },
+      "ModerationSettings": {
+        "type": "object",
+        "description": "The filter's mode (W-MOD-08).",
+        "required": ["flag_only"],
+        "properties": {
+          "changed_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "changed_by_name": {
+            "type": ["string", "null"],
+            "description": "Who changed the mode last; `null` before anyone did."
+          },
+          "flag_only": {
+            "type": "boolean",
+            "description": "Nothing is refused; every match is flagged instead (FR-15.2)."
+          }
+        }
+      },
       "MonthCountDto": {
         "type": "object",
         "description": "Viewings in one month.",
@@ -3613,6 +7213,358 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "MovieNight": {
+        "type": "object",
+        "description": "A Movie Night as its card and detail screen show it (D1).",
+        "required": [
+          "id",
+          "room",
+          "created_by_name",
+          "starts_at",
+          "voting_deadline",
+          "state",
+          "time_changed",
+          "participant_count",
+          "participants",
+          "finished_voters",
+          "candidates",
+          "me"
+        ],
+        "properties": {
+          "cancelled": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NightCancelReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "description": "Added first first (FR-13.7)."
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningUser",
+                "description": "`None` after the creator deleted their account; `created_by_name` stays (ADR 0020)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "finished_voters": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Participants who voted on every candidate: \"6 of 7 voted\" (V2)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "me": {
+            "$ref": "#/components/schemas/MyNightPart"
+          },
+          "participant_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Everyone taking part, the same number for every viewer (A2)."
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScreeningUser"
+            },
+            "description": "Participants in the order they joined, without users blocked with the caller or\nsuspended (FR-13.11)."
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/NightState"
+          },
+          "time_changed": {
+            "type": "boolean",
+            "description": "The card's \"time changed\" flag (FR-13.10)."
+          },
+          "title": {
+            "type": ["string", "null"]
+          },
+          "voting_deadline": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "winner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningFilm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MovieNightPage": {
+        "type": "object",
+        "description": "One page of a room's Movie Nights, newest first (FR-13.11).",
+        "required": ["items", "page", "has_more"],
+        "properties": {
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether the next page has nights."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MovieNight"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "MyApplication": {
+        "type": "object",
+        "description": "The applicant's own application. Without the applicant's id and the deciding admin: which\nadmin decided is for admins only.",
+        "required": ["id", "account_type", "description", "link", "status", "created_at"],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When an admin approved or rejected it."
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ApplicationId"
+          },
+          "link": {
+            "type": "string"
+          },
+          "rejection_reason": {
+            "type": ["string", "null"],
+            "description": "The admin's optional note on a rejection (FR-03.2)."
+          },
+          "revocation_reason": {
+            "type": ["string", "null"],
+            "description": "The admin's reason for removing the blue tick (`revoked` only; `null` for ticks revoked\nbefore reasons were kept)."
+          },
+          "revoked_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the blue tick was removed (`revoked` only)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/VerificationStatus"
+          }
+        }
+      },
+      "MyAttendance": {
+        "type": "object",
+        "description": "The caller's own part in an event, and what they may do with it.",
+        "required": ["going", "has_ticket", "can_manage"],
+        "properties": {
+          "can_manage": {
+            "type": "boolean",
+            "description": "May change or cancel (E4): the creator or a room moderator, before the start of an\nevent that is not cancelled."
+          },
+          "going": {
+            "type": "boolean"
+          },
+          "has_ticket": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MyNightPart": {
+        "type": "object",
+        "description": "The caller's own part in a night, and what they may do with it. The apps show only the\nactions that will work; the service checks every action again.",
+        "required": ["participant", "can_manage", "can_pick"],
+        "properties": {
+          "can_manage": {
+            "type": "boolean",
+            "description": "May change the time or cancel (N6, N7): the creator or a room moderator, before live."
+          },
+          "can_pick": {
+            "type": "boolean",
+            "description": "May pick the film (V5): the night waits for a pick and the caller is the creator, or a\nroom moderator once the creator has left the room."
+          },
+          "participant": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MyReport": {
+        "type": "object",
+        "description": "One of the caller's own reports.",
+        "required": ["id", "target", "reason", "text", "created_at", "status"],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReportStatus"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ContentRef"
+          },
+          "text": {
+            "type": "string",
+            "description": "The content as the reporter saw it."
+          }
+        }
+      },
+      "MyReportPage": {
+        "type": "object",
+        "description": "One page of the caller's reports, newest first.",
+        "required": ["reports"],
+        "properties": {
+          "next": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Pass as `before` for the next (older) page; `null` on the last page."
+          },
+          "reports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyReport"
+            }
+          }
+        }
+      },
+      "MyVerification": {
+        "type": "object",
+        "description": "The caller's latest application, `null` if they never applied.",
+        "properties": {
+          "application": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MyApplication"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "NewBlockedDomain": {
+        "type": "object",
+        "description": "A domain staff block (W-MOD-07).",
+        "required": ["domain"],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "`example.com`, without `https://` or a path; subdomains are included (design W3)."
+          }
+        }
+      },
+      "NewFilmEvent": {
+        "type": "object",
+        "description": "A new Film Event (E1, FR-14.1). Times carry their UTC offset (NFR-34).",
+        "required": ["room", "film", "starts_at", "venue_name", "venue_address"],
+        "properties": {
+          "festival_url": {
+            "type": ["string", "null"]
+          },
+          "film": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": ["string", "null"]
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ticket_url": {
+            "type": ["string", "null"]
+          },
+          "venue_address": {
+            "type": "string"
+          },
+          "venue_name": {
+            "type": "string"
+          }
+        }
+      },
+      "NewMatchRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/matches/requests`.",
+        "required": ["user_id"],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "NewMovieNight": {
+        "type": "object",
+        "description": "A new Movie Night (N1, N2, FR-13.1). Times carry their UTC offset (NFR-34).",
+        "required": ["room", "starts_at", "voting_deadline"],
+        "properties": {
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": ["string", "null"]
+          },
+          "voting_deadline": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -3633,17 +7585,52 @@
           }
         }
       },
-      "NotificationFrame": {
+      "NewWord": {
         "type": "object",
-        "description": "The data of `notification.created` (a new notification) and `notification.updated` (a\nprivate message combined into an unread one), sent to `Topic::User` (FR-12.3).",
-        "required": ["notification", "unread"],
+        "description": "A word or phrase staff add to a list (W-MOD-06).",
+        "required": ["list", "word", "action"],
         "properties": {
-          "notification": {
-            "$ref": "#/components/schemas/NotificationView"
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
           },
-          "unread": {
-            "type": "integer",
-            "format": "int64"
+          "list": {
+            "$ref": "#/components/schemas/WordList"
+          },
+          "word": {
+            "type": "string",
+            "description": "One to four words, at most 60 characters (design W1)."
+          }
+        }
+      },
+      "NightCancelReason": {
+        "type": "string",
+        "description": "Why a Movie Night was cancelled.",
+        "enum": [
+          "creator",
+          "room_moderator",
+          "no_participants",
+          "no_film",
+          "room_closed",
+          "moderation"
+        ]
+      },
+      "NightState": {
+        "type": "string",
+        "description": "The stored state of a Movie Night (section 4 of the design).",
+        "enum": ["voting", "awaiting_pick", "scheduled", "live", "ended", "cancelled"]
+      },
+      "NightTimeChange": {
+        "type": "object",
+        "description": "A new start, and a new voting deadline while voting is open (N6, FR-13.10).",
+        "required": ["starts_at"],
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "voting_deadline": {
+            "type": ["string", "null"],
+            "format": "date-time"
           }
         }
       },
@@ -3689,21 +7676,6 @@
             "format": "int32",
             "description": "This page's number, from 1.",
             "minimum": 0
-          },
-          "unread": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
-      },
-      "NotificationReadFrame": {
-        "type": "object",
-        "description": "The data of `notification.read`: `id` was opened, or every notification when `null` (\"Mark\nall as read\"); sent to all the user's connections so every bell follows (FR-12.9).",
-        "required": ["unread"],
-        "properties": {
-          "id": {
-            "type": ["string", "null"],
-            "format": "uuid"
           },
           "unread": {
             "type": "integer",
@@ -3779,6 +7751,25 @@
             "type": "string",
             "format": "date-time",
             "description": "When it was created, or when the last message was combined into it."
+          }
+        }
+      },
+      "PendingApplications": {
+        "type": "object",
+        "description": "One page of pending applications, oldest first.",
+        "required": ["applications", "page_size"],
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Application"
+            }
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Applications per page; a shorter page is the last one.",
+            "minimum": 0
           }
         }
       },
@@ -3872,6 +7863,63 @@
           "search_url": {
             "type": "string",
             "description": "The platform's website on a search for the film (FR-05.8); the mobile app opens the\nplatform's app on it where it can (FR-05.9)."
+          }
+        }
+      },
+      "PlatformStatistics": {
+        "type": "object",
+        "description": "The admin home's counts (W-ADMIN-01). Every count is of records that exist now.",
+        "required": [
+          "users",
+          "logged_films",
+          "reviews",
+          "rooms",
+          "movie_nights",
+          "film_events",
+          "reports"
+        ],
+        "properties": {
+          "film_events": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Film Events moderation has not removed, cancelled and past ones included.",
+            "minimum": 0
+          },
+          "logged_films": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Diary entries (every log of a film, rewatches included).",
+            "minimum": 0
+          },
+          "movie_nights": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Movie Nights moderation has not removed, cancelled and ended ones included.",
+            "minimum": 0
+          },
+          "reports": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Users' reports, open and reviewed.",
+            "minimum": 0
+          },
+          "reviews": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reviews moderation has not removed.",
+            "minimum": 0
+          },
+          "rooms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open public and private rooms, not closed by their last member or by moderation (not\nprivate conversations).",
+            "minimum": 0
+          },
+          "users": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Verified accounts, any role, suspended ones included.",
+            "minimum": 0
           }
         }
       },
@@ -4207,17 +8255,55 @@
         "description": "Which list a [`Recommendations`] answer is.",
         "enum": ["personal", "popular"]
       },
-      "Recommendations": {
+      "RecommendedFilm": {
         "type": "object",
-        "description": "A list of recommended films, best first. Film details come from `catalog`.",
-        "required": ["source", "films"],
+        "description": "A film of the \"For you\" list with what a poster tile needs (W-HOME-01, M-HOME-01.for-you).",
+        "required": ["id", "title"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "poster_path": {
+            "type": ["string", "null"],
+            "description": "TMDB image path (`/abc.jpg`); clients build the image URL."
+          },
+          "predicted_rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The caller's own predicted rating (0.5–5 stars, one decimal); `null` for popular films.\nNever another user's (SEC-REC-02)."
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "RecommendedFilms": {
+        "type": "object",
+        "description": "The \"For you\" list as the screens show it (WBS-10.2, WBS-10.3): a card per film, best first,\nwith the caller's own predicted ratings and rating count. Nothing about another user\n(SEC-REC-02).",
+        "required": ["source", "ratings", "ratings_needed", "films"],
         "properties": {
           "films": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/RecommendedFilm"
             }
+          },
+          "ratings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many films the caller rated.",
+            "minimum": 0
+          },
+          "ratings_needed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "With `reason` `too_few_ratings`: how many more ratings the model needs; otherwise 0.",
+            "minimum": 0
           },
           "reason": {
             "oneOf": [
@@ -4270,10 +8356,48 @@
           }
         }
       },
+      "RegisteredSort": {
+        "type": "string",
+        "description": "Order by registration date.",
+        "enum": ["newest", "oldest"]
+      },
+      "RejectRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": ["string", "null"],
+            "description": "Optional note the applicant sees; at most 500 characters."
+          }
+        }
+      },
+      "Relation": {
+        "type": "string",
+        "description": "One user's view of their relation to another user.",
+        "enum": ["none", "request_sent", "request_received", "matched"]
+      },
       "ReportReason": {
         "type": "string",
         "description": "Why a user reports something.",
         "enum": ["spam", "harassment", "hate_speech", "sexual_content", "spoiler", "other"]
+      },
+      "ReportStatus": {
+        "type": "string",
+        "description": "Where a report stands for its reporter (FR-15.8): never the decision itself (D7).",
+        "enum": ["open", "reviewed"]
+      },
+      "RequestEntry": {
+        "type": "object",
+        "description": "A match request on the Requests tab.",
+        "required": ["user", "sent_at"],
+        "properties": {
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserCard"
+          }
+        }
       },
       "ResendRequest": {
         "type": "object",
@@ -4328,6 +8452,72 @@
           }
         }
       },
+      "RevokeRequest": {
+        "type": "object",
+        "required": ["reason"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the blue tick is removed; the user sees it. Required, 1–500 characters."
+          }
+        }
+      },
+      "ScreeningFilm": {
+        "type": "object",
+        "description": "A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the\ncatalogue's summaries. `runtime_minutes` is `None` until the film's details are stored\n(FR-05.14); the overview is on the film page (`GET /api/films/{id}`).",
+        "required": ["id", "title", "original_title"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "original_title": {
+            "type": "string"
+          },
+          "poster_path": {
+            "type": ["string", "null"],
+            "description": "TMDB image path (`/abc.jpg`); clients build the image URL."
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "runtime_minutes": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ScreeningUser": {
+        "type": "object",
+        "description": "A user as a night or event shows them: a creator, a participant, someone going or who added\na candidate. The blue tick shows wherever the name does (FR-03.4).",
+        "required": ["id", "username", "verified"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SettingsChange": {
+        "type": "object",
+        "description": "An Admin's change of the mode.",
+        "required": ["flag_only"],
+        "properties": {
+          "flag_only": {
+            "type": "boolean"
+          }
+        }
+      },
       "ShelfFilmDto": {
         "type": "object",
         "description": "A film on the shelves: watched at least once.",
@@ -4368,6 +8558,39 @@
           }
         }
       },
+      "SuspendRequest": {
+        "type": "object",
+        "description": "A suspension given from the admin panel.",
+        "required": ["reason", "ends_at"],
+        "properties": {
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When it ends by itself, in the future (RFC 3339). Required: `null` means until an Admin\nlifts it, so leaving the field out cannot suspend someone forever by mistake."
+          },
+          "reason": {
+            "type": "string",
+            "description": "1–1000 characters after surrounding spaces; the user sees it on the suspended screen."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SuspensionOrigin": {
+        "type": "string",
+        "description": "Where a suspension was given (W-ADMIN-03: \"from the moderation queue\").",
+        "enum": ["moderation_queue", "admin_panel"]
+      },
+      "SuspensionSummary": {
+        "type": "object",
+        "description": "A suspension as the list shows it.",
+        "properties": {
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When it ends by itself; `null`: until an Admin lifts it."
+          }
+        }
+      },
       "TokenResponse": {
         "type": "object",
         "description": "A login or refresh answer (spec §9.1).",
@@ -4393,6 +8616,113 @@
             "$ref": "#/components/schemas/Me"
           }
         }
+      },
+      "TwinCard": {
+        "type": "object",
+        "description": "One twin on the list.",
+        "required": [
+          "user",
+          "match_percent",
+          "relation",
+          "shared_favorites",
+          "shared_favorites_count"
+        ],
+        "properties": {
+          "match_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "`round(score × 100)`, 1–100 (`C-MATCH-BADGE`).",
+            "minimum": 0
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          },
+          "shared_favorites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCard"
+            },
+            "description": "The first shared favorites (at most 3), for the posters; empty when the twin's diary is\nhidden from the actor."
+          },
+          "shared_favorites_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserCard"
+          }
+        }
+      },
+      "TwinDetail": {
+        "type": "object",
+        "description": "A twin's detail (FR-09.3, UC-09.1 step 4).",
+        "required": [
+          "user",
+          "match_percent",
+          "relation",
+          "shared_favorites",
+          "loved_unseen",
+          "films_hidden"
+        ],
+        "properties": {
+          "films_hidden": {
+            "type": "boolean",
+            "description": "The twin's privacy level hides their diary from the actor: both lists are empty."
+          },
+          "loved_unseen": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCard"
+            },
+            "description": "Films the twin rated highly that the actor has not watched, at most 20."
+          },
+          "match_percent": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          },
+          "shared_favorites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmCard"
+            },
+            "description": "Films both rated highly, at most 20."
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserCard"
+          }
+        }
+      },
+      "TwinList": {
+        "type": "object",
+        "description": "\"Find your film twin\" (FR-09.2): best match first, at most 20.",
+        "required": ["status", "ratings_needed", "twins"],
+        "properties": {
+          "ratings_needed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Films still to rate before the list is computed; 0 unless `too_few_ratings`.",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/TwinListStatus"
+          },
+          "twins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TwinCard"
+            }
+          }
+        }
+      },
+      "TwinListStatus": {
+        "type": "string",
+        "description": "Why a twin list is empty, or that it is not.",
+        "enum": ["ready", "too_few_ratings", "unavailable"]
       },
       "UnreadCount": {
         "type": "object",
@@ -4461,10 +8791,82 @@
           }
         }
       },
+      "UserCard": {
+        "type": "object",
+        "description": "A user as every match screen shows them (`C-USER-CHIP`).",
+        "required": ["id", "username", "verified"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "The blue tick (FR-03.4)."
+          }
+        }
+      },
+      "UserPage": {
+        "type": "object",
+        "description": "One page of users.",
+        "required": ["users", "total", "page", "per_page"],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Users matching the query on every page.",
+            "minimum": 0
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUser"
+            }
+          }
+        }
+      },
       "UserRole": {
         "type": "string",
-        "description": "The role as clients see it (`Me.role`).",
+        "description": "The role as clients see it (`Me.role`); also the role an Admin gives (`PUT\n/api/admin/users/{id}/role`).",
         "enum": ["user", "moderator", "admin"]
+      },
+      "UserStatus": {
+        "type": "string",
+        "description": "Account status filter.",
+        "enum": ["active", "suspended"]
+      },
+      "UserVerification": {
+        "type": "object",
+        "description": "A verified user's blue tick on their admin page (W-ADMIN-03, T-03).",
+        "required": ["account_type", "since"],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When an Admin approved the application."
+          }
+        }
+      },
+      "VerificationStatus": {
+        "type": "string",
+        "description": "The status of an application as the applicant and the admin see it (FR-03.2, V6).",
+        "enum": ["pending", "approved", "rejected", "revoked"]
       },
       "VerifyEmailRequest": {
         "type": "object",
@@ -4473,6 +8875,16 @@
           "token": {
             "type": "string",
             "description": "The token from the link's fragment (`#token=…`)."
+          }
+        }
+      },
+      "VoteInput": {
+        "type": "object",
+        "description": "A vote on one candidate (V1).",
+        "required": ["yes"],
+        "properties": {
+          "yes": {
+            "type": "boolean"
           }
         }
       },
@@ -4508,6 +8920,75 @@
           "expires_in": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "WordAction": {
+        "type": "string",
+        "description": "What a word list entry does when it matches. In JSON and in the database: `block`, `flag`.",
+        "enum": ["block", "flag"]
+      },
+      "WordChange": {
+        "type": "object",
+        "description": "A new action for a list entry.",
+        "required": ["action"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
+          }
+        }
+      },
+      "WordEntry": {
+        "type": "object",
+        "description": "One word list entry.",
+        "required": ["id", "list", "word", "action", "added_by_name", "added_at"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
+          },
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "added_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` after that account was deleted; the name stays (ADR 0020)."
+          },
+          "added_by_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "list": {
+            "$ref": "#/components/schemas/WordList"
+          },
+          "word": {
+            "type": "string",
+            "description": "As staff typed it."
+          }
+        }
+      },
+      "WordList": {
+        "type": "string",
+        "description": "The word lists (W-MOD-06 tabs). In JSON and in the database: `en`, `tr`.",
+        "enum": ["en", "tr"]
+      },
+      "WordListPage": {
+        "type": "object",
+        "description": "A whole word list, newest first (at most [`LIST_MAX_ENTRIES`]).",
+        "required": ["list", "entries"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WordEntry"
+            }
+          },
+          "list": {
+            "$ref": "#/components/schemas/WordList"
           }
         }
       },
@@ -4613,5 +9094,35 @@
         "description": "Access token from login or refresh (15 minutes)."
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "auth",
+      "description": "Accounts, sessions and tokens: register, verify, log in, refresh, log out, passwords, account deletion, the live connection ticket and the web hand-off."
+    },
+    {
+      "name": "users",
+      "description": "The caller's username, country, privacy settings and blocks."
+    },
+    {
+      "name": "catalog",
+      "description": "Films, people, genres and Coming Soon, from TMDB and cached. No login needed."
+    },
+    {
+      "name": "profile",
+      "description": "Cinemas: the lobby, diary, ratings, reviews, watchlist, shelves, lists, photos and yearly statistics."
+    },
+    {
+      "name": "recommendations",
+      "description": "\"For you\" and \"People who liked this also liked\"."
+    },
+    {
+      "name": "moderation",
+      "description": "Reports from users, and the queue for moderators and admins."
+    },
+    {
+      "name": "system",
+      "description": "Health of the API and its database."
+    }
+  ]
 }
