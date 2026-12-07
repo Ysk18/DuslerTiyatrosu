@@ -61,8 +61,13 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. They
   hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
   log 2026-11-22).
-- `ChatService::new(db, events, moderation, hub, identity, verification)`;
-  `chat::testing::service(db)` builds one for other crates' tests.
+- `ChatService::new(db, events, moderation, hub, identity, verification)`.
+- `RoomAccess::new(&chat)`: `ensure_member(user, room)` (the same answer as
+  `ChatService::ensure_member`) and `broadcast(room, kind, data)` (the same function as
+  `ChatService::broadcast`, `chat.*` refused), holding only the pool and the hub, for other
+  areas' moderation sources (screenings' `MovieNightSource` and `FilmEventSource`).
+- `chat::testing::service(db)` builds a service for other crates' tests.
+- `ChatCounts::new(db)`: open public and private rooms (not closed by their last member or by moderation) for the admin statistics (conversations are not rooms); implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 Planned: `open_conversation(actor, other)` (FR-11.12), the spoiler mark (FR-11.17, moderation
 contract K6), `/ws`.

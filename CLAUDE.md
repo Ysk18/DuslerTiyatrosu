@@ -26,6 +26,7 @@ db/seed/             sample data loaded by `yarn db:reset`
 design/              the UI design: screens, e-mails, tokens, screen IDs (ADR 0019)
 infra/caddy/         reverse proxy (single entry point http://localhost:8080)
 infra/docker/        images for staging/production (api, web); infra/deploy/: the server stack
+infra/azure/         the Azure VM: create-vm.sh (Azure CLI) and cloud-init.yaml (ADR 0025)
 tests/acceptance/    acceptance tests: Cucumber + Selenium + Appium, run on the host (ADR 0024)
 .devcontainer/       the development environment every member uses
 docs/                architecture, decisions, specs/plans, dev log, security register
@@ -101,6 +102,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
 | `cargo test`                                   | Rust tests; `#[sqlx::test]` gives each test a fresh database                  |
 | `scripts/check-schema-boundaries.sh`           | data ownership check                                                          |
+| `scripts/check-caddy-headers.sh apps/web/dist` | production security headers (CSP, COOP, ...) with Caddy's image, no browser   |
 | `yarn logs:db` / `yarn logs:proxy`             | follow PostgreSQL / Caddy logs                                                |
 | `./mvnw test -pl projects/solaris -am …`       | acceptance tests, on the host in `tests/acceptance` (its `README.md`)         |
 
@@ -210,11 +212,17 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
 - `workspace` runs with `init: true`; without it, dev servers from closed terminals linger and
   hold ports.
 - `cargo run -p api` runs the server (`default-run`); the contract printer is
-  `--bin openapi`.
+  `--bin openapi` and writes the file named by its argument (`-- contracts/openapi.json`). Never
+  generate it with a `>` redirect inside a `package.json` script: Yarn 4's shell cuts redirected
+  output at 128 KiB (dev log 2026-12-03).
 - Raw strings containing `"#` need `r##"..."##`.
 - Crates that embed `db/migrations` (`identity`, `catalog`, `services/api`) have a `build.rs` with
   `rerun-if-changed`; without it a new migration is not picked up until something else changes.
 - Bind `citext` comparisons as `$1::citext`; a plain `text` bind compares case-sensitively.
 - Postgres major version must match Supabase (17). Changing it needs a new volume name.
+- `/ws` is merged outside the `/api` router: a layer or extension added to `/api` does not
+  reach it (`services/api/CLAUDE.md`).
+- The production CSP is not in development: check a new external host with
+  `scripts/check-caddy-headers.sh` (`apps/web/CLAUDE.md`).
 - The CI Rust job builds with `line-tables-only` debug info: with full debug info the test build
   (10.8 GB) filled the runner's disk (dev log 2026-11-25). Keep it when changing that job.

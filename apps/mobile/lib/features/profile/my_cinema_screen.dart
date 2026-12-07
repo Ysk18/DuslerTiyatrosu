@@ -27,7 +27,10 @@ class _MyCinemaScreenState extends State<MyCinemaScreen> {
   @override
   Widget build(BuildContext context) {
     const id = ScreenIds.myCinema;
-    final actions = [const BellButton(screenId: id)];
+    final actions = [
+      const SettingsButton(screenId: id),
+      const BellButton(screenId: id),
+    ];
     return FutureBuilder<String?>(
       future: _me,
       builder: (context, snapshot) {
