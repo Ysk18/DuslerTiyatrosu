@@ -1,6 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
 import { useEffect, useRef } from 'react';
-import { api } from './client.ts';
+import { callWithFreshToken } from '../features/identity/bearer.ts';
 import { ApiError } from './errors.ts';
 import { getSession, markSuspended, onSessionChange, signOutLocally } from './session.ts';
 
@@ -9,13 +9,19 @@ import { getSession, markSuspended, onSessionChange, signOutLocally } from './se
  * here, never opens its own WebSocket. The rules come from `crates/realtime/CLAUDE.md`.
  *
  * - It is open while the user is signed in and at least one screen listens. It asks for a
- *   ticket (`POST /api/auth/ws-ticket`, through `api()`, so an expired access token is
- *   refreshed) and connects with `/ws?ticket=…`.
+ *   ticket (`POST /api/auth/ws-ticket`) and connects with `/ws?ticket=…`. The ticket route is
+ *   under `/api/auth/`, which `api()` never refreshes, so it goes through `callWithFreshToken()`:
+ *   an expired access token (a tab left idle, a reconnect after a deploy) is refreshed once and
+ *   the ticket asked again. A refresh that fails for good signs the user out (or shows the
+ *   suspension); a temporary one (offline, `429`) waits as below.
  * - Delivery is best effort: every time it opens, the screens are asked to `resync` (reload
  *   over REST what they show), since frames may have been missed while it was closed.
  * - Close codes: `4001` the session ended (sign out), `4003` suspended (the suspended screen),
  *   `4008` a sixth connection replaced it (reconnect only when the tab is used again); anything
- *   else, also a failed ticket request, retries after a random 1–5 s, doubling up to 60 s.
+ *   else, also a failed ticket request, retries after a random 1–5 s, doubling up to 60 s,
+ *   and never sooner than a `429`'s `Retry-After`.
+ * - A screen whose `frame` or `resync` throws is reported in the console; the other screens
+ *   still get theirs.
  */
 
 /** A frame from the server: `type` names it (`chat.message`), `data` is its body. */
@@ -100,13 +106,15 @@ async function connect() {
   phase = 'connecting';
   let ticket: string;
   try {
-    ticket = (await api<Schemas['WsTicket']>('/api/auth/ws-ticket', { method: 'POST' })).ticket;
+    ticket = (
+      await callWithFreshToken<Schemas['WsTicket']>('/api/auth/ws-ticket', { method: 'POST' })
+    ).ticket;
   } catch (error) {
     if (run !== generation) return;
     if (error instanceof ApiError && error.code === 'account_suspended') {
       markSuspended();
     } else if (wanted()) {
-      retryLater();
+      retryLater(error);
     } else {
       stop();
     }
@@ -123,18 +131,29 @@ async function connect() {
     if (socket !== opened) return;
     phase = 'open';
     failures = 0;
-    for (const listener of [...listeners]) listener.resync?.();
+    tell((listener) => listener.resync?.());
   };
   opened.onmessage = (event: MessageEvent) => {
     if (socket !== opened) return;
     const frame = parse(event.data);
-    if (frame) for (const listener of [...listeners]) listener.frame?.(frame);
+    if (frame) tell((listener) => listener.frame?.(frame));
   };
   opened.onclose = (event: CloseEvent) => {
     if (socket !== opened) return;
     socket = null;
     closed(event.code);
   };
+}
+
+/** Calls every listening screen; one that throws is reported and does not stop the others. */
+function tell(call: (listener: LiveListener) => void) {
+  for (const listener of [...listeners]) {
+    try {
+      call(listener);
+    } catch (error) {
+      console.error('A live update listener failed', error);
+    }
+  }
 }
 
 function closed(code: number) {
@@ -155,12 +174,16 @@ function closed(code: number) {
   }
 }
 
-/** Waits a random 1–5 s, doubled for each failure in a row, at most 60 s, then connects. */
-function retryLater() {
+/**
+ * Waits a random 1–5 s, doubled for each failure in a row, at most 60 s, then connects. A `429`
+ * waits at least its `Retry-After`.
+ */
+function retryLater(error?: unknown) {
   phase = 'waiting';
   const [shortest, longest] = FIRST_WAIT_MS;
   const first = shortest + Math.random() * (longest - shortest);
-  const wait = Math.min(LONGEST_WAIT_MS, first * 2 ** failures);
+  const told = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0;
+  const wait = Math.max(told, Math.min(LONGEST_WAIT_MS, first * 2 ** failures));
   failures += 1;
   retryTimer = setTimeout(() => {
     if (wanted()) void connect();
