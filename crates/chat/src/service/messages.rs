@@ -2,10 +2,9 @@
 
 use kernel::{Actor, AppError, DomainEvent, MessageId, Role, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
-use serde_json::json;
 use uuid::Uuid;
 
-use super::{ChatService, timeline_item};
+use super::{ChatService, MessageGoneFrame, timeline_item};
 use crate::domain::{self, HISTORY_PAGE, ItemContent, NewMessage, RoomKind, TimelineItem};
 use crate::store;
 
@@ -73,7 +72,7 @@ impl ChatService {
             .await?
             .into_iter()
             .collect();
-        super::push_except(&self.hub, room, "chat.message", &item, &blocked);
+        self.push_item(item.clone(), &blocked).await;
         Ok(item)
     }
 
@@ -128,7 +127,7 @@ impl ChatService {
         self.push(
             room,
             "chat.message_deleted",
-            &json!({ "room": room, "id": message }),
+            &MessageGoneFrame { room, id: message },
         );
         Ok(())
     }

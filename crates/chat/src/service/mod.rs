@@ -3,6 +3,7 @@
 
 mod conversations;
 mod deletion;
+mod frames;
 mod limits;
 mod members;
 mod messages;
@@ -11,6 +12,9 @@ mod rooms;
 mod sources;
 
 pub use deletion::AccountDeletion;
+pub(crate) use frames::{
+    ItemKind, MemberLeftFrame, MessageGoneFrame, MessageView, RoomClosedFrame,
+};
 pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};
 
@@ -135,7 +139,7 @@ impl ChatService {
         }
         if added {
             let item = self.item(item).await?;
-            self.push(room, "chat.message", &item);
+            self.push_item(item, &[]).await;
         }
         Ok(MessageId(item))
     }
@@ -152,6 +156,23 @@ impl ChatService {
     /// effort: the data is already stored.
     fn push(&self, room: RoomId, kind: &str, data: &impl Serialize) {
         push(&self.hub, room, kind, data);
+    }
+
+    /// Sends a new timeline item as `chat.message`, with its author named like the history
+    /// (design D17). The item is stored already: if the names cannot be read, nothing is sent and
+    /// the clients see it when they reload. No connection of the users in `skip` gets it.
+    async fn push_item(&self, item: TimelineItem, skip: &[UserId]) {
+        let room = item.room;
+        match self.people(item.author).await {
+            Ok(people) => push_except(
+                &self.hub,
+                room,
+                "chat.message",
+                &MessageView::new(item, &people),
+                skip,
+            ),
+            Err(error) => tracing::error!(?error, "could not name the author of a live message"),
+        }
     }
 
     /// The stored timeline item `id`.

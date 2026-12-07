@@ -27,9 +27,12 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   conversation, for `notification`), `RoomModeratorAppointed`, `RoomMemberRemoved`,
   `RoomMemberLeft` and `RoomClosed` (the last two for `screenings`). Listens to nothing yet:
   blocks and suspensions are checked through identity on every request.
-- Frames to `Topic::Room`: `chat.message` (a `TimelineItem`), `chat.message_deleted`,
-  `chat.message_removed`, `chat.member_left`, `chat.room_closed`. Other areas send their own
-  frames with `broadcast(room, kind, data)`; `chat.*` kinds are refused there.
+- Frames to `Topic::Room` (`service/frames.rs`, design D17; each `data` is a schema in the
+  contract): `chat.message` (a `MessageView`, the same JSON as the history),
+  `chat.message_deleted` and `chat.message_removed` (`MessageGoneFrame`), `chat.member_left`
+  (`MemberLeftFrame`, also to the user who left, before their sockets leave the room),
+  `chat.room_closed` (`RoomClosedFrame`). Other areas send their own frames with
+  `broadcast(room, kind, data)`; `chat.*` kinds are refused there.
 
 ## Public API
 
@@ -73,6 +76,15 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   pair's private conversation, created on first use, only between matches.
 
 Planned: the spoiler mark (FR-11.17, moderation contract K6), `/ws`.
+
+## Web screens (`apps/web/src/features/chat/`)
+
+Design: `design/web/chat.dc.html` (#56). Built: the Rooms page (`/rooms`, `/rooms/:roomId`,
+W-CHAT-07) with the list, the timeline, the composer and the info pane; Discover with the
+preview (`/rooms/discover`, W-CHAT-02, W-CHAT-08); New room (`/rooms/new`, W-CHAT-01); Join
+with code (`/rooms/join`, W-CHAT-03). Next: members, removals, room moderators, leaving and
+invite codes (W-CHAT-04, W-CHAT-05), then live updates over `/ws`. `testing.ts` is the fake API
+the screen tests share; limits in `data.ts` mirror `domain.rs`.
 
 ## Rules for this area
 
@@ -120,3 +132,12 @@ available once identity's auth-core is on `develop`.
   blocked). Filter messages with `policy.blocked_with(viewer)`. Until identity's authz-policy
   lands these answer "not blocked"; keep the calls.
 - `/ws`: see `crates/realtime/CLAUDE.md` (ticket handshake, close codes, `SessionsRevoked`).
+
+## Mobile screens (`apps/mobile/lib/features/chat/`)
+
+Design: `design/mobile/chat.dc.html`. Built: the Rooms tab (`/rooms`, M-CHAT-01), Discover with
+the preview sheet (`/rooms/discover`, M-CHAT-02, M-CHAT-03), New room (`/rooms/new`,
+M-CHAT-04), Join with code (`/rooms/join`, M-CHAT-06) and the room or private conversation
+(`/rooms/:id`, M-CHAT-10, M-CHAT-09). Next: room info, members, removals and invite codes
+(M-CHAT-05, M-CHAT-07, M-CHAT-08), then live updates over `/ws`. Limits in `chat_data.dart`
+mirror `domain.rs`; the tests share the fake API in `test/features/chat/chat_kit.dart`.

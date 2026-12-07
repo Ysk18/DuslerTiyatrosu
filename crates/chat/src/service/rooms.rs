@@ -5,11 +5,10 @@ use std::collections::HashSet;
 use kernel::{Actor, AppError, DomainEvent, EventBus, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
 use realtime::{ConnectionId, Hub};
-use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{ChatService, parse_kind, parse_role, push};
+use super::{ChatService, MemberLeftFrame, parse_kind, parse_role, push};
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
     ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole, SEARCH_MAX,
@@ -346,9 +345,10 @@ pub(super) async fn leave_locked(
     }
 }
 
-/// What the room learns after [`leave_locked`] committed: the user's sockets leave the room,
-/// the members get `chat.member_left`, screenings gets `RoomMemberLeft` and, when the room
-/// closed, `RoomClosed`.
+/// What the room learns after [`leave_locked`] committed: the members get `chat.member_left`,
+/// then the user's sockets leave the room, screenings gets `RoomMemberLeft` and, when the room
+/// closed, `RoomClosed`. The frame goes first, so the user's other devices hear it too
+/// (design D17).
 pub(super) fn announce_left(
     hub: &Hub,
     events: &EventBus,
@@ -356,13 +356,13 @@ pub(super) fn announce_left(
     user: UserId,
     closed: bool,
 ) {
-    hub.leave_room(user, room);
     push(
         hub,
         room,
         "chat.member_left",
-        &json!({ "room": room, "user": user }),
+        &MemberLeftFrame { room, user },
     );
+    hub.leave_room(user, room);
     events.publish(DomainEvent::RoomMemberLeft { room, user });
     if closed {
         events.publish(DomainEvent::RoomClosed { room });

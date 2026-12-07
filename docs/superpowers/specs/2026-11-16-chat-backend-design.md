@@ -176,8 +176,8 @@ so the answers name users as `ChatUser { id, username, verified }`, like screeni
 `ScreeningUser`: message authors, members, removed users, the owner in the public list and the
 other side of a private conversation. Each answer reads the names and ticks once
 (`identity.usernames`, `VerificationService::is_verified`). A user whose account goes while the
-answer is built is left out of a list, or shown as `null`. The live frames keep user ids
-(`chat.message` carries the `TimelineItem`); the client names them from the member list.
+answer is built is left out of a list, or shown as `null`. The live `chat.message` names its
+author the same way (D17).
 
 **D16. Private conversations (added 2026-12-02).** Decided by @tahacali:
 
@@ -203,3 +203,27 @@ answer is built is left out of a list, or shown as `null`. The live frames keep 
 `MessageView` is flat: `kind` (`text`, `deleted`, `card`) with `body`, `spoiler` and `card`
 present when they apply. It is the same JSON as the `chat.message` frame, and the Dart client
 generator cannot read the `oneOf` inside an `allOf` that a flattened tagged enum produces.
+
+**D17. Live frames (added 2026-12-02).** Decided by @tahacali for the web client's live
+updates:
+
+- **`chat.message` carries a `MessageView`**, the same JSON as a message of the history, with
+  the author as `ChatUser` (D15). Before, it carried the `TimelineItem` with a bare user id: a
+  client could not show the name or the blue tick of a new member's first message without
+  reloading. Sending reads the author's name once (`people`, two lookups); if that fails the
+  message is stored and not sent live, and clients see it when they reload (D6).
+- **The one who leaves is told too.** `leave_room` and `remove_member` send `chat.member_left`
+  before the user's sockets leave the room (`Hub::leave_room`), so their other devices and a
+  removed user's open page learn it at once. Nothing more reaches them after it (SEC-CHAT-01).
+- **Every frame's data is a schema in the contract**, listed in chat's `ApiDoc`
+  (`service/frames.rs`), so the web and Flutter clients use generated types:
+
+  | `type`                 | `data`             |
+  | ---------------------- | ------------------ |
+  | `chat.message`         | `MessageView`      |
+  | `chat.message_deleted` | `MessageGoneFrame` |
+  | `chat.message_removed` | `MessageGoneFrame` |
+  | `chat.member_left`     | `MemberLeftFrame`  |
+  | `chat.room_closed`     | `RoomClosedFrame`  |
+
+  `screenings.night_updated` is screenings' frame, sent through `broadcast`.
