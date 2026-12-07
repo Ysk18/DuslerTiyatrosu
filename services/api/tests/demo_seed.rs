@@ -148,8 +148,9 @@ async fn demo_accounts_find_their_first_twin_in_their_own_group(db: PgPool) {
     }
 }
 
-/// `035_identity_demo_verification.sql`: deniz has the blue tick, and ece's application waits
-/// for an admin, so both the tick and Verification requests have something to show.
+/// `035_identity_demo_verification.sql`: deniz has the blue tick, and ece's and demo16's
+/// applications wait for an admin (oldest first), so both the tick and Verification requests have
+/// something to show, and the acceptance tests can reject one and approve the other.
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_demo_has_a_verified_account_and_a_pending_application(db: PgPool) {
     load_seed(&db).await;
@@ -178,5 +179,6 @@ async fn the_demo_has_a_verified_account_and_a_pending_application(db: PgPool) {
         .await
         .expect("pending applications");
     let applicants: Vec<UserId> = pending.iter().map(|app| app.user).collect();
-    assert_eq!(applicants, vec![ece]);
+    let demo16 = id("01900000-0000-7000-8000-000000000116");
+    assert_eq!(applicants, vec![ece, demo16]);
 }

@@ -5,6 +5,8 @@
 -- - deniz: an approved critic, so the blue tick shows on her cinema, in chat and in ada's twin
 --   list (deniz is ada's first twin).
 -- - ece: a pending film club application, so Verification requests (W-ADMIN-08) is not empty.
+-- - demo16: a pending independent cinema application, newer than ece's. The acceptance tests
+--   approve it (features/verified/approve.feature) and reject ece's.
 --
 -- The ids are fixed so that `services/api/tests/demo_seed.rs` can check them. The links use the
 -- reserved `.test` domain.
@@ -20,5 +22,9 @@ VALUES
     ('01900000-0000-7000-8000-000000000302', '01900000-0000-7000-8000-000000000007', 'film_club',
      'We run weekly screenings and discussions for students on campus since 2019.',
      'https://campus-film-club.test', 'pending', now() - interval '2 days',
+     NULL, NULL, NULL),
+    ('01900000-0000-7000-8000-000000000303', '01900000-0000-7000-8000-000000000116', 'independent_cinema',
+     'A small neighbourhood cinema with one screen; we show classics on Sunday mornings.',
+     'https://corner-cinema.test', 'pending', now() - interval '1 day',
      NULL, NULL, NULL)
 ON CONFLICT (id) DO NOTHING;
