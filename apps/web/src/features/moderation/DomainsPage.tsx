@@ -131,7 +131,11 @@ export default function DomainsPage() {
             </p>
           )}
 
-          <p role="status" className="min-h-5 text-sm text-emerald-300">
+          <p
+            role="status"
+            data-testid={`${id}.status`}
+            className="min-h-5 text-sm text-emerald-300"
+          >
             {status}
           </p>
 
@@ -168,6 +172,7 @@ export default function DomainsPage() {
                     <td className="py-2 text-right">
                       <button
                         type="button"
+                        data-testid={`${id}.remove`}
                         aria-label={`Remove ${entry.domain}`}
                         className={buttonStyles.secondary}
                         onClick={() => {
