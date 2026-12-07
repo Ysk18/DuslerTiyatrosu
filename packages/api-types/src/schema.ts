@@ -1329,6 +1329,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/notifications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4). */
+    get: operations['list_notifications'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/notifications/read-all': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Marks every notification of the actor read (FR-12.4). */
+    post: operations['mark_all_read'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/notifications/unread': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The unread counter for the bell (FR-12.9). */
+    get: operations['unread'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/notifications/{id}/read': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Marks one notification read, when the user opens it (FR-12.4). */
+    post: operations['mark_read'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/people': {
     parameters: {
       query?: never;
@@ -2877,6 +2945,78 @@ export interface components {
       /** Format: date-time */
       voting_deadline?: string | null;
     };
+    /**
+     * @description What a notification is about (FR-12.1). The client picks the icon from it.
+     * @enum {string}
+     */
+    NotificationKind:
+      | 'match_requested'
+      | 'match_approved'
+      | 'direct_message'
+      | 'room_moderator'
+      | 'removed_from_room'
+      | 'content_removed'
+      | 'night_created'
+      | 'vote_reminder'
+      | 'night_decided'
+      | 'night_pick_needed'
+      | 'night_live'
+      | 'night_changed'
+      | 'night_cancelled'
+      | 'event_changed'
+      | 'event_cancelled'
+      | 'event_reminder';
+    /** @description One page of the list with the unread counter (FR-12.4). */
+    NotificationPage: {
+      /** @description Whether a later page has more notifications. */
+      has_more: boolean;
+      items: components['schemas']['NotificationView'][];
+      /**
+       * Format: int32
+       * @description This page's number, from 1.
+       */
+      page: number;
+      /** Format: int64 */
+      unread: number;
+    };
+    /** @description The user who caused a notification, with the blue tick (FR-03.4). */
+    NotificationUser: {
+      /** Format: uuid */
+      id: string;
+      username: string;
+      verified: boolean;
+    };
+    /** @description One notification as the list and the live frames show it (FR-12.2). */
+    NotificationView: {
+      actor?: components['schemas']['NotificationUser'] | null;
+      /**
+       * Format: int32
+       * @description How many private messages it combines (FR-12.7); 1 for every other kind.
+       */
+      count: number;
+      /** Format: uuid */
+      id: string;
+      kind: components['schemas']['NotificationKind'];
+      read: boolean;
+      /**
+       * Format: uuid
+       * @description The room it belongs to, if any.
+       */
+      room?: string | null;
+      /** Format: uuid */
+      target_id: string;
+      /**
+       * @description What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`, or
+       *     for `content_removed` the content kind (`review`, `list`, `message`, ...).
+       */
+      target_kind: string;
+      text: string;
+      /**
+       * Format: date-time
+       * @description When it was created, or when the last message was combined into it.
+       */
+      time: string;
+    };
     /** @description One page of pending applications, oldest first. */
     PendingApplications: {
       applications: components['schemas']['Application'][];
@@ -3346,6 +3486,11 @@ export interface components {
      * @enum {string}
      */
     TwinListStatus: 'ready' | 'too_few_ratings' | 'unavailable';
+    /** @description The unread counter of the bell (FR-12.9). */
+    UnreadCount: {
+      /** Format: int64 */
+      unread: number;
+    };
     /**
      * @description A film on "Coming Soon". Show `release_date` with a "not the Turkish date" note when
      *     `turkish_date` is `false` (FR-06.3).
@@ -7503,6 +7648,130 @@ export interface operations {
       };
       /** @description `validation`: not a candidate */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_notifications: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000, default 1; 20 notifications per page. */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['NotificationPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `page` is not a number from 1 to 1000 */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  mark_all_read: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description All read */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unread: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The counter */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UnreadCount'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  mark_read: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Notification id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Read */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the actor's, unknown or hidden */
+      404: {
         headers: {
           [name: string]: unknown;
         };

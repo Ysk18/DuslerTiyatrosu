@@ -89,18 +89,22 @@ Events are published after the transaction commits. Handlers are idempotent. An 
 restart is caught up by the next scheduled job; if that is ever not good enough, the same
 `DomainEvent` enum moves to an outbox table.
 
-| Event                                                        | Publisher     | Listeners                                      |
-| ------------------------------------------------------------ | ------------- | ---------------------------------------------- |
-| `UserBlocked`                                                | identity      | chat, notification, recommender (cleanup only) |
-| `UserSuspended`                                              | identity      | realtime (disconnect), chat, screenings        |
-| `SessionsRevoked`                                            | identity      | realtime (disconnect those sessions' sockets)  |
-| `RatingLogged`                                               | profile       | recommender                                    |
-| `MatchApproved`                                              | recommender   | notification                                   |
-| `MessageSent`                                                | chat          | notification                                   |
-| `MovieNightCreated` (later `VoteCast`, `MovieNightStarting`) | screenings    | notification, chat                             |
-| `ReleaseUpcoming`                                            | catalog (job) | notification                                   |
-| `ContentRemoved`                                             | moderation    | notification (hiding is a direct call)         |
-| `ReportsReviewed`                                            | moderation    | notification ("your report was reviewed")      |
+| Event                                                       | Publisher                    | Listeners                                                                   |
+| ----------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------- |
+| `UserBlocked`                                               | identity                     | chat, recommender (cleanup only); notification filters blocks on every read |
+| `UserSuspended`                                             | identity                     | realtime (disconnect), chat, screenings                                     |
+| `SessionsRevoked`                                           | identity                     | realtime (disconnect those sessions' sockets)                               |
+| `RatingLogged`                                              | profile                      | recommender                                                                 |
+| `MatchRequested`, `MatchApproved`                           | recommender                  | notification                                                                |
+| `MessageSent`                                               | chat                         | none yet                                                                    |
+| `DirectMessageSent` (a private message, with its recipient) | chat                         | notification                                                                |
+| `RoomModeratorAppointed`, `RoomMemberRemoved`               | chat                         | notification                                                                |
+| `RoomMemberLeft`, `RoomClosed`                              | chat                         | screenings, notification (hide the room's notices)                          |
+| `ScreeningNotice` (recipients in the event, screenings J2)  | screenings                   | notification                                                                |
+| `MovieNightCreated`                                         | none (unused, screenings J2) | none                                                                        |
+| `ReleaseUpcoming`                                           | catalog (job)                | none yet (notification's release reminders come after #105, design B4)      |
+| `ContentRemoved`                                            | moderation                   | notification (the author's notice; hiding is a direct call)                 |
+| `ReportsReviewed`                                           | moderation                   | none yet (notification's `report_reviewed` notice comes after #105)         |
 
 ## 6. Security
 
