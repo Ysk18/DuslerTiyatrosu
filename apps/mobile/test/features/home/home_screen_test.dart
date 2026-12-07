@@ -7,9 +7,12 @@ import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
 import 'package:solaris/features/home/home_screen.dart';
+import 'package:solaris/features/screenings/screenings_parts.dart'
+    show screeningsClock;
 import 'package:solaris/theme/solaris_theme.dart';
 
 import '../../core/api/fake_http.dart';
+import '../screenings/harness.dart' show festivalEvent;
 
 Finder byId(String id) => find.byKey(ValueKey(id));
 
@@ -53,12 +56,14 @@ Future<FakeAdapter> pumpHome(
   WidgetTester tester,
   ResponseBody forYou, {
   ResponseBody? liked,
+  ResponseBody? tickets,
 }) async {
   final adapter = FakeAdapter(
     (request) => switch (request.path) {
       '/api/recommendations/for-you' => forYou,
       '/api/recommendations/because-you-liked' =>
         liked ?? json(200, _noLikedFilm),
+      '/api/film-events/tickets' => tickets ?? json(200, <Object?>[]),
       _ => apiError(404, 'not_found'),
     },
   );
@@ -87,6 +92,26 @@ void main() {
     expect(byId(ScreenIds.home), findsOneWidget);
     expect(find.text('SOLARIS'), findsOneWidget);
     expect(byId('${ScreenIds.home}.bell'), findsOneWidget);
+  });
+
+  testWidgets('a ticket card comes first, above For you (FR-14.4, M-HOME-01)', (
+    tester,
+  ) async {
+    screeningsClock = () => DateTime.utc(2026, 12, 1, 12);
+    addTearDown(() => screeningsClock = DateTime.now);
+
+    await pumpHome(
+      tester,
+      json(200, _forYou()),
+      tickets: json(200, [festivalEvent()]),
+    );
+
+    final ticket = byId('C-TICKET-CARD.e-atlas');
+    expect(ticket, findsOneWidget);
+    expect(
+      tester.getTopLeft(ticket).dy,
+      lessThan(tester.getTopLeft(byId(forYou)).dy),
+    );
   });
 
   testWidgets('enough ratings: For you, based on the count, with predictions', (

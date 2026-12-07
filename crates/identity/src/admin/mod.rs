@@ -26,7 +26,7 @@ pub use roles::RoleChange;
 pub use stats::PlatformStatistics;
 pub use users::{
     ActiveSuspension, AdminUser, AdminUserDetail, RegisteredSort, SuspensionSummary,
-    USERS_PER_PAGE, UserPage, UserQuery, UserStatus,
+    USERS_PER_PAGE, UserPage, UserQuery, UserStatus, UserVerification,
 };
 pub use views::{Decider, SuspensionOrigin};
 

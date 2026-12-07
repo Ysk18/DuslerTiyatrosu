@@ -56,6 +56,12 @@ pub(crate) struct MyApplication {
     decided_at: Option<OffsetDateTime>,
     /// The admin's optional note on a rejection (FR-03.2).
     rejection_reason: Option<String>,
+    /// When the blue tick was removed (`revoked` only).
+    #[serde(with = "time::serde::rfc3339::option")]
+    revoked_at: Option<OffsetDateTime>,
+    /// The admin's reason for removing the blue tick (`revoked` only; `null` for ticks revoked
+    /// before reasons were kept).
+    revocation_reason: Option<String>,
 }
 
 impl From<Application> for MyApplication {
@@ -69,6 +75,8 @@ impl From<Application> for MyApplication {
             created_at: app.created_at,
             decided_at: app.decided_at,
             rejection_reason: app.rejection_reason,
+            revoked_at: app.revoked_at,
+            revocation_reason: app.revocation_reason,
         }
     }
 }
@@ -93,6 +101,12 @@ pub(crate) struct PageQuery {
     /// Page number, from 0.
     #[serde(default)]
     page: u32,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct RevokeRequest {
+    /// Why the blue tick is removed; the user sees it. Required, 1–500 characters.
+    reason: String,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -261,21 +275,26 @@ pub(crate) async fn reject(
     tag = "verification",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "User id")),
+    request_body = RevokeRequest,
     responses(
         (status = 204, description = "Revoked"),
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`forbidden`: not an Admin"),
         (status = 404, description = "`not_found`: no such user, or not verified"),
+        (status = 422, description = "`validation`: the reason is missing, blank or over 500 characters"),
     )
 )]
 pub(crate) async fn revoke(
     State(service): State<VerificationService>,
     actor: Actor,
     id: Result<Path<Uuid>, PathRejection>,
+    // Read after the role check, so a non-admin gets 403 whatever the body holds.
+    body: Result<JsonBody<RevokeRequest>, AppError>,
 ) -> Result<StatusCode, AppError> {
     actor.require(Role::Admin)?;
     let Path(user) = id.map_err(|_| AppError::NotFound)?;
-    service.revoke(&actor, UserId(user)).await?;
+    let JsonBody(body) = body?;
+    service.revoke(&actor, UserId(user), &body.reason).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

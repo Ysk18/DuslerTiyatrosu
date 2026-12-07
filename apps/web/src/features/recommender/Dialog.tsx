@@ -10,10 +10,13 @@ const focusable =
  */
 export default function Dialog({
   title,
+  testId,
   children,
   onClose,
 }: {
   title: string;
+  /** The dialog's test id (`W-TWINS-02.withdraw-confirmation`). */
+  testId?: string;
   children: ReactNode;
   onClose: () => void;
 }) {
@@ -60,6 +63,7 @@ export default function Dialog({
       <div
         ref={box}
         role="dialog"
+        data-testid={testId}
         aria-modal="true"
         aria-labelledby={titleId}
         className="flex w-full max-w-md flex-col gap-4 rounded-lg bg-neutral-900 p-6 text-neutral-100"

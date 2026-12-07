@@ -67,6 +67,21 @@ impl AppState {
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        // And screenings' nights and events (screenings design M2).
+        moderation.set_source(
+            ContentKind::MovieNight,
+            Arc::new(screenings::MovieNightSource::new(
+                db.clone(),
+                chat::RoomAccess::new(&chat),
+            )),
+        );
+        moderation.set_source(
+            ContentKind::FilmEvent,
+            Arc::new(screenings::FilmEventSource::new(
+                db.clone(),
+                chat::RoomAccess::new(&chat),
+            )),
+        );
         // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));

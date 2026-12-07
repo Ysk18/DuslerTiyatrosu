@@ -663,7 +663,14 @@ async fn an_approved_tick_shows_on_the_twin_and_a_revocation_removes_it(db: PgPo
     assert_eq!(detail["user"]["verified"], true);
 
     let revoke = format!("/api/admin/users/{deniz}/revoke-verification");
-    let (status, body) = app.api_call("POST", &revoke, "tara", None).await;
+    let (status, body) = app
+        .api_call(
+            "POST",
+            &revoke,
+            "tara",
+            Some(json!({"reason": "The critic site no longer links to this account."})),
+        )
+        .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 
     let (_, twins) = app.get("/api/matches/twins", "ada").await;
