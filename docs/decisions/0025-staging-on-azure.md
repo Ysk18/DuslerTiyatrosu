@@ -1,6 +1,6 @@
 # 0025. Staging runs on an Azure VM, paid as you go
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0031](0031-staging-size-and-region.md) (size, region, price)
 - **Date:** 2026-12-02
 - **Deciders:** @akifdundar (deployment owner, issue #65)
 
