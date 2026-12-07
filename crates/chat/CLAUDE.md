@@ -23,7 +23,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Routes: `/api/rooms/*` and `/api/invites/join` (`http/`, list in the backend design, D14);
   all need login
 - Jobs: the hourly job calls `retain_recent_limits` (rate-limit keys, D12)
-- Events: publishes `MessageSent`, `RoomModeratorAppointed`, `RoomMemberRemoved`,
+- Events: publishes `MessageSent` (plus `DirectMessageSent` with the recipient in a private
+  conversation, for `notification`), `RoomModeratorAppointed`, `RoomMemberRemoved`,
   `RoomMemberLeft` and `RoomClosed` (the last two for `screenings`). Listens to nothing yet:
   blocks and suspensions are checked through identity on every request.
 - Frames to `Topic::Room`: `chat.message` (a `TimelineItem`), `chat.message_deleted`,

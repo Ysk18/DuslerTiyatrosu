@@ -216,6 +216,8 @@ pub(crate) async fn leave_room(
 #[utoipa::path(
     post,
     path = "/api/rooms/{room}/read",
+    // Notification's `mark_read` takes the plain name (one operation id per contract).
+    operation_id = "mark_room_read",
     tag = "chat",
     security(("bearer" = [])),
     params(("room" = Uuid, Path, description = "Room id")),
