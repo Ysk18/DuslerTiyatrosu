@@ -339,7 +339,7 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
   Future<void> _catchUp() async {
     final List<MessageView> page;
     try {
-      page = await _api.chat.history(room: widget.id);
+      page = await _api.chat.roomHistory(room: widget.id);
     } on DioException {
       return;
     }
