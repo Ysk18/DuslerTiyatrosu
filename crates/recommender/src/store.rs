@@ -48,6 +48,10 @@ pub(crate) enum Requested {
     /// A request from `requester` to `target` is pending, or was declined less than
     /// `DECLINED_REQUEST_RETRY_DAYS` ago.
     AlreadySent,
+    /// A declined request `requester` had withdrawn, sent again before
+    /// `DECLINED_REQUEST_RETRY_DAYS` were over: it shows as sent again, but `target` is not
+    /// asked (SEC-REC-03). To `requester` it looks like [`Requested::Pending`].
+    Resent,
 }
 
 /// Stores a match request, or matches the pair at once if `target` had already asked
@@ -69,11 +73,27 @@ pub(crate) async fn request_or_match(
         tx.commit().await?;
         return Ok(Requested::Matched);
     }
+    // A declined request the requester withdrew while the decline still holds: it shows as
+    // sent again (with a new time, like a new request), and it stays declined.
+    let resent = sqlx::query(
+        "UPDATE recommender.match_requests SET withdrawn_at = NULL, created_at = now()
+         WHERE requester_id = $1 AND target_id = $2 AND withdrawn_at IS NOT NULL
+           AND declined_at >= now() - make_interval(days => $3)",
+    )
+    .bind(requester)
+    .bind(target)
+    .bind(DECLINED_REQUEST_RETRY_DAYS)
+    .execute(&mut *tx)
+    .await?;
+    if resent.rows_affected() == 1 {
+        tx.commit().await?;
+        return Ok(Requested::Resent);
+    }
     // A new request, or a declined one old enough to be sent again (it starts over as new).
     let written = sqlx::query(
         "INSERT INTO recommender.match_requests (requester_id, target_id) VALUES ($1, $2)
          ON CONFLICT (requester_id, target_id) DO UPDATE
-             SET created_at = now(), declined_at = NULL
+             SET created_at = now(), declined_at = NULL, withdrawn_at = NULL
              WHERE recommender.match_requests.declined_at
                    < now() - make_interval(days => $3)",
     )
@@ -95,14 +115,17 @@ pub(crate) async fn request_or_match(
 pub(crate) enum Withdrawn {
     /// The pending request was deleted.
     Deleted,
-    /// The request had been declined; it is kept, so the waiting time still applies.
+    /// The request had been declined; it is kept and marked withdrawn, so the waiting time
+    /// still applies while the requester no longer sees it.
     WasDeclined,
-    /// There is no request from `requester` to `target`.
+    /// No request from `requester` to `target` shows as sent: none, one already withdrawn, or
+    /// one declined so long ago that it no longer shows.
     NoRequest,
 }
 
 /// Withdraws `requester`'s request to `target`. A pending request is deleted (it never counted
-/// as declined); a declined one is kept, so withdrawing cannot shorten the waiting time.
+/// as declined); a declined one is kept with `withdrawn_at`, so withdrawing cannot shorten the
+/// waiting time, and from then on looks to the requester like a deleted one (SEC-REC-03).
 pub(crate) async fn withdraw_request(
     db: &PgPool,
     requester: UserId,
@@ -113,15 +136,17 @@ pub(crate) async fn withdraw_request(
     let outcome = if delete_pending(&mut tx, requester, target).await? {
         Withdrawn::Deleted
     } else {
-        let declined: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM recommender.match_requests
-                            WHERE requester_id = $1 AND target_id = $2)",
+        let marked = sqlx::query(
+            "UPDATE recommender.match_requests SET withdrawn_at = now()
+             WHERE requester_id = $1 AND target_id = $2 AND withdrawn_at IS NULL
+               AND declined_at >= now() - make_interval(days => $3)",
         )
         .bind(requester)
         .bind(target)
-        .fetch_one(&mut *tx)
+        .bind(DECLINED_REQUEST_RETRY_DAYS)
+        .execute(&mut *tx)
         .await?;
-        if declined {
+        if marked.rows_affected() == 1 {
             Withdrawn::WasDeclined
         } else {
             Withdrawn::NoRequest
@@ -132,7 +157,8 @@ pub(crate) async fn withdraw_request(
 }
 
 /// What is stored between `viewer` and each of `others`: whether they are matched, the viewer's
-/// request to them and their request to the viewer. Users with nothing stored are left out.
+/// request to them and their request to the viewer. Users with nothing stored are left out. A
+/// declined request the viewer withdrew counts as none (SEC-REC-03).
 pub(crate) async fn pair_states(
     db: &PgPool,
     viewer: UserId,
@@ -145,8 +171,8 @@ pub(crate) async fn pair_states(
                          declined_at < now() - make_interval(days => $3) AS long_ago,
                          requester_id, target_id
                   FROM recommender.match_requests
-                  WHERE (requester_id = $1 AND target_id = ANY($2))
-                     OR (target_id = $1 AND requester_id = ANY($2)))
+                  WHERE ((requester_id = $1 AND target_id = ANY($2) AND withdrawn_at IS NULL)
+                     OR (target_id = $1 AND requester_id = ANY($2))))
          SELECT o.id,
                 EXISTS (SELECT 1 FROM recommender.matches m
                         WHERE (m.user_a = $1 AND m.user_b = o.id)
@@ -167,7 +193,7 @@ pub(crate) async fn pair_states(
     // more which requests exist; both queries are small (one row per listed user).
     let existing: Vec<(UserId, UserId)> = sqlx::query_as(
         "SELECT requester_id, target_id FROM recommender.match_requests
-         WHERE (requester_id = $1 AND target_id = ANY($2))
+         WHERE (requester_id = $1 AND target_id = ANY($2) AND withdrawn_at IS NULL)
             OR (target_id = $1 AND requester_id = ANY($2))",
     )
     .bind(viewer)
@@ -236,7 +262,8 @@ pub(crate) async fn received_requests(
 
 /// Requests `requester` sent that still show as "request sent", newest first, at most `limit`
 /// (the Requests tab, "Sent"). A declined request stays here until
-/// `DECLINED_REQUEST_RETRY_DAYS` have passed, so the sender never learns it was declined.
+/// `DECLINED_REQUEST_RETRY_DAYS` have passed, so the sender never learns it was declined, unless
+/// the sender withdrew it (SEC-REC-03).
 pub(crate) async fn sent_requests(
     db: &PgPool,
     requester: UserId,
@@ -244,7 +271,7 @@ pub(crate) async fn sent_requests(
 ) -> sqlx::Result<Vec<(UserId, OffsetDateTime)>> {
     sqlx::query_as(
         "SELECT target_id, created_at FROM recommender.match_requests
-         WHERE requester_id = $1
+         WHERE requester_id = $1 AND withdrawn_at IS NULL
            AND (declined_at IS NULL OR declined_at >= now() - make_interval(days => $2))
          ORDER BY created_at DESC, target_id
          LIMIT $3",
