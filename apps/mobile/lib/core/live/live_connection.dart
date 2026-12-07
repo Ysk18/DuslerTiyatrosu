@@ -45,7 +45,7 @@ enum LiveState {
   waiting,
 
   /// A newer connection of the same user replaced it (`4008`); it opens again when the app is
-  /// used again.
+  /// used again (back from the background, a new screen, or an account change).
   replaced,
 }
 
@@ -70,8 +70,9 @@ typedef LiveConnector = Future<LiveSocket> Function(Uri uri);
 ///   screen listens. It asks for a ticket (`POST /api/auth/ws-ticket` through the generated
 ///   client, so an expired access token is refreshed first) and connects with `/ws?ticket=…`.
 /// - Every time it opens, the screens are asked to `resync`: delivery is best effort.
-/// - Close codes: `4001` the session ended (sign out), `4003` suspended (the suspended screen),
-///   `4008` a sixth connection replaced it (open again when the app is used again); anything
+/// - Close codes: `4001` the session ended (Log in, "You've been logged out"), `4003` suspended
+///   (the suspended screen), `4008` a sixth connection replaced it (open again when the app is
+///   used again: back from the background, a new screen, or an account change); anything
 ///   else, also a failed ticket request, retries after a random 1–5 s, doubling up to 60 s.
 /// - In the background the socket is closed (phones stop it anyway); coming back opens it again
 ///   and the screens resync.
@@ -248,7 +249,7 @@ class LiveConnection with WidgetsBindingObserver {
     switch (code) {
       case 4001:
         _stop();
-        unawaited(_session.signOut());
+        unawaited(_session.expire());
       case 4003:
         _stop();
         unawaited(_session.markSuspended());
@@ -291,8 +292,16 @@ class LiveConnection with WidgetsBindingObserver {
   }
 }
 
-Future<LiveSocket> _ioConnect(Uri uri) async =>
-    _IoSocket(await WebSocket.connect(uri.toString()));
+/// How often the phone pings. Without it a dead socket (Wi-Fi to mobile data, for example) is
+/// never noticed: dart:io closes the socket when a pong does not come, and the retry and resync
+/// take over. The server pings at the same rate (`services/api/src/ws.rs`).
+const livePingEvery = Duration(seconds: 30);
+
+Future<LiveSocket> _ioConnect(Uri uri) async {
+  final socket = await WebSocket.connect(uri.toString());
+  socket.pingInterval = livePingEvery;
+  return _IoSocket(socket);
+}
 
 class _IoSocket implements LiveSocket {
   _IoSocket(this._socket);
