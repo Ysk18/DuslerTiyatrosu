@@ -73,7 +73,8 @@ test('W-STATS-01: a visitor sees the year in numbers, months, ratings, genres an
   expect(screen.getByRole('tab', { name: 'Stats' })).toHaveAttribute('aria-selected', 'true');
   expect(requestedPaths(fetchMock)).toContain(statsPath(THIS_YEAR));
 
-  expect(within(panel).getByText('Films').nextSibling).toHaveTextContent('3');
+  // The heading shows before the numbers arrive, so wait for the figures themselves.
+  expect((await within(panel).findByText('Films')).nextSibling).toHaveTextContent('3');
   expect(within(panel).getByText('Viewings').nextSibling).toHaveTextContent('4');
   expect(within(panel).getByText('Time watched').nextSibling).toHaveTextContent('8 h 15 min');
 
