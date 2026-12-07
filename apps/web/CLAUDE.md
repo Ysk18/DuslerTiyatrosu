@@ -61,12 +61,46 @@ admin and moderation screens (web only).
   `callWithFreshToken()` (`features/identity/bearer.ts`): it refreshes a token about to expire
   first, and on `401` refreshes once and sends again. Pass `{ retry: false }` when a `401` answers
   what the user typed and attempts are limited (password change).
+- Block and report (FR-02.6, FR-02.8, FR-02.11): never build your own. Open `BlockDialog`
+  (W-SAFETY-02) or `ReportDialog` (W-SAFETY-03) from `features/identity/`, only for a signed-in
+  user and never on their own content; show `blockedToast(username)` (`identity/safety.ts`)
+  after `onBlocked`, and leave content that is now hidden. A hidden target answers `404`, shown
+  as "no longer available": never show anything that tells a user they were blocked
+  (`src/features/README.md`, "Block and report").
 - Pages the app opens in the browser get a one-time code in `#code=`: redeem it with
   `redeemHandoffCode()` (`features/identity/handoff.ts`) after reading it with
   `useFragmentValue('code')`, which removes it from the address. `/stats` does this for the
   statistics.
-- Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR).
-- Everything in the bundle is public: `VITE_*` variables are not secrets.
+- Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR). The admin
+  area is the exception: desktop only (below).
+- **Admin area** (`src/features/admin/`, T-04, W-ADMIN-…): every page is a child of the `admin`
+  route, wrapped in `RequireAdmin` (`RequireLogin` + `me.role === 'admin'`, anyone else gets the
+  ordinary `NotFoundPage`, so the area does not reveal itself) and `AdminLayout` (the staff
+  navigation and breadcrumb; a page sets its trail with `useCrumbs('Users', '@ada')`). Phones,
+  tablets (touch without hover) and windows under 1024 px get the W-SYSTEM-04 gate instead and
+  request nothing. The client check only hides screens: the server checks the role on every
+  `/api/admin` call, and a page shows `NotFoundPage` on `403` (`failedLoad()` in
+  `features/admin/data.ts`). Admin tests open pages with `openAsAdmin()` (`features/admin/render.tsx`).
+- Everything in the bundle is public: `VITE_*` variables are not secrets. Public build values are
+  committed in `apps/web/env.public.json` (`.env*` files are git-ignored and closed to AI tools);
+  `vite.config.ts` copies them into the environment unless the variable is already set. Unit
+  tests start with them empty (`test.env`), and turn one on with `vi.stubEnv`.
+- Google sign-in (auth-google, spec §27): `VITE_GOOGLE_CLIENT_ID` (the web client id, in
+  `env.public.json`). `GoogleButton` (C-GOOGLE-BUTTON) loads Google Identity Services on demand
+  and draws Google's own button; it shows nothing without a client id or when the script cannot
+  load. Its `onCredential` gets an ID token for `POST /api/auth/google` (`useGoogleSignIn`),
+  `/api/auth/google/link` (the button in Account's CONNECTED ACCOUNTS row, no password: ADR 0027) or the deletion
+  confirmation (`google_id_token`). There is no
+  "cancelled" state on the web: GIS does not report a closed window. A first Google sign-in
+  opens W-AUTH-06 (`/welcome/username`). Tests use `fakeGoogle()` from
+  `features/identity/testing.ts`. The production Content-Security-Policy allows
+  `accounts.google.com/gsi/` and sends `Cross-Origin-Opener-Policy: same-origin-allow-popups`
+  (ADR 0028); keep both if the policy changes.
+- Production sends a Content-Security-Policy (ADR 0028, `docs/deployment.md`), and development
+  sends none, so a break shows up only on staging. No inline `<script>` or `style=` in
+  `index.html`, no `eval`. React's `style` prop and Motion are fine (they set styles through
+  the CSSOM). Images, scripts or requests from a new external host need that host in
+  `infra/caddy/Caddyfile` and in `scripts/check-caddy-headers.sh` (CI checks the built app).
 - Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
 - Unit tests (ADR 0018): Vitest + Testing Library, in `<name>.test.ts(x)` next to the code, written
   before the code. Never call a real server: stub `fetch` and browser APIs with `vi.stubGlobal`

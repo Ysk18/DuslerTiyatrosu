@@ -27,6 +27,8 @@ pub(super) fn router() -> Router<ChatService> {
 #[utoipa::path(
     get,
     path = "/api/rooms/{room}/messages",
+    // `history` is the admin user history's (identity); generated clients need unique names.
+    operation_id = "room_history",
     tag = "chat",
     security(("bearer" = [])),
     params(("room" = Uuid, Path, description = "Room id"), HistoryQuery),

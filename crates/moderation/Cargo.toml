@@ -18,7 +18,9 @@ utoipa.workspace = true
 identity.workspace = true
 async-trait.workspace = true
 uuid.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 identity = { workspace = true, features = ["test-util"] }
 serde_json.workspace = true
+tokio.workspace = true

@@ -119,11 +119,7 @@ impl ChatService {
     /// `chat.*` frames are chat's own and are refused. Nothing is checked or stored: send only
     /// data every member may see, such as an id the clients reload.
     pub fn broadcast(&self, room: RoomId, kind: &str, data: &impl Serialize) {
-        if kind.starts_with("chat.") {
-            tracing::error!(kind, "another area tried to send a chat frame");
-            return;
-        }
-        self.push(room, kind, data);
+        broadcast(&self.hub, room, kind, data);
     }
 
     /// Sends a frame to every connection subscribed to `room` (design D6). Delivery is best
@@ -190,8 +186,38 @@ fn unknown(what: &str, value: &str) -> AppError {
     AppError::internal(format!("unknown {what} {value:?} in the chat schema"))
 }
 
+/// Room membership without a `ChatService`, for other areas' moderation sources (screenings'
+/// `MovieNightSource`): a source registered with moderation must not hold a `ChatService`,
+/// which holds moderation (a reference cycle, dev log 2026-11-22). It holds only the pool.
+#[derive(Clone)]
+pub struct RoomAccess {
+    db: PgPool,
+    /// The hub holds no service, so a source holding it makes no reference cycle.
+    hub: Hub,
+}
+
+impl RoomAccess {
+    pub fn new(chat: &ChatService) -> Self {
+        Self {
+            db: chat.db.clone(),
+            hub: chat.hub.clone(),
+        }
+    }
+
+    /// The same as [`ChatService::broadcast`]: another area's live update to the members of
+    /// `room` who are online; `chat.*` kinds are refused. Send ids only.
+    pub fn broadcast(&self, room: RoomId, kind: &str, data: &impl Serialize) {
+        broadcast(&self.hub, room, kind, data);
+    }
+
+    /// The same answer as [`ChatService::ensure_member`].
+    pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
+        ensure_member(&self.db, user, room).await
+    }
+}
+
 /// `ChatService::ensure_member`, shared with the moderation sources (which hold no
-/// `ChatService`, see `sources.rs`).
+/// `ChatService`, see `sources.rs`) and [`RoomAccess`].
 async fn ensure_member(db: &PgPool, user: UserId, room: RoomId) -> Result<Membership, AppError> {
     let (kind, role) = store::membership(db, user.0, room.0)
         .await?
@@ -201,6 +227,16 @@ async fn ensure_member(db: &PgPool, user: UserId, room: RoomId) -> Result<Member
         kind: parse_kind(&kind)?,
         role: parse_role(&role)?,
     })
+}
+
+/// [`ChatService::broadcast`] and [`RoomAccess::broadcast`]: another area's frame, never a
+/// `chat.*` one.
+fn broadcast(hub: &Hub, room: RoomId, kind: &str, data: &impl Serialize) {
+    if kind.starts_with("chat.") {
+        tracing::error!(kind, "another area tried to send a chat frame");
+        return;
+    }
+    push(hub, room, kind, data);
 }
 
 /// `ChatService::push`, shared with the moderation sources.

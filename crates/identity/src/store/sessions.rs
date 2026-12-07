@@ -11,19 +11,32 @@ pub(crate) async fn insert_session(
     now: OffsetDateTime,
     expires_at: OffsetDateTime,
     user_agent: Option<&str>,
+    client: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO identity.sessions (id, user_id, created_at, last_used_at, expires_at, user_agent)
-         VALUES ($1, $2, $3, $3, $4, $5)",
+        "INSERT INTO identity.sessions (id, user_id, created_at, last_used_at, expires_at, user_agent, client)
+         VALUES ($1, $2, $3, $3, $4, $5, $6)",
     )
     .bind(id)
     .bind(user)
     .bind(now)
     .bind(expires_at)
     .bind(user_agent)
+    .bind(client)
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// The client a session was made for (`web` or `mobile`); `None` for an unknown session.
+pub(crate) async fn client_of(
+    conn: &mut PgConnection,
+    session: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT client FROM identity.sessions WHERE id = $1")
+        .bind(session)
+        .fetch_optional(conn)
+        .await
 }
 
 pub(crate) async fn insert_refresh_token(

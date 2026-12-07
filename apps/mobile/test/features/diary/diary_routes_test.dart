@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/app.dart';
+import 'package:solaris/app/app_scope.dart';
 import 'package:solaris/app/routes.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/session/session_controller.dart';
@@ -17,7 +18,14 @@ void main() {
     tester,
   ) async {
     final session = SessionController(MemoryTokenStore(_tokens));
-    await tester.pumpWidget(SolarisApp(session: session));
+    // Home's shelves read the API through AppScope, as in main.dart.
+    await tester.pumpWidget(
+      AppScope(
+        session: session,
+        api: FakeDiaryApi().api,
+        child: SolarisApp(session: session),
+      ),
+    );
     await session.restore();
     await tester.pumpAndSettle();
 

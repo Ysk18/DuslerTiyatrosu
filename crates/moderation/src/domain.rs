@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use kernel::AppError;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -119,11 +120,141 @@ pub struct NewReport {
 
 // Filter (FR-15.1–FR-15.3)
 
-/// What a word list entry does when it matches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a word list entry does when it matches. In JSON and in the database: `block`, `flag`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum WordAction {
+    /// The text is refused with a reason.
     Block,
+    /// The text is published and sent to the queue.
     Flag,
+}
+
+impl WordAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Block => "block",
+            Self::Flag => "flag",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "block" => Some(Self::Block),
+            "flag" => Some(Self::Flag),
+            _ => None,
+        }
+    }
+
+    /// As the screens write it ("Flag").
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Block => "Block",
+            Self::Flag => "Flag",
+        }
+    }
+}
+
+/// The word lists (W-MOD-06 tabs). In JSON and in the database: `en`, `tr`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WordList {
+    En,
+    Tr,
+}
+
+impl WordList {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Tr => "tr",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "en" => Some(Self::En),
+            "tr" => Some(Self::Tr),
+            _ => None,
+        }
+    }
+
+    /// As the screens write it ("English").
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::En => "English",
+            Self::Tr => "Turkish",
+        }
+    }
+}
+
+/// The longest word list entry, in characters (W1).
+pub const ENTRY_MAX_CHARS: usize = 60;
+/// The most words in one entry (W1); the filter looks for phrases up to this length.
+pub const ENTRY_MAX_WORDS: usize = 4;
+/// The most entries in one word list, and the most blocked domains (W4).
+pub const LIST_MAX_ENTRIES: i64 = 2_000;
+
+/// W1: the key that tells two entries of `list` apart. Its words, lower-cased the list's way
+/// (Turkish: `I` → `ı`, `İ` → `i`), joined by one space; `Casino` and `casino` have one key.
+pub fn word_key(list: WordList, entry: &str) -> Result<String, AppError> {
+    let entry = entry.trim();
+    if entry.chars().any(char::is_control) {
+        return Err(AppError::Validation(
+            "A word or phrase can't hold special characters.".into(),
+        ));
+    }
+    if entry.chars().count() > ENTRY_MAX_CHARS {
+        return Err(AppError::Validation(format!(
+            "A word or phrase can be at most {ENTRY_MAX_CHARS} characters."
+        )));
+    }
+    let words: Vec<&str> = words_of(entry).collect();
+    if words.is_empty() {
+        return Err(AppError::Validation(
+            "Type a word or phrase with letters or digits.".into(),
+        ));
+    }
+    if words.len() > ENTRY_MAX_WORDS {
+        return Err(AppError::Validation(format!(
+            "A phrase can be at most {ENTRY_MAX_WORDS} words."
+        )));
+    }
+    let lowered: Vec<String> = words
+        .iter()
+        .map(|word| match list {
+            WordList::Tr => turkish_lower(word),
+            WordList::En => default_lower(word),
+        })
+        .collect();
+    Ok(lowered.join(" "))
+}
+
+/// W3: a blocked domain as staff type it: `example.com` or `*.example.com`, without scheme,
+/// path, port or user info. Lower-cased; punycode (`xn--…`) for other scripts.
+pub fn parse_domain(input: &str) -> Result<String, AppError> {
+    let refused = || {
+        AppError::Validation("Enter a domain like example.com, without https:// or a path.".into())
+    };
+    let lowered = input.trim().to_lowercase();
+    let domain = lowered.strip_prefix("*.").unwrap_or(&lowered);
+    let domain = domain.strip_suffix('.').unwrap_or(domain);
+    if domain.is_empty() || domain.len() > 253 || !domain.contains('.') {
+        return Err(refused());
+    }
+    let label_ok = |label: &str| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    if !domain.split('.').all(label_ok) {
+        return Err(refused());
+    }
+    Ok(domain.to_owned())
 }
 
 /// Why a text was flagged or blocked. In JSON and in the database: `blocked_word`,
@@ -189,7 +320,10 @@ pub enum Verdict {
 /// Word, spam and link filter. Runs in memory on every text (NFR-31).
 #[derive(Debug, Clone, Default)]
 pub struct Filter {
+    /// Lower-case forms of every entry; a phrase's words are joined by one space.
     words: HashMap<String, WordAction>,
+    /// The most words in one entry: 1 when there is no phrase.
+    longest_entry: usize,
     blocked_domains: Vec<String>,
     flag_only: bool,
 }
@@ -206,11 +340,14 @@ impl Filter {
         T: AsRef<str>,
     {
         let mut entries = HashMap::new();
+        let mut longest_entry = 1;
         for (word, action) in words {
-            for form in lower_case_forms(word.as_ref().trim()) {
-                if form.is_empty() {
-                    continue;
-                }
+            let parts: Vec<&str> = words_of(word.as_ref()).collect();
+            if parts.is_empty() {
+                continue;
+            }
+            longest_entry = longest_entry.max(parts.len());
+            for form in phrase_forms(&parts) {
                 // Two entries with the same form: block wins over flag.
                 let entry = entries.entry(form).or_insert(action);
                 if action == WordAction::Block {
@@ -220,6 +357,7 @@ impl Filter {
         }
         Self {
             words: entries,
+            longest_entry,
             blocked_domains: blocked_domains
                 .into_iter()
                 .map(|domain| {
@@ -255,10 +393,7 @@ impl Filter {
             Some(WordAction::Flag) => add(Reason::FlaggedWord),
             None => {}
         };
-        for word in text.split(|c: char| !c.is_alphanumeric()) {
-            if word.is_empty() {
-                continue;
-            }
+        for word in words_of(text) {
             // Most words are already lower case: look them up without allocating (NFR-31).
             if !word.chars().any(char::is_uppercase) {
                 lookup(word);
@@ -266,6 +401,18 @@ impl Filter {
             }
             for form in lower_case_forms(word) {
                 lookup(&form);
+            }
+        }
+        // Phrases (W2): consecutive whole words, only when the lists have one.
+        if self.longest_entry > 1 {
+            let words: Vec<&str> = words_of(text).collect();
+            for start in 0..words.len() {
+                let longest = self.longest_entry.min(words.len() - start);
+                for count in 2..=longest {
+                    for form in phrase_forms(&words[start..start + count]) {
+                        lookup(&form);
+                    }
+                }
             }
         }
         for token in text.split_whitespace() {
@@ -404,6 +551,57 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// `word` lower-cased the default way, without the dot `İ` leaves (`İ` → `i`).
+fn default_lower(word: &str) -> String {
+    let lowered = word.to_lowercase();
+    if lowered.contains('\u{307}') {
+        lowered.replace('\u{307}', "")
+    } else {
+        lowered
+    }
+}
+
+/// `word` lower-cased the Turkish way: `I` → `ı`, `İ` → `i`.
+fn turkish_lower(word: &str) -> String {
+    let mut lowered = String::with_capacity(word.len());
+    for c in word.chars() {
+        match c {
+            'I' => lowered.push('ı'),
+            'İ' => lowered.push('i'),
+            c => lowered.extend(c.to_lowercase()),
+        }
+    }
+    lowered
+}
+
+/// The whole words of `text`: runs of letters and digits.
+fn words_of(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+}
+
+/// Every lower-case form of the phrase `words`, its words joined by one space. Most words have
+/// one form; an upper-case `I` or `İ` gives two (see [`lower_case_forms`]).
+fn phrase_forms(words: &[&str]) -> Vec<String> {
+    let mut forms = vec![String::new()];
+    for (n, word) in words.iter().enumerate() {
+        let word_forms = lower_case_forms(word);
+        let mut next = Vec::with_capacity(forms.len() * word_forms.len());
+        for form in &forms {
+            for word_form in &word_forms {
+                let mut joined = form.clone();
+                if n > 0 {
+                    joined.push(' ');
+                }
+                joined.push_str(word_form);
+                next.push(joined);
+            }
+        }
+        forms = next;
+    }
+    forms
+}
+
 /// The lower-case forms of `word` that are compared with the lists: the Turkish one (`I` → `ı`,
 /// `İ` → `i`) and the default one (`I` → `i`). An upper-case word can be either language, so
 /// both are tried; a lower-case `ı` and `i` stay different.
@@ -411,21 +609,11 @@ fn lower_case_forms(word: &str) -> Vec<String> {
     if word.is_empty() {
         return Vec::new();
     }
-    let mut default = word.to_lowercase();
-    if default.contains('\u{307}') {
-        default = default.replace('\u{307}', "");
-    }
+    let default = default_lower(word);
     if !word.contains(['I', 'İ']) {
         return vec![default];
     }
-    let mut turkish = String::with_capacity(word.len());
-    for c in word.chars() {
-        match c {
-            'I' => turkish.push('ı'),
-            'İ' => turkish.push('i'),
-            c => turkish.extend(c.to_lowercase()),
-        }
-    }
+    let turkish = turkish_lower(word);
     if turkish == default {
         vec![default]
     } else {
@@ -526,6 +714,263 @@ pub(crate) fn distinct_in_order<T: PartialEq>(items: impl IntoIterator<Item = T>
     seen
 }
 
+/// What a decision does with a queue item (FR-15.6, design D2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionAction {
+    /// The content stays.
+    Dismiss,
+    /// The content is hidden from everyone except staff.
+    Remove,
+}
+
+impl DecisionAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Dismiss => "dismiss",
+            Self::Remove => "remove",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Dismiss, Self::Remove]
+            .into_iter()
+            .find(|action| action.as_str() == name)
+    }
+}
+
+/// The reason as the author reads it in the removal notice (FR-12.2): the reason's label,
+/// then the moderator's details, e.g. "Spam. Ticket spam.".
+pub fn removal_notice(reason: ReportReason, details: Option<&str>) -> String {
+    let label = match reason {
+        ReportReason::Spam => "Spam",
+        ReportReason::Harassment => "Harassment",
+        ReportReason::HateSpeech => "Hate speech",
+        ReportReason::SexualContent => "Sexual content",
+        ReportReason::Spoiler => "Spoiler",
+        ReportReason::Other => "Breaks the community rules",
+    };
+    match details {
+        Some(details) => format!("{label}. {details}"),
+        None => format!("{label}."),
+    }
+}
+
+/// Longest explanation for the author, in characters (D3).
+pub const DECISION_DETAILS_MAX: usize = 500;
+/// Longest suspension a Moderator gives from the queue, in days (FR-15.7).
+pub const QUEUE_SUSPENSION_MAX_DAYS: u16 = 30;
+
+/// A staff member's decision on a queue item (`POST /api/moderation/queue/{id}/decision`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct DecisionInput {
+    pub action: DecisionAction,
+    /// Required to remove or to suspend; the author sees it.
+    pub reason: Option<ReportReason>,
+    /// Optional explanation for the author, at most 500 characters.
+    pub details: Option<String>,
+    /// Also suspends the author for this many days (1–30, FR-15.7).
+    pub suspend_days: Option<u16>,
+}
+
+/// D3: the decision's own rules, before anything is stored. Returns the trimmed details.
+pub fn check_decision(input: &DecisionInput) -> Result<Option<String>, AppError> {
+    let needs_reason = input.action == DecisionAction::Remove || input.suspend_days.is_some();
+    if needs_reason && input.reason.is_none() {
+        return Err(AppError::Validation(
+            "Choose a reason. The author sees it.".into(),
+        ));
+    }
+    if let Some(days) = input.suspend_days
+        && !(1..=QUEUE_SUSPENSION_MAX_DAYS).contains(&days)
+    {
+        return Err(AppError::Validation(
+            "A suspension from the queue lasts 1 to 30 days.".into(),
+        ));
+    }
+    let details = input
+        .details
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    if details.is_some_and(|text| text.chars().count() > DECISION_DETAILS_MAX) {
+        return Err(AppError::Validation(
+            "The details can be at most 500 characters.".into(),
+        ));
+    }
+    Ok(details.map(str::to_owned))
+}
+
+/// A recorded decision (FR-15.8). Staff see it; the author sees the reason with the notice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Decision {
+    pub id: Uuid,
+    pub item_id: Uuid,
+    pub action: DecisionAction,
+    pub reason: Option<ReportReason>,
+    pub details: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub suspended_until: Option<OffsetDateTime>,
+    /// `null` after the staff member's account was deleted; the name stays (ADR 0020).
+    pub decided_by: Option<Uuid>,
+    pub decided_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub decided_at: OffsetDateTime,
+}
+
+/// Decisions, items and reports per history page (FR-15.8).
+pub const HISTORY_PAGE: usize = 50;
+
+/// `before` is the `next` of the page before; without it, the newest page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HistoryQuery {
+    pub before: Option<Uuid>,
+}
+
+/// A decision with the content it was about, as staff read it in a user's history (W-MOD-04).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct DecisionEntry {
+    pub decision: Decision,
+    pub target: ContentRef,
+    /// The author's name when the item was opened; it outlives the account (ADR 0020).
+    pub author_name: String,
+    /// The content as it was when staff decided.
+    pub text: String,
+}
+
+/// A word or phrase staff add to a list (W-MOD-06).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct NewWord {
+    pub list: WordList,
+    /// One to four words, at most 60 characters (design W1).
+    pub word: String,
+    pub action: WordAction,
+}
+
+/// A new action for a list entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct WordChange {
+    pub action: WordAction,
+}
+
+/// One word list entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct WordEntry {
+    pub id: Uuid,
+    pub list: WordList,
+    /// As staff typed it.
+    pub word: String,
+    pub action: WordAction,
+    /// `null` after that account was deleted; the name stays (ADR 0020).
+    pub added_by: Option<Uuid>,
+    pub added_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub added_at: OffsetDateTime,
+}
+
+/// A whole word list, newest first (at most [`LIST_MAX_ENTRIES`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct WordListPage {
+    pub list: WordList,
+    pub entries: Vec<WordEntry>,
+}
+
+/// The `list` of `GET /api/moderation/words`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct WordListQuery {
+    /// `en` or `tr`.
+    pub list: WordList,
+}
+
+/// A domain staff block (W-MOD-07).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct NewBlockedDomain {
+    /// `example.com`, without `https://` or a path; subdomains are included (design W3).
+    pub domain: String,
+}
+
+/// One blocked domain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct BlockedDomain {
+    pub domain: String,
+    pub added_by: Option<Uuid>,
+    pub added_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub added_at: OffsetDateTime,
+}
+
+/// Every blocked domain, newest first (at most [`LIST_MAX_ENTRIES`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct BlockedDomainList {
+    pub entries: Vec<BlockedDomain>,
+}
+
+/// The filter's mode (W-MOD-08).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ModerationSettings {
+    /// Nothing is refused; every match is flagged instead (FR-15.2).
+    pub flag_only: bool,
+    /// Who changed the mode last; `null` before anyone did.
+    pub changed_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub changed_at: Option<OffsetDateTime>,
+}
+
+/// An Admin's change of the mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct SettingsChange {
+    pub flag_only: bool,
+}
+
+/// One page of a user's history, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct DecisionPage {
+    pub decisions: Vec<DecisionEntry>,
+    /// Pass as `before` for the next (older) page; `null` on the last page.
+    pub next: Option<Uuid>,
+}
+
+/// One queue item of a content item, open or closed, with its decision (W-MOD-05).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ItemHistory {
+    pub item: QueueItem,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub closed_at: Option<OffsetDateTime>,
+    /// `null` while the item is open.
+    pub decision: Option<Decision>,
+}
+
+/// Where a report stands for its reporter (FR-15.8): never the decision itself (D7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportStatus {
+    Open,
+    Reviewed,
+}
+
+/// One of the caller's own reports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct MyReport {
+    pub id: Uuid,
+    pub target: ContentRef,
+    pub reason: ReportReason,
+    /// The content as the reporter saw it.
+    pub text: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    pub status: ReportStatus,
+}
+
+/// One page of the caller's reports, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct MyReportPage {
+    pub reports: Vec<MyReport>,
+    /// Pass as `before` for the next (older) page; `null` on the last page.
+    pub next: Option<Uuid>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -538,6 +983,96 @@ mod tests {
             ],
             ["blocked.example"],
         )
+    }
+
+    // Phrases and list entries (word lists design W1, W2)
+
+    #[test]
+    fn a_phrase_matches_consecutive_words_in_any_case_and_punctuation() {
+        let filter = Filter::new([("free tickets", WordAction::Flag)], [] as [&str; 0]);
+        assert_eq!(
+            filter.check("Get FREE-Tickets! now"),
+            Verdict::Flag(vec![Reason::FlaggedWord])
+        );
+        assert_eq!(filter.check("free and tickets"), Verdict::Allow);
+        assert_eq!(filter.check("tickets free"), Verdict::Allow);
+        assert_eq!(filter.check("free"), Verdict::Allow);
+    }
+
+    #[test]
+    fn a_phrase_of_four_words_and_a_turkish_phrase_match() {
+        let filter = Filter::new(
+            [
+                ("win a free ticket", WordAction::Block),
+                ("bedava bilet", WordAction::Flag),
+            ],
+            [] as [&str; 0],
+        );
+        assert_eq!(
+            filter.check("click to Win A Free Ticket"),
+            Verdict::Block(Reason::BlockedWord)
+        );
+        assert_eq!(
+            filter.check("BEDAVA BİLET burada"),
+            Verdict::Flag(vec![Reason::FlaggedWord])
+        );
+    }
+
+    #[test]
+    fn an_entry_key_lowers_the_lists_way() {
+        assert_eq!(word_key(WordList::En, "  Casino ").unwrap(), "casino");
+        assert_eq!(word_key(WordList::Tr, "IŞIK").unwrap(), "ışık");
+        assert_eq!(word_key(WordList::En, "IŞIK").unwrap(), "işik");
+        assert_eq!(
+            word_key(WordList::En, "Free-Tickets").unwrap(),
+            "free tickets"
+        );
+        assert_eq!(
+            word_key(WordList::Tr, "Bedava   Bilet").unwrap(),
+            "bedava bilet"
+        );
+    }
+
+    #[test]
+    fn an_entry_is_one_to_four_words_of_at_most_60_characters() {
+        for bad in ["", "   ", "!!!", "one two three four five", "a\u{7}b"] {
+            assert!(word_key(WordList::En, bad).is_err(), "{bad:?}");
+        }
+        assert!(word_key(WordList::En, &"a".repeat(61)).is_err());
+        assert!(word_key(WordList::En, &"a".repeat(60)).is_ok());
+        assert!(word_key(WordList::En, "one two three four").is_ok());
+    }
+
+    // Blocked domains (W3)
+
+    #[test]
+    fn a_domain_is_entered_without_scheme_path_or_port() {
+        assert_eq!(parse_domain(" Example.COM ").unwrap(), "example.com");
+        assert_eq!(
+            parse_domain("*.tix-free.example").unwrap(),
+            "tix-free.example"
+        );
+        assert_eq!(parse_domain("example.com.").unwrap(), "example.com");
+        assert_eq!(
+            parse_domain("xn--bcher-kva.example").unwrap(),
+            "xn--bcher-kva.example"
+        );
+        for bad in [
+            "",
+            "localhost",
+            "https://betking.example/promo",
+            "betking.example/promo",
+            "example.com:8080",
+            "user@example.com",
+            "exa mple.com",
+            "a..b",
+            "-bad.example",
+            "bad-.example",
+            "bad_label.example",
+        ] {
+            assert!(parse_domain(bad).is_err(), "{bad:?}");
+        }
+        assert!(parse_domain(&format!("{}.example", "a".repeat(64))).is_err());
     }
 
     // Words (FR-15.1)
@@ -832,5 +1367,53 @@ mod tests {
     fn distinct_keeps_the_first_arrival_order() {
         assert_eq!(distinct_in_order([3, 1, 3, 2, 1]), [3, 1, 2]);
         assert!(distinct_in_order(Vec::<u8>::new()).is_empty());
+    }
+
+    fn decision(action: DecisionAction, reason: Option<ReportReason>) -> DecisionInput {
+        DecisionInput {
+            action,
+            reason,
+            details: None,
+            suspend_days: None,
+        }
+    }
+
+    #[test]
+    fn a_dismissal_needs_nothing_and_a_removal_needs_a_reason() {
+        assert_eq!(
+            check_decision(&decision(DecisionAction::Dismiss, None)).unwrap(),
+            None
+        );
+        assert!(check_decision(&decision(DecisionAction::Remove, None)).is_err());
+        assert!(
+            check_decision(&decision(DecisionAction::Remove, Some(ReportReason::Spam))).is_ok()
+        );
+    }
+
+    #[test]
+    fn a_suspension_needs_a_reason_and_1_to_30_days() {
+        let with = |days, reason| DecisionInput {
+            suspend_days: Some(days),
+            ..decision(DecisionAction::Dismiss, reason)
+        };
+        assert!(check_decision(&with(7, None)).is_err());
+        assert!(check_decision(&with(0, Some(ReportReason::Spam))).is_err());
+        assert!(check_decision(&with(31, Some(ReportReason::Spam))).is_err());
+        assert!(check_decision(&with(30, Some(ReportReason::Spam))).is_ok());
+    }
+
+    #[test]
+    fn details_are_trimmed_empty_is_none_and_501_characters_are_refused() {
+        let with = |details: &str| DecisionInput {
+            details: Some(details.into()),
+            ..decision(DecisionAction::Remove, Some(ReportReason::Spam))
+        };
+        assert_eq!(
+            check_decision(&with("  Spam.  ")).unwrap(),
+            Some("Spam.".into())
+        );
+        assert_eq!(check_decision(&with("   ")).unwrap(), None);
+        assert!(check_decision(&with(&"ç".repeat(500))).is_ok());
+        assert!(check_decision(&with(&"ç".repeat(501))).is_err());
     }
 }
