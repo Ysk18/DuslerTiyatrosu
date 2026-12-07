@@ -1,4 +1,5 @@
 import type { RouteObject } from 'react-router';
+import DomainsPage from './DomainsPage.tsx';
 import { ContentHistoryPage, UserHistoryPage } from './HistoryPages.tsx';
 import ModerationLayout from './ModerationLayout.tsx';
 import QueuePage from './QueuePage.tsx';
@@ -17,6 +18,7 @@ export const moderationRoutes: RouteObject[] = [
       { path: 'moderation/content/:kind/:contentId', element: <ContentHistoryPage /> },
       { path: 'moderation/words', element: <WordListsPage /> },
       { path: 'moderation/words/:list', element: <WordListsPage /> },
+      { path: 'moderation/domains', element: <DomainsPage /> },
     ],
   },
 ];
