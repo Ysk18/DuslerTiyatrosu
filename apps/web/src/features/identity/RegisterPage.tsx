@@ -4,6 +4,8 @@ import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { useSession } from '../../api/session.ts';
 import { useCountdown } from './hooks.ts';
+import { GoogleProblemBanner, GoogleSection } from './GoogleSignIn.tsx';
+import { useGoogleSignIn, welcomePath } from './googleSignIn.ts';
 import { AuthFrame, Banner, Field, PasswordField } from './parts.tsx';
 import { copy, emailError, formatWait, passwordError, sentence, usernameError } from './rules.ts';
 import { buttonStyles, linkStyle } from './styles.ts';
@@ -13,7 +15,8 @@ type Errors = { email?: string; username?: string; password?: string };
 /**
  * W-AUTH-03 · Create account. The rules the client can check are checked before sending; the
  * server's answer goes under the field it is about (`409`: username taken; `422`: by its
- * message, the password strength otherwise). Then W-AUTH-04 asks to open the e-mail.
+ * message, the password strength otherwise). Then W-AUTH-04 asks to open the e-mail. Google
+ * comes first when configured; a first Google sign-up goes on to W-AUTH-06.
  */
 export default function RegisterPage() {
   const session = useSession();
@@ -26,8 +29,17 @@ export default function RegisterPage() {
   const [busy, setBusy] = useState(false);
   const [wait, startWait] = useCountdown();
   const form = useRef<HTMLFormElement>(null);
+  const google = useGoogleSignIn({ onLimited: startWait });
 
-  if (session.status === 'authenticated') return <Navigate to="/" replace />;
+  if (session.status === 'authenticated') {
+    return <Navigate to={google.created ? welcomePath('/') : '/'} replace />;
+  }
+
+  function signUpWithGoogle(credential: string) {
+    if (busy || wait > 0) return;
+    setFailure(null);
+    void google.signIn(credential);
+  }
 
   async function register(event: FormEvent) {
     event.preventDefault();
@@ -39,6 +51,7 @@ export default function RegisterPage() {
       password: passwordError(password) ?? undefined,
     };
     setFailure(null);
+    google.clearProblem();
     if (found.email || found.username || found.password) {
       setErrors(found);
       focusFirstInvalid(form.current);
@@ -71,6 +84,8 @@ export default function RegisterPage() {
           {failure}
         </Banner>
       )}
+      <GoogleProblemBanner testId="W-AUTH-03.banner" problem={google.problem} limited={limited} />
+      <GoogleSection page="W-AUTH-03" text="signup_with" onCredential={signUpWithGoogle} />
       <form
         ref={form}
         noValidate
@@ -113,7 +128,7 @@ export default function RegisterPage() {
         <button
           type="submit"
           data-testid="W-AUTH-03.create-account"
-          disabled={busy || limited}
+          disabled={busy || google.busy || limited}
           aria-busy={busy}
           className={buttonStyles.primary}
         >

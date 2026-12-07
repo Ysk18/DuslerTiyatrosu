@@ -65,6 +65,7 @@ Future<bool> confirm(
   required String title,
   required String text,
   required String action,
+  String cancel = 'Cancel',
 }) async {
   final answer = await showDialog<bool>(
     context: context,
@@ -78,7 +79,7 @@ Future<bool> confirm(
             '$id.cancel',
             child: TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
+              child: Text(cancel),
             ),
           ),
           TestId(
@@ -215,7 +216,10 @@ class _PagedSectionState<T> extends State<PagedSection<T>> {
   @override
   Widget build(BuildContext context) => switch (_status) {
     _Status.loading => const LoadingLine(),
-    _Status.hidden => EmptyState(title: widget.hiddenText),
+    _Status.hidden => TestId(
+      '${widget.screen}.section-private',
+      child: EmptyState(title: widget.hiddenText),
+    ),
     _Status.failed => FailedLoad(
       id: '${widget.screen}.try-again',
       retry: _loadFirst,
