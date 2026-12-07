@@ -84,7 +84,7 @@ class _RoomScreenState extends State<RoomScreen> {
       final (room, me, page) = await (
         api.chat.room(room: widget.id),
         api.auth.me(),
-        api.chat.history(room: widget.id),
+        api.chat.roomHistory(room: widget.id),
       ).wait;
       // A private conversation is named after the other person, who is its other member.
       final other = room.kind == RoomKind.direct
@@ -157,7 +157,7 @@ class _RoomScreenState extends State<RoomScreen> {
       _olderFailed = false;
     });
     try {
-      final page = await api.chat.history(
+      final page = await api.chat.roomHistory(
         room: widget.id,
         before: _messages.last.id,
       );

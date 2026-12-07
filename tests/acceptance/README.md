@@ -141,7 +141,8 @@ Write the scenario **before** the screen (test-first, WBS-17.1); it fails until 
    - `@smoke` for the few scenarios that show the app works at all.
 
    Use the generic steps (section 3): `I open`, `I use … page`, `I should be on … page`, `I tap on`,
-   `I send … to …`, `I verify page for following items`. A step only your feature needs goes in
+   `I send … to …`, `I verify page for following items`, `… should not be visible`, `I press …`,
+   `… should have the keyboard focus`, `I go back/forward in the browser`. A step only your feature needs goes in
    `projects/solaris/src/test/java/.../solaris/steps/`.
 
 4. **Test data:** use the seeded demo accounts (`yarn db:reset`: `ada@solaris.test` and the others,
@@ -310,14 +311,19 @@ web, of failures are attached).
 
 ## 3. Step reference
 
-| Step                                        | What it does                                                                                                 |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `I use "LoginPage" page`                    | Switch the current page. Use it as often as needed in one scenario.                                          |
-| `I should be on "HomePage" page`            | Switch **and** wait until the page's `@PageAnchor` element is visible.                                       |
-| `I verify page for following items` + table | All listed elements must be visible (one shared timeout; all missing ones reported together).                |
-| `I send "text" to "KEY"`                    | Clear the field and type. `${key}` placeholders come from test data.                                         |
-| `I tap on "KEY"`                            | Wait until visible and enabled, then tap (click on web).                                                     |
-| `I open "/login"`                           | **Web only.** Load `web.baseUrl` + path, or a full URL (`I open "https://..."`). `${key}` placeholders work. |
+| Step                                        | What it does                                                                                                                                                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `I use "LoginPage" page`                    | Switch the current page. Use it as often as needed in one scenario.                                                                                                                                             |
+| `I should be on "HomePage" page`            | Switch **and** wait until the page's `@PageAnchor` element is visible.                                                                                                                                          |
+| `I verify page for following items` + table | All listed elements must be visible (one shared timeout; all missing ones reported together).                                                                                                                   |
+| `I send "text" to "KEY"`                    | Clear the field and type. `${key}` placeholders come from test data.                                                                                                                                            |
+| `I tap on "KEY"`                            | Wait until visible and enabled, then tap (click on web).                                                                                                                                                        |
+| `I open "/login"`                           | **Web only.** Load `web.baseUrl` + path, or a full URL (`I open "https://..."`). `${key}` placeholders work.                                                                                                    |
+| `"KEY" should not be visible`               | No matching element is shown (missing or hidden). Passes at once if absent, else waits for it to go. Web and app. Check something that **is** on the screen first: a screen still loading shows nothing either. |
+| `I go back in the browser`                  | **Web only.** The browser's Back button. Follow it with `I should be on "..." page`.                                                                                                                            |
+| `I go forward in the browser`               | **Web only.** The browser's Forward button.                                                                                                                                                                     |
+| `I press "Tab"`                             | **Web only.** Press a key on whatever has the focus: `Tab`, `Enter`, `Escape`, `Space`, `ArrowDown`, `F5`, a single character, or `Shift+Tab` / `Ctrl+a`.                                                       |
+| `"KEY" should have the keyboard focus`      | **Web only.** Wait until that element has the keyboard focus; the failure names the focused element.                                                                                                            |
 
 `KEY` is a constant on the current page, or `Page.KEY` to use another page without switching
 (`I tap on "HomePage.MENU_BUTTON"`). Every action waits up to `timeout.explicit` seconds (default 15),
@@ -332,6 +338,9 @@ never the value.
 they can use `ElementActions`, `ElementRef`, `TestData` and `CurrentPage` from the framework.
 
 **Tags:** `mvn test -pl projects/my-app -am -Dcucumber.filter.tags="@smoke and not @wip"`.
+**Some files or lines only:** `-Dcucumber.features=classpath:features/shell/app-shell.feature:12,classpath:features/system`
+plus `-Dsurefire.excludeJUnit5Engines=cucumber`; without it every scenario runs twice (once by the suite
+runner, once by the Cucumber engine itself).
 Scenarios tagged `@no-driver` run without opening a driver session. Tag web-only and mobile-only
 scenarios (e.g. `@web`, `@mobile`) and filter by tag when one feature file serves both.
 
@@ -457,7 +466,7 @@ generic key. `true`/`false` and numbers are converted; wrap a value in quotes to
 | Scenario starts on the wrong screen                                                                  | With `noReset=true` the app resumes where it was. Add `android.capability.forceAppLaunch=true` and `android.capability.shouldTerminateApp=true`, or keep `noReset=false`.                                                                                                                                                                    |
 | `Could not find artifact com.automation:framework-core`                                              | Add `-am` to the Maven command.                                                                                                                                                                                                                                                                                                              |
 | `accessibilityId locators only work on android, ios; add .web(...)`                                  | Use `Locator.testId(...)`, or add `.web(Locator.css(...))` to that constant.                                                                                                                                                                                                                                                                 |
-| `'I open "..."' only works on web`                                                                   | Tag that scenario (e.g. `@web`) and run it only with `-Dplatform=web`.                                                                                                                                                                                                                                                                       |
+| `'I open "..."' only works on web` (also `I press`, focus, back/forward)                             | Tag that scenario (e.g. `@web`) and run it only with `-Dplatform=web`.                                                                                                                                                                                                                                                                       |
 | `'/login' is relative, but web.baseUrl is not set`                                                   | Set `web.baseUrl` in `project.properties` or `-Dweb.baseUrl=...`.                                                                                                                                                                                                                                                                            |
 | `Could not start chrome ... Chrome instance exited`                                                  | Run Chrome yourself to see why. Ubuntu 23.10+ blocks the sandbox of a Chrome that Selenium downloaded ("No usable sandbox!"): install Google Chrome from its `.deb`, or add `web.arguments=--no-sandbox` to `config/local.properties`. In Docker as root, `--no-sandbox` is needed too.                                                      |
 | `Could not start firefox ... binary is not a Firefox executable` or `Failed to read marionette port` | Ubuntu's Firefox is a snap: `/usr/bin/firefox` is only a launcher script, and the snap cannot read the profile geckodriver puts in `/tmp`. Run with `SE_BROWSER_PATH=/snap/firefox/current/usr/lib/firefox/firefox` and `TMPDIR=$HOME/snap/firefox/common/tmp` (create that folder first), or install Firefox from Mozilla's `.deb`/tarball. |
@@ -481,13 +490,13 @@ Start an Android emulator without Android Studio:
                                                            └─► WebOptionsBuilder ──► Selenium ──► browser
 ```
 
-| Package (`framework-core`) | Responsibility                                                              |
-| -------------------------- | --------------------------------------------------------------------------- |
-| `config`                   | layered configuration, repo-root detection, platform (android, ios, web)    |
-| `driver`                   | Appium capabilities and server, browser options, per-thread driver          |
-| `pages`                    | `Locator`, page discovery, current page, element resolution                 |
-| `actions`                  | waiting, tap, type, visibility                                              |
-| `data`                     | `${...}` test data                                                          |
-| `steps`, `hooks`           | Gherkin steps (incl. web `I open`); session start/stop and failure evidence |
+| Package (`framework-core`) | Responsibility                                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------------- |
+| `config`                   | layered configuration, repo-root detection, platform (android, ios, web)                        |
+| `driver`                   | Appium capabilities and server, browser options, per-thread driver                              |
+| `pages`                    | `Locator`, page discovery, current page, element resolution                                     |
+| `actions`                  | waiting, tap, type, visibility, key presses, focus                                              |
+| `data`                     | `${...}` test data                                                                              |
+| `steps`, `hooks`           | Gherkin steps (incl. web `I open`, back/forward, keys); session start/stop and failure evidence |
 
 Framework unit tests: `mvn test -pl framework-core`.

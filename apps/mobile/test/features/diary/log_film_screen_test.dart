@@ -116,6 +116,7 @@ void main() {
     await _save(tester);
 
     expect(find.text('Choose the film you watched.'), findsOneWidget);
+    expect(byId('$_id.error'), findsOneWidget);
     expect(api.calls, isNot(contains('POST /api/diary')));
   });
 
@@ -134,6 +135,87 @@ void main() {
       'film_id': 603,
       'watched_on': '2026-12-02',
       'rewatch': false,
+    });
+  });
+
+  group('a film logged before is a rewatch (UC-08.1 A2)', () {
+    Map<String, FakeRoute> history({required bool logged}) => {
+      ..._routes(),
+      'GET /api/profiles/me/films/603': (request) => {
+        'on_watchlist': false,
+        'logged': logged,
+      },
+    };
+
+    Map<String, Object?> logBody(FakeDiaryApi api) =>
+        jsonDecode(api.bodies['POST /api/diary']! as String)
+            as Map<String, Object?>;
+
+    bool rewatchOn(WidgetTester tester) => tester
+        .widget<SwitchListTile>(
+          find.descendant(
+            of: byId('$_id.rewatch'),
+            matching: find.byType(SwitchListTile),
+          ),
+        )
+        .value;
+
+    testWidgets('a picked film from the diary starts with rewatch on', (
+      tester,
+    ) async {
+      final api = FakeDiaryApi(history(logged: true));
+      await _open(tester, api);
+      await _pick(tester, 'matrix', 603);
+
+      expect(api.calls, contains('GET /api/profiles/me/films/603'));
+      expect(rewatchOn(tester), isTrue);
+      await _save(tester);
+      expect(logBody(api)['rewatch'], true);
+    });
+
+    testWidgets('a film given by the caller starts with rewatch on', (
+      tester,
+    ) async {
+      final api = FakeDiaryApi(history(logged: true));
+      await _open(
+        tester,
+        api,
+        film: FilmCardDto.fromJson(film(603, 'The Matrix', 1999)),
+      );
+
+      expect(rewatchOn(tester), isTrue);
+    });
+
+    testWidgets('a first viewing starts with rewatch off', (tester) async {
+      final api = FakeDiaryApi(history(logged: false));
+      await _open(tester, api);
+      await _pick(tester, 'matrix', 603);
+
+      expect(rewatchOn(tester), isFalse);
+      await _save(tester);
+      expect(logBody(api)['rewatch'], false);
+    });
+
+    testWidgets('the user can still turn rewatch off', (tester) async {
+      final api = FakeDiaryApi(history(logged: true));
+      await _open(tester, api);
+      await _pick(tester, 'matrix', 603);
+      await tester.tap(byId('$_id.rewatch'));
+      await tester.pumpAndSettle();
+
+      expect(rewatchOn(tester), isFalse);
+      await _save(tester);
+      expect(logBody(api)['rewatch'], false);
+    });
+
+    testWidgets('without an answer the log still works', (tester) async {
+      final api = FakeDiaryApi(_routes());
+      await _open(tester, api);
+      await _pick(tester, 'matrix', 603);
+
+      expect(rewatchOn(tester), isFalse);
+      await _save(tester);
+      expect(find.text('result: true'), findsOneWidget);
     });
   });
 
@@ -212,6 +294,28 @@ void main() {
     await _save(tester);
 
     expect(find.text('The watch date is in the future.'), findsOneWidget);
+  });
+
+  testWidgets('an answer it cannot read still lets Save try again', (
+    tester,
+  ) async {
+    // A body without an id makes the generated client throw a TypeError, not an Exception.
+    final api = FakeDiaryApi(_routes(log: (request) => <String, Object?>{}));
+    await _open(tester, api);
+    await _pick(tester, 'matrix', 603);
+    await _save(tester);
+
+    expect(
+      find.text("Couldn't save. Your log is still here. Try again."),
+      findsOneWidget,
+    );
+    final save = tester.widget<ButtonStyleButton>(
+      find.descendant(
+        of: byId('$_id.save'),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      ),
+    );
+    expect(save.onPressed, isNotNull);
   });
 
   testWidgets('a refused review keeps the text and does not log twice', (

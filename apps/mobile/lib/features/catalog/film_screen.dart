@@ -11,6 +11,7 @@ import '../../core/api/api_error.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../diary/film_diary.dart';
 import '../system/not_found_screen.dart';
 import 'parts.dart';
 import 'tmdb.dart';
@@ -100,7 +101,9 @@ class _FilmScreenState extends State<FilmScreen> {
     ),
     _Status.ok => TestId(
       ScreenIds.film,
-      child: _Film(page: _page!, openLink: widget.openLink),
+      child: FilmDiaryScope(
+        child: _Film(page: _page!, openLink: widget.openLink),
+      ),
     ),
   };
 }
@@ -218,6 +221,8 @@ class _Film extends StatelessWidget {
                     ],
                   ),
                 ],
+                // The viewer's rating, watchlist and Log this film (diary, WBS-8.3).
+                FilmDiaryActions(film: film),
                 const SizedBox(height: SolarisSpacing.s4),
                 if (details == null)
                   Container(
@@ -248,6 +253,9 @@ class _Film extends StatelessWidget {
                     _Cast(cast: details.cast),
                   ],
                 ],
+                // The Solaris average and the reviews (diary, FR-08.7).
+                const SizedBox(height: SolarisSpacing.s6),
+                FilmDiaryReviews(filmId: film.id),
                 const SizedBox(height: SolarisSpacing.s8),
                 const TmdbAttribution(),
                 const SizedBox(height: SolarisSpacing.s8),

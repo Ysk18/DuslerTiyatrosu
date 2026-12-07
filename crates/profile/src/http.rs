@@ -556,6 +556,8 @@ pub struct FilmStateDto {
     /// The caller's current rating in stars.
     rating: Option<f32>,
     on_watchlist: bool,
+    /// The caller has logged this film before: a new log is a rewatch (UC-08.1 A2).
+    logged: bool,
 }
 
 impl From<FilmState> for FilmStateDto {
@@ -563,11 +565,13 @@ impl From<FilmState> for FilmStateDto {
         Self {
             rating: state.rating,
             on_watchlist: state.on_watchlist,
+            logged: state.logged,
         }
     }
 }
 
-/// The caller's rating of a film and whether it is on their watchlist, for a film page.
+/// The caller's rating of a film, whether it is on their watchlist and whether they logged it
+/// before, for a film page and the Log dialog.
 #[utoipa::path(
     get,
     path = "/api/profiles/me/films/{film_id}",
@@ -627,6 +631,8 @@ pub struct LobbyDto {
     /// `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
     /// photo, so the URL can be cached.
     photo_version: Option<String>,
+    /// A verified account (FR-03.4): show the blue tick after the @username.
+    verified: bool,
 }
 
 impl From<Lobby> for LobbyDto {
@@ -637,6 +643,7 @@ impl From<Lobby> for LobbyDto {
             bio: lobby.bio,
             favorites: lobby.favorites.into_iter().map(Into::into).collect(),
             photo_version: lobby.photo_version,
+            verified: lobby.verified,
         }
     }
 }

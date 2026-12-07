@@ -31,3 +31,14 @@ suggestions, because `try_refresh` only logs its error), so this may be their ca
 
 A test file whose tests start a server or background tasks limits how many run at once, and
 starts only the jobs it tests.
+
+## Follow-up: the `screenings` `nights` tests (`fix/screenings-refresh-pool`)
+
+Confirmed, and the cause was in the code, not only in the tests. `try_refresh` held the night's
+row lock and a connection while identity's policy (and, in the app, the recommender) took a
+second one. With many tests at once every holder waited for a connection that the others
+held. A pool of **one** connection makes it certain: `crates/screenings/tests/pool.rs` lost
+the suggestions after two 3 s waits before the fix.
+
+Rule: never ask another area (identity, recommender, catalog) while holding a transaction or
+a connection. Read what you need first, then lock and write, and re-check under the lock.

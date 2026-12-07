@@ -23,6 +23,9 @@ services:
       SMTP_URL: smtp://mailpit:1025
       MAIL_FROM: no-reply@solaris.test
       TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      # Google sign-in (auth-google): the web and iOS OAuth client ids. Public, not secrets; the
+      # Android app uses the web id as its serverClientId, so it needs no entry of its own.
+      GOOGLE_CLIENT_IDS: 819688777968-vcsf4hi9geh2q0ub4hsiq2mhmli9c3q2.apps.googleusercontent.com,819688777968-oui3om6l5tuk4meg0uqg883c6pi6lk7u.apps.googleusercontent.com
     depends_on:
       postgres:
         condition: service_healthy
