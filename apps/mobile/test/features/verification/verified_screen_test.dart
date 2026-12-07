@@ -60,6 +60,8 @@ Map<String, Object?> application({
   String type = 'film_club',
   String? decidedAt,
   String? reason,
+  String? revokedAt,
+  String? revocationReason,
   String createdAt = '2026-11-13T10:00:00Z',
 }) => {
   'id': '0b9f7a1e-0000-4000-8000-000000000001',
@@ -70,6 +72,8 @@ Map<String, Object?> application({
   'created_at': createdAt,
   'decided_at': decidedAt,
   'rejection_reason': reason,
+  'revoked_at': revokedAt,
+  'revocation_reason': revocationReason,
 };
 
 ResponseBody Function() me(Map<String, Object?>? app) =>
@@ -285,6 +289,25 @@ void main() {
       expect(byId('${ScreenIds.verifiedStatus}.apply-again'), findsOneWidget);
     },
   );
+
+  testWidgets("a removed blue tick shows the admin's reason", (tester) async {
+    await FakeApi({
+      _me: me(
+        application(
+          status: 'revoked',
+          decidedAt: '2026-11-14T10:00:00Z',
+          revokedAt: '2026-12-01T10:00:00Z',
+          revocationReason: 'The club website no longer links to this account.',
+        ),
+      ),
+    }).pump(tester);
+
+    expect(find.text('REASON'), findsOneWidget);
+    expect(
+      find.text('The club website no longer links to this account.'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('a conflict reads the status again (already pending, 409)', (
     tester,

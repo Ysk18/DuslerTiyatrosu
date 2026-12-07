@@ -2,6 +2,7 @@
 
 import 'active_suspension.dart';
 import 'admin_user.dart';
+import 'user_verification.dart';
 
 /// The user page's header (W-ADMIN-03); the history is a separate route.
 class AdminUserDetail {
@@ -10,6 +11,7 @@ class AdminUserDetail {
 
     /// One user in the admin panel.
     required this.user,
+    this.verification,
     this.additionalProperties = const {},
   });
 
@@ -20,6 +22,11 @@ class AdminUserDetail {
               : ActiveSuspension.fromJson(json["suspension"] as Map<String, Object?>)
         : null,
     user: AdminUser.fromJson(json["user"] as Map<String, Object?>),
+    verification: json.containsKey("verification")
+        ? json["verification"] == null
+              ? null
+              : UserVerification.fromJson(json["verification"] as Map<String, Object?>)
+        : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -31,7 +38,9 @@ class AdminUserDetail {
   /// One user in the admin panel.
   final AdminUser user;
 
-  static const _knownKeys = <String>{"suspension", "user"};
+  final UserVerification? verification;
+
+  static const _knownKeys = <String>{"suspension", "user", "verification"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -40,5 +49,6 @@ class AdminUserDetail {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     if (this.suspension != null) "suspension": this.suspension?.toJson(),
     "user": this.user.toJson(),
+    if (this.verification != null) "verification": this.verification?.toJson(),
   };
 }

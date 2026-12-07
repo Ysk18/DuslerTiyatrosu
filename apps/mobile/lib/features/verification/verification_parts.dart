@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/screen_ids.dart';
 import '../../api/generated/solaris_api.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
@@ -113,8 +114,8 @@ _Look _look(VerificationStatus status) => switch (status) {
   ),
 };
 
-/// The lines a status shows (M-VERIFIED-04): the answers while pending, the reason after a no.
-/// A removed tick has no reason: the API does not keep one.
+/// The lines a status shows (M-VERIFIED-04): the answers while pending, the reason after a no
+/// or a removed tick (ticks removed before reasons were kept have none).
 List<(String, String)> _lines(MyApplication app) => switch (app.status) {
   VerificationStatus.pending => [
     ('TYPE', accountTypeLabel(app.accountType)),
@@ -126,7 +127,17 @@ List<(String, String)> _lines(MyApplication app) => switch (app.status) {
   VerificationStatus.rejected => [
     if (app.rejectionReason case final reason?) ('REASON', reason),
   ],
-  VerificationStatus.revoked => const [],
+  VerificationStatus.revoked => [
+    if (app.revocationReason case final reason?) ('REASON', reason),
+  ],
+};
+
+/// The status card's test id suffix: the design's state names (M-VERIFIED-04).
+String _state(VerificationStatus status) => switch (status) {
+  VerificationStatus.pending => 'pending',
+  VerificationStatus.approved => 'approved',
+  VerificationStatus.rejected => 'not-approved',
+  VerificationStatus.revoked => 'tick-removed',
 };
 
 /// The status card. [compact] is the card above the form when applying again: the eyebrow
@@ -146,7 +157,8 @@ class StatusCard extends StatelessWidget {
     final lines = compact
         ? _lines(app).where((line) => line.$1 == 'REASON').toList()
         : _lines(app);
-    return Container(
+    final screen = compact ? ScreenIds.verifiedForm : ScreenIds.verifiedStatus;
+    final card = Container(
       padding: const EdgeInsets.all(SolarisSpacing.s4),
       decoration: BoxDecoration(
         color: look.fill(palette),
@@ -161,7 +173,7 @@ class StatusCard extends StatelessWidget {
               const SizedBox(width: SolarisSpacing.s2),
               Text(
                 compact
-                    ? '${look.eyebrow} · ${shortDate(app.decidedAt ?? app.createdAt)}'
+                    ? '${look.eyebrow} · ${shortDate(app.revokedAt ?? app.decidedAt ?? app.createdAt)}'
                     : look.eyebrow,
                 style: text.labelSmall?.copyWith(color: ink),
               ),
@@ -184,10 +196,19 @@ class StatusCard extends StatelessWidget {
               style: text.labelSmall?.copyWith(color: palette.textSecondary),
             ),
             // The link is text: admins open it, the app never does.
-            Text(
-              value,
-              style: text.bodyMedium?.copyWith(color: palette.textPrimary),
-            ),
+            if (key == 'REASON')
+              TestId(
+                '$screen.reason',
+                child: Text(
+                  value,
+                  style: text.bodyMedium?.copyWith(color: palette.textPrimary),
+                ),
+              )
+            else
+              Text(
+                value,
+                style: text.bodyMedium?.copyWith(color: palette.textPrimary),
+              ),
           ],
           if (!compact) ...[
             const SizedBox(height: SolarisSpacing.s3),
@@ -199,6 +220,7 @@ class StatusCard extends StatelessWidget {
         ],
       ),
     );
+    return TestId('$screen.${_state(app.status)}', child: card);
   }
 }
 

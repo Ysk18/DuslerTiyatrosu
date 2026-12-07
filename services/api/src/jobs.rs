@@ -47,12 +47,20 @@ fn sync_upcoming(state: &AppState) {
 fn forward_events(state: &AppState) {
     let mut events = state.events.subscribe();
     let recommender = state.recommender.clone();
+    let screenings = state.screenings.clone();
     tokio::spawn(async move {
         loop {
             match events.recv().await {
-                Ok(event) => handle(&recommender, &event).await,
+                Ok(event) => {
+                    handle(&recommender, &event).await;
+                    if let Err(error) = screenings.handle_event(&event).await {
+                        tracing::error!(%error, ?event, "screenings could not handle an event");
+                    }
+                }
                 // Dropped events: the recommender cannot tell whose ratings they were, so it
                 // marks its model changed and the next due refit reads every rating.
+                // Screenings has no catch-up yet: a dropped room event leaves a member on a
+                // night until they leave it themselves (SEC-SCR-04).
                 Err(RecvError::Lagged(missed)) => {
                     tracing::warn!(missed, "event handler lagged; events were dropped");
                     recommender.note_events_missed();
