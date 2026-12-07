@@ -14,4 +14,14 @@ public class HomePage {
 
     /** Mobile only: the Profile tab of the bottom navigation (C-BOTTOM-NAV). */
     public static final Locator PROFILE_TAB = Locator.testId("C-BOTTOM-NAV.profile");
+    /**
+     * The For you shelf (FR-10.1): "For you" with enough ratings, else "Popular on Solaris" with
+     * the hint below. Shown only when it has films.
+     */
+    public static final Locator FOR_YOU = Locator.testId("M-HOME-01.for-you").web(Locator.testId("W-HOME-01.for-you"));
+    /** "Rate N more films and this becomes For you." on the popular shelf. */
+    public static final Locator FOR_YOU_HINT =
+            Locator.testId("M-HOME-01.for-you.hint").web(Locator.testId("W-HOME-01.for-you.hint"));
+    /** Mobile only: opens Film twins from the app bar (the web has /twins). */
+    public static final Locator FILM_TWINS = Locator.testId("M-HOME-01.film-twins");
 }

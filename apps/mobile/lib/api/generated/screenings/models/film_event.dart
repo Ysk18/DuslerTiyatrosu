@@ -30,7 +30,7 @@ class FilmEvent {
     required this.goingCount,
     required this.id,
 
-    /// The caller's own part in an event.
+    /// The caller's own part in an event, and what they may do with it.
     required this.me,
     this.note,
     required this.room,
@@ -99,7 +99,7 @@ class FilmEvent {
 
   final String id;
 
-  /// The caller's own part in an event.
+  /// The caller's own part in an event, and what they may do with it.
   final MyAttendance me;
 
   final String? note;

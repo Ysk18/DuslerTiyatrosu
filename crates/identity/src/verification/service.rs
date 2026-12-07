@@ -53,6 +53,17 @@ pub struct Application {
     pub decided_by_name: Option<String>,
     /// The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7).
     pub rejection_reason: Option<String>,
+    /// The applicant's current username (W-ADMIN-08 lists applications by applicant).
+    pub username: String,
+    /// When the applicant's account was created ("Joined" on W-ADMIN-08).
+    #[serde(with = "time::serde::rfc3339")]
+    pub registered_at: OffsetDateTime,
+    /// When an Admin removed the blue tick; `null` unless `status` is `revoked`.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub revoked_at: Option<OffsetDateTime>,
+    /// The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`
+    /// unless revoked, and for ticks revoked before reasons were kept.
+    pub revocation_reason: Option<String>,
 }
 
 impl TryFrom<Row> for Application {
@@ -72,6 +83,10 @@ impl TryFrom<Row> for Application {
             decided_by: row.decided_by,
             decided_by_name: row.decided_by_name,
             rejection_reason: row.rejection_reason,
+            username: row.username,
+            registered_at: row.registered_at,
+            revoked_at: row.revoked_at,
+            revocation_reason: row.revocation_reason,
         })
     }
 }
@@ -197,15 +212,37 @@ impl VerificationService {
         self.decide(actor, id, "rejected", reason.as_deref()).await
     }
 
-    /// Removes `user`'s blue tick (FR-03.5, UC-03.2). Admins only; `404` when `user` is not
-    /// verified. The user may apply again (V4).
-    pub async fn revoke(&self, actor: &Actor, user: UserId) -> Result<(), AppError> {
+    /// Removes `user`'s blue tick (FR-03.5, UC-03.2) with `reason`, which the user sees: trimmed,
+    /// 1–500 characters, required (product owner, 2026-12-06). Admins only; `422` for a missing
+    /// or invalid reason and `404` when `user` is not verified, both changing nothing. The user
+    /// may apply again (V4).
+    pub async fn revoke(&self, actor: &Actor, user: UserId, reason: &str) -> Result<(), AppError> {
         actor.require(Role::Admin)?;
-        if store::revoke(&self.db, user, actor.id).await? {
+        let Some(reason) = domain::validate_reason(Some(reason))? else {
+            return Err(AppError::Validation("reason is required".into()));
+        };
+        if store::revoke(&self.db, user, actor.id, &reason).await? {
             Ok(())
         } else {
             Err(AppError::NotFound)
         }
+    }
+
+    /// The account type of `user`'s blue tick and when it was approved; `None` when they are
+    /// not verified. For the admin's user page ("Film club · since …", W-ADMIN-03); callers
+    /// check the role.
+    pub async fn verified_as(
+        &self,
+        user: UserId,
+    ) -> Result<Option<(AccountType, OffsetDateTime)>, AppError> {
+        let Some((account_type, since)) = store::verified_as(&self.db, user).await? else {
+            return Ok(None);
+        };
+        let corrupt = || AppError::Internal("unknown value in verification_requests".into());
+        Ok(Some((
+            AccountType::from_db(&account_type).ok_or_else(corrupt)?,
+            since,
+        )))
     }
 
     /// Those of `users` who are verified: the blue tick (FR-03.4) and public rooms (FR-03.6).
