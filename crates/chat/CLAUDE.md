@@ -117,3 +117,12 @@ available once identity's auth-core is on `develop`.
   blocked). Filter messages with `policy.blocked_with(viewer)`. Until identity's authz-policy
   lands these answer "not blocked"; keep the calls.
 - `/ws`: see `crates/realtime/CLAUDE.md` (ticket handshake, close codes, `SessionsRevoked`).
+
+## Mobile screens (`apps/mobile/lib/features/chat/`)
+
+Design: `design/mobile/chat.dc.html`. Built: the Rooms tab (`/rooms`, M-CHAT-01), Discover with
+the preview sheet (`/rooms/discover`, M-CHAT-02, M-CHAT-03), New room (`/rooms/new`,
+M-CHAT-04), Join with code (`/rooms/join`, M-CHAT-06) and the room or private conversation
+(`/rooms/:id`, M-CHAT-10, M-CHAT-09). Next: room info, members, removals and invite codes
+(M-CHAT-05, M-CHAT-07, M-CHAT-08), then live updates over `/ws`. Limits in `chat_data.dart`
+mirror `domain.rs`; the tests share the fake API in `test/features/chat/chat_kit.dart`.
