@@ -32,6 +32,12 @@ abstract final class ScreenIds {
   static const film = 'M-FILM-01';
   static const searchFilters = 'M-SEARCH-01';
   static const person = 'M-PERSON-01';
+  static const createNight = 'M-NIGHT-02';
+  static const movieNight = 'M-NIGHT-03';
+  static const swipeVoting = 'M-NIGHT-04';
+  static const nightResult = 'M-NIGHT-05';
+  static const createEvent = 'M-EVENT-01';
+  static const filmEvent = 'M-EVENT-02';
   static const privacy = 'M-PRIVACY-01';
   static const privacyPreview = 'M-PRIVACY-02';
   static const blockSheet = 'M-SAFETY-01';
@@ -91,6 +97,12 @@ abstract final class ScreenIds {
     reviewEditor,
     diaryEntry,
     diary,
+    createNight,
+    movieNight,
+    swipeVoting,
+    nightResult,
+    createEvent,
+    filmEvent,
     verifiedIntro,
     verifiedForm,
     verifiedStatus,

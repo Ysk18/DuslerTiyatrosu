@@ -41,6 +41,13 @@ async fn main() -> anyhow::Result<()> {
     let request_limits = config.request_limits;
     let mut state = AppState::new(db, config.identity, Arc::new(mailer));
     state.request_limits = api::limits::RequestLimits::new(request_limits);
+    // The stored word lists, blocked domains and mode (FR-15.9); without this the filter
+    // starts empty until staff change a list.
+    state
+        .moderation
+        .load_filter()
+        .await
+        .map_err(|error| anyhow::anyhow!("moderation filter: {error}"))?;
     // Film and person pages fetch missing details from TMDB when they are opened (FR-05.14).
     // Without a token they show only what is stored, as when TMDB is down (NFR-21).
     match api::config::tmdb_access_token() {

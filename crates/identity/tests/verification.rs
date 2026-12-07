@@ -239,14 +239,27 @@ async fn revocation_removes_the_tick_and_the_user_may_apply_again(db: PgPool) {
     let app = service.apply(&user, form()).await.unwrap();
     service.approve(&admin, app.id).await.unwrap();
 
-    service.revoke(&admin, user.id).await.unwrap();
+    service
+        .revoke(
+            &admin,
+            user.id,
+            "The club website no longer links to this account.",
+        )
+        .await
+        .unwrap();
     assert!(!verified(&service, user.id).await);
     assert_eq!(
         status(&service.my_status(&user).await.unwrap()),
         Some(VerificationStatus::Revoked)
     );
     assert!(matches!(
-        service.revoke(&admin, user.id).await,
+        service
+            .revoke(
+                &admin,
+                user.id,
+                "The club website no longer links to this account."
+            )
+            .await,
         Err(AppError::NotFound)
     ));
 
@@ -280,7 +293,13 @@ async fn only_admins_decide_list_and_revoke(db: PgPool) {
             Err(AppError::Forbidden)
         ));
         assert!(matches!(
-            service.revoke(&other, user.id).await,
+            service
+                .revoke(
+                    &other,
+                    user.id,
+                    "The club website no longer links to this account."
+                )
+                .await,
             Err(AppError::Forbidden)
         ));
     }
@@ -291,7 +310,13 @@ async fn only_admins_decide_list_and_revoke(db: PgPool) {
 
     service.approve(&admin, app.id).await.unwrap();
     assert!(matches!(
-        service.revoke(&user, user.id).await,
+        service
+            .revoke(
+                &user,
+                user.id,
+                "The club website no longer links to this account."
+            )
+            .await,
         Err(AppError::Forbidden)
     ));
     assert!(verified(&service, user.id).await);
@@ -361,7 +386,11 @@ async fn an_unknown_application_is_not_found(db: PgPool) {
     ));
     assert!(matches!(
         service
-            .revoke(&admin, actor(&db, Role::User).await.id)
+            .revoke(
+                &admin,
+                actor(&db, Role::User).await.id,
+                "The club website no longer links to this account."
+            )
             .await,
         Err(AppError::NotFound)
     ));
@@ -451,7 +480,14 @@ async fn a_revocation_by_a_deleted_admin_stays_revoked(db: PgPool) {
     let (user, admin) = (actor(&db, Role::User).await, actor(&db, Role::Admin).await);
     let app = service.apply(&user, form()).await.unwrap();
     service.approve(&admin, app.id).await.unwrap();
-    service.revoke(&admin, user.id).await.unwrap();
+    service
+        .revoke(
+            &admin,
+            user.id,
+            "The club website no longer links to this account.",
+        )
+        .await
+        .unwrap();
 
     delete_user(&db, admin.id).await;
 
@@ -490,4 +526,86 @@ async fn a_user_may_apply_three_times_a_day(db: PgPool) {
         .apply(&actor(&db, Role::User).await, form())
         .await
         .unwrap();
+}
+
+/// W-ADMIN-08 lists applicants by name and shows when they joined, so every admin answer names
+/// the applicant: current username and the account's creation time.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn admin_answers_name_the_applicant_and_when_they_joined(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let (user, admin) = (actor(&db, Role::User).await, actor(&db, Role::Admin).await);
+    let name = username(&db, user.id).await;
+    let joined: time::OffsetDateTime =
+        sqlx::query_scalar("SELECT created_at FROM identity.users WHERE id = $1")
+            .bind(user.id.0)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+
+    let app = service.apply(&user, form()).await.unwrap();
+    assert_eq!(app.username, name);
+    assert_eq!(app.registered_at, joined);
+    let pending = service.pending(&admin, 0).await.unwrap();
+    assert_eq!(pending[0].username, name);
+    assert_eq!(pending[0].registered_at, joined);
+
+    // A renamed applicant shows their new name.
+    sqlx::query("UPDATE identity.users SET username = 'renamed_club' WHERE id = $1")
+        .bind(user.id.0)
+        .execute(&db)
+        .await
+        .unwrap();
+    let one = service.application(&admin, app.id).await.unwrap();
+    assert_eq!(one.username, "renamed_club");
+    let approved = service.approve(&admin, app.id).await.unwrap();
+    assert_eq!(approved.username, "renamed_club");
+}
+
+/// W-ADMIN-07: a revocation needs a reason (product owner, 2026-12-06): blank, too long or with
+/// control characters it changes nothing; the applicant sees the reason and the time.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_revocation_needs_a_reason_and_the_applicant_sees_it(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let (user, admin) = (actor(&db, Role::User).await, actor(&db, Role::Admin).await);
+    let app = service.apply(&user, form()).await.unwrap();
+    service.approve(&admin, app.id).await.unwrap();
+
+    for reason in ["", "   \n ", &"ç".repeat(501), "No link\u{7}"] {
+        assert!(
+            matches!(
+                service.revoke(&admin, user.id, reason).await,
+                Err(AppError::Validation(_))
+            ),
+            "{reason:?}"
+        );
+        assert!(
+            verified(&service, user.id).await,
+            "{reason:?} changed nothing"
+        );
+    }
+
+    service
+        .revoke(
+            &admin,
+            user.id,
+            "  The club website no longer links to this account.\n",
+        )
+        .await
+        .unwrap();
+    let mine = service.my_status(&user).await.unwrap().unwrap();
+    assert_eq!(mine.status, VerificationStatus::Revoked);
+    assert_eq!(
+        mine.revocation_reason.as_deref(),
+        Some("The club website no longer links to this account.")
+    );
+    assert!(mine.revoked_at.is_some());
+    // 500 characters is a valid reason: the answer is about the tick, which is already gone.
+    assert!(matches!(
+        service.revoke(&admin, user.id, &"ç".repeat(500)).await,
+        Err(AppError::NotFound)
+    ));
+
+    // An application that was never revoked has neither.
+    let again = service.apply(&user, form()).await.unwrap();
+    assert_eq!((again.revocation_reason, again.revoked_at), (None, None));
 }

@@ -13,6 +13,7 @@ use identity::testing::{FixedClock, register_and_verify, test_service};
 use identity::{AccountType, ApplicationForm, IdentityService, VerificationService};
 use kernel::{Actor, AppError, FilmId, Role, RoomId, SessionId, UserId};
 use moderation::ModerationService;
+use realtime::{Connection, Hub, Outgoing};
 use screenings::{GroupFilms, ScreeningUser, ScreeningsService, TieScore};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -123,6 +124,8 @@ impl GroupFilms for FakeFilms {
 
 pub struct World {
     pub db: PgPool,
+    /// Chat's hub: the tests watch the live updates on it (design J3).
+    pub hub: Hub,
     pub identity: IdentityService,
     pub chat: ChatService,
     pub screenings: ScreeningsService,
@@ -133,8 +136,14 @@ pub struct World {
 impl World {
     pub async fn new(db: PgPool) -> Self {
         let (identity, _) = test_service(db.clone());
-        let chat = chat::testing::service(db.clone());
         let moderation = ModerationService::new(db.clone(), identity.clone());
+        let hub = Hub::new();
+        let chat = ChatService::new(
+            db.clone(),
+            kernel::EventBus::default(),
+            moderation.clone(),
+            hub.clone(),
+        );
         let clock = FixedClock::new(NOW);
         let films = Arc::new(FakeFilms::default());
         let screenings = ScreeningsService::new(
@@ -172,6 +181,7 @@ impl World {
         .expect("insert more films");
         Self {
             db,
+            hub,
             identity,
             chat,
             screenings,
@@ -225,6 +235,13 @@ impl World {
             .approve(&admin, application.id)
             .await
             .expect("approve the blue tick");
+    }
+
+    /// A connection of `who` with `room` open, as the app has it on screen.
+    pub fn watch(&self, who: &Actor, room: RoomId) -> Connection {
+        let connection = self.hub.connect(who.id, SessionId(Uuid::now_v7()));
+        self.hub.join_room(who.id, room);
+        connection
     }
 
     pub fn advance(&self, duration: time::Duration) {
@@ -290,4 +307,15 @@ pub fn assert_validation<T: std::fmt::Debug>(result: Result<T, AppError>) {
         matches!(result, Err(AppError::Validation(_))),
         "expected Validation, got {result:?}"
     );
+}
+
+/// The frames `connection` received so far, as `(kind, data)`.
+pub fn frames(connection: &mut Connection) -> Vec<(String, serde_json::Value)> {
+    let mut frames = Vec::new();
+    while let Ok(outgoing) = connection.try_recv() {
+        if let Outgoing::Frame(envelope) = outgoing {
+            frames.push((envelope.kind, envelope.data));
+        }
+    }
+    frames
 }

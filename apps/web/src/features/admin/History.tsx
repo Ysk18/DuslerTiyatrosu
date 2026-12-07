@@ -8,6 +8,7 @@ import {
   type HistoryEntry,
 } from './data.ts';
 import { smallButton } from './parts.tsx';
+import { accountTypeLabel } from '../identity/verification.ts';
 
 /** What an entry says (W-ADMIN-03 history). */
 function describe(entry: HistoryEntry): { title: string; by: string; icon: string } {
@@ -31,11 +32,22 @@ function describe(entry: HistoryEntry): { title: string; by: string; icon: strin
       };
     case 'suspension_lifted':
       return { title: 'Suspension lifted', by: deciderLine(entry.by), icon: '⊙' };
+    case 'verification_approved':
+      return {
+        title: `Verified as ${entry.account_type ? accountTypeLabel(entry.account_type).toLowerCase() : 'an account'}`,
+        by: deciderLine(entry.by),
+        icon: '✔',
+      };
+    case 'verification_rejected':
+      return { title: 'Verification application rejected', by: deciderLine(entry.by), icon: '✕' };
+    case 'verification_revoked':
+      return { title: 'Blue tick revoked', by: deciderLine(entry.by), icon: '⊘' };
   }
 }
 
 /**
- * The user's history (FR-04.5): every role change, suspension and lift with who, when and why,
+ * The user's history (FR-04.5): every role change, suspension, lift and verification decision with
+ * who, when and why,
  * newest first; "Account created" closes it once the oldest page is shown.
  */
 export default function History({
