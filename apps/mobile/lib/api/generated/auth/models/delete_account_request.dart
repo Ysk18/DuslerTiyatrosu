@@ -2,15 +2,21 @@
 
 class DeleteAccountRequest {
   const DeleteAccountRequest({
+    /// A Google ID token issued within the last 10 minutes, for accounts without a password
+    /// (Google-only): sign in with Google again to confirm.
+    this.googleIdToken,
+
     /// The current password (accounts with a password).
     this.password,
 
-    /// The username, for accounts without a password (Google-only).
-    this.username,
+    /// No longer accepted: a Google-only account confirms with `google_id_token`. Ignored; the
+    /// clients stop sending it in this PR, then it is removed.
+    @Deprecated('Deprecated in the API specification.') this.username,
     this.additionalProperties = const {},
   });
 
   factory DeleteAccountRequest.fromJson(Map<String, Object?> json) => DeleteAccountRequest(
+    googleIdToken: json.containsKey("google_id_token") ? json["google_id_token"] as String? : null,
     password: json.containsKey("password") ? json["password"] as String? : null,
     username: json.containsKey("username") ? json["username"] as String? : null,
     additionalProperties: {
@@ -19,19 +25,26 @@ class DeleteAccountRequest {
     },
   );
 
+  /// A Google ID token issued within the last 10 minutes, for accounts without a password
+  /// (Google-only): sign in with Google again to confirm.
+  final String? googleIdToken;
+
   /// The current password (accounts with a password).
   final String? password;
 
-  /// The username, for accounts without a password (Google-only).
+  /// No longer accepted: a Google-only account confirms with `google_id_token`. Ignored; the
+  /// clients stop sending it in this PR, then it is removed.
+  @Deprecated('Deprecated in the API specification.')
   final String? username;
 
-  static const _knownKeys = <String>{"password", "username"};
+  static const _knownKeys = <String>{"google_id_token", "password", "username"};
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    if (this.googleIdToken != null) "google_id_token": this.googleIdToken,
     if (this.password != null) "password": this.password,
     if (this.username != null) "username": this.username,
   };

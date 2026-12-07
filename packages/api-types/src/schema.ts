@@ -4,6 +4,216 @@
  */
 
 export interface paths {
+  '/api/admin/statistics': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The platform's counts (FR-04.7, W-ADMIN-01): users, logged films, reviews, rooms, Movie
+     *     Nights, Film Events and reports, each from the area that owns the records.
+     */
+    get: operations['statistics'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Verified accounts page by page, with role, blue tick, suspension and registration date
+     *     (FR-04.2). Search and filters combine.
+     */
+    get: operations['users'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One user's page: the account and the active suspension with who gave it (W-ADMIN-03). The
+     *     history is `GET /api/admin/users/{id}/history`.
+     */
+    get: operations['user'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The user's role changes, suspensions and lifts with who decided and when, newest first, 50 a
+     *     page (FR-04.5).
+     */
+    get: operations['history'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/revoke-verification': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Removes a user's blue tick; they may apply again (FR-03.5, UC-03.2). Admins only. */
+    post: operations['revoke'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/role': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Gives another user a role (FR-04.3). It applies from their next request. Giving the role they
+     *     already have changes nothing and is also `204`.
+     */
+    put: operations['change_role'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/suspension': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Suspends another user directly (FR-04.4): from their next request they are refused with
+     *     `account_suspended`, their live connections close, and their profile and content are hidden
+     *     from everyone but staff (FR-02.10). Moderators suspend from the moderation queue instead.
+     */
+    post: operations['suspend'];
+    /**
+     * Lifts the user's active suspension (UC-04.2 A1): they can use Solaris again from their next
+     *     request. The body carries the reason, which the user's history shows.
+     */
+    delete: operations['lift_suspension'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Pending applications, oldest first, 50 per page (FR-04.6). Admins only. */
+    get: operations['pending'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One application, whatever its status. Admins only. */
+    get: operations['application'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications/{id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Approves a pending application: the applicant gets the blue tick (FR-03.3). Admins only. */
+    post: operations['approve'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/verification/applications/{id}/reject': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Rejects a pending application; the applicant may apply again (FR-03.3). Admins only. */
+    post: operations['reject'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/account': {
     parameters: {
       query?: never;
@@ -16,6 +226,51 @@ export interface paths {
     post?: never;
     /** Deletes the caller's account and all their data at once; cannot be undone (FR-01.19). */
     delete: operations['delete_account'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/google': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Signs in or signs up with Google. A known Google account logs into its account; the e-mail
+     *     of a verified account links to it; otherwise a verified account without a password is
+     *     created (`created: true`, with a generated username). Like login, the web gets the refresh
+     *     token as a cookie and `X-Client: mobile` gets it in the body.
+     */
+    post: operations['google_sign_in'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/google/link': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Links a Google account to the caller's account, so it can sign in with Google too. Asks for
+     *     no password; a new link sends the notice e-mail "Google was connected to your Solaris
+     *     account" (E-05) to the account's address. Any Google account may be linked; linking the same
+     *     one again changes nothing and sends nothing.
+     */
+    post: operations['link_google'];
+    /** Removes the caller's Google account. Needs a password, so the user can still log in. */
+    delete: operations['unlink_google'];
     options?: never;
     head?: never;
     patch?: never;
@@ -336,6 +591,117 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/film-events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Creates a Film Event in a public or private room (FR-14.1). The creator is the first one
+     *     going.
+     */
+    post: operations['create_event'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/film-events/tickets': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The caller's ticket cards, the 20 soonest (FR-14.4, SEC-SCR-05). */
+    get: operations['tickets'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/film-events/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One Film Event (FR-14.2, FR-14.7). */
+    get: operations['film_event'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Changes a Film Event before it starts (FR-14.6). The edit form is sent whole: a link left
+     *     out is removed.
+     */
+    patch: operations['change_event'];
+    trace?: never;
+  };
+  '/api/film-events/{id}/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancels a Film Event before it starts (FR-14.6). */
+    post: operations['cancel_event'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/film-events/{id}/participation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** "Going" until the start (FR-14.3). Joining twice changes nothing. */
+    put: operations['join_event'];
+    post?: never;
+    /** "Not going" until the start; drops the ticket mark (FR-14.3). */
+    delete: operations['leave_event'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/film-events/{id}/ticket': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** "I have a ticket" (FR-14.4). */
+    put: operations['mark_ticket'];
+    post?: never;
+    /** Undoes "I have a ticket" (FR-14.4). */
+    delete: operations['unmark_ticket'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/films': {
     parameters: {
       query?: never;
@@ -532,6 +898,194 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/matches': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Everyone the caller is matched with, newest first. */
+    get: operations['match_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/requests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The caller's received (pending) and sent match requests, newest first. */
+    get: operations['match_requests'];
+    put?: never;
+    /**
+     * Sends a match request (FR-09.4). If the other user already asked the caller, the two are
+     *     matched at once. At most 30 new requests per day.
+     */
+    post: operations['send_request'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/requests/{user_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Withdraws the caller's request to `user_id`. The other user is not told. */
+    delete: operations['withdraw_request'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/requests/{user_id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Approves the pending request from `user_id`: the two users are matched (FR-09.4). */
+    post: operations['approve_request'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/requests/{user_id}/decline': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Declines the pending request from `user_id`. The sender is not told: they keep seeing
+     *     "request sent" for 30 days.
+     */
+    post: operations['decline_request'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/twins': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * "Find your film twin" (FR-09.2, W-TWINS-02): the caller's closest matches by taste, best
+     *     first, at most 20. Blocked, opted-out and suspended users are never listed (FR-09.6,
+     *     FR-02.12).
+     */
+    get: operations['twin_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/matches/twins/{user_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A twin's detail (FR-09.3): shared favorites and the films they loved that the caller has not
+     *     watched, following the twin's privacy level. Only for users on the caller's twin list.
+     */
+    get: operations['twin_detail'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/content/{kind}/{id}/history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Every queue item of one content item, newest first, with its decision (W-MOD-05). Moderators
+     *     and Admins only.
+     */
+    get: operations['content_history'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/domains': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every blocked domain, newest first (W-MOD-07). Moderators and Admins only. */
+    get: operations['blocked_domains'];
+    put?: never;
+    /** Blocks a domain and its subdomains in new content (FR-15.3). */
+    post: operations['block_domain'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/domains/{domain}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Allows a domain again in new content; removed content stays removed. */
+    delete: operations['unblock_domain'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/moderation/queue': {
     parameters: {
       query?: never;
@@ -562,6 +1116,233 @@ export interface paths {
     /** One queue item with its reports, reporters and flags. Moderators and Admins only. */
     get: operations['queue_item'];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/queue/{id}/decision': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Closes a queue item: dismiss or remove, with a reason the author sees (FR-15.6, FR-15.8).
+     *     Moderators and Admins only; the role is checked before the body is read.
+     */
+    post: operations['decide'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Flag-only mode and who changed it last (W-MOD-08). Moderators and Admins read it. */
+    get: operations['settings'];
+    /** Turns flag-only mode on or off (FR-15.2). Admins only. */
+    put: operations['set_settings'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/users/{id}/decisions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The decisions about a user's content, newest first, 50 a page (FR-15.8, W-MOD-04).
+     *     Moderators and Admins only.
+     */
+    get: operations['user_history'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/words': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One word list, newest first (W-MOD-06). Moderators and Admins only. */
+    get: operations['word_list'];
+    put?: never;
+    /** Adds a word or phrase to a list; new content meets it at once (FR-15.9). */
+    post: operations['add_word'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/words/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Removes an entry; items already in the queue stay. Removing twice is `204`. */
+    delete: operations['remove_word'];
+    options?: never;
+    head?: never;
+    /** Changes what an entry does (block or flag). */
+    patch: operations['change_word'];
+    trace?: never;
+  };
+  '/api/movie-nights': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Plans a Movie Night in a room or a private conversation (FR-13.1, FR-13.2). The creator is
+     *     the first participant; group suggestions are added.
+     */
+    post: operations['create_night'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/movie-nights/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One Movie Night with its candidates; the caller's own votes only (V2). */
+    get: operations['movie_night'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Moves a Movie Night (FR-13.10): the creator or a room moderator. The voting deadline moves
+     *     only while voting is open.
+     */
+    patch: operations['change_night_time'];
+    trace?: never;
+  };
+  '/api/movie-nights/{id}/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancels a Movie Night that is not live or over (FR-13.10). */
+    post: operations['cancel_night'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/movie-nights/{id}/candidates': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Adds a catalogue film to a Movie Night (FR-13.4): participants, while voting is open. */
+    post: operations['add_candidate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/movie-nights/{id}/participation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Joins a Movie Night while voting is open (FR-13.3). Joining twice changes nothing. */
+    put: operations['join_night'];
+    post?: never;
+    /**
+     * Leaves a Movie Night while voting is open, with one's votes (FR-13.3). The last one leaving
+     *     cancels it.
+     */
+    delete: operations['leave_night'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/movie-nights/{id}/pick': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Picks the film of a night that closed without a "yes" vote (FR-13.7, V5): the creator, or a
+     *     room moderator when the creator is no longer in the room, before the start.
+     */
+    post: operations['pick_film'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/movie-nights/{id}/votes/{film}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Votes "yes" or "no" on a candidate (FR-13.5). The same vote again changes nothing. */
+    put: operations['vote'];
     post?: never;
     delete?: never;
     options?: never;
@@ -647,7 +1428,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** The caller's rating of a film and whether it is on their watchlist, for a film page. */
+    /**
+     * The caller's rating of a film, whether it is on their watchlist and whether they logged it
+     *     before, for a film page and the Log dialog.
+     */
     get: operations['film_state'];
     put?: never;
     post?: never;
@@ -826,6 +1610,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/recommendations/because-you-liked': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Home's "People who liked X also liked" (M-HOME-01.for-you, FR-10.2): X is a film the caller
+     *     rated highly, a different one each day, and the list leaves out the films they watched. Both
+     *     are empty before the first model and for a caller without such a film.
+     */
+    get: operations['because_you_liked'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/recommendations/films/{film_id}/also-liked': {
     parameters: {
       query?: never;
@@ -836,7 +1641,7 @@ export interface paths {
     /**
      * Films that people who rated `film_id` highly also rated highly (FR-10.2), at most 20. The same
      *     list for every viewer; login is optional. Empty before the first model and for a film
-     *     without enough raters.
+     *     without enough raters; `404` for a film the catalog does not know.
      */
     get: operations['also_liked'];
     put?: never;
@@ -855,7 +1660,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The caller's "For you" list (FR-10.1, UC-10.1): film ids, best first, at most 20. With too
+     * The caller's "For you" list (FR-10.1, UC-10.1): film cards, best first, at most 20. With too
      *     few ratings, or while the engine cannot answer, popular films the caller has not watched
      *     (FR-10.4); `reason` says why.
      */
@@ -899,6 +1704,26 @@ export interface paths {
     put?: never;
     /** Reports a user or a content item (FR-02.8). Reporting the same target twice counts once. */
     post: operations['report'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/reports/mine': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The caller's own reports, newest first, 50 a page: each `open` or `reviewed`, never the
+     *     decision (FR-15.8).
+     */
+    get: operations['my_reports'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -978,6 +1803,23 @@ export interface paths {
     head?: never;
     /** The owner changes the name and description (FR-11.6). */
     patch: operations['edit_room'];
+    trace?: never;
+  };
+  '/api/rooms/{room}/film-events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The room's Film Events, latest date first (FR-14.2). */
+    get: operations['room_events'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/api/rooms/{room}/invites': {
@@ -1123,7 +1965,7 @@ export interface paths {
      * The 50 newest timeline items before `before`, newest first: messages, "message deleted" and
      *     Movie Night / Film Event cards (FR-11.9, FR-11.15).
      */
-    get: operations['history'];
+    get: operations['room_history'];
     put?: never;
     /**
      * Sends a message, optionally tagged as a spoiler (FR-11.8, FR-11.11). The text passes the
@@ -1151,6 +1993,23 @@ export interface paths {
      *     stays in the timeline as "message deleted".
      */
     delete: operations['delete_message'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/movie-nights': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One page of the room's Movie Nights, newest first, 20 a page. */
+    get: operations['room_nights'];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1308,6 +2167,40 @@ export interface paths {
     patch: operations['change_username'];
     trace?: never;
   };
+  '/api/verification/applications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Sends a verification application (FR-03.1, UC-03.1). */
+    post: operations['apply'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/verification/me': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The caller's latest application and its status (FR-03.2). */
+    get: operations['my_status'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/watchlist/{film_id}': {
     parameters: {
       query?: never;
@@ -1342,17 +2235,137 @@ export interface components {
       /** @description 1–50 characters on one line, after surrounding spaces are removed. */
       display_name: string;
     };
+    /**
+     * @description What kind of account applies for the blue tick (FR-03.1).
+     * @enum {string}
+     */
+    AccountType: 'film_club' | 'independent_cinema' | 'festival' | 'critic';
     ActedFilmDto: {
       character?: string | null;
       film: components['schemas']['FilmCardDto'];
+    };
+    /** @description The active suspension on the user page. */
+    ActiveSuspension: {
+      by?: components['schemas']['Decider'] | null;
+      /**
+       * Format: date-time
+       * @description `null`: until an Admin lifts it.
+       */
+      ends_at?: string | null;
+      origin?: components['schemas']['SuspensionOrigin'] | null;
+      reason: string;
+      /** Format: date-time */
+      starts_at: string;
     };
     AddFilmRequest: {
       /** Format: int64 */
       film_id: number;
     };
-    /** @description "People who liked this also liked" (FR-10.2): film ids only, best first. */
+    /** @description One user in the admin panel. */
+    AdminUser: {
+      email: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      registered_at: string;
+      role: components['schemas']['UserRole'];
+      suspension?: components['schemas']['SuspensionSummary'] | null;
+      username: string;
+      /** @description The blue tick (T-03). */
+      verified: boolean;
+    };
+    /** @description The user page's header (W-ADMIN-03); the history is a separate route. */
+    AdminUserDetail: {
+      suspension?: components['schemas']['ActiveSuspension'] | null;
+      user: components['schemas']['AdminUser'];
+      verification?: components['schemas']['UserVerification'] | null;
+    };
+    /** @description "People who liked this also liked" (FR-10.2): film cards, best first. */
     AlsoLikedFilms: {
-      films: number[];
+      films: components['schemas']['FilmCard'][];
+    };
+    /** @description A verification application with its current status. */
+    Application: {
+      account_type: components['schemas']['AccountType'];
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * Format: date-time
+       * @description When an admin approved or rejected it.
+       */
+      decided_at?: string | null;
+      /**
+       * Format: uuid
+       * @description The admin who approved or rejected it. Shown to admins only: `my_status` leaves it out,
+       *     so an applicant does not learn which admin decided.
+       */
+      decided_by?: string | null;
+      /**
+       * @description The deciding admin's username at decision time. It stays when that admin's account is
+       *     deleted (`decided_by` becomes `None`), so the screen can show "<name> (deleted)".
+       *     Admins only, like `decided_by`.
+       */
+      decided_by_name?: string | null;
+      description: string;
+      id: components['schemas']['ApplicationId'];
+      link: string;
+      /**
+       * Format: date-time
+       * @description When the applicant's account was created ("Joined" on W-ADMIN-08).
+       */
+      registered_at: string;
+      /** @description The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7). */
+      rejection_reason?: string | null;
+      /**
+       * @description The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`
+       *     unless revoked, and for ticks revoked before reasons were kept.
+       */
+      revocation_reason?: string | null;
+      /**
+       * Format: date-time
+       * @description When an Admin removed the blue tick; `null` unless `status` is `revoked`.
+       */
+      revoked_at?: string | null;
+      status: components['schemas']['VerificationStatus'];
+      /** Format: uuid */
+      user: string;
+      /** @description The applicant's current username (W-ADMIN-08 lists applications by applicant). */
+      username: string;
+    };
+    /** @description A verification application as the user sends it (FR-03.1). */
+    ApplicationForm: {
+      account_type: components['schemas']['AccountType'];
+      /** @description Who the account is and why it should be verified; 20–1000 characters. */
+      description: string;
+      /** @description A page that supports the application (website, festival page, published reviews). */
+      link: string;
+    };
+    /**
+     * Format: uuid
+     * @description Id of one verification application.
+     */
+    ApplicationId: string;
+    /**
+     * @description Home's "People who liked X also liked" (M-HOME-01.for-you): `film` is X, one the caller rated
+     *     highly, and `films` its "also liked" list without the films the caller watched. Both empty
+     *     when there is none.
+     */
+    BecauseYouLiked: {
+      film?: components['schemas']['FilmCard'] | null;
+      films: components['schemas']['FilmCard'][];
+    };
+    /** @description One blocked domain. */
+    BlockedDomain: {
+      /** Format: date-time */
+      added_at: string;
+      /** Format: uuid */
+      added_by?: string | null;
+      added_by_name: string;
+      domain: string;
+    };
+    /** @description Every blocked domain, newest first (at most [`LIST_MAX_ENTRIES`]). */
+    BlockedDomainList: {
+      entries: components['schemas']['BlockedDomain'][];
     };
     /** @description One page of the caller's blocked users, newest block first. */
     BlockedPage: {
@@ -1369,6 +2382,24 @@ export interface components {
       id: string;
       username: string;
     };
+    /** @description One candidate film. Votes stay private: only the caller's own vote is shown (V2). */
+    Candidate: {
+      added_by?: components['schemas']['ScreeningUser'] | null;
+      added_by_name?: string | null;
+      film: components['schemas']['ScreeningFilm'];
+      my_vote?: boolean | null;
+      source: components['schemas']['CandidateSource'];
+    };
+    /** @description A film to add to a Movie Night (C2). */
+    CandidateInput: {
+      /** Format: int64 */
+      film: number;
+    };
+    /**
+     * @description Where a candidate came from (C1): the group suggestions or a participant.
+     * @enum {string}
+     */
+    CandidateSource: 'suggested' | 'added';
     CastMemberDto: {
       character?: string | null;
       /** Format: int64 */
@@ -1386,6 +2417,10 @@ export interface components {
     ChangePasswordRequest: {
       current_password: string;
       new_password: string;
+    };
+    /** @description The role to give. */
+    ChangeRoleRequest: {
+      role: components['schemas']['UserRole'];
     };
     ChangeUsernameRequest: {
       username: string;
@@ -1415,10 +2450,90 @@ export interface components {
       /** Format: uuid */
       id: string;
     };
+    /** @description The Admin or Moderator who made a decision, as the admin panel shows them (FR-04.5). */
+    Decider: {
+      /** @description Their account is deleted. */
+      deleted: boolean;
+      /**
+       * Format: uuid
+       * @description `null` once their account is deleted.
+       */
+      id?: string | null;
+      /**
+       * @description The username they had at that moment, ready to show: "<name> (deleted)" once their
+       *     account is gone (ADR 0020).
+       */
+      name: string;
+      role?: components['schemas']['UserRole'] | null;
+    };
+    /** @description A recorded decision (FR-15.8). Staff see it; the author sees the reason with the notice. */
+    Decision: {
+      action: components['schemas']['DecisionAction'];
+      /** Format: date-time */
+      decided_at: string;
+      /**
+       * Format: uuid
+       * @description `null` after the staff member's account was deleted; the name stays (ADR 0020).
+       */
+      decided_by?: string | null;
+      decided_by_name: string;
+      details?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      item_id: string;
+      reason?: components['schemas']['ReportReason'] | null;
+      /** Format: date-time */
+      suspended_until?: string | null;
+    };
+    /**
+     * @description What a decision does with a queue item (FR-15.6, design D2).
+     * @enum {string}
+     */
+    DecisionAction: 'dismiss' | 'remove';
+    /** @description A decision with the content it was about, as staff read it in a user's history (W-MOD-04). */
+    DecisionEntry: {
+      /** @description The author's name when the item was opened; it outlives the account (ADR 0020). */
+      author_name: string;
+      decision: components['schemas']['Decision'];
+      target: components['schemas']['ContentRef'];
+      /** @description The content as it was when staff decided. */
+      text: string;
+    };
+    /** @description A staff member's decision on a queue item (`POST /api/moderation/queue/{id}/decision`). */
+    DecisionInput: {
+      action: components['schemas']['DecisionAction'];
+      /** @description Optional explanation for the author, at most 500 characters. */
+      details?: string | null;
+      reason?: components['schemas']['ReportReason'] | null;
+      /**
+       * Format: int32
+       * @description Also suspends the author for this many days (1–30, FR-15.7).
+       */
+      suspend_days?: number | null;
+    };
+    /** @description One page of a user's history, newest first. */
+    DecisionPage: {
+      decisions: components['schemas']['DecisionEntry'][];
+      /**
+       * Format: uuid
+       * @description Pass as `before` for the next (older) page; `null` on the last page.
+       */
+      next?: string | null;
+    };
     DeleteAccountRequest: {
+      /**
+       * @description A Google ID token issued within the last 10 minutes, for accounts without a password
+       *     (Google-only): sign in with Google again to confirm.
+       */
+      google_id_token?: string | null;
       /** @description The current password (accounts with a password). */
       password?: string | null;
-      /** @description The username, for accounts without a password (Google-only). */
+      /**
+       * @deprecated
+       * @description No longer accepted: a Google-only account confirms with `google_id_token`. Ignored; the
+       *     clients stop sending it in this PR, then it is removed.
+       */
       username?: string | null;
     };
     DiaryEntryDto: {
@@ -1472,6 +2587,11 @@ export interface components {
       name: string;
     };
     /**
+     * @description Why a Film Event was cancelled.
+     * @enum {string}
+     */
+    EventCancelReason: 'creator' | 'room_moderator' | 'room_closed' | 'moderation';
+    /**
      * @description Why popular films were returned instead of a personal list (D8).
      * @enum {string}
      */
@@ -1479,6 +2599,16 @@ export interface components {
     FavoritesRequest: {
       /** @description The whole new list in order: at most four films, none twice. */
       films: number[];
+    };
+    /** @description A film with what a poster tile needs. */
+    FilmCard: {
+      /** Format: int64 */
+      id: number;
+      /** @description TMDB image path (`/abc.jpg`); clients build the image URL. */
+      poster_path?: string | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      title: string;
     };
     /** @description A film in a list. Image paths are TMDB paths (`/abc.jpg`); clients build the CDN URL. */
     FilmCardDto: {
@@ -1508,6 +2638,58 @@ export interface components {
        *     "Where to watch" (FR-05.11).
        */
       platforms: components['schemas']['PlatformDto'][];
+    };
+    /**
+     * @description A Film Event as its card shows it (FR-14.2). Upcoming, today, started and past come from
+     *     `starts_at` (E6). Film title and poster come from the catalogue.
+     */
+    FilmEvent: {
+      cancelled?: components['schemas']['EventCancelReason'] | null;
+      /** @description Shown as "changed" on the card and the ticket card (FR-14.6). */
+      changed: boolean;
+      created_by?: components['schemas']['ScreeningUser'] | null;
+      created_by_name: string;
+      festival_url?: string | null;
+      film: components['schemas']['ScreeningFilm'];
+      /**
+       * @description Who is going, in the order they joined, without users blocked with the caller or
+       *     suspended (FR-14.7).
+       */
+      going: components['schemas']['ScreeningUser'][];
+      /**
+       * Format: int64
+       * @description Everyone going, the same number for every viewer (A2).
+       */
+      going_count: number;
+      /** Format: uuid */
+      id: string;
+      me: components['schemas']['MyAttendance'];
+      note?: string | null;
+      /** Format: uuid */
+      room: string;
+      /** Format: date-time */
+      starts_at: string;
+      ticket_url?: string | null;
+      venue_address: string;
+      venue_name: string;
+    };
+    /** @description The edit form of a Film Event (E4, FR-14.6): every editable field, sent whole. */
+    FilmEventChange: {
+      festival_url?: string | null;
+      note?: string | null;
+      /** Format: date-time */
+      starts_at: string;
+      ticket_url?: string | null;
+      venue_address: string;
+      venue_name: string;
+    };
+    /** @description One page of a room's Film Events, latest date first (FR-14.2). */
+    FilmEventPage: {
+      /** @description Whether the next page has events. */
+      has_more: boolean;
+      items: components['schemas']['FilmEvent'][];
+      /** Format: int32 */
+      page: number;
     };
     FilmInfoDto: {
       directors: components['schemas']['DirectorDto'][];
@@ -1573,6 +2755,8 @@ export interface components {
       reviews: components['schemas']['FilmReviewDto'][];
     };
     FilmStateDto: {
+      /** @description The caller has logged this film before: a new log is a rewatch (UC-08.1 A2). */
+      logged: boolean;
       on_watchlist: boolean;
       /**
        * Format: float
@@ -1593,18 +2777,96 @@ export interface components {
       id: number;
       name: string;
     };
+    /**
+     * @description No password (ADR 0027): a body with any other field, such as `password`, is `422`, so no
+     *     client sends a password where nothing checks it.
+     */
+    GoogleLinkRequest: {
+      /** @description The ID token of the Google account to connect. */
+      id_token: string;
+    };
+    GoogleSignInRequest: {
+      /** @description The ID token from Google Identity Services (web) or `google_sign_in` (app). */
+      id_token: string;
+    };
+    /** @description A Google sign-in answer (spec §8.3): a [`TokenResponse`] plus `created`. */
+    GoogleTokenResponse: {
+      access_token: string;
+      /**
+       * @description `true` when this sign-in created the account (with a generated username the client
+       *     offers to change).
+       */
+      created: boolean;
+      /**
+       * Format: int64
+       * @description Seconds until the access token expires (900).
+       */
+      expires_in: number;
+      /** @description Only for `X-Client: mobile`; the web gets an `HttpOnly` cookie instead. */
+      refresh_token?: string | null;
+      /** @description Always `Bearer`. */
+      token_type: string;
+      user: components['schemas']['Me'];
+    };
     HealthResponse: {
       database: components['schemas']['HealthStatus'];
       status: components['schemas']['HealthStatus'];
     };
     /** @enum {string} */
     HealthStatus: 'ok' | 'unavailable';
+    /** @description One entry of a user's history. The fields a kind does not have are `null`. */
+    HistoryEntry: {
+      account_type?: components['schemas']['AccountType'] | null;
+      /** Format: date-time */
+      at: string;
+      by?: components['schemas']['Decider'] | null;
+      /**
+       * Format: date-time
+       * @description When the suspension ends by itself; `null` on a suspension: until lifted.
+       */
+      ends_at?: string | null;
+      kind: components['schemas']['HistoryKind'];
+      new_role?: components['schemas']['UserRole'] | null;
+      old_role?: components['schemas']['UserRole'] | null;
+      origin?: components['schemas']['SuspensionOrigin'] | null;
+      /**
+       * @description On a suspension, its reason as the user saw it; on a lift, the Admin's reason for
+       *     lifting (`null` for lifts before the reason was asked).
+       */
+      reason?: string | null;
+    };
+    /**
+     * @description What happened.
+     * @enum {string}
+     */
+    HistoryKind:
+      | 'role_changed'
+      | 'suspended'
+      | 'suspension_lifted'
+      | 'verification_approved'
+      | 'verification_rejected'
+      | 'verification_revoked';
+    /** @description One page of a user's history, newest first. */
+    HistoryPage: {
+      entries: components['schemas']['HistoryEntry'][];
+      /** Format: int32 */
+      page: number;
+      /** Format: int32 */
+      page_size: number;
+    };
     /** @description An invite code of a private room (FR-11.3). Times are RFC 3339 UTC text (D9). */
     Invite: {
       code: string;
       expires_at: string;
       /** Format: uuid */
       room: string;
+    };
+    /** @description One queue item of a content item, open or closed, with its decision (W-MOD-05). */
+    ItemHistory: {
+      /** Format: date-time */
+      closed_at?: string | null;
+      decision?: components['schemas']['Decision'] | null;
+      item: components['schemas']['QueueItem'];
     };
     /**
      * @description What a timeline item is.
@@ -1614,6 +2876,11 @@ export interface components {
     JoinWithCodeRequest: {
       /** @description The 8-character code, in any case. */
       code: string;
+    };
+    /** @description Why an Admin lifts a suspension (W-ADMIN-06). */
+    LiftSuspensionRequest: {
+      /** @description 1–1000 characters after surrounding spaces; shown in the user's history to staff only. */
+      reason: string;
     };
     ListDto: {
       description?: string | null;
@@ -1669,6 +2936,8 @@ export interface components {
        */
       photo_version?: string | null;
       username: string;
+      /** @description A verified account (FR-03.4): show the blue tick after the @username. */
+      verified: boolean;
     };
     LogFilmRequest: {
       /** Format: int64 */
@@ -1694,6 +2963,32 @@ export interface components {
       email: string;
       password: string;
     };
+    /** @description A match on the Matches tab. */
+    MatchEntry: {
+      /** Format: date-time */
+      matched_at: string;
+      user: components['schemas']['UserCard'];
+    };
+    /** @description Everyone the actor is matched with, newest first, at most 200. */
+    MatchList: {
+      matches: components['schemas']['MatchEntry'][];
+    };
+    /**
+     * @description What sending a match request did.
+     * @enum {string}
+     */
+    MatchRequestResult: 'requested' | 'matched';
+    /** @description Answer of `POST /api/matches/requests`. */
+    MatchRequestSent: {
+      outcome: components['schemas']['MatchRequestResult'];
+    };
+    /** @description The Requests tab, newest first, at most 100 each. */
+    MatchRequests: {
+      /** @description Pending requests to the actor. */
+      received: components['schemas']['RequestEntry'][];
+      /** @description The actor's requests that show as "request sent". */
+      sent: components['schemas']['RequestEntry'][];
+    };
     /** @description The logged-in user's own account (spec §9.1). */
     Me: {
       /**
@@ -1705,7 +3000,12 @@ export interface components {
       /** Format: date-time */
       created_at: string;
       email: string;
-      /** @description Always `false` until auth-google. */
+      /**
+       * @description The linked Google account's address, shown in the account settings; `null` when none is
+       *     linked. It may differ from `email`, the account's own address.
+       */
+      google_email?: string | null;
+      /** @description Whether a Google account is linked (sign in with Google, `POST /api/auth/google/link`). */
       google_linked: boolean;
       /** @description `false` for Google-only accounts. */
       has_password: boolean;
@@ -1772,6 +3072,15 @@ export interface components {
       room: string;
       spoiler?: components['schemas']['Spoiler'] | null;
     };
+    /** @description The filter's mode (W-MOD-08). */
+    ModerationSettings: {
+      /** Format: date-time */
+      changed_at?: string | null;
+      /** @description Who changed the mode last; `null` before anyone did. */
+      changed_by_name?: string | null;
+      /** @description Nothing is refused; every match is flagged instead (FR-15.2). */
+      flag_only: boolean;
+    };
     /** @description Viewings in one month. */
     MonthCountDto: {
       /**
@@ -1781,6 +3090,128 @@ export interface components {
       month: number;
       /** Format: int32 */
       viewings: number;
+    };
+    /** @description A Movie Night as its card and detail screen show it (D1). */
+    MovieNight: {
+      cancelled?: components['schemas']['NightCancelReason'] | null;
+      /** @description Added first first (FR-13.7). */
+      candidates: components['schemas']['Candidate'][];
+      created_by?: components['schemas']['ScreeningUser'] | null;
+      created_by_name: string;
+      /** Format: date-time */
+      ends_at?: string | null;
+      /**
+       * Format: int64
+       * @description Participants who voted on every candidate: "6 of 7 voted" (V2).
+       */
+      finished_voters: number;
+      /** Format: uuid */
+      id: string;
+      me: components['schemas']['MyNightPart'];
+      /**
+       * Format: int64
+       * @description Everyone taking part, the same number for every viewer (A2).
+       */
+      participant_count: number;
+      /**
+       * @description Participants in the order they joined, without users blocked with the caller or
+       *     suspended (FR-13.11).
+       */
+      participants: components['schemas']['ScreeningUser'][];
+      /** Format: uuid */
+      room: string;
+      /** Format: date-time */
+      starts_at: string;
+      state: components['schemas']['NightState'];
+      /** @description The card's "time changed" flag (FR-13.10). */
+      time_changed: boolean;
+      title?: string | null;
+      /** Format: date-time */
+      voting_deadline: string;
+      winner?: components['schemas']['ScreeningFilm'] | null;
+    };
+    /** @description One page of a room's Movie Nights, newest first (FR-13.11). */
+    MovieNightPage: {
+      /** @description Whether the next page has nights. */
+      has_more: boolean;
+      items: components['schemas']['MovieNight'][];
+      /** Format: int32 */
+      page: number;
+    };
+    /**
+     * @description The applicant's own application. Without the applicant's id and the deciding admin: which
+     *     admin decided is for admins only.
+     */
+    MyApplication: {
+      account_type: components['schemas']['AccountType'];
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * Format: date-time
+       * @description When an admin approved or rejected it.
+       */
+      decided_at?: string | null;
+      description: string;
+      id: components['schemas']['ApplicationId'];
+      link: string;
+      /** @description The admin's optional note on a rejection (FR-03.2). */
+      rejection_reason?: string | null;
+      /**
+       * @description The admin's reason for removing the blue tick (`revoked` only; `null` for ticks revoked
+       *     before reasons were kept).
+       */
+      revocation_reason?: string | null;
+      /**
+       * Format: date-time
+       * @description When the blue tick was removed (`revoked` only).
+       */
+      revoked_at?: string | null;
+      status: components['schemas']['VerificationStatus'];
+    };
+    /** @description The caller's own part in an event, and what they may do with it. */
+    MyAttendance: {
+      /**
+       * @description May change or cancel (E4): the creator or a room moderator, before the start of an
+       *     event that is not cancelled.
+       */
+      can_manage: boolean;
+      going: boolean;
+      has_ticket: boolean;
+    };
+    /**
+     * @description The caller's own part in a night, and what they may do with it. The apps show only the
+     *     actions that will work; the service checks every action again.
+     */
+    MyNightPart: {
+      /** @description May change the time or cancel (N6, N7): the creator or a room moderator, before live. */
+      can_manage: boolean;
+      /**
+       * @description May pick the film (V5): the night waits for a pick and the caller is the creator, or a
+       *     room moderator once the creator has left the room.
+       */
+      can_pick: boolean;
+      participant: boolean;
+    };
+    /** @description One of the caller's own reports. */
+    MyReport: {
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      reason: components['schemas']['ReportReason'];
+      status: components['schemas']['ReportStatus'];
+      target: components['schemas']['ContentRef'];
+      /** @description The content as the reporter saw it. */
+      text: string;
+    };
+    /** @description One page of the caller's reports, newest first. */
+    MyReportPage: {
+      /**
+       * Format: uuid
+       * @description Pass as `before` for the next (older) page; `null` on the last page.
+       */
+      next?: string | null;
+      reports: components['schemas']['MyReport'][];
     };
     /** @description A row of the caller's own room list, with the unread counter (FR-11.14, FR-11.16). */
     MyRoomView: {
@@ -1796,10 +3227,48 @@ export interface components {
       /** Format: int64 */
       unread: number;
     };
+    /** @description The caller's latest application, `null` if they never applied. */
+    MyVerification: {
+      application?: components['schemas']['MyApplication'] | null;
+    };
+    /** @description A domain staff block (W-MOD-07). */
+    NewBlockedDomain: {
+      /** @description `example.com`, without `https://` or a path; subdomains are included (design W3). */
+      domain: string;
+    };
+    /** @description A new Film Event (E1, FR-14.1). Times carry their UTC offset (NFR-34). */
+    NewFilmEvent: {
+      festival_url?: string | null;
+      /** Format: int64 */
+      film: number;
+      note?: string | null;
+      /** Format: uuid */
+      room: string;
+      /** Format: date-time */
+      starts_at: string;
+      ticket_url?: string | null;
+      venue_address: string;
+      venue_name: string;
+    };
+    /** @description Body of `POST /api/matches/requests`. */
+    NewMatchRequest: {
+      /** Format: uuid */
+      user_id: string;
+    };
     /** @description A message to send (FR-11.8, FR-11.11). */
     NewMessage: {
       spoiler?: components['schemas']['Spoiler'] | null;
       text: string;
+    };
+    /** @description A new Movie Night (N1, N2, FR-13.1). Times carry their UTC offset (NFR-34). */
+    NewMovieNight: {
+      /** Format: uuid */
+      room: string;
+      /** Format: date-time */
+      starts_at: string;
+      title?: string | null;
+      /** Format: date-time */
+      voting_deadline: string;
     };
     /** @description A report of a user or a content item. */
     NewReport: {
@@ -1813,6 +3282,40 @@ export interface components {
       description?: string | null;
       kind: components['schemas']['RoomKind'];
       name: string;
+    };
+    /** @description A word or phrase staff add to a list (W-MOD-06). */
+    NewWord: {
+      action: components['schemas']['WordAction'];
+      list: components['schemas']['WordList'];
+      /** @description One to four words, at most 60 characters (design W1). */
+      word: string;
+    };
+    /**
+     * @description Why a Movie Night was cancelled.
+     * @enum {string}
+     */
+    NightCancelReason:
+      'creator' | 'room_moderator' | 'no_participants' | 'no_film' | 'room_closed' | 'moderation';
+    /**
+     * @description The stored state of a Movie Night (section 4 of the design).
+     * @enum {string}
+     */
+    NightState: 'voting' | 'awaiting_pick' | 'scheduled' | 'live' | 'ended' | 'cancelled';
+    /** @description A new start, and a new voting deadline while voting is open (N6, FR-13.10). */
+    NightTimeChange: {
+      /** Format: date-time */
+      starts_at: string;
+      /** Format: date-time */
+      voting_deadline?: string | null;
+    };
+    /** @description One page of pending applications, oldest first. */
+    PendingApplications: {
+      applications: components['schemas']['Application'][];
+      /**
+       * Format: int32
+       * @description Applications per page; a shorter page is the last one.
+       */
+      page_size: number;
     };
     PersonCardDto: {
       /** Format: int64 */
@@ -1853,6 +3356,45 @@ export interface components {
        *     platform's app on it where it can (FR-05.9).
        */
       search_url: string;
+    };
+    /** @description The admin home's counts (W-ADMIN-01). Every count is of records that exist now. */
+    PlatformStatistics: {
+      /**
+       * Format: int64
+       * @description Film Events moderation has not removed, cancelled and past ones included.
+       */
+      film_events: number;
+      /**
+       * Format: int64
+       * @description Diary entries (every log of a film, rewatches included).
+       */
+      logged_films: number;
+      /**
+       * Format: int64
+       * @description Movie Nights moderation has not removed, cancelled and ended ones included.
+       */
+      movie_nights: number;
+      /**
+       * Format: int64
+       * @description Users' reports, open and reviewed.
+       */
+      reports: number;
+      /**
+       * Format: int64
+       * @description Reviews moderation has not removed.
+       */
+      reviews: number;
+      /**
+       * Format: int64
+       * @description Open public and private rooms, not closed by their last member or by moderation (not
+       *     private conversations).
+       */
+      rooms: number;
+      /**
+       * Format: int64
+       * @description Verified accounts, any role, suspended ones included.
+       */
+      users: number;
     };
     /** @description A change of privacy settings: only the fields given change. */
     PrivacyChange: {
@@ -2007,9 +3549,39 @@ export interface components {
      * @enum {string}
      */
     RecommendationSource: 'personal' | 'popular';
-    /** @description A list of recommended films, best first. Film details come from `catalog`. */
-    Recommendations: {
-      films: number[];
+    /** @description A film of the "For you" list with what a poster tile needs (W-HOME-01, M-HOME-01.for-you). */
+    RecommendedFilm: {
+      /** Format: int64 */
+      id: number;
+      /** @description TMDB image path (`/abc.jpg`); clients build the image URL. */
+      poster_path?: string | null;
+      /**
+       * Format: float
+       * @description The caller's own predicted rating (0.5–5 stars, one decimal); `null` for popular films.
+       *     Never another user's (SEC-REC-02).
+       */
+      predicted_rating?: number | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      title: string;
+    };
+    /**
+     * @description The "For you" list as the screens show it (WBS-10.2, WBS-10.3): a card per film, best first,
+     *     with the caller's own predicted ratings and rating count. Nothing about another user
+     *     (SEC-REC-02).
+     */
+    RecommendedFilms: {
+      films: components['schemas']['RecommendedFilm'][];
+      /**
+       * Format: int32
+       * @description How many films the caller rated.
+       */
+      ratings: number;
+      /**
+       * Format: int32
+       * @description With `reason` `too_few_ratings`: how many more ratings the model needs; otherwise 0.
+       */
+      ratings_needed: number;
       reason?: components['schemas']['FallbackReason'] | null;
       source: components['schemas']['RecommendationSource'];
     };
@@ -2027,10 +3599,35 @@ export interface components {
       username: string;
     };
     /**
+     * @description Order by registration date.
+     * @enum {string}
+     */
+    RegisteredSort: 'newest' | 'oldest';
+    RejectRequest: {
+      /** @description Optional note the applicant sees; at most 500 characters. */
+      reason?: string | null;
+    };
+    /**
+     * @description One user's view of their relation to another user.
+     * @enum {string}
+     */
+    Relation: 'none' | 'request_sent' | 'request_received' | 'matched';
+    /**
      * @description Why a user reports something.
      * @enum {string}
      */
     ReportReason: 'spam' | 'harassment' | 'hate_speech' | 'sexual_content' | 'spoiler' | 'other';
+    /**
+     * @description Where a report stands for its reporter (FR-15.8): never the decision itself (D7).
+     * @enum {string}
+     */
+    ReportStatus: 'open' | 'reviewed';
+    /** @description A match request on the Requests tab. */
+    RequestEntry: {
+      /** Format: date-time */
+      sent_at: string;
+      user: components['schemas']['UserCard'];
+    };
     ResendRequest: {
       email: string;
     };
@@ -2051,6 +3648,10 @@ export interface components {
       spoiler?: boolean;
       /** @description 1 to 5000 characters after trimming; it passes the content filter. */
       text: string;
+    };
+    RevokeRequest: {
+      /** @description Why the blue tick is removed; the user sees it. Required, 1–500 characters. */
+      reason: string;
     };
     /**
      * @description The JSON of a [`RoomCard`] for the API contract: utoipa cannot describe the kernel ids inside
@@ -2096,9 +3697,40 @@ export interface components {
      * @enum {string}
      */
     RoomRole: 'owner' | 'moderator' | 'member';
+    /**
+     * @description A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the
+     *     catalogue's summaries. `runtime_minutes` is `None` until the film's details are stored
+     *     (FR-05.14); the overview is on the film page (`GET /api/films/{id}`).
+     */
+    ScreeningFilm: {
+      /** Format: int64 */
+      id: number;
+      original_title: string;
+      /** @description TMDB image path (`/abc.jpg`); clients build the image URL. */
+      poster_path?: string | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      /** Format: int32 */
+      runtime_minutes?: number | null;
+      title: string;
+    };
+    /**
+     * @description A user as a night or event shows them: a creator, a participant, someone going or who added
+     *     a candidate. The blue tick shows wherever the name does (FR-03.4).
+     */
+    ScreeningUser: {
+      /** Format: uuid */
+      id: string;
+      username: string;
+      verified: boolean;
+    };
     SetRoleRequest: {
       /** @description `moderator` or `member`; the owner role passes only when the owner leaves. */
       role: components['schemas']['RoomRole'];
+    };
+    /** @description An Admin's change of the mode. */
+    SettingsChange: {
+      flag_only: boolean;
     };
     /** @description A film on the shelves: watched at least once. */
     ShelfFilmDto: {
@@ -2125,6 +3757,30 @@ export interface components {
       /** Format: int64 */
       film?: number | null;
     };
+    /** @description A suspension given from the admin panel. */
+    SuspendRequest: {
+      /**
+       * Format: date-time
+       * @description When it ends by itself, in the future (RFC 3339). Required: `null` means until an Admin
+       *     lifts it, so leaving the field out cannot suspend someone forever by mistake.
+       */
+      ends_at: string | null;
+      /** @description 1–1000 characters after surrounding spaces; the user sees it on the suspended screen. */
+      reason: string;
+    };
+    /**
+     * @description Where a suspension was given (W-ADMIN-03: "from the moderation queue").
+     * @enum {string}
+     */
+    SuspensionOrigin: 'moderation_queue' | 'admin_panel';
+    /** @description A suspension as the list shows it. */
+    SuspensionSummary: {
+      /**
+       * Format: date-time
+       * @description When it ends by itself; `null`: until an Admin lifts it.
+       */
+      ends_at?: string | null;
+    };
     /** @description A login or refresh answer (spec §9.1). */
     TokenResponse: {
       access_token: string;
@@ -2139,6 +3795,51 @@ export interface components {
       token_type: string;
       user: components['schemas']['Me'];
     };
+    /** @description One twin on the list. */
+    TwinCard: {
+      /**
+       * Format: int32
+       * @description `round(score × 100)`, 1–100 (`C-MATCH-BADGE`).
+       */
+      match_percent: number;
+      relation: components['schemas']['Relation'];
+      /**
+       * @description The first shared favorites (at most 3), for the posters; empty when the twin's diary is
+       *     hidden from the actor.
+       */
+      shared_favorites: components['schemas']['FilmCard'][];
+      /** Format: int32 */
+      shared_favorites_count: number;
+      user: components['schemas']['UserCard'];
+    };
+    /** @description A twin's detail (FR-09.3, UC-09.1 step 4). */
+    TwinDetail: {
+      /** @description The twin's privacy level hides their diary from the actor: both lists are empty. */
+      films_hidden: boolean;
+      /** @description Films the twin rated highly that the actor has not watched, at most 20. */
+      loved_unseen: components['schemas']['FilmCard'][];
+      /** Format: int32 */
+      match_percent: number;
+      relation: components['schemas']['Relation'];
+      /** @description Films both rated highly, at most 20. */
+      shared_favorites: components['schemas']['FilmCard'][];
+      user: components['schemas']['UserCard'];
+    };
+    /** @description "Find your film twin" (FR-09.2): best match first, at most 20. */
+    TwinList: {
+      /**
+       * Format: int32
+       * @description Films still to rate before the list is computed; 0 unless `too_few_ratings`.
+       */
+      ratings_needed: number;
+      status: components['schemas']['TwinListStatus'];
+      twins: components['schemas']['TwinCard'][];
+    };
+    /**
+     * @description Why a twin list is empty, or that it is not.
+     * @enum {string}
+     */
+    TwinListStatus: 'ready' | 'too_few_ratings' | 'unavailable';
     /**
      * @description A film on "Coming Soon". Show `release_date` with a "not the Turkish date" note when
      *     `turkish_date` is `false` (FR-06.3).
@@ -2165,14 +3866,59 @@ export interface components {
       /** Format: int32 */
       page: number;
     };
+    /** @description A user as every match screen shows them (`C-USER-CHIP`). */
+    UserCard: {
+      /** Format: uuid */
+      id: string;
+      username: string;
+      /** @description The blue tick (FR-03.4). */
+      verified: boolean;
+    };
+    /** @description One page of users. */
+    UserPage: {
+      /** Format: int32 */
+      page: number;
+      /** Format: int32 */
+      per_page: number;
+      /**
+       * Format: int64
+       * @description Users matching the query on every page.
+       */
+      total: number;
+      users: components['schemas']['AdminUser'][];
+    };
     /**
-     * @description The role as clients see it (`Me.role`).
+     * @description The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
+     *     /api/admin/users/{id}/role`).
      * @enum {string}
      */
     UserRole: 'user' | 'moderator' | 'admin';
+    /**
+     * @description Account status filter.
+     * @enum {string}
+     */
+    UserStatus: 'active' | 'suspended';
+    /** @description A verified user's blue tick on their admin page (W-ADMIN-03, T-03). */
+    UserVerification: {
+      account_type: components['schemas']['AccountType'];
+      /**
+       * Format: date-time
+       * @description When an Admin approved the application.
+       */
+      since: string;
+    };
+    /**
+     * @description The status of an application as the applicant and the admin see it (FR-03.2, V6).
+     * @enum {string}
+     */
+    VerificationStatus: 'pending' | 'approved' | 'rejected' | 'revoked';
     VerifyEmailRequest: {
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
+    };
+    /** @description A vote on one candidate (V1). */
+    VoteInput: {
+      yes: boolean;
     };
     WatchlistPageDto: {
       /** @description Most recently added first. */
@@ -2186,6 +3932,42 @@ export interface components {
       code: string;
       /** Format: int64 */
       expires_in: number;
+    };
+    /**
+     * @description What a word list entry does when it matches. In JSON and in the database: `block`, `flag`.
+     * @enum {string}
+     */
+    WordAction: 'block' | 'flag';
+    /** @description A new action for a list entry. */
+    WordChange: {
+      action: components['schemas']['WordAction'];
+    };
+    /** @description One word list entry. */
+    WordEntry: {
+      action: components['schemas']['WordAction'];
+      /** Format: date-time */
+      added_at: string;
+      /**
+       * Format: uuid
+       * @description `null` after that account was deleted; the name stays (ADR 0020).
+       */
+      added_by?: string | null;
+      added_by_name: string;
+      /** Format: uuid */
+      id: string;
+      list: components['schemas']['WordList'];
+      /** @description As staff typed it. */
+      word: string;
+    };
+    /**
+     * @description The word lists (W-MOD-06 tabs). In JSON and in the database: `en`, `tr`.
+     * @enum {string}
+     */
+    WordList: 'en' | 'tr';
+    /** @description A whole word list, newest first (at most [`LIST_MAX_ENTRIES`]). */
+    WordListPage: {
+      entries: components['schemas']['WordEntry'][];
+      list: components['schemas']['WordList'];
     };
     /** @description `POST /api/auth/ws-ticket`: connect with `/ws?ticket=…` within 30 seconds. */
     WsTicket: {
@@ -2243,6 +4025,654 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  statistics: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The counts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlatformStatistics'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `internal`: a count could not be read; no partial numbers */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  users: {
+    parameters: {
+      query?: {
+        /** @description Part of a username or an e-mail address, any case; at most 254 characters. */
+        q?: string;
+        role?: components['schemas']['UserRole'];
+        /** @description The blue tick. */
+        verified?: boolean;
+        status?: components['schemas']['UserStatus'];
+        /** @description By registration date; `newest` when left out. */
+        sort?: components['schemas']['RegisteredSort'];
+        /** @description 1 to 10 000; 1 when left out. */
+        page?: number;
+        /** @description 1 to 100; 25 when left out. */
+        per_page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of users */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UserPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: an unknown filter value, a page or page size out of range, or a search over 254 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The user */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdminUserDetail'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  history: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000; 1 when left out. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the history */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HistoryPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: page out of range */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  revoke: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RevokeRequest'];
+      };
+    };
+    responses: {
+      /** @description Revoked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or not verified */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the reason is missing, blank or over 500 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_role: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangeRoleRequest'];
+      };
+    };
+    responses: {
+      /** @description The user has the role */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, or the Admin's own role */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: a staff role for a suspended user */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: unknown role or malformed body */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  suspend: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SuspendRequest'];
+      };
+    };
+    responses: {
+      /** @description Suspended */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, oneself, or a Moderator or Admin (demote them first) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already suspended */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: empty or too long reason, an end in the past, or a malformed body */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  lift_suspension: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LiftSuspensionRequest'];
+      };
+    };
+    responses: {
+      /** @description Lifted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such (verified) account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: not suspended (never, lifted, or ended by itself) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no body, or an empty or too long reason */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  pending: {
+    parameters: {
+      query?: {
+        /** @description Page number, from 0. */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PendingApplications'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `page` is not a number */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  application: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Application id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The application */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Application'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  approve: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Application id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Approved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Application'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, or the admin's own application */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already decided (names the admin and the time), or the applicant is already verified */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  reject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Application id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RejectRequest'];
+      };
+    };
+    responses: {
+      /** @description Rejected */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Application'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin, or the admin's own application */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already decided */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: reason over 500 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   delete_account: {
     parameters: {
       query?: never;
@@ -2277,8 +4707,187 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: wrong password or username */
+      /** @description `validation`: wrong password, or no valid and fresh Google confirmation */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  google_sign_in: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description `mobile` for the app */
+        'x-client'?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GoogleSignInRequest'];
+      };
+    };
+    responses: {
+      /** @description Signed in */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GoogleTokenResponse'];
+        };
+      };
+      /** @description `unauthorized`: the ID token is invalid or expired */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: Google sign-in is not configured */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no ID token */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  link_google: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GoogleLinkRequest'];
+      };
+    };
+    responses: {
+      /** @description Linked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: Google sign-in is not configured */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the Google account is linked to another account, or this account has a Google account already (always so without a password) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the ID token is missing, invalid or expired, or the body has another field (such as `password`) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unlink_google: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unlinked (also when nothing was linked) */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: no password set */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -2724,6 +5333,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `not_found`: only a session the app made (`X-Client: mobile` at login) issues codes */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description `rate_limited`, with `Retry-After` */
       429: {
         headers: {
@@ -3061,6 +5677,396 @@ export interface operations {
       };
       /** @description `rate_limited` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  create_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewFilmEvent'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEvent'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such room for the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: date, venue, note, link, film or a private conversation */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  tickets: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Events the caller has a ticket for */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEvent'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  film_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The event */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEvent'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FilmEventChange'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEvent'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the creator or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: started or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: date, venue, note or link */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  cancel_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cancelled */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEvent'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the creator or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: started or already cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  join_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Going */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: started or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  leave_event: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Not going */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: started or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  mark_ticket: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Marked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not going */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unmark_ticket: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Film Event id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unmarked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not going */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -3663,6 +6669,462 @@ export interface operations {
       };
     };
   };
+  match_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's matches */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MatchList'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  match_requests: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Received and sent requests */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MatchRequests'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  send_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewMatchRequest'];
+      };
+    };
+    responses: {
+      /** @description Sent, or matched */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MatchRequestSent'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or hidden from the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already sent or already matched */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a request to yourself */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  withdraw_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user the caller asked */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Withdrawn */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: the caller never asked this user */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  approve_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user who sent the request */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Matched */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no pending request from this user */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  decline_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The user who sent the request */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Declined */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no pending request from this user */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  twin_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list, or why it is empty (`status`) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TwinList'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  twin_detail: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A user on the caller's twin list */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The detail */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TwinDetail'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not on the caller's twin list */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  content_history: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Content kind */
+        kind: components['schemas']['ContentKind'];
+        /** @description The owner area's id of the content */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The items, newest first (at most 50) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ItemHistory'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: unknown kind or an id that is not one */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  blocked_domains: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The list (at most 2,000 domains) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BlockedDomainList'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  block_domain: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewBlockedDomain'];
+      };
+    };
+    responses: {
+      /** @description Blocked */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BlockedDomain'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already blocked, or the list is full */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not a domain like example.com */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unblock_domain: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The blocked domain, e.g. example.com */
+        domain: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Allowed again (also when it was not blocked) */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   queue: {
     parameters: {
       query?: {
@@ -3746,6 +7208,847 @@ export interface operations {
       };
       /** @description `not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  decide: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Queue item id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DecisionInput'];
+      };
+    };
+    responses: {
+      /** @description The recorded decision */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Decision'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin, or the item is about the caller's own content (D9) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already closed; the message names that decision */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a reason is missing, details are too long */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The mode */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ModerationSettings'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  set_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SettingsChange'];
+      };
+    };
+    responses: {
+      /** @description The new mode */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ModerationSettings'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `flag_only` is missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  user_history: {
+    parameters: {
+      query?: {
+        before?: string;
+      };
+      header?: never;
+      path: {
+        /** @description User id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of decisions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DecisionPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such account */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `before` is not an id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  word_list: {
+    parameters: {
+      query: {
+        /** @description `en` or `tr`. */
+        list: components['schemas']['WordList'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The whole list (at most 2,000 entries) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WordListPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `list` is not `en` or `tr` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  add_word: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewWord'];
+      };
+    };
+    responses: {
+      /** @description Added */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WordEntry'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already on the list (the message names the entry), or the list is full */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not one to four words of at most 60 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  remove_word: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Entry id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_word: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Entry id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['WordChange'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WordEntry'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a Moderator or Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `action` is not `block` or `flag` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  create_night: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewMovieNight'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MovieNight'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such room for the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: times (N1) or title */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  movie_night: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The night */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MovieNight'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_night_time: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NightTimeChange'];
+      };
+    };
+    responses: {
+      /** @description Moved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MovieNight'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the creator or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: live, ended or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: times (N1, N6) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  cancel_night: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cancelled */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MovieNight'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the creator or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: live, ended or already cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  add_candidate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CandidateInput'];
+      };
+    };
+    responses: {
+      /** @description Added */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a participant */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: voting closed or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: already a candidate, 10 candidates, or not in the catalogue */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  join_night: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Taking part */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: voting closed or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  leave_night: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Not taking part */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: voting closed or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  pick_film: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CandidateInput'];
+      };
+    };
+    responses: {
+      /** @description Picked; the night is scheduled */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the creator, or a room moderator while the creator is in the room */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: not waiting for a pick, or the start has passed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not one of the candidates */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  vote: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Movie Night id */
+        id: string;
+        /** @description Candidate film id */
+        film: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VoteInput'];
+      };
+    };
+    responses: {
+      /** @description Voted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not a participant */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: voting closed or cancelled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not a candidate */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -4449,6 +8752,40 @@ export interface operations {
       };
     };
   };
+  because_you_liked: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The film and its list, with what a poster tile needs */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BecauseYouLiked'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   also_liked: {
     parameters: {
       query?: never;
@@ -4461,7 +8798,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The list; film details come from the catalog routes */
+      /** @description The list, with what a poster tile needs */
       200: {
         headers: {
           [name: string]: unknown;
@@ -4477,7 +8814,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `not_found`: not a film id */
+      /** @description `not_found`: not a film id, or a film the catalog does not know */
       404: {
         headers: {
           [name: string]: unknown;
@@ -4495,13 +8832,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The list; film details come from the catalog routes */
+      /** @description The list, with what a poster tile needs */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['Recommendations'];
+          'application/json': components['schemas']['RecommendedFilms'];
         };
       };
       /** @description `unauthorized` */
@@ -4595,6 +8932,42 @@ export interface operations {
       };
       /** @description `rate_limited`: more than 20 reports in an hour, with `Retry-After` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  my_reports: {
+    parameters: {
+      query?: {
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the caller's reports */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyReportPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `before` is not an id */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -4811,6 +9184,53 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: name or description, or blocked by the content filter */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  room_events: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000; 1 when left out. 20 a page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Chat room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The events */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEventPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such room for the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a page outside 1 to 1000 */
       422: {
         headers: {
           [name: string]: unknown;
@@ -5215,7 +9635,7 @@ export interface operations {
       };
     };
   };
-  history: {
+  room_history: {
     parameters: {
       query?: {
         /** @description The id of the oldest item seen: the next page holds the 50 items before it. */
@@ -5360,6 +9780,53 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: a card (it goes with its night or event) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  room_nights: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000; 1 when left out. 20 a page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Chat room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The nights */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MovieNightPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such room for the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a page outside 1 to 1000 */
       422: {
         headers: {
           [name: string]: unknown;
@@ -5777,6 +10244,85 @@ export interface operations {
       };
       /** @description `rate_limited`, with `Retry-After` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  apply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ApplicationForm'];
+      };
+    };
+    responses: {
+      /** @description Stored as pending */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyApplication'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: already verified, or an application is pending */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a field is invalid; the message names it */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`: more than 3 applications in a day, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  my_status: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The latest application, or `null` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyVerification'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
         headers: {
           [name: string]: unknown;
         };

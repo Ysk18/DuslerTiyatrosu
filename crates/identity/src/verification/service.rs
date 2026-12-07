@@ -1,7 +1,7 @@
 //! Use cases of verified accounts (T-03): applying, the admin's decision, revoking, and the
 //! question other areas ask ("is this user verified?").
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
 use kernel::{Actor, AppError, Role, UserId};
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,17 @@ pub struct Application {
     pub decided_by_name: Option<String>,
     /// The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7).
     pub rejection_reason: Option<String>,
+    /// The applicant's current username (W-ADMIN-08 lists applications by applicant).
+    pub username: String,
+    /// When the applicant's account was created ("Joined" on W-ADMIN-08).
+    #[serde(with = "time::serde::rfc3339")]
+    pub registered_at: OffsetDateTime,
+    /// When an Admin removed the blue tick; `null` unless `status` is `revoked`.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub revoked_at: Option<OffsetDateTime>,
+    /// The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`
+    /// unless revoked, and for ticks revoked before reasons were kept.
+    pub revocation_reason: Option<String>,
 }
 
 impl TryFrom<Row> for Application {
@@ -72,8 +83,20 @@ impl TryFrom<Row> for Application {
             decided_by: row.decided_by,
             decided_by_name: row.decided_by_name,
             rejection_reason: row.rejection_reason,
+            username: row.username,
+            registered_at: row.registered_at,
+            revoked_at: row.revoked_at,
+            revocation_reason: row.revocation_reason,
         })
     }
+}
+
+/// Checks the link of an application against rules identity does not own (SEC-VER-02): the
+/// blocked domains of `moderation`, a layer above. `moderation` implements it and
+/// `services/api` sets it with [`VerificationService::with_link_check`].
+pub trait LinkCheck: Send + Sync {
+    /// `Err(AppError::Validation(..))` refuses the link.
+    fn check_link(&self, url: &str) -> Result<(), AppError>;
 }
 
 /// Verified accounts. Other crates reach verification data only through this type.
@@ -81,6 +104,8 @@ impl TryFrom<Row> for Application {
 pub struct VerificationService {
     db: PgPool,
     apply_limit: KeyedLimit,
+    /// `None` in tests that build the service alone: identity's own link rule still applies.
+    link_check: Option<Arc<dyn LinkCheck>>,
 }
 
 impl VerificationService {
@@ -91,7 +116,14 @@ impl VerificationService {
                 "verification_apply_per_user",
                 Quota::per_day(APPLY_PER_DAY),
             ),
+            link_check: None,
         }
+    }
+
+    /// Also refuses links that `check` refuses (moderation's blocked domains).
+    pub fn with_link_check(mut self, check: Arc<dyn LinkCheck>) -> Self {
+        self.link_check = Some(check);
+        self
     }
 
     /// Forgets idle rate-limit keys; called by the hourly job.
@@ -100,7 +132,8 @@ impl VerificationService {
     }
 
     /// Sends a verification application (FR-03.1, UC-03.1). `409` when the actor is already
-    /// verified or has a pending application (V2); `422` for an invalid field (V8); `429` after
+    /// verified or has a pending application (V2); `422` for an invalid field (V8) or a link the
+    /// [`LinkCheck`] refuses; `429` after
     /// three applications in a day.
     pub async fn apply(
         &self,
@@ -108,6 +141,9 @@ impl VerificationService {
         form: ApplicationForm,
     ) -> Result<Application, AppError> {
         let form = domain::validate(&form)?;
+        if let Some(check) = &self.link_check {
+            check.check_link(&form.link)?;
+        }
         // After validation, so a typo does not use up the day's applications.
         self.apply_limit.check(&actor.id.0.to_string())?;
         if self.is_verified(&[actor.id]).await?.contains(&actor.id) {
@@ -176,15 +212,37 @@ impl VerificationService {
         self.decide(actor, id, "rejected", reason.as_deref()).await
     }
 
-    /// Removes `user`'s blue tick (FR-03.5, UC-03.2). Admins only; `404` when `user` is not
-    /// verified. The user may apply again (V4).
-    pub async fn revoke(&self, actor: &Actor, user: UserId) -> Result<(), AppError> {
+    /// Removes `user`'s blue tick (FR-03.5, UC-03.2) with `reason`, which the user sees: trimmed,
+    /// 1–500 characters, required (product owner, 2026-12-06). Admins only; `422` for a missing
+    /// or invalid reason and `404` when `user` is not verified, both changing nothing. The user
+    /// may apply again (V4).
+    pub async fn revoke(&self, actor: &Actor, user: UserId, reason: &str) -> Result<(), AppError> {
         actor.require(Role::Admin)?;
-        if store::revoke(&self.db, user, actor.id).await? {
+        let Some(reason) = domain::validate_reason(Some(reason))? else {
+            return Err(AppError::Validation("reason is required".into()));
+        };
+        if store::revoke(&self.db, user, actor.id, &reason).await? {
             Ok(())
         } else {
             Err(AppError::NotFound)
         }
+    }
+
+    /// The account type of `user`'s blue tick and when it was approved; `None` when they are
+    /// not verified. For the admin's user page ("Film club · since …", W-ADMIN-03); callers
+    /// check the role.
+    pub async fn verified_as(
+        &self,
+        user: UserId,
+    ) -> Result<Option<(AccountType, OffsetDateTime)>, AppError> {
+        let Some((account_type, since)) = store::verified_as(&self.db, user).await? else {
+            return Ok(None);
+        };
+        let corrupt = || AppError::Internal("unknown value in verification_requests".into());
+        Ok(Some((
+            AccountType::from_db(&account_type).ok_or_else(corrupt)?,
+            since,
+        )))
     }
 
     /// Those of `users` who are verified: the blue tick (FR-03.4) and public rooms (FR-03.6).
