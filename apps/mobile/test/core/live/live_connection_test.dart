@@ -168,20 +168,22 @@ void main() {
     rig.live.dispose();
   });
 
-  testWidgets('4001: the session ended, the user is signed out', (
-    tester,
-  ) async {
-    final rig = _Rig();
-    rig.listen();
-    await tester.pump();
+  testWidgets(
+    '4001: the session ended, Log in says "You\'ve been logged out"',
+    (tester) async {
+      final rig = _Rig();
+      rig.listen();
+      await tester.pump();
 
-    rig.sockets.single.end(4001);
-    await tester.pump(const Duration(seconds: 10));
+      rig.sockets.single.end(4001);
+      await tester.pump(const Duration(seconds: 10));
 
-    expect(rig.session.status, SessionStatus.signedOut);
-    expect(rig.tickets, 1, reason: 'no reconnect');
-    rig.live.dispose();
-  });
+      expect(rig.session.status, SessionStatus.signedOut);
+      expect(rig.session.ended, SessionEnd.expired);
+      expect(rig.tickets, 1, reason: 'no reconnect');
+      rig.live.dispose();
+    },
+  );
 
   testWidgets('4003: suspended, the suspended screen shows', (tester) async {
     final rig = _Rig();
@@ -197,7 +199,7 @@ void main() {
   });
 
   testWidgets(
-    '4008: replaced, it opens again only when the app is used again',
+    '4008: replaced, it opens again when the app comes back from the background',
     (tester) async {
       final rig = _Rig();
       rig.listen();
@@ -215,6 +217,24 @@ void main() {
       rig.live.dispose();
     },
   );
+
+  testWidgets('4008: replaced, a new screen that listens opens it again', (
+    tester,
+  ) async {
+    final rig = _Rig();
+    rig.listen();
+    await tester.pump();
+
+    rig.sockets.single.end(4008);
+    await tester.pump(const Duration(seconds: 120));
+    expect(rig.live.state.value, LiveState.replaced);
+
+    rig.listen();
+    await tester.pump();
+    expect(rig.tickets, 2);
+    expect(rig.live.state.value, LiveState.open);
+    rig.live.dispose();
+  });
 
   testWidgets('the background closes it; coming back opens it and resyncs', (
     tester,
