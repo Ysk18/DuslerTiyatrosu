@@ -130,7 +130,7 @@ class _RoomScreenState extends State<RoomScreen> {
 
   Future<void> _markRead() async {
     try {
-      await _api.chat.markRead(room: widget.id);
+      await _api.chat.markRoomRead(room: widget.id);
     } on DioException {
       // The counter stays until the next visit; nothing to tell the user.
     }

@@ -54,7 +54,8 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   events) and runs the scheduled jobs (recommender twin recompute every 15 minutes,
   screenings' Movie Night steps every minute; every hour, catalog's upcoming sync (runs once a
   day) and the release reminders of the day). `close_ended_connections` is the hub's own event
-  subscription. `state.rs` gives catalog the shared bus (`with_events`);
+  subscription and `notify_from_events` is notification's. `state.rs` gives catalog the shared
+  bus (`with_events`);
   `tests/catalog_events.rs` checks it.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
@@ -74,8 +75,8 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
 - `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly`,
   `screenings::jobs::hourly`, `verification.retain_recent()`, `AdminService::retain_recent`,
-  `chat.retain_recent_limits()` and `ProfileService::retain_recent` (forget idle write-limit
-  keys) every hour.
+  `chat.retain_recent_limits()`, `ProfileService::retain_recent` (forget idle write-limit keys)
+  and `notification.delete_older_than` every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
 - `/ws` (`src/ws.rs`): redeem the ticket through `state.identity` before the upgrade, hand over
