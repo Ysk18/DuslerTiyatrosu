@@ -9,6 +9,7 @@ import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import 'auth_parts.dart';
 import 'check_inbox_screen.dart';
+import 'google_parts.dart';
 
 const _id = ScreenIds.createAccount;
 
@@ -17,7 +18,8 @@ const _id = ScreenIds.createAccount;
 /// the password strength (zxcvbn, score 3 or more) and answers its warning, shown under the
 /// password. `202` always leads to M-AUTH-03, also for an e-mail that already has an account
 /// (the e-mail itself explains it). There is no live username check: the API has no route for
-/// it, so a taken name is reported on submit (`409`).
+/// it, so a taken name is reported on submit (`409`). Continue with Google comes first when this
+/// phone can; a new Google account then picks its username (M-AUTH-06).
 class CreateAccountScreen extends StatefulWidget {
   const CreateAccountScreen({super.key});
 
@@ -25,7 +27,8 @@ class CreateAccountScreen extends StatefulWidget {
   State<CreateAccountScreen> createState() => _CreateAccountScreenState();
 }
 
-class _CreateAccountScreenState extends State<CreateAccountScreen> {
+class _CreateAccountScreenState extends State<CreateAccountScreen>
+    with GoogleSignInFlow<CreateAccountScreen> {
   final _email = TextEditingController();
   final _username = TextEditingController();
   final _password = TextEditingController();
@@ -143,6 +146,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   @override
   Widget build(BuildContext context) {
     final waiting = _wait.running;
+    final problem = googleProblem;
     return AuthForm(
       id: _id,
       eyebrow: 'OPEN YOUR CINEMA',
@@ -168,6 +172,16 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
       ],
       children: [
         if (_offline) const NetworkErrorBanner(screenId: _id),
+        if (problem != null)
+          GoogleProblemBanner(screenId: _id, problem: problem),
+        if (AppScope.maybeOf(context)?.google.available ?? false) ...[
+          GoogleButton(
+            id: '$_id.google',
+            busy: googleBusy,
+            onPressed: _busy ? null : () => continueWithGoogle(_id),
+          ),
+          const OrWithEmail(),
+        ],
         AutofillGroup(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

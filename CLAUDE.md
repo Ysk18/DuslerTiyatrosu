@@ -26,6 +26,7 @@ db/seed/             sample data loaded by `yarn db:reset`
 design/              the UI design: screens, e-mails, tokens, screen IDs (ADR 0019)
 infra/caddy/         reverse proxy (single entry point http://localhost:8080)
 infra/docker/        images for staging/production (api, web); infra/deploy/: the server stack
+infra/azure/         the Azure VM: create-vm.sh (Azure CLI) and cloud-init.yaml (ADR 0025)
 tests/acceptance/    acceptance tests: Cucumber + Selenium + Appium, run on the host (ADR 0024)
 .devcontainer/       the development environment every member uses
 docs/                architecture, decisions, specs/plans, dev log, security register
@@ -211,7 +212,9 @@ Each owner builds their feature end to end: backend crate, web screens and mobil
 - `workspace` runs with `init: true`; without it, dev servers from closed terminals linger and
   hold ports.
 - `cargo run -p api` runs the server (`default-run`); the contract printer is
-  `--bin openapi`.
+  `--bin openapi` and writes the file named by its argument (`-- contracts/openapi.json`). Never
+  generate it with a `>` redirect inside a `package.json` script: Yarn 4's shell cuts redirected
+  output at 128 KiB (dev log 2026-12-03).
 - Raw strings containing `"#` need `r##"..."##`.
 - Crates that embed `db/migrations` (`identity`, `catalog`, `services/api`) have a `build.rs` with
   `rerun-if-changed`; without it a new migration is not picked up until something else changes.

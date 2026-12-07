@@ -5,10 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/routes.dart';
 import 'package:solaris/app/screen_ids.dart';
+import 'package:solaris/core/session/google_auth.dart';
 import 'package:solaris/core/session/session_controller.dart';
+import 'package:solaris/core/session/token_store.dart';
 
 import '../../support/accounts.dart';
 import '../../support/app.dart';
+import '../../support/google.dart';
+import '../../support/tokens.dart';
 
 const _settings = ScreenIds.settings;
 const _account = ScreenIds.account;
@@ -35,18 +39,36 @@ Future<TestApp> _signedIn(
   WidgetTester tester,
   Handler handler, {
   String at = Routes.account,
+  GoogleAuth google = const NoGoogle(),
 }) async {
   final app = await TestApp.pump(
     tester,
     handler: handler,
     stored: storedTokens,
+    google: google,
   );
   await app.go(tester, at);
   return app;
 }
 
-Future<void> _tap(WidgetTester tester, String id) async {
+/// Scrolls the list until [id] is built (the list is lazy), then into view.
+Future<void> _reveal(WidgetTester tester, String id) async {
+  if (byId(id).evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      byId(id),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
   await tester.ensureVisible(byId(id));
+  // The list's length is an estimate until the rows near the end are built, so the first
+  // scroll can stop short of the last rows; a second one, after the layout, reaches them.
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(byId(id));
+}
+
+Future<void> _tap(WidgetTester tester, String id) async {
+  await _reveal(tester, id);
   await tester.tap(byId(id));
   await tester.pumpAndSettle();
 }
@@ -133,6 +155,69 @@ void main() {
       expect(byId(_setPassword), findsOneWidget);
     });
 
+    group('M-VERIFIED-01 Verified account row', () {
+      Map<String, Object?> app(String status, {String? decidedAt}) => {
+        'id': '0b9f7a1e-0000-4000-8000-000000000001',
+        'account_type': 'film_club',
+        'description': 'We run weekly screenings in Moda since 2017.',
+        'link': 'https://modafilmclub.org',
+        'status': status,
+        'created_at': '2026-11-13T10:00:00Z',
+        'decided_at': decidedAt,
+        'rejection_reason': null,
+      };
+      Handler verification(Map<String, Object?>? application) => api(
+        routes: {
+          'GET /api/verification/me': (_) =>
+              json(200, {'application': application}),
+        },
+      );
+      const row = '$_account.verified-account';
+
+      testWidgets('without an application it says who it is for', (
+        tester,
+      ) async {
+        await _signedIn(tester, verification(null));
+        await _reveal(tester, row);
+        expect(
+          find.text('For film clubs, cinemas, festivals and critics'),
+          findsOneWidget,
+        );
+      });
+
+      for (final (status, text) in [
+        ('pending', 'Sent 13 Nov 2026'),
+        ('approved', 'Film club · since 20 Nov 2026'),
+        ('rejected', 'You can apply again'),
+        ('revoked', 'You can apply again'),
+      ]) {
+        testWidgets('$status: "$text"', (tester) async {
+          await _signedIn(
+            tester,
+            verification(app(status, decidedAt: '2026-11-20T09:00:00Z')),
+          );
+          await _reveal(tester, row);
+          expect(find.text(text), findsOneWidget);
+        });
+      }
+
+      testWidgets('opens the verified account screen', (tester) async {
+        await _signedIn(tester, verification(null));
+        await _tap(tester, row);
+        expect(byId(ScreenIds.verifiedIntro), findsOneWidget);
+      });
+
+      testWidgets('a failed read leaves the row without a value', (
+        tester,
+      ) async {
+        await _signedIn(tester, api());
+        await _reveal(tester, row);
+        expect(byId(row), findsOneWidget);
+        expect(find.text('You can apply again'), findsNothing);
+        expect(find.textContaining('For film clubs'), findsNothing);
+      });
+    });
+
     testWidgets('Log out ends this session only, without asking', (
       tester,
     ) async {
@@ -158,7 +243,10 @@ void main() {
         // The design's state id (id-map.json), for the acceptance tests.
         expect(byId('$_account.log-out-of-all-devices'), findsOneWidget);
         expect(
-          find.text("You'll need to log in again everywhere, including here."),
+          find.text(
+            "You'll be logged out everywhere, including this phone. Log back "
+            'in with your password.',
+          ),
           findsOneWidget,
         );
 
@@ -288,6 +376,41 @@ void main() {
       },
     );
 
+    testWidgets(
+      'a session that ended before the call goes to Log in, without a request or a wrong-password message',
+      (tester) async {
+        final app = await TestApp.pump(
+          tester,
+          handler: api(
+            routes: {
+              'POST /api/auth/refresh': (_) => apiError(401, 'unauthorized'),
+              'POST /api/auth/password/change': (_) =>
+                  apiError(401, 'unauthorized'),
+            },
+          ),
+          stored: Tokens(
+            accessToken: jwtExpiringIn(const Duration(seconds: 30)),
+            refreshToken: 'refresh',
+          ),
+        );
+        await app.go(tester, Routes.changePassword);
+        await tester.enterText(
+          byId('$_password.current-password'),
+          'old-password-1',
+        );
+        await tester.enterText(
+          byId('$_password.new-password'),
+          'quiet-harbour-lantern-47',
+        );
+        await _tap(tester, '$_password.change-password');
+
+        expect(app.to('/api/auth/password/change'), isEmpty);
+        expect(find.text('Your current password is incorrect.'), findsNothing);
+        expect(app.session.status, SessionStatus.signedOut);
+        expect(byId(ScreenIds.logIn), findsOneWidget);
+      },
+    );
+
     testWidgets('an empty current password asks for it, without a request', (
       tester,
     ) async {
@@ -391,30 +514,104 @@ void main() {
       expect(app.session.status, SessionStatus.signedIn);
     });
 
-    testWidgets('without a password the username confirms it', (tester) async {
+    testWidgets('without a password, Google confirms it (never the username)', (
+      tester,
+    ) async {
+      final google = FakeGoogle(['confirm-1']);
       final app = await _signedIn(
         tester,
         api(
-          me: meJson(hasPassword: false),
+          me: meJson(hasPassword: false, googleEmail: 'ece@gmail.test'),
           routes: {
             'DELETE /api/auth/account': (_) =>
-                apiError(422, 'validation', 'the username does not match'),
+                apiError(422, 'validation', "couldn't confirm with Google"),
           },
         ),
+        google: google,
       );
       await _tap(tester, '$_account.delete-account');
-      expect(find.text('Type your username to confirm.'), findsOneWidget);
+      expect(
+        find.text('Sign in with Google again to confirm.'),
+        findsOneWidget,
+      );
+      expect(byId('$_account.delete-confirmation'), findsNothing);
 
-      await tester.enterText(byId('$_account.delete-confirmation'), 'someone');
+      // Delete waits for the Google confirmation.
+      await _tap(tester, '$_account.delete-confirm');
+      expect(app.to('/api/auth/account'), isEmpty);
+
+      await _tap(tester, '$_account.delete-google');
+      expect(find.text('Confirmed with Google.'), findsOneWidget);
       await _tap(tester, '$_account.delete-confirm');
 
       expect(TestApp.body(app.to('/api/auth/account').single), {
-        'username': 'someone',
+        'google_id_token': 'confirm-1',
       });
       expect(
-        find.text("The username doesn't match. Nothing was deleted."),
+        find.text(
+          "Couldn't confirm with Google. Use the Google account connected to "
+          'Solaris. Nothing was deleted.',
+        ),
         findsOneWidget,
       );
+      expect(app.session.status, SessionStatus.signedIn);
+    });
+
+    testWidgets('without a password, a confirmed Google deletes the account', (
+      tester,
+    ) async {
+      final app = await _signedIn(
+        tester,
+        api(
+          me: meJson(hasPassword: false, googleEmail: 'ece@gmail.test'),
+          routes: {'DELETE /api/auth/account': (_) => noContent()},
+        ),
+        google: FakeGoogle(),
+      );
+      await _tap(tester, '$_account.delete-account');
+      await _tap(tester, '$_account.delete-google');
+      await _tap(tester, '$_account.delete-confirm');
+
+      expect(byId(ScreenIds.welcome), findsOneWidget);
+      expect(find.text('Your account was deleted.'), findsOneWidget);
+      expect(await app.store.read(), isNull);
+    });
+
+    testWidgets('a cancelled Google confirmation deletes nothing', (
+      tester,
+    ) async {
+      final app = await _signedIn(
+        tester,
+        api(me: meJson(hasPassword: false, googleEmail: 'ece@gmail.test')),
+        google: FakeGoogle([GoogleFailure.cancelled]),
+      );
+      await _tap(tester, '$_account.delete-account');
+      await _tap(tester, '$_account.delete-google');
+
+      expect(
+        find.text('Sign in with Google again to confirm.'),
+        findsOneWidget,
+      );
+      expect(app.to('/api/auth/account'), isEmpty);
+    });
+
+    testWidgets('without Google on this phone, set a password first', (
+      tester,
+    ) async {
+      final app = await _signedIn(
+        tester,
+        api(me: meJson(hasPassword: false, googleEmail: 'ece@gmail.test')),
+      );
+      await _tap(tester, '$_account.delete-account');
+      expect(
+        find.text(
+          'Google sign-in is not available here. Set a password first, then '
+          'confirm with it.',
+        ),
+        findsOneWidget,
+      );
+      await _tap(tester, '$_account.delete-confirm');
+      expect(app.to('/api/auth/account'), isEmpty);
     });
 
     testWidgets('too many attempts (429) gives the wait in minutes', (
@@ -467,13 +664,13 @@ void main() {
 
     testWidgets('an Admin cannot delete and is told why', (tester) async {
       final app = await _signedIn(tester, api(me: meJson(role: 'admin')));
+      await _reveal(tester, '$_account.delete-account');
       expect(
         find.text(
           "You're an Admin. Another Admin has to remove your Admin role first.",
         ),
         findsOneWidget,
       );
-      await tester.ensureVisible(byId('$_account.delete-account'));
       await tester.tap(byId('$_account.delete-account'));
       await tester.pumpAndSettle();
       expect(find.text('Delete your account?'), findsNothing);
@@ -576,24 +773,6 @@ void main() {
       expect(await app.store.read(), isNull);
     });
 
-    testWidgets('a typed @ before the username is not part of it', (
-      tester,
-    ) async {
-      final app = await _signedIn(
-        tester,
-        api(
-          me: meJson(hasPassword: false),
-          routes: {'DELETE /api/auth/account': (_) => noContent()},
-        ),
-      );
-      await _tap(tester, '$_account.delete-account');
-      await tester.enterText(byId('$_account.delete-confirmation'), '@ece ');
-      await _tap(tester, '$_account.delete-confirm');
-      expect(TestApp.body(app.to('/api/auth/account').single), {
-        'username': 'ece',
-      });
-    });
-
     testWidgets('a 409 on delete (made Admin elsewhere) gives the Admin text', (
       tester,
     ) async {
@@ -637,6 +816,195 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.text('Try again in 4:00:00'), findsOneWidget);
+    });
+  });
+
+  group('M-ACCOUNT-01 Connected accounts (Google)', () {
+    testWidgets('shows the connected address; Disconnect removes it', (
+      tester,
+    ) async {
+      var linked = true;
+      final app = await _signedIn(tester, (request) {
+        final key = '${request.method} ${request.path}';
+        if (key == 'DELETE /api/auth/google/link') {
+          linked = false;
+          return noContent();
+        }
+        if (key == 'GET /api/auth/me') {
+          return json(
+            200,
+            meJson(googleEmail: linked ? 'ece.films@gmail.test' : null),
+          );
+        }
+        return apiError(404, 'not_found');
+      }, google: FakeGoogle());
+      expect(find.text('CONNECTED ACCOUNTS'), findsOneWidget);
+      expect(find.text('Connected · ece.films@gmail.test'), findsOneWidget);
+
+      await _tap(tester, '$_account.disconnect-google');
+
+      expect(app.to('/api/auth/google/link').single.method, 'DELETE');
+      expect(find.text('Google disconnected.'), findsOneWidget);
+      expect(find.text('Not connected'), findsOneWidget);
+      expect(app.session.me?.googleLinked, isFalse);
+    });
+
+    testWidgets('M-ACCOUNT-01.google-only-account: Disconnect is disabled with '
+        'the reason', (tester) async {
+      final app = await _signedIn(
+        tester,
+        api(me: meJson(hasPassword: false, googleEmail: 'ece@gmail.test')),
+      );
+      expect(
+        find.text(
+          'Set a password first, so you can still log in after disconnecting '
+          'Google.',
+        ),
+        findsOneWidget,
+      );
+      await _tap(tester, '$_account.disconnect-google');
+      expect(app.to('/api/auth/google/link'), isEmpty);
+    });
+
+    /// Connect is one step (ADR 0027): it opens Google's picker at once, no password and no
+    /// sheet.
+    Future<void> connect(WidgetTester tester) =>
+        _tap(tester, '$_account.connect-google');
+
+    void expectNoPasswordAsked() {
+      expect(
+        find.byWidgetPredicate((w) => w is TextField && w.obscureText),
+        findsNothing,
+      );
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.textContaining('Enter your password'), findsNothing);
+    }
+
+    testWidgets('Connect asks for no password and links the Google account', (
+      tester,
+    ) async {
+      var linked = false;
+      final google = FakeGoogle(['link-1']);
+      final app = await _signedIn(tester, (request) {
+        final key = '${request.method} ${request.path}';
+        if (key == 'POST /api/auth/google/link') {
+          linked = true;
+          return noContent();
+        }
+        if (key == 'GET /api/auth/me') {
+          return json(
+            200,
+            meJson(googleEmail: linked ? 'ece@gmail.test' : null),
+          );
+        }
+        return apiError(404, 'not_found');
+      }, google: google);
+      expect(find.text('Not connected'), findsOneWidget);
+
+      await connect(tester);
+
+      expect(google.calls, 1);
+      expect(TestApp.body(app.to('/api/auth/google/link').single), {
+        'id_token': 'link-1',
+      });
+      expectNoPasswordAsked();
+      expect(find.text('Google connected.'), findsOneWidget);
+      expect(find.text('Connected · ece@gmail.test'), findsOneWidget);
+    });
+
+    testWidgets("someone else's Google account is refused", (tester) async {
+      final app = await _signedIn(
+        tester,
+        api(
+          routes: {
+            'POST /api/auth/google/link': (_) => apiError(409, 'conflict'),
+          },
+        ),
+        google: FakeGoogle(),
+      );
+      await connect(tester);
+      expectNoPasswordAsked();
+      expect(
+        find.text(
+          'That Google account is connected to another Solaris account.',
+        ),
+        findsOneWidget,
+      );
+      expect(app.session.status, SessionStatus.signedIn);
+    });
+
+    testWidgets('a cancelled picker says so and links nothing', (tester) async {
+      final app = await _signedIn(
+        tester,
+        api(),
+        google: FakeGoogle([GoogleFailure.cancelled]),
+      );
+      await connect(tester);
+      expect(find.text('Google sign-in was cancelled.'), findsOneWidget);
+      expect(app.to('/api/auth/google/link'), isEmpty);
+    });
+
+    testWidgets('an unexpected Google error says so and Connect works again', (
+      tester,
+    ) async {
+      await _signedIn(
+        tester,
+        api(),
+        google: FakeGoogle([Exception('PlatformException')]),
+      );
+      await connect(tester);
+      expect(find.text("Couldn't connect Google. Try again."), findsOneWidget);
+      final button = tester.widget<TextButton>(
+        find.descendant(
+          of: byId('$_account.connect-google'),
+          matching: find.byType(TextButton),
+        ),
+      );
+      expect(button.onPressed, isNotNull);
+    });
+
+    testWidgets('a refused Disconnect says to set a password, whatever the '
+        'server wording', (tester) async {
+      await _signedIn(
+        tester,
+        api(
+          me: meJson(googleEmail: 'ece@gmail.test'),
+          routes: {
+            'DELETE /api/auth/google/link': (_) =>
+                apiError(409, 'conflict', 'no'),
+          },
+        ),
+        google: FakeGoogle(),
+      );
+      await _tap(tester, '$_account.disconnect-google');
+      expect(
+        find.text(
+          'Set a password first, so you can still log in after disconnecting '
+          'Google.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('without Google and nothing linked there is no section', (
+      tester,
+    ) async {
+      await _signedIn(tester, api());
+      expect(find.text('CONNECTED ACCOUNTS'), findsNothing);
+    });
+
+    testWidgets('Log out of all devices names Google when it is connected', (
+      tester,
+    ) async {
+      await _signedIn(tester, api(me: meJson(googleEmail: 'ece@gmail.test')));
+      await _tap(tester, '$_account.log-out-everywhere');
+      expect(
+        find.text(
+          "You'll be logged out everywhere, including this phone. Log back in "
+          'with your password or Google.',
+        ),
+        findsOneWidget,
+      );
     });
   });
 }

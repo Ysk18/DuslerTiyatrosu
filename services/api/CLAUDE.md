@@ -6,7 +6,8 @@ types and forward the call, with no rules of their own.
 
 ## Files
 
-- `src/main.rs`: config, connection pool, migrations on startup, server, graceful shutdown.
+- `src/main.rs`: config, connection pool, migrations on startup, moderation's stored word lists
+  (`load_filter`), server, graceful shutdown.
 - `src/config.rs`: environment variables, read with `Config::from_vars` (tests pass a map):
   `DATABASE_URL`, `API_PORT` (= 3000), `JWT_SECRET` (≥ 32 bytes), `PUBLIC_BASE_URL`, `SMTP_URL`,
   `MAIL_FROM` (bare address), `TRUSTED_PROXIES`, `GOOGLE_CLIENT_IDS` (auth-google);
@@ -20,11 +21,14 @@ types and forward the call, with no rules of their own.
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
   It also builds the one `realtime::Hub` (`state.realtime`), shares it with `chat`, and
-  registers chat's `MessageSource` and `RoomSource` with moderation, and chat's
-  `AccountDeletion` with identity (`with_deletion_step`, ADR 0023; every clone of
-  `IdentityService`, such as moderation's, runs it). It binds `recommender.match_lookup()`
-  into identity (`bind_relationships`) for the `matches_only` privacy level;
-  `tests/match_privacy.rs` checks it. A port, source or step
+  registers chat's `MessageSource` and `RoomSource` and screenings' `MovieNightSource` and
+  `FilmEventSource` (over `chat::RoomAccess`) with moderation, and chat's `AccountDeletion`
+  with identity (`with_deletion_step`, ADR 0023; every clone of `IdentityService`, such as
+  moderation's, runs it). It binds `recommender.match_lookup()` into identity
+  (`bind_relationships`) for the `matches_only` privacy level; `tests/match_privacy.rs` checks
+  it. It builds `AppState::admin` (`identity::AdminService`) with every area's statistics
+  source (`with_stats_source`, ADR 0026; `tests/admin_stats_http.rs`); `lib.rs` mounts
+  `identity::admin_router`. A port, source or step
   registered after construction must not hold a service that holds the registry (a cycle
   keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
@@ -46,11 +50,13 @@ types and forward the call, with no rules of their own.
 RequestLimits::new(..)`; `limits::apply` also wraps a test router).
 - `src/ws.rs`: `GET /ws?ticket=…`, the WebSocket (close codes in `crates/realtime/CLAUDE.md`).
 - `src/jobs.rs`: background tasks, started once from `main.rs` (`jobs::spawn`): forwards
-  `state.events` to the crates that handle them and runs the scheduled jobs (recommender twin
-  recompute every 15 minutes; every hour, catalog's upcoming sync (runs once a day) and the
-  release reminders of the day). `close_ended_connections` is the hub's own event subscription
-  and `notify_from_events` is notification's. `state.rs` gives catalog the shared bus
-  (`with_events`); `tests/catalog_events.rs` checks it.
+  `state.events` to the crates that handle them (recommender; screenings for chat's room
+  events) and runs the scheduled jobs (recommender twin recompute every 15 minutes,
+  screenings' Movie Night steps every minute; every hour, catalog's upcoming sync (runs once a
+  day) and the release reminders of the day). `close_ended_connections` is the hub's own event
+  subscription and `notify_from_events` is notification's. `state.rs` gives catalog the shared
+  bus (`with_events`);
+  `tests/catalog_events.rs` checks it.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/bin/catalog_import.rs`: the one-off initial TMDB import, `yarn catalog:import` (needs
@@ -68,8 +74,8 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
 - The request log (`TraceLayer`) records method and **path only**, never the query string
   (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
 - `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly`,
-  `ProfileService::retain_recent` (forget idle write-limit keys) and
-  `notification.delete_older_than` every hour.
+  `screenings::jobs::hourly`, `AdminService::retain_recent`, `ProfileService::retain_recent`
+  (forget idle write-limit keys) and `notification.delete_older_than` every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
 - `/ws` (`src/ws.rs`): redeem the ticket through `state.identity` before the upgrade, hand over

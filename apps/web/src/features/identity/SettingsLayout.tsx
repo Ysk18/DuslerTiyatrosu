@@ -4,6 +4,7 @@ const SECTIONS = [
   { to: '/settings/account', label: 'Account' },
   { to: '/settings/privacy', label: 'Privacy' },
   { to: '/settings/blocked', label: 'Blocked users' },
+  { to: '/settings/verified', label: 'Verified account' },
   { to: '/settings/region', label: 'Region' },
 ];
 

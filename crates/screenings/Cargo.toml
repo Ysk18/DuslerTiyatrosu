@@ -28,3 +28,6 @@ identity = { workspace = true, features = ["test-util"] }
 chat = { workspace = true, features = ["test-util"] }
 time = { workspace = true, features = ["macros"] }
 uuid.workspace = true
+# The tests watch the live updates screenings sends through chat (design J3).
+realtime.workspace = true
+serde_json.workspace = true

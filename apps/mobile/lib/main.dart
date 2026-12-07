@@ -9,6 +9,7 @@ import 'core/api/api_client.dart';
 import 'core/api/api_config.dart';
 import 'core/api/token_refresher.dart';
 import 'core/live/live_connection.dart';
+import 'core/session/google_auth.dart';
 import 'core/session/session_controller.dart';
 import 'core/session/token_store.dart';
 import 'features/notification/notification_center.dart';
@@ -44,6 +45,7 @@ void main() {
       api: api,
       live: live,
       notifications: notifications,
+      google: PluginGoogleAuth(),
       child: SolarisApp(session: session),
     ),
   );
