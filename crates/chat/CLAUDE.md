@@ -27,9 +27,12 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   conversation, for `notification`), `RoomModeratorAppointed`, `RoomMemberRemoved`,
   `RoomMemberLeft` and `RoomClosed` (the last two for `screenings`). Listens to nothing yet:
   blocks and suspensions are checked through identity on every request.
-- Frames to `Topic::Room`: `chat.message` (a `TimelineItem`), `chat.message_deleted`,
-  `chat.message_removed`, `chat.member_left`, `chat.room_closed`. Other areas send their own
-  frames with `broadcast(room, kind, data)`; `chat.*` kinds are refused there.
+- Frames to `Topic::Room` (`service/frames.rs`, design D17; each `data` is a schema in the
+  contract): `chat.message` (a `MessageView`, the same JSON as the history),
+  `chat.message_deleted` and `chat.message_removed` (`MessageGoneFrame`), `chat.member_left`
+  (`MemberLeftFrame`, also to the user who left, before their sockets leave the room),
+  `chat.room_closed` (`RoomClosedFrame`). Other areas send their own frames with
+  `broadcast(room, kind, data)`; `chat.*` kinds are refused there.
 
 ## Public API
 

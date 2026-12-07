@@ -5,10 +5,10 @@ import 'item_kind.dart';
 import 'room_card.dart';
 import 'spoiler.dart';
 
-/// One item of the room timeline (FR-11.9, FR-11.15). `kind` says which fields are there: `body`
-/// (and maybe `spoiler`) for `text`, `card` for `card`, neither for `deleted`. The live frame
-/// `chat.message` has the same fields with `author` as a user id; the client names it from the
-/// member list. Flat rather than a `oneOf`, which the Dart client generator cannot read.
+/// One item of the room timeline (FR-11.9, FR-11.15), and the data of the `chat.message` frame.
+/// `kind` says which fields are there: `body` (and maybe `spoiler`) for `text`, `card` for
+/// `card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator
+/// cannot read.
 class MessageView {
   const MessageView({
     this.author,

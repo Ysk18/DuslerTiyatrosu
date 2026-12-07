@@ -75,7 +75,13 @@ async fn a_removed_member_stops_receiving_the_room_and_is_told(db: PgPool) {
         .await
         .unwrap();
 
-    assert_eq!(frames(&mut phone), vec![]);
+    let received = frames(&mut phone);
+    assert_eq!(
+        kinds(&received),
+        vec!["chat.member_left"],
+        "told before the sockets leave, then nothing more"
+    );
+    assert_eq!(received[0].data["user"], serde_json::json!(troll.id));
     assert!(h.published().contains(&DomainEvent::RoomMemberRemoved {
         room,
         user: troll.id

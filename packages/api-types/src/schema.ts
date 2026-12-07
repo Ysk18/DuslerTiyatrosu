@@ -3087,6 +3087,16 @@ export interface components {
       role: components['schemas']['UserRole'];
       username: string;
     };
+    /**
+     * @description `chat.member_left`: `user` left or was removed. Sent before that user's own sockets leave the
+     *     room, so their other devices and the removed user learn it too (FR-11.5).
+     */
+    MemberLeftFrame: {
+      /** Format: uuid */
+      room: string;
+      /** Format: uuid */
+      user: string;
+    };
     /** @description A member and their role (FR-11.16). */
     MemberView: {
       role: components['schemas']['RoomRole'];
@@ -3100,10 +3110,20 @@ export interface components {
       room: string;
     };
     /**
-     * @description One item of the room timeline (FR-11.9, FR-11.15). `kind` says which fields are there: `body`
-     *     (and maybe `spoiler`) for `text`, `card` for `card`, neither for `deleted`. The live frame
-     *     `chat.message` has the same fields with `author` as a user id; the client names it from the
-     *     member list. Flat rather than a `oneOf`, which the Dart client generator cannot read.
+     * @description `chat.message_deleted` (the author or a room moderator deleted it: show "Message deleted",
+     *     FR-11.10) and `chat.message_removed` (a Moderator removed it: drop it, FR-15.6).
+     */
+    MessageGoneFrame: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      room: string;
+    };
+    /**
+     * @description One item of the room timeline (FR-11.9, FR-11.15), and the data of the `chat.message` frame.
+     *     `kind` says which fields are there: `body` (and maybe `spoiler`) for `text`, `card` for
+     *     `card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator
+     *     cannot read.
      */
     MessageView: {
       author?: components['schemas']['ChatUser'] | null;
@@ -3787,6 +3807,11 @@ export interface components {
     };
     /** @enum {string} */
     RoomCardKind: 'movie_night' | 'film_event';
+    /** @description `chat.room_closed`: a Moderator removed the room, or its last member left (FR-15.6). */
+    RoomClosedFrame: {
+      /** Format: uuid */
+      room: string;
+    };
     /** @description A room as its members see it. */
     RoomDetails: {
       description?: string | null;
