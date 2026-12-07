@@ -171,10 +171,14 @@ pub enum Rule {
     BlockPerUser,
     /// Privacy setting changes per user (authz-policy).
     PrivacyChangePerUser,
+    /// Google sign-ins per IP (spec §12: with refresh and passkey login).
+    GooglePerIp,
+    /// Linking and unlinking Google per user (auth-google).
+    GoogleLinkPerUser,
 }
 
 impl Rule {
-    const ALL: [Rule; 17] = [
+    const ALL: [Rule; 19] = [
         Rule::LoginPerIp,
         Rule::LoginFailuresPerEmail,
         Rule::RegisterPerIp,
@@ -192,6 +196,8 @@ impl Rule {
         Rule::ResetPerIp,
         Rule::BlockPerUser,
         Rule::PrivacyChangePerUser,
+        Rule::GooglePerIp,
+        Rule::GoogleLinkPerUser,
     ];
 
     fn spec(self) -> (&'static str, Quota) {
@@ -222,6 +228,8 @@ impl Rule {
             Rule::ResetPerIp => ("reset_per_ip", Quota::per_minute(30)),
             Rule::BlockPerUser => ("block_per_user", Quota::per_hour(30)),
             Rule::PrivacyChangePerUser => ("privacy_change_per_user", Quota::per_hour(60)),
+            Rule::GooglePerIp => ("google_per_ip", Quota::per_minute(30)),
+            Rule::GoogleLinkPerUser => ("google_link_per_user", Quota::per_hour(10)),
         }
     }
 }

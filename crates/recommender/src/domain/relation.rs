@@ -9,7 +9,8 @@
 //! new one. Declining therefore tells nobody anything.
 
 /// One user's view of their relation to another user.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum Relation {
     /// Nothing between them: "Send request".
     None,

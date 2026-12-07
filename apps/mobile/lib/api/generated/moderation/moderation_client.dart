@@ -4,15 +4,193 @@ import 'dart:convert' as convert;
 
 import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 
+import 'models/blocked_domain.dart' as models show BlockedDomain;
+import 'models/blocked_domain_list.dart' as models show BlockedDomainList;
 import 'models/content_kind.dart' as models show ContentKind;
+import 'models/decision.dart' as models show Decision;
+import 'models/decision_input.dart' as models show DecisionInput;
+import 'models/decision_page.dart' as models show DecisionPage;
+import 'models/item_history.dart' as models show ItemHistory;
+import 'models/moderation_settings.dart' as models show ModerationSettings;
+import 'models/my_report_page.dart' as models show MyReportPage;
+import 'models/new_blocked_domain.dart' as models show NewBlockedDomain;
 import 'models/new_report.dart' as models show NewReport;
+import 'models/new_word.dart' as models show NewWord;
 import 'models/queue_item_detail.dart' as models show QueueItemDetail;
 import 'models/queue_page.dart' as models show QueuePage;
+import 'models/settings_change.dart' as models show SettingsChange;
+import 'models/word_change.dart' as models show WordChange;
+import 'models/word_entry.dart' as models show WordEntry;
+import 'models/word_list.dart' as models show WordList;
+import 'models/word_list_page.dart' as models show WordListPage;
 
 class ModerationClient {
   ModerationClient(this._transport);
 
   final Dio _transport;
+
+  /// Every queue item of one content item, newest first, with its decision (W-MOD-05). Moderators
+  /// and Admins only.
+  Future<List<models.ItemHistory>> contentHistory({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Content kind
+    required models.ContentKind kind,
+
+    /// The owner area's id of the content
+    required String id,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent((kind.toJson()).toString()))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/content/" +
+          Uri.encodeComponent((kind.toJson()).toString()) +
+          "/" +
+          Uri.encodeComponent(id) +
+          "/history",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return (response.data as List<Object?>)
+        .map((item) => models.ItemHistory.fromJson(item as Map<String, Object?>))
+        .toList();
+  }
+
+  /// Every blocked domain, newest first (W-MOD-07). Moderators and Admins only.
+  Future<models.BlockedDomainList> blockedDomains({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/domains",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.BlockedDomainList.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Blocks a domain and its subdomains in new content (FR-15.3).
+  Future<models.BlockedDomain> blockDomain({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required models.NewBlockedDomain body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 201),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/domains",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.BlockedDomain.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Allows a domain again in new content; removed content stays removed.
+  Future<void> unblockDomain({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// The blocked domain, e.g. example.com
+    required String domain,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(domain))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/moderation/domains/" + Uri.encodeComponent(domain),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
 
   /// Open queue items, oldest first, 50 per page (FR-15.5). Moderators and Admins only; web only
   /// (FR-15.10).
@@ -97,6 +275,329 @@ class ModerationClient {
     return models.QueueItemDetail.fromJson(response.data as Map<String, Object?>);
   }
 
+  /// Closes a queue item: dismiss or remove, with a reason the author sees (FR-15.6, FR-15.8).
+  /// Moderators and Admins only; the role is checked before the body is read.
+  Future<models.Decision> decide({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Queue item id
+    required String id,
+    required models.DecisionInput body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/queue/" + Uri.encodeComponent(id) + "/decision",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.Decision.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Flag-only mode and who changed it last (W-MOD-08). Moderators and Admins read it.
+  Future<models.ModerationSettings> settings({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/settings",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.ModerationSettings.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Turns flag-only mode on or off (FR-15.2). Admins only.
+  Future<models.ModerationSettings> setSettings({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required models.SettingsChange body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/settings",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.ModerationSettings.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// The decisions about a user's content, newest first, 50 a page (FR-15.8, W-MOD-04).
+  /// Moderators and Admins only.
+  Future<models.DecisionPage> userHistory({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// User id
+    required String id,
+    String? before,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/users/" + Uri.encodeComponent(id) + "/decisions",
+      options: _options,
+      queryParameters: <String, Object?>{if (before != null) "before": before},
+      cancelToken: cancelToken,
+    );
+    return models.DecisionPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// One word list, newest first (W-MOD-06). Moderators and Admins only.
+  Future<models.WordListPage> wordList({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// `en` or `tr`.
+    required models.WordList list,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/words",
+      options: _options,
+      queryParameters: <String, Object?>{"list": list.toJson()},
+      cancelToken: cancelToken,
+    );
+    return models.WordListPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Adds a word or phrase to a list; new content meets it at once (FR-15.9).
+  Future<models.WordEntry> addWord({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required models.NewWord body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 201),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/words",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.WordEntry.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Removes an entry; items already in the queue stay. Removing twice is `204`.
+  Future<void> removeWord({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Entry id
+    required String id,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/moderation/words/" + Uri.encodeComponent(id),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Changes what an entry does (block or flag).
+  Future<models.WordEntry> changeWord({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Entry id
+    required String id,
+    required models.WordChange body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "PATCH",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/words/" + Uri.encodeComponent(id),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.WordEntry.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// Reports a user or a content item (FR-02.8). Reporting the same target twice counts once.
   Future<void> report({
     Map<String, Object?> extra = const {
@@ -134,5 +635,41 @@ class ModerationClient {
       data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
+  }
+
+  /// The caller's own reports, newest first, 50 a page: each `open` or `reviewed`, never the
+  /// decision (FR-15.8).
+  Future<models.MyReportPage> myReports({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    String? before,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/reports/mine",
+      options: _options,
+      queryParameters: <String, Object?>{if (before != null) "before": before},
+      cancelToken: cancelToken,
+    );
+    return models.MyReportPage.fromJson(response.data as Map<String, Object?>);
   }
 }

@@ -1,6 +1,7 @@
 import type { Schemas } from '@solaris/api-types';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router';
+import ReportDialog from '../identity/ReportDialog.tsx';
 import { paths, useMe, usePaged, watchDate } from './data.ts';
 import { EmptyState, LoadMore, LoadState, ReviewText, Stars } from './parts.tsx';
 
@@ -27,7 +28,7 @@ export function FilmReviews({ filmId }: { filmId: number }) {
     me !== null && me.username.toLowerCase() === review.username.toLowerCase();
 
   return (
-    <section aria-labelledby={headingId} className="space-y-4">
+    <section aria-labelledby={headingId} data-testid="W-FILM-01.reviews" className="space-y-4">
       <h2 id={headingId} className="text-2xl font-black uppercase">
         Reviews
       </h2>
@@ -44,7 +45,12 @@ export function FilmReviews({ filmId }: { filmId: number }) {
             ) : (
               <ol className="divide-y divide-neutral-800">
                 {items.map((review) => (
-                  <ReviewItem key={review.id} review={review} own={mine(review)} />
+                  <ReviewItem
+                    key={review.id}
+                    review={review}
+                    own={mine(review)}
+                    canReport={me !== null && !mine(review)}
+                  />
                 ))}
               </ol>
             )}
@@ -66,7 +72,7 @@ function Average({ average, count }: { average: number | null; count: number }) 
       {average === null ? (
         <p className="font-semibold">No ratings yet</p>
       ) : (
-        <p className="flex flex-wrap items-baseline gap-x-2">
+        <p data-testid="W-FILM-01.average" className="flex flex-wrap items-baseline gap-x-2">
           <span aria-hidden="true" className="text-2xl text-amber-300">
             ★
           </span>
@@ -81,7 +87,17 @@ function Average({ average, count }: { average: number | null; count: number }) 
   );
 }
 
-function ReviewItem({ review, own }: { review: Review; own: boolean }) {
+function ReviewItem({
+  review,
+  own,
+  canReport,
+}: {
+  review: Review;
+  own: boolean;
+  canReport: boolean;
+}) {
+  // FR-02.11: a signed-in reader reports another author's review (W-SAFETY-03).
+  const [reporting, setReporting] = useState(false);
   const cinema = `/u/${encodeURIComponent(review.username)}`;
   return (
     <li className="min-w-0 space-y-2 py-4 [overflow-wrap:anywhere]">
@@ -111,6 +127,24 @@ function ReviewItem({ review, own }: { review: Review; own: boolean }) {
         >
           Edit in your diary
         </Link>
+      )}
+      {canReport && (
+        <button
+          type="button"
+          data-testid="W-FILM-01.report-review"
+          aria-label={`Report review by ${review.username}`}
+          onClick={() => setReporting(true)}
+          className="text-sm text-neutral-400 underline-offset-4 hover:text-neutral-200 hover:underline focus-visible:outline-2 focus-visible:outline-rose-400"
+        >
+          Report
+        </button>
+      )}
+      {reporting && (
+        <ReportDialog
+          target={{ kind: 'review', id: review.id }}
+          context={`Review by @${review.username}`}
+          onClose={() => setReporting(false)}
+        />
       )}
     </li>
   );

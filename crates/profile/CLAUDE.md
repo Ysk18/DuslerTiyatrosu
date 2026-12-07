@@ -33,8 +33,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Public API
 
-- `ProfileService::new(db, events, identity, catalog, screen)`: identity resolves usernames and
-  gives `AccessPolicy`; catalog gives the film cards (`summaries`); `screen` is the `TextScreen`
+- `ProfileService::new(db, events, identity, verification, catalog, screen)`: identity resolves
+  usernames and gives `AccessPolicy`; `verification` (identity's `VerificationService`) says who
+  has the blue tick, shown as the lobby's `verified` (FR-03.4, public); catalog gives the film cards (`summaries`); `screen` is the `TextScreen`
   port. Tests: `tests/common::profile_service` (with `FakeScreen`, which blocks `BLOCKED_WORD`).
 - `ProfileService::write_review(user, entry, text, spoiler)`, `delete_review` (FR-08.3): own
   entries only; the text is screened first; a review removed by a moderator is `Conflict`.
@@ -110,6 +111,7 @@ Planned:
 
 - An S3 `PhotoStore` (SeaweedFS in development, a private Supabase Storage bucket in production,
   issue #52, ADR 0004), wired with `with_photo_store`
+- `ProfileCounts::new(db)`: logged films (diary entries) and reviews not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area
 
