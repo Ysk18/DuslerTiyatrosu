@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use api::AppState;
 use identity::{LoginInput, SuspensionOrigin, mail::MemoryMailer, testing};
-use kernel::{Actor, AppError, FilmId, Role, SessionId, UserId};
+use kernel::{Actor, AppError, FilmId, MovieNightId, Role, RoomId, SessionId, UserId};
 use profile::ProfileService;
 use recommender::taste::TasteModel;
 use sqlx::PgPool;
@@ -228,4 +228,54 @@ async fn the_demo_has_an_account_suspended_until_lifted(db: PgPool) {
         !ratings(&db).await.contains_key(&gizem),
         "gizem has ratings"
     );
+}
+
+/// `090_chat_demo_rooms.sql` and `095_screenings_demo_nights.sql`: the room of the Movie Night
+/// and Film Event acceptance scenarios (`tests/acceptance`, features/screenings). demo04 owns it
+/// and demo05 is a member; its night is decided (Inception) and starts weeks after the seed is
+/// loaded, so the countdown and where to watch it show (FR-13.8, FR-13.9).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_demo_has_a_room_with_a_decided_movie_night(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let room = RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000c001").expect("valid id"));
+    let night_id =
+        MovieNightId(Uuid::parse_str("01900000-0000-7000-8000-00000000c101").expect("valid id"));
+
+    let owner = state
+        .chat
+        .ensure_member(demo(4), room)
+        .await
+        .expect("demo04 is in the room");
+    assert_eq!(owner.role, chat::RoomRole::Owner);
+    let member = state
+        .chat
+        .ensure_member(demo(5), room)
+        .await
+        .expect("demo05 is in the room");
+    assert_eq!(member.role, chat::RoomRole::Member);
+
+    let demo05 = Actor {
+        id: demo(5),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let night = state
+        .screenings
+        .movie_night(&demo05, night_id)
+        .await
+        .expect("demo05 sees the night");
+    assert_eq!(night.room, room);
+    assert_eq!(night.state, screenings::NightState::Scheduled);
+    assert_eq!(night.winner.map(|film| film.id), Some(FilmId(27205)));
+    assert!(
+        night.starts_at > time::OffsetDateTime::now_utc() + time::Duration::days(7),
+        "the night starts weeks after the seed: {}",
+        night.starts_at
+    );
+    assert!(night.me.participant, "demo05 takes part");
 }
