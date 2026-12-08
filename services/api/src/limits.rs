@@ -6,7 +6,10 @@
 //!   sets its own `DefaultBodyLimit` (the profile photo: 5 MB) keeps it. JSON bodies are read
 //!   here, through the limit; other bodies are cut by their extractor, and its plain-text `413`
 //!   is answered in the error contract;
-//! - a timeout for the whole request, body included (`503 timeout`).
+//! - a timeout for the whole request, body included (`503 timeout`): `REQUEST_TIMEOUT` (30 s)
+//!   by default, `UPLOAD_TIMEOUT` (120 s) for the upload routes (`UPLOAD_ROUTES`, ADR 0030),
+//!   whose large body a slow phone connection needs longer to send (review of #153; Caddy
+//!   streams the body without buffering it).
 //!
 //! The budget uses identity's shared limiter and `ClientIp` (`X-Real-IP` only from
 //! `TRUSTED_PROXIES`), so the `TrustedProxies` extension must be added outside this layer.
@@ -19,7 +22,7 @@ use axum::{
     Json, Router,
     body::Body,
     extract::{DefaultBodyLimit, FromRequestParts, Request, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
@@ -27,6 +30,18 @@ use http_body_util::{BodyExt, LengthLimitError, Limited};
 use identity::{ClientIp, KeyedLimit, Quota};
 use kernel::AppError;
 use serde_json::json;
+
+/// Longest time a request may take, reading its body included (ADR 0028): the default of
+/// `RequestLimitSettings::timeout`, which `API_REQUEST_TIMEOUT_SECS` changes.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Longest time an upload (`UPLOAD_ROUTES`) may take (ADR 0030): a 5 MB photo at about
+/// 350 kbit/s, a weak mobile connection. Not configurable; `limit` never gives an upload less
+/// than the general timeout, even when `API_REQUEST_TIMEOUT_SECS` sets more.
+pub const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+
+// The defaults keep the rule of ADR 0030: an upload never gets less time than any request.
+const _: () = assert!(UPLOAD_TIMEOUT.as_secs() >= REQUEST_TIMEOUT.as_secs());
 
 /// The numbers of the limits; `config.rs` reads them from the environment (`docs/deployment.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +52,8 @@ pub struct RequestLimitSettings {
     pub max_body_bytes: usize,
     /// Longest time a request may take, reading its body included.
     pub timeout: Duration,
+    /// Longest time an upload (`UPLOAD_ROUTES`) may take (ADR 0030); never less than `timeout`.
+    pub upload_timeout: Duration,
 }
 
 impl Default for RequestLimitSettings {
@@ -47,9 +64,21 @@ impl Default for RequestLimitSettings {
         Self {
             per_ip_per_minute: 1200,
             max_body_bytes: 64 * 1024,
-            timeout: Duration::from_secs(30),
+            timeout: REQUEST_TIMEOUT,
+            upload_timeout: UPLOAD_TIMEOUT,
         }
     }
+}
+
+/// The routes whose body is a file, with its own `DefaultBodyLimit`: method and path as sent.
+/// They get `upload_timeout` instead of `timeout`. `tests/upload_routes.rs` checks that this is
+/// exactly the contract's operations with a body that is not JSON.
+pub const UPLOAD_ROUTES: &[(Method, &str)] = &[(Method::PUT, "/api/profiles/me/photo")];
+
+fn is_upload(method: &Method, path: &str) -> bool {
+    UPLOAD_ROUTES
+        .iter()
+        .any(|(upload_method, upload_path)| upload_method == method && *upload_path == path)
 }
 
 /// The limits with their counters. Cheap to clone; every clone shares the counters.
@@ -106,6 +135,11 @@ async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next
     }
     let request = Request::from_parts(parts, body);
     let settings = limits.settings;
+    let timeout = if is_upload(request.method(), request.uri().path()) {
+        settings.upload_timeout.max(settings.timeout)
+    } else {
+        settings.timeout
+    };
     let work = async move {
         match limit_json_body(request, settings.max_body_bytes).await {
             Ok(request) => in_contract(next.run(request).await, settings.max_body_bytes),
@@ -114,7 +148,7 @@ async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next
     };
     // A handler stopped here is dropped at an `.await`, as when the client goes away; an open
     // transaction rolls back. `/ws` answers its upgrade at once, so open sockets are not cut.
-    match tokio::time::timeout(settings.timeout, work).await {
+    match tokio::time::timeout(timeout, work).await {
         Ok(response) => response,
         Err(_) => {
             tracing::warn!("request timed out");
@@ -231,6 +265,15 @@ mod tests {
         assert_eq!(key("::ffff:198.51.100.7"), "198.51.100.7");
         assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff::9"));
         assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+    }
+
+    #[test]
+    fn only_the_exact_upload_route_is_an_upload() {
+        assert!(is_upload(&Method::PUT, "/api/profiles/me/photo"));
+        assert!(!is_upload(&Method::DELETE, "/api/profiles/me/photo"));
+        assert!(!is_upload(&Method::GET, "/api/profiles/me/photo"));
+        assert!(!is_upload(&Method::PUT, "/api/profiles/me/photo/"));
+        assert!(!is_upload(&Method::PUT, "/api/profiles/ada/photo"));
     }
 
     #[test]

@@ -32,8 +32,9 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0025](0025-staging-on-azure.md)                | Staging on a pay-as-you-go Azure VM                                          | Accepted, amended by 0031                          |
 | [0026](0026-admin-statistics-port.md)           | Admin statistics through an identity port that each area implements          | Proposed                                           |
 | [0027](0027-link-google-without-password.md)    | Connecting Google asks for no password; every link sends a notice e-mail     | Accepted                                           |
-| [0028](0028-limits-for-every-request.md)        | Limits for every request (per-IP budget, JSON body, timeout); CSP and COOP   | Accepted, amends 0015                              |
+| [0028](0028-limits-for-every-request.md)        | Limits for every request (per-IP budget, JSON body, timeout); CSP and COOP   | Accepted, amends 0015, partly amended by 0030      |
 | [0029](0029-design-source-in-the-repository.md) | The repository's copy of the design is the source; frames are edited here    | Accepted, supersedes part of 0019                  |
+| [0030](0030-longer-time-limit-for-uploads.md)   | Uploads get 120 s instead of the 30 s request limit (`UPLOAD_ROUTES`)        | Accepted, amends part of 0028                      |
 | [0031](0031-staging-size-and-region.md)         | Staging VM in Sweden Central on 1 GiB; the API's own database role           | Proposed, amends 0025                              |
 
 ## Writing a new record

@@ -9,6 +9,7 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 | Date       | Entry                                                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-06 | [Editing the design pages by hand](2026-12-06-design-hand-edits.md)                                                     |
+| 2026-12-06 | [Uploads get 120 s instead of the 30 s request limit](2026-12-06-upload-time-limit.md)                                  |
 | 2026-12-03 | [Identity web: log in, sign up, recovery and account settings](2026-12-03-identity-auth-web.md)                         |
 | 2026-12-03 | [Identity admin web: the admin screens on a stack of open PRs](2026-12-03-identity-admin-web.md)                        |
 | 2026-12-03 | [Identity admin API: a shared router tree and a shared generated client](2026-12-03-identity-admin-api.md)              |
