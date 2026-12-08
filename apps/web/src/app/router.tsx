@@ -1,6 +1,7 @@
 import type { RouteObject } from 'react-router';
 import { adminRoutes } from '../features/admin/routes.tsx';
 import { catalogRoutes } from '../features/catalog/routes.tsx';
+import { chatRoutes } from '../features/chat/routes.tsx';
 import HomeOrLanding from '../features/identity/HomeOrLanding.tsx';
 import { identityRoutes } from '../features/identity/routes.tsx';
 import SuspendedGate from '../features/identity/SuspendedGate.tsx';
@@ -25,6 +26,7 @@ const featureRoutes: RouteObject[] = [
   ...moderationRoutes,
   ...recommenderRoutes,
   ...adminRoutes,
+  ...chatRoutes,
 ];
 
 /**

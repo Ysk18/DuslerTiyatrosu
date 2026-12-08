@@ -84,6 +84,23 @@ pub(crate) async fn username_taken(
     .await
 }
 
+/// Which of `usernames` (allowed names, so lowercase) belong to accounts other than `except`,
+/// in one query.
+pub(crate) async fn usernames_taken(
+    conn: &mut PgConnection,
+    usernames: &[String],
+    except: Option<Uuid>,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT lower(username::text) FROM identity.users
+          WHERE username = ANY($1::citext[]) AND ($2::uuid IS NULL OR id <> $2)",
+    )
+    .bind(usernames)
+    .bind(except)
+    .fetch_all(conn)
+    .await
+}
+
 pub(crate) async fn insert(
     conn: &mut PgConnection,
     id: Uuid,

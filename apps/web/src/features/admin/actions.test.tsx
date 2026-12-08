@@ -167,6 +167,27 @@ describe('suspend (W-ADMIN-05)', () => {
     return screen.getByRole('dialog', { name: 'Suspend @zeyneparslan?' });
   }
 
+  test("each duration's test id is on its visible label (the radio itself is screen-reader only)", async () => {
+    routes(zeynep, [{ user: zeynep, suspension: null }]);
+    const dialog = await openSuspend();
+
+    for (const [id, name] of [
+      ['1-day', '1 day'],
+      ['7-days', '7 days'],
+      ['30-days', '30 days'],
+      ['custom-date', 'Custom date'],
+      ['until-lifted', 'Until lifted'],
+    ]) {
+      const label = within(dialog).getByTestId(`W-ADMIN-05.duration-${id}`);
+      expect(label.tagName).toBe('LABEL');
+      expect(label).toContainElement(within(dialog).getByRole('radio', { name }));
+    }
+
+    await userEvent.click(within(dialog).getByTestId('W-ADMIN-05.duration-until-lifted'));
+
+    expect(within(dialog).getByRole('radio', { name: 'Until lifted' })).toBeChecked();
+  });
+
   test('7 days by default: shows the end, what happens, and suspends with a toast', async () => {
     const api = routes(
       zeynep,

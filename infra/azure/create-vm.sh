@@ -3,17 +3,19 @@
 # Run it once in Azure Cloud Shell (Bash), or anywhere with bash and the Azure CLI, on the
 # subscription that pays for it (`az account set --subscription <name>`).
 #
-#   DNS_LABEL=solaris-staging DEPLOY_KEY=~/solaris-deploy.pub ADMIN_KEY=~/my-key.pub #     infra/azure/create-vm.sh
+#   DNS_LABEL=solaris-staging DEPLOY_KEY=~/solaris-deploy.pub ADMIN_KEY=~/my-key.pub \
+#     infra/azure/create-vm.sh
 #
 # Settings (environment variables):
 #   DNS_LABEL       required; the host becomes <DNS_LABEL>.<LOCATION>.cloudapp.azure.com
 #   DEPLOY_KEY      required; public key of the GitHub Actions deploy key (ssh-ed25519)
 #   ADMIN_KEY       your own public key for the admin account (default ~/.ssh/id_ed25519.pub)
 #   ADMIN_USER      admin account name, with sudo (default solaris-admin)
-#   LOCATION        Azure region (default westeurope); pick the one nearest the Supabase project
+#   LOCATION        Azure region (default swedencentral, next to Supabase's Stockholm); pick the
+#                   one nearest the Supabase project
 #   RESOURCE_GROUP  default solaris-staging; deleting it deletes everything this script made
 #   VM_NAME         default solaris-staging
-#   VM_SIZE         default Standard_B2als_v2 (2 vCPU, 4 GiB)
+#   VM_SIZE         default Standard_B2ts_v2 (2 vCPU, 1 GiB); Standard_B2als_v2 for 4 GiB
 #
 # It prints the values for GitHub (STAGING_HOST, STAGING_USER, STAGING_KNOWN_HOSTS). It never
 # reads or prints a private key or a secret.
@@ -23,10 +25,10 @@ set -euo pipefail
 : "${DEPLOY_KEY:?set DEPLOY_KEY to the .pub file of the deploy key}"
 ADMIN_KEY=${ADMIN_KEY:-$HOME/.ssh/id_ed25519.pub}
 ADMIN_USER=${ADMIN_USER:-solaris-admin}
-LOCATION=${LOCATION:-westeurope}
+LOCATION=${LOCATION:-swedencentral}
 RESOURCE_GROUP=${RESOURCE_GROUP:-solaris-staging}
 VM_NAME=${VM_NAME:-solaris-staging}
-VM_SIZE=${VM_SIZE:-Standard_B2als_v2}
+VM_SIZE=${VM_SIZE:-Standard_B2ts_v2}
 
 here=$(cd "$(dirname "$0")" && pwd)
 

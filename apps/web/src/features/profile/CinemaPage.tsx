@@ -1,6 +1,8 @@
 import type { Schemas } from '@solaris/api-types';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
+import SafetyMenu from '../identity/SafetyMenu.tsx';
+import { blockedToast } from '../identity/safety.ts';
 import { AboutDialog } from './AboutDialog.tsx';
 import { DiaryTab, ListsTab, ShelvesTab, WatchlistTab } from './CinemaTabs.tsx';
 import { paths, useMe, useResource, useToast } from './data.ts';
@@ -35,22 +37,26 @@ export default function CinemaPage() {
 
   if (lobby.status === 'hidden') {
     return (
-      <section
-        data-testid="W-SYSTEM-01"
-        className="flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center"
-      >
-        <h1 className="text-3xl font-bold">Cinema not found</h1>
-        <p className="text-neutral-400">
-          This cinema does not exist, or its owner keeps it private.
-        </p>
-        <Link
-          to="/"
-          data-testid="W-SYSTEM-01.back-to-lobby"
-          className="underline underline-offset-4 hover:text-neutral-300"
+      <>
+        <section
+          data-testid="W-SYSTEM-01"
+          className="flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center"
         >
-          Back to the lobby
-        </Link>
-      </section>
+          <h1 className="text-3xl font-bold">Cinema not found</h1>
+          <p className="text-neutral-400">
+            This cinema does not exist, or its owner keeps it private.
+          </p>
+          <Link
+            to="/"
+            data-testid="W-SYSTEM-01.back-to-lobby"
+            className="underline underline-offset-4 hover:text-neutral-300"
+          >
+            Back to the lobby
+          </Link>
+        </section>
+        {/* "@name is blocked." outlives the cinema it hid. */}
+        <Toast toast={toast} />
+      </>
     );
   }
 
@@ -86,6 +92,17 @@ function Cinema({
   const id = own ? 'W-PROFILE-05' : 'W-PROFILE-01';
   // Bumped after a change, so the open section is read again.
   const [version, setVersion] = useState(0);
+
+  async function share() {
+    try {
+      await navigator.clipboard.writeText(
+        `${window.location.origin}/u/${encodeURIComponent(lobby.username)}`,
+      );
+      showToast('Link copied');
+    } catch {
+      showToast("Couldn't copy the link.");
+    }
+  }
 
   function changed(text: string) {
     showToast(text);
@@ -144,6 +161,23 @@ function Cinema({
             )}
           </div>
         </div>
+        {/* W-PROFILE-01.profile-menu: a signed-in visitor shares, reports or blocks (FR-02.11). */}
+        {me !== null && !own && (
+          <SafetyMenu
+            id={`${id}.more`}
+            items={[
+              { name: 'share', label: 'Share cinema', icon: 'share', onSelect: () => void share() },
+            ]}
+            report={{ target: { kind: 'user', id: lobby.id }, username: lobby.username }}
+            reportLabel={`Report @${lobby.username}`}
+            blockable={{ id: lobby.id, username: lobby.username }}
+            onBlocked={(username) => {
+              // Blocked users get "not found" both ways: reading the lobby again shows it.
+              showToast(blockedToast(username));
+              reloadLobby();
+            }}
+          />
+        )}
         {own && (
           <button
             type="button"

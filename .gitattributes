@@ -14,7 +14,7 @@
 /.yarn/releases/** binary
 yarn.lock linguist-generated
 
-# Claude Design export: collapsed in pull request diffs (see design/CLAUDE.md)
+# Design pages (design/CLAUDE.md, ADR 0029): collapsed in pull request diffs; expand the frames a PR names
 /design/mobile/** linguist-generated
 /design/web/** linguist-generated
 /design/email/** linguist-generated

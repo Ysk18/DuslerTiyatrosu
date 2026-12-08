@@ -16,5 +16,7 @@ INSERT INTO identity.users (id, email, username, password_hash, role, email_veri
     ('01900000-0000-7000-8000-000000000005', 'cem@solaris.test',       'cem',       '$argon2id$v=19$m=19456,t=2,p=1$rztpejoSJCwy1mIXGzhN3A$hUcq0FQGNjf9tVeTYfJFdoBLdUMb0Q07axs9zLJhg08', 'user',      now()),
     ('01900000-0000-7000-8000-000000000006', 'deniz@solaris.test',     'deniz',     '$argon2id$v=19$m=19456,t=2,p=1$rztpejoSJCwy1mIXGzhN3A$hUcq0FQGNjf9tVeTYfJFdoBLdUMb0Q07axs9zLJhg08', 'user',      now()),
     ('01900000-0000-7000-8000-000000000007', 'ece@solaris.test',       'ece',       '$argon2id$v=19$m=19456,t=2,p=1$rztpejoSJCwy1mIXGzhN3A$hUcq0FQGNjf9tVeTYfJFdoBLdUMb0Q07axs9zLJhg08', 'user',      now()),
-    ('01900000-0000-7000-8000-000000000008', 'firat@solaris.test',     'firat',     '$argon2id$v=19$m=19456,t=2,p=1$rztpejoSJCwy1mIXGzhN3A$hUcq0FQGNjf9tVeTYfJFdoBLdUMb0Q07axs9zLJhg08', 'user',      now())
+    ('01900000-0000-7000-8000-000000000008', 'firat@solaris.test',     'firat',     '$argon2id$v=19$m=19456,t=2,p=1$rztpejoSJCwy1mIXGzhN3A$hUcq0FQGNjf9tVeTYfJFdoBLdUMb0Q07axs9zLJhg08', 'user',      now()),
+    -- Suspended until lifted (036_identity_demo_suspension.sql) and without ratings.
+    ('01900000-0000-7000-8000-000000000009', 'gizem@solaris.test',     'gizem',     '$argon2id$v=19$m=19456,t=2,p=1$rztpejoSJCwy1mIXGzhN3A$hUcq0FQGNjf9tVeTYfJFdoBLdUMb0Q07axs9zLJhg08', 'user',      now())
 ON CONFLICT (id) DO NOTHING;

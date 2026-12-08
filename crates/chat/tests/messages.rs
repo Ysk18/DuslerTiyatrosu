@@ -48,7 +48,66 @@ async fn a_message_is_stored_then_announced_and_delivered(db: PgPool) {
     );
     let received = frames(&mut phone);
     assert_eq!(kinds(&received), vec!["chat.message"]);
-    assert_eq!(received[0].data, serde_json::to_value(&sent).unwrap());
+    assert_eq!(received[0].data["id"], serde_json::json!(sent.id));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_live_message_names_its_author_like_the_history(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (h.account("ada").await, user(&db).await);
+    let room = private_room(&h.chat, &ada, &[&deniz]).await;
+    let mut phone = h.connect(&deniz);
+    h.hub.join_room(deniz.id, room);
+
+    let sent = h
+        .chat
+        .send(&ada, room, text("Friday at nine?"))
+        .await
+        .unwrap();
+
+    let received = frames(&mut phone);
+    assert_eq!(
+        received[0].data,
+        serde_json::json!({
+            "id": sent.id,
+            "room": room,
+            "author": {"id": ada.id, "username": "ada", "verified": false},
+            "created_at": sent.created_at,
+            "kind": "text",
+            "body": "Friday at nine?",
+        }),
+        "the same JSON as a message of GET /api/rooms/{{room}}/messages (FR-03.4)"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_message_also_names_its_recipient_for_the_notification(db: PgPool) {
+    let mut h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let conversation = testing::conversation(&h.chat, ada.id, deniz.id).await;
+
+    let sent = h
+        .chat
+        .send(&ada, conversation, text("Did you see it?"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        h.published(),
+        vec![
+            DomainEvent::MessageSent {
+                room: conversation,
+                message: sent.id,
+                author: ada.id
+            },
+            DomainEvent::DirectMessageSent {
+                room: conversation,
+                message: sent.id,
+                author: ada.id,
+                recipient: deniz.id
+            },
+        ]
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -170,13 +229,15 @@ async fn a_spoiler_about_an_unknown_film_is_refused(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_history_comes_in_pages_of_50_newest_first(db: PgPool) {
     let h = harness(&db);
-    let ada = user(&db).await;
-    let room = private_room(&h.chat, &ada, &[]).await;
+    let (ada, bora) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &ada, &[&bora]).await;
     let mut sent = Vec::new();
+    // Two authors: one user sends at most 30 messages a minute (tests/limits.rs).
     for n in 0..55 {
+        let author = if n % 2 == 0 { &ada } else { &bora };
         sent.push(
             h.chat
-                .send(&ada, room, text(&format!("#{n}")))
+                .send(author, room, text(&format!("#{n}")))
                 .await
                 .unwrap()
                 .id,
@@ -227,7 +288,11 @@ async fn a_new_card_is_delivered_once(db: PgPool) {
     h.chat.post_card(ada.id, room, night).await.unwrap();
     h.chat.post_card(ada.id, room, night).await.unwrap();
 
-    assert_eq!(kinds(&frames(&mut phone)), vec!["chat.message"]);
+    let received = frames(&mut phone);
+    assert_eq!(kinds(&received), vec!["chat.message"]);
+    assert_eq!(received[0].data["kind"], "card");
+    assert_eq!(received[0].data["author"]["id"], serde_json::json!(ada.id));
+    assert!(received[0].data["author"]["username"].is_string());
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

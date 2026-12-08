@@ -70,14 +70,22 @@ async fn a_room_name_with_an_insecure_link_is_refused_and_nothing_is_stored(db: 
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn public_rooms_are_refused_until_identity_can_tell_who_is_verified(db: PgPool) {
+async fn only_verified_users_create_public_rooms(db: PgPool) {
+    // FR-03.6: the blue tick (T-03) is what lets a user open a room to everyone.
     let h = harness(&db);
-    let public = NewRoom {
+    let (club, ada) = (user(&db).await, user(&db).await);
+    verify(&db, &club).await;
+    let public = || NewRoom {
         kind: RoomKind::Public,
         ..new_private_room("Kadraj Screenings")
     };
 
-    assert_forbidden(h.chat.create_room(&user(&db).await, public).await);
+    assert_forbidden(h.chat.create_room(&ada, public()).await);
+    let room = h.chat.create_room(&club, public()).await.unwrap();
+
+    let listed = h.chat.public_rooms(None, 0).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!((listed[0].id, listed[0].owner), (room, club.id));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -186,6 +194,19 @@ async fn the_public_room_list_has_pages_of_20(db: PgPool) {
 
     assert_eq!(h.chat.public_rooms(None, 0).await.unwrap().len(), 20);
     assert_eq!(h.chat.public_rooms(None, 1).await.unwrap().len(), 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_search_has_at_most_100_characters(db: PgPool) {
+    // As the catalogue's search (SEC-CAT-02): the text goes into an ILIKE pattern.
+    let h = harness(&db);
+    let long = "a".repeat(101);
+
+    assert_invalid(h.chat.public_rooms(Some(&long), 0).await, "100 characters");
+    h.chat
+        .public_rooms(Some(&"a".repeat(100)), 0)
+        .await
+        .unwrap();
 }
 
 // Joining (FR-11.2, FR-11.4)
@@ -353,7 +374,13 @@ async fn joining_starts_and_leaving_stops_the_room_frames(db: PgPool) {
         .send(&owner, room, text("still there?"))
         .await
         .unwrap();
-    assert_eq!(frames(&mut phone), vec![]);
+    let received = frames(&mut phone);
+    assert_eq!(
+        kinds(&received),
+        vec!["chat.member_left"],
+        "the leaver's devices are told first (design D17), then hear nothing more"
+    );
+    assert_eq!(received[0].data["user"], serde_json::json!(deniz.id));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
