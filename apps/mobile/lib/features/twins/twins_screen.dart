@@ -199,6 +199,7 @@ class _TwinsScreenState extends State<TwinsScreen> {
       case TwinListStatus.tooFewRatings:
         final films = list.ratingsNeeded == 1 ? 'film' : 'films';
         return _Message(
+          id: '${ScreenIds.twins}.not-enough-ratings',
           title:
               'Rate ${list.ratingsNeeded} more $films to find your film twins',
         );
@@ -241,6 +242,7 @@ class _TwinsScreenState extends State<TwinsScreen> {
       badge: MatchBadge(percent: twin.matchPercent),
       relation: relation,
       onChanged: (next) => _relationChanged(twin.user, next),
+      id: '${ScreenIds.twins}.twin',
       onTap: () => showTwinDetail(
         context,
         userId: twin.user.id,
@@ -252,7 +254,8 @@ class _TwinsScreenState extends State<TwinsScreen> {
   /// M-TWINS-02.requests and M-TWINS-02.no-requests.
   Widget _requestsTab(MatchRequests requests) {
     if (requests.received.isEmpty && requests.sent.isEmpty) {
-      return const _Message(
+      return _Message(
+        id: '${ScreenIds.twins}.no-requests',
         title: 'No requests',
         text: 'When someone sends you a match request, it shows up here.',
       );
@@ -314,6 +317,7 @@ class _UserRow extends StatelessWidget {
     this.subtitle,
     this.badge,
     this.onTap,
+    this.id,
   });
 
   final UserCard user;
@@ -323,10 +327,13 @@ class _UserRow extends StatelessWidget {
   final Widget? badge;
   final VoidCallback? onTap;
 
+  /// The row's test id (`M-TWINS-02.twin`), or none.
+  final String? id;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context).textTheme;
-    return InkWell(
+    final row = InkWell(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -367,6 +374,10 @@ class _UserRow extends StatelessWidget {
         ),
       ),
     );
+    return switch (id) {
+      final id? => TestId(id, child: row),
+      null => row,
+    };
   }
 }
 
@@ -400,15 +411,18 @@ class _None extends StatelessWidget {
 
 /// A whole tab's message: a gate, an empty list or a failure.
 class _Message extends StatelessWidget {
-  const _Message({required this.title, this.text});
+  const _Message({required this.title, this.text, this.id});
 
   final String title;
   final String? text;
 
+  /// The message's test id, for the states a test checks.
+  final String? id;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context).textTheme;
-    return Center(
+    final message = Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
@@ -429,6 +443,10 @@ class _Message extends StatelessWidget {
         ),
       ),
     );
+    return switch (id) {
+      final id? => TestId(id, child: message),
+      null => message,
+    };
   }
 }
 

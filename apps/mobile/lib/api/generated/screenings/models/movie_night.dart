@@ -22,7 +22,8 @@ class MovieNight {
     required this.finishedVoters,
     required this.id,
 
-    /// The caller's own part in a night.
+    /// The caller's own part in a night, and what they may do with it. The apps show only the
+    /// actions that will work; the service checks every action again.
     required this.me,
 
     /// Everyone taking part, the same number for every viewer (A2).
@@ -105,7 +106,8 @@ class MovieNight {
 
   final String id;
 
-  /// The caller's own part in a night.
+  /// The caller's own part in a night, and what they may do with it. The apps show only the
+  /// actions that will work; the service checks every action again.
   final MyNightPart me;
 
   /// Everyone taking part, the same number for every viewer (A2).

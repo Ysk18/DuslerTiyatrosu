@@ -3,14 +3,16 @@ import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import BecauseYouLikedShelf from '../features/recommender/BecauseYouLikedShelf.tsx';
 import ForYouShelf from '../features/recommender/ForYouShelf.tsx';
+import TicketCards from '../features/screenings/TicketCards.tsx';
 
 type HealthResponse = Schemas['HealthResponse'];
 
 type State = { kind: 'loading' } | { kind: 'ok'; health: HealthResponse } | { kind: 'error' };
 
 /**
- * The lobby of Solaris. For now it shows whether the API and its database are reachable, and the
- * signed-in user's For you and "People who liked X also liked" shelves (W-HOME-01).
+ * The lobby of Solaris. For now it shows whether the API and its database are reachable, the
+ * signed-in user's tickets for upcoming Film Events, and their For you and "People who liked X
+ * also liked" shelves (W-HOME-01).
  */
 export default function HomePage() {
   const [state, setState] = useState<State>({ kind: 'loading' });
@@ -44,6 +46,7 @@ export default function HomePage() {
           </span>
         )}
       </p>
+      <TicketCards />
       <ForYouShelf />
       <BecauseYouLikedShelf />
     </section>

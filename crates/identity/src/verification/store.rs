@@ -11,7 +11,8 @@ use super::domain::ValidForm;
 const COLUMNS: &str = "id, user_id, account_type, description, link, status, created_at, \
                        decided_at, decided_by, decided_by_name, rejection_reason, revoked_at IS NOT NULL AS revoked, \
                        (SELECT username::text FROM identity.users u WHERE u.id = user_id) AS username, \
-                       (SELECT created_at FROM identity.users u WHERE u.id = user_id) AS registered_at";
+                       (SELECT created_at FROM identity.users u WHERE u.id = user_id) AS registered_at, \
+                       revoked_at, revocation_reason";
 
 /// One stored application.
 #[derive(Debug, Clone)]
@@ -33,6 +34,8 @@ pub(crate) struct Row {
     pub(crate) username: String,
     /// When the applicant's account was created ("Joined", W-ADMIN-08).
     pub(crate) registered_at: OffsetDateTime,
+    pub(crate) revoked_at: Option<OffsetDateTime>,
+    pub(crate) revocation_reason: Option<String>,
 }
 
 impl FromRow<'_, PgRow> for Row {
@@ -53,6 +56,8 @@ impl FromRow<'_, PgRow> for Row {
             revoked: row.try_get("revoked")?,
             username: row.try_get("username")?,
             registered_at: row.try_get("registered_at")?,
+            revoked_at: row.try_get("revoked_at")?,
+            revocation_reason: row.try_get("revocation_reason")?,
         })
     }
 }
@@ -129,15 +134,22 @@ pub(crate) async fn decide(
     .await
 }
 
-/// Revokes the user's approved application; `false` when the user is not verified.
-pub(crate) async fn revoke(db: &PgPool, user: UserId, admin: UserId) -> sqlx::Result<bool> {
+/// Revokes the user's approved application with `reason`; `false` when the user is not verified.
+pub(crate) async fn revoke(
+    db: &PgPool,
+    user: UserId,
+    admin: UserId,
+    reason: &str,
+) -> sqlx::Result<bool> {
     let done = sqlx::query(
         "UPDATE identity.verification_requests SET revoked_at = now(), revoked_by = $2,
-             revoked_by_name = (SELECT username::text FROM identity.users WHERE id = $2)
+             revoked_by_name = (SELECT username::text FROM identity.users WHERE id = $2),
+             revocation_reason = $3
          WHERE user_id = $1 AND status = 'approved' AND revoked_at IS NULL",
     )
     .bind(user)
     .bind(admin)
+    .bind(reason)
     .execute(db)
     .await?;
     Ok(done.rows_affected() > 0)

@@ -2,14 +2,22 @@
 //! (and the room contract design for `ensure_member`, `members` and `post_card`).
 
 mod deletion;
+mod frames;
+mod limits;
 mod members;
 mod messages;
+mod people;
 mod rooms;
 mod sources;
 
 pub use deletion::AccountDeletion;
+pub(crate) use frames::{
+    ItemKind, MemberLeftFrame, MessageGoneFrame, MessageView, RoomClosedFrame,
+};
+pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};
 
+use identity::{IdentityService, VerificationService};
 use kernel::{AppError, EventBus, MessageId, RoomId, UserId};
 use moderation::ModerationService;
 use realtime::{Envelope, Hub, Topic};
@@ -19,6 +27,7 @@ use uuid::Uuid;
 
 use crate::domain::{ItemContent, Membership, RoomCard, RoomKind, RoomRole, Spoiler, TimelineItem};
 use crate::store;
+use limits::Limits;
 
 /// Use cases of the chat area. Other crates reach chat data only through this type.
 #[derive(Clone)]
@@ -27,17 +36,38 @@ pub struct ChatService {
     pub(crate) events: EventBus,
     moderation: ModerationService,
     hub: Hub,
+    /// Usernames for the answers of the routes (FR-03.4).
+    identity: IdentityService,
+    /// The blue tick: public rooms (FR-03.6) and names (FR-03.4).
+    verification: VerificationService,
+    limits: Limits,
 }
 
 impl ChatService {
-    /// `events`, `moderation` and `hub` are the shared ones of `services/api` (design D10).
-    pub fn new(db: PgPool, events: EventBus, moderation: ModerationService, hub: Hub) -> Self {
+    /// `events`, `moderation`, `hub`, `identity` and `verification` are the shared ones of
+    /// `services/api` (design D10).
+    pub fn new(
+        db: PgPool,
+        events: EventBus,
+        moderation: ModerationService,
+        hub: Hub,
+        identity: IdentityService,
+        verification: VerificationService,
+    ) -> Self {
         Self {
             db,
             events,
             moderation,
             hub,
+            identity,
+            verification,
+            limits: Limits::new(),
         }
+    }
+
+    /// Forgets rate-limit keys with no recent attempt. The API's hourly job calls it.
+    pub fn retain_recent_limits(&self) {
+        self.limits.retain_recent();
     }
 
     // The room contract for `screenings` (docs/superpowers/specs/2026-11-16-chat-room-contract-design.md).
@@ -79,7 +109,7 @@ impl ChatService {
         }
         if added {
             let item = self.item(item).await?;
-            self.push(room, "chat.message", &item);
+            self.push_item(item).await;
         }
         Ok(MessageId(item))
     }
@@ -89,17 +119,24 @@ impl ChatService {
     /// `chat.*` frames are chat's own and are refused. Nothing is checked or stored: send only
     /// data every member may see, such as an id the clients reload.
     pub fn broadcast(&self, room: RoomId, kind: &str, data: &impl Serialize) {
-        if kind.starts_with("chat.") {
-            tracing::error!(kind, "another area tried to send a chat frame");
-            return;
-        }
-        self.push(room, kind, data);
+        broadcast(&self.hub, room, kind, data);
     }
 
     /// Sends a frame to every connection subscribed to `room` (design D6). Delivery is best
     /// effort: the data is already stored.
     fn push(&self, room: RoomId, kind: &str, data: &impl Serialize) {
         push(&self.hub, room, kind, data);
+    }
+
+    /// Sends a new timeline item as `chat.message`, with its author named like the history
+    /// (design D17). The item is stored already: if the names cannot be read, nothing is sent and
+    /// the clients see it when they reload.
+    async fn push_item(&self, item: TimelineItem) {
+        let room = item.room;
+        match self.people(item.author).await {
+            Ok(people) => self.push(room, "chat.message", &MessageView::new(item, &people)),
+            Err(error) => tracing::error!(?error, "could not name the author of a live message"),
+        }
     }
 
     /// The stored timeline item `id`.
@@ -149,8 +186,38 @@ fn unknown(what: &str, value: &str) -> AppError {
     AppError::internal(format!("unknown {what} {value:?} in the chat schema"))
 }
 
+/// Room membership without a `ChatService`, for other areas' moderation sources (screenings'
+/// `MovieNightSource`): a source registered with moderation must not hold a `ChatService`,
+/// which holds moderation (a reference cycle, dev log 2026-11-22). It holds only the pool.
+#[derive(Clone)]
+pub struct RoomAccess {
+    db: PgPool,
+    /// The hub holds no service, so a source holding it makes no reference cycle.
+    hub: Hub,
+}
+
+impl RoomAccess {
+    pub fn new(chat: &ChatService) -> Self {
+        Self {
+            db: chat.db.clone(),
+            hub: chat.hub.clone(),
+        }
+    }
+
+    /// The same as [`ChatService::broadcast`]: another area's live update to the members of
+    /// `room` who are online; `chat.*` kinds are refused. Send ids only.
+    pub fn broadcast(&self, room: RoomId, kind: &str, data: &impl Serialize) {
+        broadcast(&self.hub, room, kind, data);
+    }
+
+    /// The same answer as [`ChatService::ensure_member`].
+    pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
+        ensure_member(&self.db, user, room).await
+    }
+}
+
 /// `ChatService::ensure_member`, shared with the moderation sources (which hold no
-/// `ChatService`, see `sources.rs`).
+/// `ChatService`, see `sources.rs`) and [`RoomAccess`].
 async fn ensure_member(db: &PgPool, user: UserId, room: RoomId) -> Result<Membership, AppError> {
     let (kind, role) = store::membership(db, user.0, room.0)
         .await?
@@ -160,6 +227,16 @@ async fn ensure_member(db: &PgPool, user: UserId, room: RoomId) -> Result<Member
         kind: parse_kind(&kind)?,
         role: parse_role(&role)?,
     })
+}
+
+/// [`ChatService::broadcast`] and [`RoomAccess::broadcast`]: another area's frame, never a
+/// `chat.*` one.
+fn broadcast(hub: &Hub, room: RoomId, kind: &str, data: &impl Serialize) {
+    if kind.starts_with("chat.") {
+        tracing::error!(kind, "another area tried to send a chat frame");
+        return;
+    }
+    push(hub, room, kind, data);
 }
 
 /// `ChatService::push`, shared with the moderation sources.
