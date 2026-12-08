@@ -38,6 +38,14 @@ const STATUS: Record<
 };
 
 /** The lines a status shows (W-VERIFIED-03): the answers while pending, the reason after a no. */
+/** The status card's test id suffix: the design's state names (W-VERIFIED-03). */
+const STATE: Record<MyApplication['status'], string> = {
+  pending: 'pending',
+  approved: 'approved',
+  rejected: 'not-approved',
+  revoked: 'blue-tick-removed',
+};
+
 function lines(app: MyApplication): [string, string][] {
   switch (app.status) {
     case 'pending':
@@ -52,7 +60,7 @@ function lines(app: MyApplication): [string, string][] {
     case 'rejected':
       return app.rejection_reason ? [['REASON', app.rejection_reason]] : [];
     case 'revoked':
-      return [];
+      return app.revocation_reason ? [['REASON', app.revocation_reason]] : [];
   }
 }
 
@@ -63,15 +71,17 @@ function lines(app: MyApplication): [string, string][] {
 export function StatusCard({ app, compact = false }: { app: MyApplication; compact?: boolean }) {
   const status = STATUS[app.status];
   const shown = compact ? lines(app).filter(([key]) => key === 'REASON') : lines(app);
+  const screen = compact ? 'W-VERIFIED-02' : 'W-VERIFIED-03';
   return (
     <section
       aria-labelledby={`verification-${app.id}`}
+      data-testid={`${screen}.${STATE[app.status]}`}
       className={`flex flex-col gap-3 rounded-xl border p-5 ${status.tone}`}
     >
       <p className="flex items-center gap-2 text-xs font-semibold tracking-widest">
         <span aria-hidden="true">{status.icon}</span>
         {compact
-          ? `${status.eyebrow} · ${shortDate(app.decided_at ?? app.created_at)}`
+          ? `${status.eyebrow} · ${shortDate(app.revoked_at ?? app.decided_at ?? app.created_at)}`
           : status.eyebrow}
       </p>
       <h2
@@ -88,7 +98,12 @@ export function StatusCard({ app, compact = false }: { app: MyApplication; compa
             <div key={key} className="flex flex-col gap-0.5">
               <dt className="text-xs font-semibold tracking-widest text-neutral-400">{key}</dt>
               {/* The link is text: admins open it, this page never does. */}
-              <dd className="break-words text-neutral-100">{value}</dd>
+              <dd
+                data-testid={key === 'REASON' ? `${screen}.reason` : undefined}
+                className="break-words text-neutral-100"
+              >
+                {value}
+              </dd>
             </div>
           ))}
         </dl>

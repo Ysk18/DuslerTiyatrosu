@@ -58,7 +58,7 @@ pub(crate) async fn of_user(
                  WHERE user_id = $1 AND status IN ('approved', 'rejected')
                 UNION ALL
                 SELECT id, 'verification_revoked', revoked_at, revoked_by, revoked_by_name,
-                       'admin', NULL, NULL, NULL, NULL, NULL, account_type
+                       'admin', NULL, NULL, revocation_reason, NULL, NULL, account_type
                   FROM identity.verification_requests
                  WHERE user_id = $1 AND revoked_at IS NOT NULL
            ) entries

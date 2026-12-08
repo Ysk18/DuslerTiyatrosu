@@ -14,6 +14,7 @@ Feature: Coming Soon
       | FILM_LANTERN_KEEPER    |
       | FILM_PAPER_COMETS      |
       | FILM_HARBOUR_OF_ECHOES |
+      | ATTRIBUTION            |
 
   @web @FR-06.3
   Scenario: A film without a Turkish date shows its worldwide date

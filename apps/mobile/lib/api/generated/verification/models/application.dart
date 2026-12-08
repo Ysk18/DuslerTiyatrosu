@@ -34,6 +34,13 @@ class Application {
     /// The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7).
     this.rejectionReason,
 
+    /// The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`
+    /// unless revoked, and for ticks revoked before reasons were kept.
+    this.revocationReason,
+
+    /// When an Admin removed the blue tick; `null` unless `status` is `revoked`.
+    this.revokedAt,
+
     /// The status of an application as the applicant and the admin see it (FR-03.2, V6).
     required this.status,
     required this.user,
@@ -65,6 +72,14 @@ class Application {
       registeredAt: DateTime.parse(json["registered_at"] as String).toUtc(),
       rejectionReason: json.containsKey("rejection_reason")
           ? json["rejection_reason"] as String?
+          : null,
+      revocationReason: json.containsKey("revocation_reason")
+          ? json["revocation_reason"] as String?
+          : null,
+      revokedAt: json.containsKey("revoked_at")
+          ? json["revoked_at"] == null
+                ? null
+                : DateTime.parse(json["revoked_at"] as String).toUtc()
           : null,
       status: VerificationStatus.fromJson(json["status"]),
       user: json["user"] as String,
@@ -106,6 +121,13 @@ class Application {
   /// The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7).
   final String? rejectionReason;
 
+  /// The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`
+  /// unless revoked, and for ticks revoked before reasons were kept.
+  final String? revocationReason;
+
+  /// When an Admin removed the blue tick; `null` unless `status` is `revoked`.
+  final DateTime? revokedAt;
+
   /// The status of an application as the applicant and the admin see it (FR-03.2, V6).
   final VerificationStatus status;
 
@@ -125,6 +147,8 @@ class Application {
     "link",
     "registered_at",
     "rejection_reason",
+    "revocation_reason",
+    "revoked_at",
     "status",
     "user",
     "username",
@@ -145,6 +169,8 @@ class Application {
     "link": this.link,
     "registered_at": this.registeredAt.toUtc().toIso8601String(),
     if (this.rejectionReason != null) "rejection_reason": this.rejectionReason,
+    if (this.revocationReason != null) "revocation_reason": this.revocationReason,
+    if (this.revokedAt != null) "revoked_at": this.revokedAt?.toUtc().toIso8601String(),
     "status": this.status.toJson(),
     "user": this.user,
     "username": this.username,

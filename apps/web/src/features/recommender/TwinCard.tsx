@@ -34,6 +34,7 @@ export default function TwinCard({
         <div className="flex min-w-0 flex-1 flex-col">
           <Link
             to={`/twins/${twin.user.id}`}
+            data-testid="W-TWINS-02.twin"
             aria-current={selected ? 'true' : undefined}
             className="truncate hover:underline focus-visible:underline"
           >

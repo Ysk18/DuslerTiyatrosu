@@ -25,13 +25,13 @@ async fn a_room_moderator_removes_a_member_who_cannot_come_back_until_it_is_lift
     assert_not_found(h.chat.room(&troll, room).await);
     assert_forbidden(h.chat.join_public_room(&troll, room).await);
     assert_eq!(
-        h.chat.removed_users(&moderator, room).await.unwrap(),
+        h.chat.removed_users(&moderator, room, 0).await.unwrap(),
         vec![troll.id]
     );
 
     h.chat.lift_removal(&owner, room, troll.id).await.unwrap();
     h.chat.join_public_room(&troll, room).await.unwrap();
-    assert_eq!(h.chat.removed_users(&owner, room).await.unwrap(), vec![]);
+    assert_eq!(h.chat.removed_users(&owner, room, 0).await.unwrap(), vec![]);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -75,7 +75,13 @@ async fn a_removed_member_stops_receiving_the_room_and_is_told(db: PgPool) {
         .await
         .unwrap();
 
-    assert_eq!(frames(&mut phone), vec![]);
+    let received = frames(&mut phone);
+    assert_eq!(
+        kinds(&received),
+        vec!["chat.member_left"],
+        "told before the sockets leave, then nothing more"
+    );
+    assert_eq!(received[0].data["user"], serde_json::json!(troll.id));
     assert!(h.published().contains(&DomainEvent::RoomMemberRemoved {
         room,
         user: troll.id
@@ -88,7 +94,7 @@ async fn only_the_owner_and_room_moderators_see_and_lift_removals(db: PgPool) {
     let (owner, member) = (user(&db).await, user(&db).await);
     let room = private_room(&h.chat, &owner, &[&member]).await;
 
-    assert_forbidden(h.chat.removed_users(&member, room).await);
+    assert_forbidden(h.chat.removed_users(&member, room, 0).await);
     assert_forbidden(h.chat.lift_removal(&member, room, user(&db).await.id).await);
     h.chat
         .lift_removal(&owner, room, user(&db).await.id)

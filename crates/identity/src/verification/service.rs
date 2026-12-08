@@ -58,6 +58,12 @@ pub struct Application {
     /// When the applicant's account was created ("Joined" on W-ADMIN-08).
     #[serde(with = "time::serde::rfc3339")]
     pub registered_at: OffsetDateTime,
+    /// When an Admin removed the blue tick; `null` unless `status` is `revoked`.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub revoked_at: Option<OffsetDateTime>,
+    /// The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`
+    /// unless revoked, and for ticks revoked before reasons were kept.
+    pub revocation_reason: Option<String>,
 }
 
 impl TryFrom<Row> for Application {
@@ -79,6 +85,8 @@ impl TryFrom<Row> for Application {
             rejection_reason: row.rejection_reason,
             username: row.username,
             registered_at: row.registered_at,
+            revoked_at: row.revoked_at,
+            revocation_reason: row.revocation_reason,
         })
     }
 }
@@ -204,11 +212,16 @@ impl VerificationService {
         self.decide(actor, id, "rejected", reason.as_deref()).await
     }
 
-    /// Removes `user`'s blue tick (FR-03.5, UC-03.2). Admins only; `404` when `user` is not
-    /// verified. The user may apply again (V4).
-    pub async fn revoke(&self, actor: &Actor, user: UserId) -> Result<(), AppError> {
+    /// Removes `user`'s blue tick (FR-03.5, UC-03.2) with `reason`, which the user sees: trimmed,
+    /// 1–500 characters, required (product owner, 2026-12-06). Admins only; `422` for a missing
+    /// or invalid reason and `404` when `user` is not verified, both changing nothing. The user
+    /// may apply again (V4).
+    pub async fn revoke(&self, actor: &Actor, user: UserId, reason: &str) -> Result<(), AppError> {
         actor.require(Role::Admin)?;
-        if store::revoke(&self.db, user, actor.id).await? {
+        let Some(reason) = domain::validate_reason(Some(reason))? else {
+            return Err(AppError::Validation("reason is required".into()));
+        };
+        if store::revoke(&self.db, user, actor.id, &reason).await? {
             Ok(())
         } else {
             Err(AppError::NotFound)

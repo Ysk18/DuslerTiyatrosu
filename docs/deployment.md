@@ -6,10 +6,11 @@ Caddy, the API and the web app; PostgreSQL and file storage are on Supabase (ADR
 
 ## Status
 
-**Staging runs on an Azure VM (ADR 0025) that is not created yet.** WBS-16.2 was due on
-2026-11-16; the images, the server stack, the deploy workflow and the VM setup
-(`infra/azure/`) are in the repository. Until the VM exists, pull requests are tested only by
-CI, and every push to `develop` still builds and pushes the images.
+**The staging VM exists but nothing is deployed yet.** It was created on 2026-12-07 as
+`solaris-staging.swedencentral.cloudapp.azure.com` (ADR 0025, ADR 0031), with the Supabase
+project `solaris-staging` in Stockholm. The first deploy waits for the server's `.env` and
+the GitHub settings (steps 3 and 5 below). Until then pull requests are tested only by CI,
+and every push to `develop` still builds and pushes the images.
 
 ## How it works
 
@@ -38,7 +39,8 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
 ## Setting up the server (once)
 
 1. **Keys:** make a new SSH key pair only for GitHub Actions, outside the repository
-   (`ssh-keygen -t ed25519 -f solaris-deploy -N '' -C solaris-deploy`). Your own key
+   (`ssh-keygen -t ed25519 -f solaris-deploy -N '' -C solaris-deploy`; in Windows PowerShell
+   write `-N '""'`, or it asks for a passphrase). Your own key
    (`~/.ssh/id_ed25519.pub`) is for the admin account; the script refuses the same key twice.
 2. **VM:** run the script in **Azure Cloud Shell** (portal → the `>_` button → Bash), which
    is already logged in and has the Azure CLI; on Windows, PowerShell cannot run it, and Git
@@ -47,20 +49,25 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
    subscription (`az account set --subscription <name>`), then from the repository root:
 
    ```sh
-   DNS_LABEL=solaris-staging DEPLOY_KEY=~/solaris-deploy.pub ADMIN_KEY=~/my-key.pub      infra/azure/create-vm.sh
+   DNS_LABEL=solaris-staging DEPLOY_KEY=~/solaris-deploy.pub ADMIN_KEY=~/my-key.pub infra/azure/create-vm.sh
    ```
 
-   It creates the resource group `solaris-staging` with the VM (`Standard_B2als_v2`, Ubuntu
+   Paste it as one line: settings on a line of their own do not reach the script.
+   It creates the resource group `solaris-staging` with the VM (`Standard_B2ts_v2`, Ubuntu
    24.04), a static IP named `<DNS_LABEL>.<region>.cloudapp.azure.com` and a firewall with
    only 22, 80 and 443 open. On first boot `infra/azure/cloud-init.yaml` installs Docker and
    Compose, creates the `deploy` user (in the `docker` group, no sudo, the deploy key only) and
    `/opt/solaris`, turns SSH passwords and root login off, turns Docker's userland proxy off
    (step 8) and sets nightly security updates. The script waits for that and prints the
-   GitHub values of step 5. Set `LOCATION` to the Azure region nearest the Supabase project
-   (`westeurope` for Supabase's Frankfurt or Ireland, for example); other settings are at the
-   top of the script. Before creating anything it checks that the size can be used in that
-   region on this subscription. If it stops halfway, delete what it made with
-   `az group delete --name solaris-staging` and run it again.
+   GitHub values of step 5. `LOCATION` (default `swedencentral`) should be the Azure region
+   nearest the Supabase project; other settings are at the top of the script. Before creating
+   anything it checks that the size can be used in that region on this subscription. A new
+   subscription does not get every size everywhere: list what it may use with
+   `az vm list-skus --location <region> --resource-type virtualMachines -o table` (a
+   `NotAvailableForSubscription` restriction rules the size out). Even an allowed size can fail
+   with `AllocationFailed` when Azure has no free capacity; the message names sizes to try. If
+   it stops halfway, delete what it made with `az group delete --name solaris-staging` and run
+   it again.
 
 3. **Settings:** log in as the admin (`ssh solaris-admin@<host>`), create the file with
    `sudo install -m 600 -o deploy -g deploy /dev/null /opt/solaris/.env`, and fill it in from
@@ -114,8 +121,8 @@ Azure, paid as you go (ADR 0025). The VM must:
 - serve a host name with TLS (ADR 0013, ADR 0014): Azure's own name for staging (ADR 0025);
 - stay up until the codebase deadline (2026-12-25) and the demo.
 
-**Cost:** under USD 40 a month (`Standard_B2als_v2`, the IP and the disk; prices in ADR
-0025). The VM costs money every hour it exists, whether anyone uses it or not.
+**Cost:** about USD 14 a month (`Standard_B2ts_v2`, the IP and the disk; prices in ADR
+0031). The VM costs money every hour it exists, whether anyone uses it or not.
 
 - **Budget alert:** in the Azure portal, Cost Management → Budgets → Add, on the subscription:
   USD 50 a month, with e-mail alerts at 80 % and 100 % to the subscription owner. A budget only
@@ -129,13 +136,15 @@ Azure, paid as you go (ADR 0025). The VM must:
 
 Do these while setting staging up; each one has a row in `docs/security.md`.
 
-1. **Supabase project** with PostgreSQL 17. `DATABASE_URL` is the **Session pooler** string with
+1. **Supabase project** with PostgreSQL 17, in the region nearest the VM (Stockholm,
+   eu-north-1, for `swedencentral`). `DATABASE_URL` is the **Session pooler** string with
    `sslmode=require`, so the connection is always encrypted (SEC-OPS-01).
 2. **Data API off** (Project Settings → Data API), and `REVOKE ALL` on every area schema from the
    `anon` and `authenticated` roles (SEC-42). Do this in the setup, not in a migration: these
-   roles do not exist in the local database.
+   roles do not exist in the local database. The SQL is in "Database role for the API" below,
+   after the first deploy.
 3. **A database role for the API** that owns the area schemas, instead of Supabase's `postgres`
-   role (SEC-OPS-02).
+   role (SEC-OPS-02): "Database role for the API" below, before the first deploy.
 4. **Photo storage:** a private Storage bucket for profile photos (issue #52), **and** the API
    wired to it (`ProfileService::with_photo_store` in `services/api`). Without that, `profile`
    keeps photos in the API's memory (`MemoryPhotoStore`): they are lost at every restart or
@@ -157,6 +166,60 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
    first admin with `yarn admin:grant` instead.
 10. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
     the date they were checked.
+
+## Database role for the API
+
+The API connects as `solaris_api`, not as Supabase's `postgres` (SEC-OPS-02, ADR 0031). It
+runs the migrations itself at startup, so it creates the area schemas and owns them. Run the
+SQL in the Supabase SQL Editor, which runs as `postgres`.
+
+**Before the first deploy.** Make the password with `openssl rand -hex 32` (letters and
+digits only, so it needs no escaping in `DATABASE_URL`), put it in place of `<password>`,
+run, and then delete the query from the SQL Editor: it holds the password.
+
+```sql
+-- Extensions the migrations use. Installing one needs more rights than the API has, so
+-- postgres installs them; the migrations' CREATE EXTENSION IF NOT EXISTS then does nothing.
+CREATE EXTENSION IF NOT EXISTS citext  WITH SCHEMA extensions;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
+
+CREATE ROLE solaris_api LOGIN PASSWORD '<password>';
+GRANT CREATE ON DATABASE postgres TO solaris_api;  -- the migrations create the area schemas
+GRANT USAGE ON SCHEMA extensions TO solaris_api;   -- citext and pg_trgm
+
+-- sqlx keeps _sqlx_migrations in the first schema of the search path: give the role its own
+-- schema, so nothing lands in public (the schema the Data API serves). Supabase's postgres is
+-- not a superuser, so it joins the role for the moment it takes to make the schema.
+GRANT solaris_api TO postgres;
+CREATE SCHEMA solaris_api AUTHORIZATION solaris_api;
+REVOKE solaris_api FROM postgres;
+ALTER ROLE solaris_api SET search_path = solaris_api, extensions;
+```
+
+`DATABASE_URL` is the Session pooler string from Connect, with the user changed to
+`solaris_api.<project ref>` and the password to the one above, plus `?sslmode=require`.
+
+**After the first deploy** (the API has created its schemas), take every right on them away
+from Supabase's `anon` and `authenticated` roles, then check:
+
+```sql
+REVOKE ALL ON SCHEMA identity, catalog, profile, moderation, recommender, notification, chat,
+  screenings, solaris_api FROM anon, authenticated;
+REVOKE ALL ON ALL TABLES IN SCHEMA identity, catalog, profile, moderation, recommender,
+  notification, chat, screenings, solaris_api FROM anon, authenticated;
+
+-- Every row: owner solaris_api, both columns false.
+SELECT n.nspname, n.nspowner::regrole AS owner,
+       has_schema_privilege('anon', n.oid, 'USAGE') AS anon,
+       has_schema_privilege('authenticated', n.oid, 'USAGE') AS authenticated
+FROM pg_namespace n
+WHERE n.nspname IN ('identity', 'catalog', 'profile', 'moderation', 'recommender',
+                    'notification', 'chat', 'screenings', 'solaris_api')
+ORDER BY 1;
+
+-- solaris_api._sqlx_migrations, not public._sqlx_migrations.
+SELECT to_regclass('solaris_api._sqlx_migrations'), to_regclass('public._sqlx_migrations');
+```
 
 ## Request limits
 

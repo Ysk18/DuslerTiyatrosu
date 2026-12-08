@@ -17,11 +17,14 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 ## Owns
 
 - Schema `moderation`: `queue_items`, `reports`, `flags` (queue design), `decisions` (decisions
-  design); planned: word_lists, blocked_domains, linked_content. Migrations: `db/migrations/*_moderation_*.sql`.
+  design), `word_entries`, `blocked_domains`, `settings` (word lists design); planned:
+  linked_content. Migrations: `db/migrations/*_moderation_*.sql`.
 - Routes: `POST /api/reports`, `GET /api/reports/mine` (any logged-in user); `/api/moderation/*`
   (Moderator and Admin, web only): `GET /api/moderation/queue`, `GET /api/moderation/queue/{id}`,
   `POST /api/moderation/queue/{id}/decision`, `GET /api/moderation/users/{id}/decisions`,
-  `GET /api/moderation/content/{kind}/{id}/history`
+  `GET /api/moderation/content/{kind}/{id}/history`, `/api/moderation/words` (`GET ?list=`,
+  `POST`, `PATCH`/`DELETE /{id}`), `/api/moderation/domains` (`GET`, `POST`, `DELETE /{domain}`),
+  `/api/moderation/settings` (`GET`; `PUT` Admin only)
 - Jobs: `jobs::hourly` (forget idle rate-limit keys, run by `services/api`); planned:
   shared-link check (every 5 minutes)
 - Events: publishes `ContentRemoved` (to the author) and `ReportsReviewed` (to the reporters)
@@ -41,7 +44,13 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 - `ModerationService::report(reporter, NewReport)`: FR-02.8. Stored with a copy of the content;
   20 per hour per reporter (SEC-MOD-01).
 - `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
-- `ModerationService::set_filter(Filter)`: replaces the filter in memory (tests; FR-15.9 later).
+- `ModerationService::set_filter(Filter)`: replaces the filter in memory (tests).
+- Word lists, blocked domains and flag-only mode (FR-15.1–FR-15.3, FR-15.9; design
+  `docs/superpowers/specs/2026-12-06-moderation-word-lists-design.md`): `load_filter()` reads them
+  from the database (`services/api` calls it at startup), and every change reloads it:
+  `word_list`, `add_word`, `change_word`, `remove_word`, `blocked_domains`, `block_domain`,
+  `unblock_domain`, `settings`, `set_flag_only` (Admin). Entries are 1–4 words (phrases match as
+  consecutive words), 2,000 per list (SEC-MOD-05, SEC-MOD-06).
 - `ContentSource` (`snapshot`, `remove`): implemented by each area that owns content, registered
   with `set_source` in `services/api/src/state.rs`.
 - `ModerationService::decide(actor, item, DecisionInput)`: dismiss or remove with a reason, one
@@ -53,19 +62,26 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   staff only, newest first, 50 a page (FR-15.8, W-MOD-04, W-MOD-05).
 - `ModerationService::my_reports(actor, before)`: the caller's reports as `open` or `reviewed`,
   never the decision (D7).
-- Planned (backend): word lists and blocked domains in
-  the database (FR-15.2, FR-15.9), linked content and its job (FR-15.4).
+- Planned (backend): linked content and its job, which scans stored content for a newly
+  blocked domain (FR-15.4).
 - `ModerationCounts::new(db)`: users' reports for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Web screens
 
 `apps/web/src/features/moderation/` (WBS-15.2): the queue with the item panel, the remove
 dialog and the suspend dialog at `/moderation` (W-MOD-01, W-MOD-02, W-MOD-03: a removal with
-`suspend_days` of 1, 7 or 30), and the histories at `/moderation/users/:userId` (W-MOD-04) and
-`/moderation/content/:kind/:contentId` (W-MOD-05). Offensive text and spoilers are veiled until
-revealed. Not built yet: the keyboard shortcuts, the author's role badge (the queue item has no
-role, so a staff author is refused by the server instead of a disabled button), word lists,
-domains and flag-only settings (W-MOD-06 to 08, FR-15.9).
+`suspend_days` of 1, 7 or 30), the histories at `/moderation/users/:userId` (W-MOD-04) and
+`/moderation/content/:kind/:contentId` (W-MOD-05), the word lists at `/moderation/words/:list`
+(W-MOD-06, `tr` first), the blocked domains at `/moderation/domains` (W-MOD-07) and flag-only
+mode at `/moderation/settings` (W-MOD-08, Admins change it). Every page sits in
+`ModerationLayout`: the staff navigation (shown only after `GET /api/moderation/settings`
+answers, so only to staff) and the flag-only banner (C-BANNER, Admins get Turn off);
+`useModerationSettings()` and `useFlagOnly()` (`settings.ts`) read and change the mode.
+Offensive text and spoilers are veiled until revealed. Not built yet: the keyboard shortcuts,
+the author's role badge (the queue item has no role, so a staff author is refused by the server
+instead of a disabled button), masking offensive list entries (W-MOD-06 note: an entry has no
+"offensive" mark), and the scan of stored content for a new domain (W-MOD-07
+`.scanning-existing-content`, waits for the FR-15.4 backend).
 
 ## Rules for this area
 

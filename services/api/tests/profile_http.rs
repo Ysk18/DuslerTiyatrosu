@@ -1211,7 +1211,30 @@ async fn the_lobby_says_whether_the_owner_is_verified(db: PgPool) {
     let (_, lobby) = app.get("/api/profiles/ada", None).await;
     assert_eq!(lobby["verified"], true);
 
-    app.state.verification.revoke(&admin, ada).await.unwrap();
+    app.state
+        .verification
+        .revoke(
+            &admin,
+            ada,
+            "The club website no longer links to this account.",
+        )
+        .await
+        .unwrap();
     let (_, lobby) = app.get("/api/profiles/ada", None).await;
     assert_eq!(lobby["verified"], false);
+}
+
+/// FR-02.6, FR-02.8 over HTTP: the lobby names its owner's user id, so a visitor can block or
+/// report them from the cinema's ⋯ menu (W-PROFILE-01.profile-menu), which address users by id.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_lobby_names_the_owners_user_id(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, _) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+
+    for viewer in [None, Some(bob.as_str())] {
+        let (status, lobby) = app.get("/api/profiles/ADA", viewer).await;
+        assert_eq!(status, StatusCode::OK, "{lobby}");
+        assert_eq!(lobby["id"], ada.0.to_string(), "{lobby}");
+    }
 }

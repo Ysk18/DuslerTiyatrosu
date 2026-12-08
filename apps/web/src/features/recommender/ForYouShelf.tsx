@@ -3,6 +3,9 @@ import { useSession } from '../../api/session.ts';
 import { Shelf } from './Shelf.tsx';
 import { useApiData } from './useApiData.ts';
 
+/** The shelf's test id, the same for both titles, as in the app (M-HOME-01.for-you). */
+const SHELF = 'W-HOME-01.for-you';
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -25,15 +28,19 @@ export default function ForYouShelf() {
     return (
       <Shelf
         title="For you"
+        testId={SHELF}
         chip={`Based on ${plural(list.ratings, 'rating', 'ratings')}`}
         films={list.films}
       />
     );
   }
   return (
-    <Shelf title="Popular on Solaris" films={list.films}>
+    <Shelf title="Popular on Solaris" testId={SHELF} films={list.films}>
       {list.reason === 'too_few_ratings' && (
-        <p className="flex items-center gap-3 rounded-xl bg-neutral-900 px-4 py-3 text-sm text-neutral-300">
+        <p
+          data-testid={`${SHELF}.hint`}
+          className="flex items-center gap-3 rounded-xl bg-neutral-900 px-4 py-3 text-sm text-neutral-300"
+        >
           <span aria-hidden="true" className="text-lg text-amber-400">
             ✦
           </span>

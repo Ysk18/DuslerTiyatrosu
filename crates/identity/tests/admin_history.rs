@@ -262,7 +262,14 @@ async fn verification_decisions_are_in_the_history(db: PgPool) {
         .await
         .unwrap();
     let approved = verification.approve(&admin, first.id).await.unwrap();
-    verification.revoke(&admin, club).await.unwrap();
+    verification
+        .revoke(
+            &admin,
+            club,
+            "The club website no longer links to this account.",
+        )
+        .await
+        .unwrap();
     let second = verification
         .apply(&applicant, application_form())
         .await
@@ -298,7 +305,11 @@ async fn verification_decisions_are_in_the_history(db: PgPool) {
         Some("The link does not mention the club.")
     );
     assert_eq!(entries[0].account_type, Some(AccountType::FilmClub));
-    assert_eq!(entries[1].reason, None);
+    // The revocation's reason is in the history too (W-ADMIN-07).
+    assert_eq!(
+        entries[1].reason.as_deref(),
+        Some("The club website no longer links to this account.")
+    );
     assert_eq!(entries[2].at, approved.decided_at.unwrap());
     assert_eq!(entries[2].account_type, Some(AccountType::FilmClub));
 }
@@ -326,6 +337,13 @@ async fn the_user_page_names_the_verified_type_and_since_when(db: PgPool) {
         })
     );
 
-    verification.revoke(&admin, club).await.unwrap();
+    verification
+        .revoke(
+            &admin,
+            club,
+            "The club website no longer links to this account.",
+        )
+        .await
+        .unwrap();
     assert_eq!(svc.user(&admin, club).await.unwrap().verification, None);
 }
