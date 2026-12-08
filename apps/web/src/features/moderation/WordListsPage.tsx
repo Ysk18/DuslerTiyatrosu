@@ -211,7 +211,11 @@ function WordListView({ list }: { list: WordList }) {
             </p>
           )}
 
-          <p role="status" className="min-h-5 text-sm text-emerald-300">
+          <p
+            role="status"
+            data-testid={`${id}.status`}
+            className="min-h-5 text-sm text-emerald-300"
+          >
             {status}
           </p>
 
@@ -275,6 +279,7 @@ function WordListView({ list }: { list: WordList }) {
                     <td className="py-2 text-right">
                       <button
                         type="button"
+                        data-testid={`${id}.remove`}
                         aria-label={`Remove “${entry.word}” from the list`}
                         className={buttonStyles.secondary}
                         onClick={() => {

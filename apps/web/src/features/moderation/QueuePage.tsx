@@ -133,7 +133,7 @@ export default function QueuePage() {
         </label>
       </header>
 
-      <p role="status" className="min-h-5 text-sm text-emerald-300">
+      <p role="status" data-testid={`${id}.status`} className="min-h-5 text-sm text-emerald-300">
         {status}
       </p>
 
