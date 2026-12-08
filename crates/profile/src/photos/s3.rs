@@ -37,6 +37,14 @@ pub struct S3Settings {
     pub secret_access_key: String,
 }
 
+impl S3Settings {
+    /// Checks that `endpoint` is an `http(s)://` URL with a host (`services/api` refuses to start
+    /// otherwise).
+    pub fn check_endpoint(&self) -> Result<(), String> {
+        Base::parse(&self.endpoint, &self.bucket).map(|_| ())
+    }
+}
+
 impl fmt::Debug for S3Settings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("S3Settings")

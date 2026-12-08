@@ -120,3 +120,70 @@ fn invalid_request_limits_refuse_to_start() {
         }
     }
 }
+
+const S3_VARS: [(&str, Option<&str>); 5] = [
+    (
+        "S3_ENDPOINT",
+        Some("https://ref.storage.supabase.co/storage/v1/s3"),
+    ),
+    ("S3_REGION", Some("eu-central-1")),
+    ("S3_BUCKET", Some("profile-photos")),
+    ("S3_ACCESS_KEY_ID", Some("key-id-for-tests")),
+    ("S3_SECRET_ACCESS_KEY", Some("secret-for-tests")),
+];
+
+#[test]
+fn photo_bucket_is_optional_and_read_whole() {
+    // None set: photos stay in memory.
+    assert!(Config::from_vars(vars(&[])).unwrap().photo_store.is_none());
+    let empty: Vec<_> = S3_VARS.iter().map(|(key, _)| (*key, Some(" "))).collect();
+    assert!(
+        Config::from_vars(vars(&empty))
+            .unwrap()
+            .photo_store
+            .is_none()
+    );
+
+    let settings = Config::from_vars(vars(&S3_VARS))
+        .unwrap()
+        .photo_store
+        .unwrap();
+    assert_eq!(
+        settings.endpoint,
+        "https://ref.storage.supabase.co/storage/v1/s3"
+    );
+    assert_eq!(settings.region, "eu-central-1");
+    assert_eq!(settings.bucket, "profile-photos");
+    assert_eq!(settings.access_key_id, "key-id-for-tests");
+    assert_eq!(settings.secret_access_key, "secret-for-tests");
+}
+
+#[test]
+fn a_partial_photo_bucket_names_the_missing_variables() {
+    let mut partial = S3_VARS.to_vec();
+    partial[1].1 = None;
+    partial[4].1 = Some("");
+    let message = error(&partial);
+    assert!(message.contains("S3_REGION"), "{message}");
+    assert!(message.contains("S3_SECRET_ACCESS_KEY"), "{message}");
+    assert!(!message.contains("S3_BUCKET"), "{message}");
+    // A missing variable says only its name, never the others' values.
+    assert!(!message.contains("key-id-for-tests"), "{message}");
+}
+
+#[test]
+fn the_photo_endpoint_must_be_an_http_url() {
+    for endpoint in ["ref.storage.supabase.co", "ftp://host/s3", "https://"] {
+        let mut vars_with = S3_VARS.to_vec();
+        vars_with[0].1 = Some(endpoint);
+        assert!(error(&vars_with).contains("S3_ENDPOINT"), "{endpoint}");
+    }
+}
+
+#[test]
+fn debug_output_hides_the_photo_bucket_keys() {
+    let debug = format!("{:?}", Config::from_vars(vars(&S3_VARS)).unwrap());
+    assert!(debug.contains("profile-photos"), "{debug}");
+    assert!(!debug.contains("secret-for-tests"), "{debug}");
+    assert!(!debug.contains("key-id-for-tests"), "{debug}");
+}
