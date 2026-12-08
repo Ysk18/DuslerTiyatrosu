@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
 import Composer from './Composer.tsx';
 import Dialog from './Dialog.tsx';
@@ -214,12 +215,24 @@ function Content({ message }: { message: Message }) {
   switch (message.kind) {
     case 'deleted':
       return <p className="text-neutral-400 italic">Message deleted</p>;
-    case 'card':
+    case 'card': {
+      // A Movie Night or Film Event card opens its page (FR-11.15, W-NIGHT-01, W-EVENT-03).
+      const card = message.card;
+      const event = card?.type === 'film_event';
+      const label = event ? 'Film Event' : 'Movie Night';
+      if (!card) return <p className="font-semibold">{label}</p>;
+      const id = encodeURIComponent(card.id);
       return (
-        <p className="font-semibold">
-          {message.card?.type === 'film_event' ? 'Film Event' : 'Movie Night'}
-        </p>
+        <Link
+          to={event ? `/film-events/${id}` : `/movie-nights/${id}`}
+          data-testid={event ? `W-EVENT-03.card-${card.id}` : `W-NIGHT-01.card-${card.id}`}
+          className="inline-flex items-center gap-2 rounded border border-neutral-700 px-3 py-2 font-semibold hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-rose-400"
+        >
+          {label}
+          <span className="text-sm font-normal text-neutral-400">Open</span>
+        </Link>
       );
+    }
     case 'text':
       return message.spoiler ? (
         <SpoilerText body={message.body ?? ''} film={message.spoiler.film} />
