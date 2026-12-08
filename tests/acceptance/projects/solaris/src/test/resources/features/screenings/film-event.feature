@@ -1,11 +1,10 @@
-@web @pending
+@web
 Feature: Film Event
   Room members plan an in-person screening: the creator picks the film, the time, the venue and a
   ticket link; members say they are going and mark that they have a ticket, and Home then shows
   the event's ticket card (FR-14.1–FR-14.4; W-EVENT-01 to 03 on the web, M-EVENT-01 and 02 in
   the app). Solaris never sells tickets: the link opens the ticket site.
-  Pending, for the same reason as features/screenings/movie-night.feature: no chat routes (#100)
-  and no seeded room on develop yet. Run them with -Dcucumber.filter.tags="@pending".
+  They run in the seeded room of features/screenings/movie-night.feature.
 
   @FR-14.1
   Scenario: A room member creates a Film Event with a ticket link

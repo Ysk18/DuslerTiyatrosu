@@ -26,3 +26,8 @@ checks both.
 `036_identity_demo_suspension.sql` is written by hand too: `gizem` (no ratings, so the taste
 groups above stay as they are) is suspended by the Admin until lifted, for the suspended screen
 (FR-02.10) and its acceptance scenario. `demo_seed.rs` checks that her login is refused.
+
+`090_chat_demo_rooms.sql` and `095_screenings_demo_nights.sql` are written by hand: the private
+room "Sci-fi Fridays" (demo04 owns it, demo05 is a member) and its decided Movie Night, which
+starts 30 days after the seed is loaded. The Movie Night and Film Event acceptance scenarios
+(`tests/acceptance`, features/screenings) run in that room. `demo_seed.rs` checks both.
