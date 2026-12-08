@@ -1985,14 +1985,20 @@ dependencies = [
  "async-trait",
  "axum",
  "catalog",
+ "hex",
+ "hmac 0.13.0",
  "identity",
  "kernel",
+ "reqwest",
  "serde",
+ "sha2 0.11.1",
  "sqlx",
+ "time",
  "tokio",
  "tracing",
  "utoipa",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]
