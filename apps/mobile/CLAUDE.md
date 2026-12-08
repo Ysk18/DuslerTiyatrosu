@@ -121,7 +121,7 @@ assets/fonts/          bundled fonts with their OFL licenses
   (`choosingUsername`, dropped by every other session change) the router holds M-AUTH-06
   (`Routes.chooseUsername`). M-ACCOUNT-01 has CONNECTED ACCOUNTS (Connect opens
   Google's picker at once, no password: ADR 0027); a Google-only account confirms deletion with Google. The ID token is never
-  logged or stored. Passkeys and deep links wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
+  logged or stored. Deep links wait for the project domain; passkeys are not built (ADR 0032). No guest browsing in the app (#56, question 7): signed-out users
   see Welcome, log in, create account and recovery only.
 
 ## Privacy and safety (T-02; identity spec §11.2 and "Blocks, privacy levels and suspensions")

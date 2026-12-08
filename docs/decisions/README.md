@@ -17,7 +17,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0010](0010-kernel-conventions.md)              | Ids, errors and roles in the shared kernel                                   | Accepted, amended by 0016                          |
 | [0011](0011-merge-commits.md)                   | PRs are merged with a merge commit, not squash or rebase                     | Accepted                                           |
 | [0012](0012-task-branches.md)                   | Task branches with part branches; task PRs wait for review                   | Accepted                                           |
-| [0013](0013-authentication-and-sessions.md)     | Own auth: JWT access + rotating refresh, verified e-mail, Google, passkeys   | Accepted, amended by 0021 and 0027                 |
+| [0013](0013-authentication-and-sessions.md)     | Own auth: JWT access + rotating refresh, verified e-mail, Google, passkeys   | Accepted, amended by 0021, 0027 and 0032           |
 | [0014](0014-email-delivery.md)                  | E-mail over SMTP: Mailpit in dev, Gmail then Resend                          | Accepted                                           |
 | [0015](0015-rate-limiting-and-client-ip.md)     | Keyed in-memory rate limits; client IP from trusted Caddy only               | Accepted, amended by 0021                          |
 | [0016](0016-closed-kernel.md)                   | Kernel changes need an ADR (events and ids stay free)                        | Accepted                                           |
@@ -36,6 +36,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0029](0029-design-source-in-the-repository.md) | The repository's copy of the design is the source; frames are edited here    | Accepted, supersedes part of 0019                  |
 | [0030](0030-longer-time-limit-for-uploads.md)   | Uploads get 120 s instead of the 30 s request limit (`UPLOAD_ROUTES`)        | Accepted, amends part of 0028                      |
 | [0031](0031-staging-size-and-region.md)         | Staging VM in Sweden Central on 1 GiB; the API's own database role           | Proposed, amends 0025                              |
+| [0032](0032-passkeys-not-built.md)              | Passkeys are not built in this release (FR-01.16, a Could, is not met)       | Accepted, amends 0013                              |
 
 ## Writing a new record
 
