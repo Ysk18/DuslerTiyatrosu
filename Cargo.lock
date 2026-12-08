@@ -64,6 +64,7 @@ dependencies = [
  "tracing-test",
  "utoipa",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]
