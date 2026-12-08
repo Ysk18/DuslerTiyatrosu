@@ -44,7 +44,9 @@ types and forward the call, with no rules of their own.
 - `src/limits.rs` (ADR 0028): limits for every request, on top of the areas' own. A budget per
   client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`),
   request bodies up to 64 KiB (`413 payload_too_large`, also for bodies sent without
-  `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`503 timeout`). `AppState.request_limits` holds the
+  `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`REQUEST_TIMEOUT`,
+  `503 timeout`), 120 s for the upload routes of `limits::UPLOAD_ROUTES` (the profile photo;
+  `UPLOAD_TIMEOUT`, ADR 0030). `AppState.request_limits` holds the
   counters; `main.rs` sets the configured ones and forgets idle addresses every minute. Tests:
   `tests/request_limits.rs` (set a tight budget with `state.request_limits =
 RequestLimits::new(..)`; `limits::apply` also wraps a test router).
@@ -54,7 +56,8 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   events) and runs the scheduled jobs (recommender twin recompute every 15 minutes,
   screenings' Movie Night steps every minute; every hour, catalog's upcoming sync (runs once a
   day) and the release reminders of the day). `close_ended_connections` is the hub's own event
-  subscription. `state.rs` gives catalog the shared bus (`with_events`);
+  subscription and `notify_from_events` is notification's. `state.rs` gives catalog the shared
+  bus (`with_events`);
   `tests/catalog_events.rs` checks it.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
@@ -73,8 +76,9 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
 - The request log (`TraceLayer`) records method and **path only**, never the query string
   (`/ws?ticket=…`); `tests/no_secrets_in_logs.rs` checks it (SEC-80).
 - `main.rs` runs `identity::jobs::cleanup`, `moderation::jobs::hourly`,
-  `screenings::jobs::hourly`, `AdminService::retain_recent` and `ProfileService::retain_recent`
-  (forget idle write-limit keys) every hour.
+  `screenings::jobs::hourly`, `verification.retain_recent()`, `AdminService::retain_recent`,
+  `chat.retain_recent_limits()`, `ProfileService::retain_recent` (forget idle write-limit keys)
+  and `notification.delete_older_than` every hour.
 - `openapi.rs` registers the `bearer` security scheme; `tests/protected_routes.rs` calls every
   operation marked `security(("bearer" = []))` without a token and expects `401`.
 - `/ws` (`src/ws.rs`): redeem the ticket through `state.identity` before the upgrade, hand over
@@ -101,4 +105,6 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   README / ADR that explains it. Never give secrets a default value.
 - New route with a body that is not JSON (an upload): give it its own
   `DefaultBodyLimit::max(..)`, like the profile photo, or the 64 KiB cap of `limits.rs`
-  refuses it.
+  refuses it, and add it to `limits::UPLOAD_ROUTES` for 120 s instead of 30 s (ADR 0030;
+  `tests/upload_routes.rs` fails until you do). Timeouts are the named constants of
+  `limits.rs`, never bare numbers in code or tests.

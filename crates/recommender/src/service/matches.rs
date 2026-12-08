@@ -183,10 +183,20 @@ impl RecommenderService {
     /// request is deleted and does not count as declined. If `target` had already declined it,
     /// the answer is the same (the decline stays hidden) and the waiting time still applies:
     /// asking again shows as sent, but `target` is not asked before it is over (SEC-REC-03).
-    /// `NotFound` when no request to `target` shows as sent (none, or already withdrawn).
+    /// `NotFound` when no request to `target` shows as sent (none, or already withdrawn). Only a
+    /// deleted pending request publishes `MatchRequestWithdrawn` (after the delete), so
+    /// notification takes back `target`'s notice (#136); a declined one publishes nothing, as the
+    /// decline itself did not.
     pub async fn withdraw_request(&self, actor: &Actor, target: UserId) -> Result<(), AppError> {
         match store::withdraw_request(&self.db, actor.id, target).await? {
-            store::Withdrawn::Deleted | store::Withdrawn::WasDeclined => Ok(()),
+            store::Withdrawn::Deleted => {
+                self.events.publish(DomainEvent::MatchRequestWithdrawn {
+                    requester: actor.id,
+                    target,
+                });
+                Ok(())
+            }
+            store::Withdrawn::WasDeclined => Ok(()),
             store::Withdrawn::NoRequest => Err(AppError::NotFound),
         }
     }

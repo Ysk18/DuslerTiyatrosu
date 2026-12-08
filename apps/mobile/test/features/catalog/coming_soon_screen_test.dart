@@ -219,6 +219,7 @@ void main() {
         scrollable: _list,
       );
       expect(find.text("That's everything announced so far."), findsOneWidget);
+      expect(byId('${ScreenIds.comingSoon}.attribution'), findsOneWidget);
     },
   );
 

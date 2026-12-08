@@ -18,7 +18,11 @@ use axum::{
     http::{Method, Request, StatusCode, header},
 };
 use http_body_util::BodyExt;
-use identity::{LoginInput, mail::MemoryMailer, testing};
+use identity::{
+    LoginInput,
+    mail::MemoryMailer,
+    testing::{self, GoogleTestKeys, google_token},
+};
 use kernel::{Role, UserId};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -55,6 +59,23 @@ impl TestApp {
     pub fn new(db: PgPool) -> Self {
         let mailer = Arc::new(MemoryMailer::default());
         let state = AppState::new(db.clone(), testing::test_config(), mailer.clone());
+        Self::from_state(state, mailer, db)
+    }
+
+    /// The app with Google sign-in on for the returned test keys (sign in with
+    /// [`TestApp::google_sign_in`], sign tokens with `identity::testing::google_token`).
+    pub fn with_google(db: PgPool) -> (Self, GoogleTestKeys) {
+        let keys = GoogleTestKeys::new();
+        let mailer = Arc::new(MemoryMailer::default());
+        let mut state = AppState::new(db.clone(), testing::google_test_config(), mailer.clone());
+        state.identity = state
+            .identity
+            .clone()
+            .with_google_keys(Arc::new(keys.clone()));
+        (Self::from_state(state, mailer, db), keys)
+    }
+
+    fn from_state(state: AppState, mailer: Arc<MemoryMailer>, db: PgPool) -> Self {
         Self {
             app: api::app(state.clone()),
             state,
@@ -185,6 +206,20 @@ impl TestApp {
 
     // Flow steps, each one request of the contract.
 
+    /// `POST /api/auth/google` with a fresh token of `subject` (an app from
+    /// [`TestApp::with_google`]); the answer's body.
+    pub async fn google_sign_in(&self, keys: &GoogleTestKeys, subject: &str, email: &str) -> Value {
+        let answer = self
+            .post(
+                "/api/auth/google",
+                None,
+                json!({ "id_token": google_token(keys, subject, email) }),
+            )
+            .await;
+        expect(&answer, StatusCode::OK);
+        answer.1
+    }
+
     /// `PUT /api/ratings/{film}`.
     pub async fn rate(&self, user: &User, film: i64, stars: f32) {
         let answer = self
@@ -300,6 +335,40 @@ pub fn expect(answer: &Answer, status: StatusCode) {
 pub fn expect_error(answer: &Answer, status: StatusCode, code: &str) {
     assert_eq!(answer.0, status, "{}", answer.1);
     assert_eq!(answer.1["error"]["code"], code, "{}", answer.1);
+}
+
+/// Every `uuid` column of the area schemas that still holds `user`, as `schema.table.column`
+/// (account deletion, ADR 0020, SEC-ID-04).
+pub async fn columns_holding(db: &PgPool, user: UserId) -> Vec<String> {
+    let columns: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT table_schema::text, table_name::text, column_name::text
+         FROM information_schema.columns
+         WHERE data_type = 'uuid'
+           AND table_schema NOT IN ('pg_catalog', 'information_schema', 'public')
+           AND table_schema NOT LIKE 'pg\\_%'
+         ORDER BY 1, 2, 3",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap();
+    assert!(
+        columns.len() > 10,
+        "the area schemas are there: {columns:?}"
+    );
+    let mut holding = Vec::new();
+    for (schema, table, column) in columns {
+        // Identifiers from the catalogue of this test database, not from a client.
+        let sql = format!(r#"SELECT count(*) FROM "{schema}"."{table}" WHERE "{column}" = $1"#);
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(user.0)
+            .fetch_one(db)
+            .await
+            .unwrap();
+        if count > 0 {
+            holding.push(format!("{schema}.{table}.{column}"));
+        }
+    }
+    holding
 }
 
 /// The film ids of a JSON array of ids or of film cards (`{"id": …, "title": …}`).

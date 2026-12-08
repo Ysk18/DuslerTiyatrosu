@@ -57,7 +57,7 @@ async fn deleting_an_owner_over_http_hands_the_room_over(db: PgPool) {
     let invite = state.chat.create_invite(&owner, room).await.unwrap();
     state
         .chat
-        .join_with_code(&baran, &invite.code)
+        .join_with_code(&baran, std::net::Ipv4Addr::LOCALHOST.into(), &invite.code)
         .await
         .unwrap();
 

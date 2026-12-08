@@ -2,10 +2,18 @@
 
 use kernel::{AppError, FilmEventId, FilmId, MessageId, MovieNightId, RoomId, UserId};
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// A room has at most this many members, the owner included (FR-11.4).
 pub const ROOM_MEMBER_LIMIT: i64 = 100;
+/// A user is a member of at most this many open rooms, private conversations included, so
+/// "my rooms" stays bounded (design D13).
+pub const ROOMS_PER_USER: i64 = 100;
+/// A room has at most this many active invite codes (design D13).
+pub const ACTIVE_INVITES_PER_ROOM: i64 = 10;
+/// One page of a room's removals (design D13).
+pub const REMOVALS_PAGE: i64 = 50;
 /// Room names have 3 to 50 characters (FR-11.1).
 pub const ROOM_NAME_MIN: usize = 3;
 pub const ROOM_NAME_MAX: usize = 50;
@@ -17,6 +25,8 @@ pub const MESSAGE_MAX: usize = 2_000;
 pub const HISTORY_PAGE: i64 = 50;
 /// One page of the public room list (FR-11.2).
 pub const PUBLIC_ROOMS_PAGE: i64 = 20;
+/// A public room search has at most this many characters, as the catalogue's (SEC-CAT-02).
+pub const SEARCH_MAX: usize = 100;
 /// Invite codes are valid for 7 days (FR-11.3).
 pub const INVITE_VALID_DAYS: i32 = 7;
 /// Invite codes have 8 characters from this alphabet: letters and digits without the look-alikes
@@ -26,7 +36,7 @@ pub const INVITE_CODE_LEN: usize = 8;
 
 /// What kind of room: anyone can join a public room (FR-11.2); a private room needs an invite
 /// code (FR-11.3); a direct room is the private conversation of two matched users (FR-11.12).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RoomKind {
     Public,
@@ -52,7 +62,7 @@ impl RoomKind {
 
 /// A member's role inside one room (FR-11.6). It is separate from the platform role
 /// (`kernel::Role`). Direct rooms have two `Member`s and no owner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RoomRole {
     Owner,
@@ -83,8 +93,9 @@ impl RoomRole {
 }
 
 /// A user's membership of a room, as `ChatService::ensure_member` returns it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Membership {
+    #[schema(value_type = uuid::Uuid)]
     pub room: RoomId,
     pub kind: RoomKind,
     pub role: RoomRole,
@@ -97,6 +108,25 @@ pub struct Membership {
 pub enum RoomCard {
     MovieNight(MovieNightId),
     FilmEvent(FilmEventId),
+}
+
+/// The JSON of a [`RoomCard`] for the API contract: utoipa cannot describe the kernel ids inside
+/// its variants, so this type only describes the shape.
+#[derive(ToSchema)]
+#[schema(as = RoomCard)]
+#[allow(dead_code, reason = "describes the JSON of RoomCard; never built")]
+pub(crate) struct RoomCardSchema {
+    r#type: RoomCardKind,
+    /// The Movie Night or Film Event id.
+    id: Uuid,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "snake_case")]
+#[allow(dead_code, reason = "describes the JSON of RoomCard; never built")]
+pub(crate) enum RoomCardKind {
+    MovieNight,
+    FilmEvent,
 }
 
 impl RoomCard {
@@ -118,7 +148,7 @@ impl RoomCard {
 }
 
 /// A room to create (FR-11.1). Direct rooms are opened between matches, not created.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
 pub struct NewRoom {
     pub kind: RoomKind,
     pub name: String,
@@ -126,8 +156,9 @@ pub struct NewRoom {
 }
 
 /// A room as its members see it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct RoomDetails {
+    #[schema(value_type = uuid::Uuid)]
     pub id: RoomId,
     pub kind: RoomKind,
     /// `None` for a direct room.
@@ -162,6 +193,16 @@ pub struct MyRoom {
     pub unread: i64,
 }
 
+/// A user as the chat routes show them: the current username and the blue tick, which shows
+/// wherever a name does (FR-03.4). Read for a whole answer at once (design D15).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ChatUser {
+    #[schema(value_type = uuid::Uuid)]
+    pub id: UserId,
+    pub username: String,
+    pub verified: bool,
+}
+
 /// A member and their role, for the member list (FR-11.16).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Member {
@@ -170,21 +211,23 @@ pub struct Member {
 }
 
 /// An invite code of a private room (FR-11.3). Times are RFC 3339 UTC text (D9).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Invite {
     pub code: String,
+    #[schema(value_type = uuid::Uuid)]
     pub room: RoomId,
     pub expires_at: String,
 }
 
 /// The spoiler tag of a message, optionally with the film it is about (FR-11.11).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Spoiler {
+    #[schema(value_type = Option<i64>)]
     pub film: Option<FilmId>,
 }
 
 /// A message to send (FR-11.8, FR-11.11).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
 pub struct NewMessage {
     pub text: String,
     pub spoiler: Option<Spoiler>,

@@ -75,6 +75,7 @@ The database is your own local copy. Nothing you do there affects anyone else.
 **Demo accounts** (from `yarn db:reset`, development only): `admin@solaris.test`,
 `moderator@solaris.test`, `ada@solaris.test`, `baran@solaris.test`, `cem@solaris.test`,
 `deniz@solaris.test`, `ece@solaris.test`, `firat@solaris.test`; password `solaris-demo-2026`.
+`gizem@solaris.test` is suspended until lifted, so logging in with it shows the suspended screen.
 Registering a new account sends a verification link to Mailpit (http://localhost:8025).
 Connect with `psql "$DATABASE_URL"` or the PostgreSQL extension in VS Code.
 
