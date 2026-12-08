@@ -16,6 +16,9 @@ use async_trait::async_trait;
 use axum::body::Bytes;
 use kernel::AppError;
 
+mod s3;
+pub use s3::{S3PhotoStore, S3Settings};
+
 /// Storage of photo files by key. Keys are chosen by the server (`<uuid>.<ext>`), never by users.
 #[async_trait]
 pub trait PhotoStore: Send + Sync {
