@@ -97,6 +97,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `yarn api:generate`                            | regenerate `contracts/openapi.json`, `packages/api-types` and the Dart client |
 | `yarn admin:grant <email>`                     | first Admin on a server database (FR-04.9); no route grants Admin             |
 | `flutter test` / `flutter analyze`             | mobile tests and lints, run in `apps/mobile` (`apps/mobile/CLAUDE.md`)        |
+| `scripts/mobile-release.sh android\|ios <url>` | signed release builds on the host (`apps/mobile/CLAUDE.md`, WBS-16.8)         |
 | `yarn lint` / `yarn typecheck` / `yarn format` | JS/TS checks, Prettier                                                        |
 | `yarn workspace @solaris/web test`             | web unit tests (Vitest, fake API answers; ADR 0018)                           |
 | `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
