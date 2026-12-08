@@ -149,17 +149,23 @@ class _Film extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            film.title.toUpperCase(),
-                            style: SolarisText.displayM.copyWith(
-                              color: palette.textPrimary,
+                          TestId(
+                            '${ScreenIds.film}.title',
+                            child: Text(
+                              film.title.toUpperCase(),
+                              style: SolarisText.displayM.copyWith(
+                                color: palette.textPrimary,
+                              ),
                             ),
                           ),
                           if (facts.isNotEmpty)
-                            Text(
-                              facts,
-                              style: SolarisText.monoS.copyWith(
-                                color: palette.textSecondary,
+                            TestId(
+                              '${ScreenIds.film}.facts',
+                              child: Text(
+                                facts,
+                                style: SolarisText.monoS.copyWith(
+                                  color: palette.textSecondary,
+                                ),
                               ),
                             ),
                           if (film.directors.isNotEmpty) ...[
@@ -240,7 +246,10 @@ class _Film extends StatelessWidget {
                   )
                 else ...[
                   if (details.overview.isNotEmpty)
-                    Text(details.overview, style: text.bodyLarge),
+                    TestId(
+                      '${ScreenIds.film}.overview',
+                      child: Text(details.overview, style: text.bodyLarge),
+                    ),
                   if (details.platforms.isNotEmpty) ...[
                     const SizedBox(height: SolarisSpacing.s6),
                     _WhereToWatch(
@@ -257,7 +266,7 @@ class _Film extends StatelessWidget {
                 const SizedBox(height: SolarisSpacing.s6),
                 FilmDiaryReviews(filmId: film.id),
                 const SizedBox(height: SolarisSpacing.s8),
-                const TmdbAttribution(),
+                const TmdbAttribution(screenId: ScreenIds.film),
                 const SizedBox(height: SolarisSpacing.s8),
               ],
             ),
@@ -451,38 +460,48 @@ class _Cast extends StatelessWidget {
             itemBuilder: (context, index) {
               final member = cast[index];
               final url = tmdbImage(member.profilePath, 'w185');
-              return InkWell(
-                onTap: () => context.push(Routes.personOf(member.id)),
-                child: SizedBox(
-                  width: SolarisSize.posterMWidth - SolarisSpacing.s6,
-                  child: Column(
-                    children: [
-                      CircleAvatar(
-                        radius: SolarisSize.avatarL / 2,
-                        backgroundColor: palette.surface2,
-                        foregroundImage: url == null ? null : NetworkImage(url),
-                        onForegroundImageError: url == null ? null : (_, _) {},
-                        child: Icon(Icons.person, color: palette.textTertiary),
-                      ),
-                      const SizedBox(height: SolarisSpacing.s2),
-                      Text(
-                        member.name,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.labelLarge,
-                      ),
-                      if (member.character != null)
-                        Text(
-                          member.character!,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.bodySmall?.copyWith(
-                            color: palette.textSecondary,
+              return TestId(
+                '${ScreenIds.film}.cast.${member.id}',
+                child: InkWell(
+                  onTap: () => context.push(Routes.personOf(member.id)),
+                  child: SizedBox(
+                    width: SolarisSize.posterMWidth - SolarisSpacing.s6,
+                    child: Column(
+                      children: [
+                        CircleAvatar(
+                          radius: SolarisSize.avatarL / 2,
+                          backgroundColor: palette.surface2,
+                          foregroundImage: url == null
+                              ? null
+                              : NetworkImage(url),
+                          onForegroundImageError: url == null
+                              ? null
+                              : (_, _) {},
+                          child: Icon(
+                            Icons.person,
+                            color: palette.textTertiary,
                           ),
                         ),
-                    ],
+                        const SizedBox(height: SolarisSpacing.s2),
+                        Text(
+                          member.name,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.labelLarge,
+                        ),
+                        if (member.character != null)
+                          Text(
+                            member.character!,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodySmall?.copyWith(
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               );

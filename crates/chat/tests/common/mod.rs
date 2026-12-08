@@ -5,6 +5,10 @@
     reason = "each test file uses a different part of the helpers"
 )]
 
+use std::net::{IpAddr, Ipv4Addr};
+
+use identity::{AccountType, ApplicationForm, VerificationService};
+
 use chat::{ChatService, NewMessage, NewRoom, RoomKind, testing};
 use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, Role, RoomId, SessionId, UserId};
 use moderation::ModerationService;
@@ -12,6 +16,9 @@ use realtime::{Connection, Envelope, Hub, Outgoing};
 use sqlx::PgPool;
 use tokio::sync::broadcast;
 use uuid::Uuid;
+
+/// The caller's address in tests (`identity::ClientIp` without `ConnectInfo`).
+pub const IP: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
 /// A chat service with a hub and an event bus the test can watch.
 pub struct Harness {
@@ -29,7 +36,14 @@ pub fn harness(db: &PgPool) -> Harness {
     let hub = Hub::new();
     let (identity, mailer) = identity::testing::test_service(db.clone());
     let moderation = ModerationService::new(db.clone(), identity.clone());
-    let chat = ChatService::new(db.clone(), bus, moderation.clone(), hub.clone());
+    let chat = ChatService::new(
+        db.clone(),
+        bus,
+        moderation.clone(),
+        hub.clone(),
+        identity.clone(),
+        VerificationService::new(db.clone()),
+    );
     Harness {
         chat,
         hub,
@@ -83,6 +97,31 @@ pub async fn user(db: &PgPool) -> Actor {
     }
 }
 
+/// Gives `who` the blue tick (FR-03.4): an application that an Admin approves (T-03).
+pub async fn verify(db: &PgPool, who: &Actor) {
+    let verification = VerificationService::new(db.clone());
+    let application = verification
+        .apply(
+            who,
+            ApplicationForm {
+                account_type: AccountType::FilmClub,
+                description: "A film club that meets every Friday night.".into(),
+                link: "https://example.org/club".into(),
+            },
+        )
+        .await
+        .expect("apply for the blue tick");
+    let admin = Actor {
+        role: Role::Admin,
+        ..user(db).await
+    };
+    identity::testing::set_role(db, admin.id, Role::Admin).await;
+    verification
+        .approve(&admin, application.id)
+        .await
+        .expect("approve the blue tick");
+}
+
 /// A platform moderator. Chat reads the role from the `Actor`, so the row keeps the default role.
 pub async fn staff(db: &PgPool) -> Actor {
     Actor {
@@ -106,8 +145,7 @@ pub async fn private_room(chat: &ChatService, owner: &Actor, members: &[&Actor])
     testing::room(chat, RoomKind::Private, owner.id, &members).await
 }
 
-/// A public room of `owner` with `members`. `create_room` refuses public rooms until
-/// identity can tell who is verified (design D1), so tests create them directly.
+/// A public room of `owner` with `members`, created directly so the owner need not be verified.
 pub async fn public_room(chat: &ChatService, owner: &Actor, members: &[&Actor]) -> RoomId {
     let members: Vec<UserId> = members.iter().map(|m| m.id).collect();
     testing::room(chat, RoomKind::Public, owner.id, &members).await

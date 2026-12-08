@@ -36,4 +36,6 @@ public class AccountPage {
     /** Google's "Continue with Google" button in the row of an account without Google: connects in one step, no password (ADR 0027). */
     public static final Locator CONNECT_GOOGLE =
             Locator.testId("M-ACCOUNT-01.connect-google").web(Locator.testId("W-ACCOUNT-01.connect-google"));
+    /** Mobile only: the Verified account row, which opens the blue tick screen (M-VERIFIED-01). */
+    public static final Locator VERIFIED_ACCOUNT = Locator.testId("M-ACCOUNT-01.verified-account");
 }

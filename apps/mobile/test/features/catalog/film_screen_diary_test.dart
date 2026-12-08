@@ -170,10 +170,11 @@ void main() {
       );
       expect(byId(ScreenIds.logFilm), findsNothing);
       expect(byId(ScreenIds.film), findsOneWidget);
-      // The rating and the reviews are loaded again, as the log may have changed them.
+      // The rating and the reviews are loaded again, as the log may have changed them. The
+      // third state read is Log a film's own, which pre-selects Rewatch for a logged film.
       expect(
         api.calls.where((c) => c == 'GET /api/profiles/me/films/$_filmId'),
-        hasLength(2),
+        hasLength(3),
       );
       expect(
         api.calls.where((c) => c == 'GET /api/films/$_filmId/reviews'),
@@ -194,9 +195,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(byId(ScreenIds.film), findsOneWidget);
+    // The page's first read and Log a film's Rewatch check; the page reads nothing again.
     expect(
       api.calls.where((c) => c == 'GET /api/profiles/me/films/$_filmId'),
-      hasLength(1),
+      hasLength(2),
     );
   });
 

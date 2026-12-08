@@ -44,8 +44,12 @@ async fn a_valid_code_lets_a_user_join_and_is_entered_in_any_case(db: PgPool) {
     let invite = h.chat.create_invite(&owner, room).await.unwrap();
     let typed = format!("  {}\n", invite.code.to_lowercase());
 
-    let joined = h.chat.join_with_code(&deniz, &typed).await.unwrap();
-    let again = h.chat.join_with_code(&deniz, &invite.code).await.unwrap();
+    let joined = h.chat.join_with_code(&deniz, IP, &typed).await.unwrap();
+    let again = h
+        .chat
+        .join_with_code(&deniz, IP, &invite.code)
+        .await
+        .unwrap();
 
     assert_eq!(joined.room, room);
     assert_eq!(joined.role, RoomRole::Member);
@@ -75,7 +79,7 @@ async fn wrong_expired_and_revoked_codes_are_all_invalid(db: PgPool) {
 
     for code in ["ABCD2345", "not a code", "", &expired.code, &revoked.code] {
         assert_invalid(
-            h.chat.join_with_code(&user(&db).await, code).await,
+            h.chat.join_with_code(&user(&db).await, IP, code).await,
             "Invalid invite code",
         );
     }
@@ -91,7 +95,7 @@ async fn a_removed_user_is_told_only_that_the_code_is_invalid(db: PgPool) {
     h.chat.remove_member(&owner, room, troll.id).await.unwrap();
 
     assert_invalid(
-        h.chat.join_with_code(&troll, &invite.code).await,
+        h.chat.join_with_code(&troll, IP, &invite.code).await,
         "Invalid invite code",
     );
 }
@@ -105,7 +109,9 @@ async fn a_code_of_a_closed_room_is_invalid(db: PgPool) {
     testing::close(&h.chat, room).await;
 
     assert_invalid(
-        h.chat.join_with_code(&user(&db).await, &invite.code).await,
+        h.chat
+            .join_with_code(&user(&db).await, IP, &invite.code)
+            .await,
         "Invalid invite code",
     );
 }
@@ -120,7 +126,9 @@ async fn a_full_room_refuses_a_valid_code(db: PgPool) {
     let invite = h.chat.create_invite(&owner, room).await.unwrap();
 
     assert_conflict(
-        h.chat.join_with_code(&user(&db).await, &invite.code).await,
+        h.chat
+            .join_with_code(&user(&db).await, IP, &invite.code)
+            .await,
         "room is full",
     );
 }
@@ -171,7 +179,10 @@ async fn joining_with_a_code_starts_the_room_frames(db: PgPool) {
     let invite = h.chat.create_invite(&owner, room).await.unwrap();
     let mut phone = h.connect(&deniz);
 
-    h.chat.join_with_code(&deniz, &invite.code).await.unwrap();
+    h.chat
+        .join_with_code(&deniz, IP, &invite.code)
+        .await
+        .unwrap();
     h.chat.send(&owner, room, text("welcome")).await.unwrap();
 
     assert_eq!(kinds(&frames(&mut phone)), vec!["chat.message"]);

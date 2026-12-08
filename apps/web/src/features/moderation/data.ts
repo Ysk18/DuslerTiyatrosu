@@ -8,6 +8,20 @@ export type ContentKind = Schemas['ContentKind'];
 export type ReportReason = Schemas['ReportReason'];
 export type FilterReason = Schemas['Reason'];
 export type Decision = Schemas['Decision'];
+export type WordList = Schemas['WordList'];
+export type WordAction = Schemas['WordAction'];
+export type WordEntry = Schemas['WordEntry'];
+export type BlockedDomain = Schemas['BlockedDomain'];
+
+/** The word lists in the order of the tabs (W-MOD-06). */
+export const WORD_LISTS: [WordList, string][] = [
+  ['tr', 'Turkish'],
+  ['en', 'English'],
+];
+
+export const listName = (list: WordList) => (list === 'tr' ? 'Turkish' : 'English');
+
+export const actionLabel = (action: WordAction) => (action === 'block' ? 'Block' : 'Flag');
 
 /** Names of the content kinds as the queue shows them (W-MOD-01). */
 export const KIND_LABELS: Record<ContentKind, string> = {
@@ -125,6 +139,12 @@ export const paths = {
   decision: (id: string) => `/api/moderation/queue/${encodeURIComponent(id)}/decision`,
   contentHistory: (kind: string, id: string) =>
     `/api/moderation/content/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/history`,
+  words: (list: WordList) => `/api/moderation/words?list=${list}`,
+  wordsBase: '/api/moderation/words',
+  word: (id: string) => `/api/moderation/words/${encodeURIComponent(id)}`,
+  domains: '/api/moderation/domains',
+  domain: (domain: string) => `/api/moderation/domains/${encodeURIComponent(domain)}`,
+  settings: '/api/moderation/settings',
   userHistory(user: string, before: string | null) {
     const base = `/api/moderation/users/${encodeURIComponent(user)}/decisions`;
     return before ? `${base}?before=${encodeURIComponent(before)}` : base;
@@ -206,3 +226,16 @@ export const buttonStyles = {
 
 export const fieldStyle =
   'w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-neutral-100 focus-visible:outline-2 focus-visible:outline-rose-400';
+
+/** A date in the viewer's time zone: "14 Nov 2026". */
+export function day(iso: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date(iso));
+}
+
+/** Who added a list entry; a deleted staff account keeps its name (ADR 0020). */
+export const addedBy = (entry: { added_by?: string | null; added_by_name: string }) =>
+  entry.added_by == null ? `${entry.added_by_name} (deleted)` : entry.added_by_name;

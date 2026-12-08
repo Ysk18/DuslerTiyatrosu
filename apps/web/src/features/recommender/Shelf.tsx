@@ -13,9 +13,12 @@ export function Shelf({
   title,
   chip,
   films,
+  testId,
   children,
 }: {
   title: string;
+  /** The shelf's test id (`W-HOME-01.for-you`). */
+  testId?: string;
   chip?: string;
   films: ShelfFilm[];
   children?: ReactNode;
@@ -33,7 +36,7 @@ export function Shelf({
   };
 
   return (
-    <section aria-labelledby={titleId} className="flex w-full flex-col gap-3">
+    <section aria-labelledby={titleId} data-testid={testId} className="flex w-full flex-col gap-3">
       <div className="flex items-center gap-3">
         <h2 id={titleId} className="text-3xl font-extrabold tracking-tight uppercase">
           {title}

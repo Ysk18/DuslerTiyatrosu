@@ -153,10 +153,13 @@ class _Person extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      person.name.toUpperCase(),
-                      style: SolarisText.displayM.copyWith(
-                        color: palette.textPrimary,
+                    TestId(
+                      '${ScreenIds.person}.name',
+                      child: Text(
+                        person.name.toUpperCase(),
+                        style: SolarisText.displayM.copyWith(
+                          color: palette.textPrimary,
+                        ),
                       ),
                     ),
                     if (roles.isNotEmpty) ...[
@@ -211,6 +214,7 @@ class _Person extends StatelessWidget {
           if (person.directed.isNotEmpty) ...[
             const SizedBox(height: SolarisSpacing.s6),
             _Credits(
+              id: 'directed',
               title: 'DIRECTED',
               rows: [
                 for (final film in person.directed)
@@ -221,6 +225,7 @@ class _Person extends StatelessWidget {
           if (person.acted.isNotEmpty) ...[
             const SizedBox(height: SolarisSpacing.s6),
             _Credits(
+              id: 'acted',
               title: 'ACTED IN',
               rows: [
                 for (final credit in person.acted)
@@ -236,7 +241,7 @@ class _Person extends StatelessWidget {
             ),
           ],
           const SizedBox(height: SolarisSpacing.s8),
-          const TmdbAttribution(),
+          const TmdbAttribution(screenId: ScreenIds.person),
         ],
       ),
     );
@@ -281,8 +286,10 @@ class _BiographyState extends State<_Biography> {
 }
 
 class _Credits extends StatelessWidget {
-  const _Credits({required this.title, required this.rows});
+  const _Credits({required this.id, required this.title, required this.rows});
 
+  /// `directed` or `acted`: a row is `M-PERSON-01.<id>.<film id>`.
+  final String id;
   final String title;
   final List<({FilmCardDto film, String role})> rows;
 
@@ -310,18 +317,21 @@ class _Credits extends StatelessWidget {
         ),
         const SizedBox(height: SolarisSpacing.s2),
         for (final (:film, :role) in rows)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            onTap: () => context.push(Routes.filmOf(film.id)),
-            leading: _Poster(path: film.posterPath),
-            title: Text(film.title),
-            subtitle: Text(
-              [
-                if (film.releaseYear != null) '${film.releaseYear}',
-                role,
-              ].join(' · '),
+          TestId(
+            '${ScreenIds.person}.$id.${film.id}',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              onTap: () => context.push(Routes.filmOf(film.id)),
+              leading: _Poster(path: film.posterPath),
+              title: Text(film.title),
+              subtitle: Text(
+                [
+                  if (film.releaseYear != null) '${film.releaseYear}',
+                  role,
+                ].join(' · '),
+              ),
+              trailing: Icon(Icons.chevron_right, color: palette.textTertiary),
             ),
-            trailing: Icon(Icons.chevron_right, color: palette.textTertiary),
           ),
       ],
     );

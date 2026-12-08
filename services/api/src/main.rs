@@ -41,6 +41,13 @@ async fn main() -> anyhow::Result<()> {
     let request_limits = config.request_limits;
     let mut state = AppState::new(db, config.identity, Arc::new(mailer));
     state.request_limits = api::limits::RequestLimits::new(request_limits);
+    // The stored word lists, blocked domains and mode (FR-15.9); without this the filter
+    // starts empty until staff change a list.
+    state
+        .moderation
+        .load_filter()
+        .await
+        .map_err(|error| anyhow::anyhow!("moderation filter: {error}"))?;
     // Film and person pages fetch missing details from TMDB when they are opened (FR-05.14).
     // Without a token they show only what is stored, as when TMDB is down (NFR-21).
     match api::config::tmdb_access_token() {
@@ -75,6 +82,8 @@ fn spawn_hourly_jobs(state: &AppState) {
     let identity = state.identity.clone();
     let moderation = state.moderation.clone();
     let verification = state.verification.clone();
+    let chat = state.chat.clone();
+    let notification = state.notification.clone();
     let screenings = state.screenings.clone();
     let admin = state.admin.clone();
     let profile = state.profile.clone();
@@ -91,6 +100,15 @@ fn spawn_hourly_jobs(state: &AppState) {
             screenings::jobs::hourly(&screenings);
             admin.retain_recent();
             profile.retain_recent();
+            chat.retain_recent_limits();
+            match notification
+                .delete_older_than(time::OffsetDateTime::now_utc())
+                .await
+            {
+                Ok(0) => {}
+                Ok(deleted) => tracing::info!(deleted, "old notifications deleted"),
+                Err(error) => tracing::warn!(%error, "notification clean-up failed"),
+            }
             // Photo files no profile names (replaced, failed, deleted accounts; SEC-ID-09).
             match profile.sweep_photos().await {
                 Ok(removed) => tracing::info!(removed, "profile photo clean-up"),
