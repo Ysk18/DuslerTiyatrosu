@@ -14,13 +14,14 @@ public class PrivacyPage {
 
     public static final Locator PROFILE =
             Locator.testId("M-PRIVACY-01.profile").web(Locator.testId("W-PRIVACY-01.profile"));
-    // Web: the level radios are sr-only inputs (Selenium: not displayed), so the steps tap their visible labels.
+    // Web: the level radios are sr-only inputs (Selenium: not displayed), so the steps tap their visible labels,
+    // which carry the app's names (<row>.<level>).
     public static final Locator PROFILE_PUBLIC =
-            Locator.testId("M-PRIVACY-01.profile.public").web(radioLabel("W-PRIVACY-01.profile-public"));
+            Locator.testId("M-PRIVACY-01.profile.public").web(Locator.testId("W-PRIVACY-01.profile.public"));
     public static final Locator PROFILE_MATCHES_ONLY = Locator.testId("M-PRIVACY-01.profile.matches-only")
-            .web(radioLabel("W-PRIVACY-01.profile-matches-only"));
+            .web(Locator.testId("W-PRIVACY-01.profile.matches-only"));
     public static final Locator PROFILE_PRIVATE =
-            Locator.testId("M-PRIVACY-01.profile.private").web(radioLabel("W-PRIVACY-01.profile-private"));
+            Locator.testId("M-PRIVACY-01.profile.private").web(Locator.testId("W-PRIVACY-01.profile.private"));
     public static final Locator DIARY = Locator.testId("M-PRIVACY-01.diary").web(Locator.testId("W-PRIVACY-01.diary"));
     public static final Locator REVIEWS =
             Locator.testId("M-PRIVACY-01.reviews").web(Locator.testId("W-PRIVACY-01.reviews"));
@@ -42,9 +43,4 @@ public class PrivacyPage {
     public static final Locator PREVIEW_VISITOR = Locator.testId("M-PRIVACY-01.preview-visitor");
 
     public static final Locator PREVIEW_MATCH = Locator.testId("M-PRIVACY-01.preview-match");
-
-    /** The {@code <label>} around a web radio input with this test id. */
-    private static Locator radioLabel(String testId) {
-        return Locator.xpath("//label[.//input[@data-testid='" + testId + "']]");
-    }
 }

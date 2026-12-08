@@ -1112,8 +1112,11 @@ fixed so other seeds (ratings for the recommender, R-05) can reference them.
 | `01900000-0000-7000-8000-000000000006` | `deniz`      | `deniz@solaris.test`     | user      |
 | `01900000-0000-7000-8000-000000000007` | `ece`        | `ece@solaris.test`       | user      |
 | `01900000-0000-7000-8000-000000000008` | `firat`      | `firat@solaris.test`     | user      |
+| `01900000-0000-7000-8000-000000000009` | `gizem`²     | `gizem@solaris.test`     | user      |
 
 ¹ Reserved names cannot be registered through the API; the seed inserts them directly.
+² Suspended by `admin` until lifted (`036_identity_demo_suspension.sql`) and without ratings, for
+the suspended screen (FR-02.10) and its acceptance scenario.
 
 Password for every demo account: `solaris-demo-2026`. The argon2id hash in the seed is generated
 once with the crate's own hashing function (an `#[ignore]`d test prints it). The seed runs only
