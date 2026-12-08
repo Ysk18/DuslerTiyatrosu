@@ -6,8 +6,8 @@ coverage/
 .yarn/
 yarn.lock
 
-# Claude Design export (design/README.md): replaced as a whole by the next export, never
-# formatted or edited by hand. The Markdown files in design/ are owned by the repository.
+# Design pages and tokens (design/CLAUDE.md, ADR 0029): edited by hand in the repository, but
+# never reformatted, so the prototype markup and the frame map stay as they are.
 design/mobile/
 design/web/
 design/email/

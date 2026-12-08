@@ -37,6 +37,13 @@ pub enum DomainEvent {
         requester: UserId,
         target: UserId,
     },
+    /// `requester` withdrew their pending request to `target` (FR-09.4); notification takes back
+    /// the notice that told `target` (FR-12.5). A declined request publishes nothing, so the
+    /// requester never learns of a decline.
+    MatchRequestWithdrawn {
+        requester: UserId,
+        target: UserId,
+    },
     MatchApproved {
         a: UserId,
         b: UserId,
@@ -45,6 +52,14 @@ pub enum DomainEvent {
         room: RoomId,
         message: MessageId,
         author: UserId,
+    },
+    /// `author` sent `message` in the private conversation `room` to `recipient` (FR-11.12).
+    /// Published together with `MessageSent`; for the notification (FR-12.1, FR-12.7).
+    DirectMessageSent {
+        room: RoomId,
+        message: MessageId,
+        author: UserId,
+        recipient: UserId,
     },
     /// The owner of `room` appointed `user` as a room moderator (FR-11.6); for the notification
     /// that tells `user` (FR-12.1).
@@ -72,6 +87,16 @@ pub enum DomainEvent {
     MovieNightCreated {
         night: MovieNightId,
         room: RoomId,
+    },
+    /// A Movie Night or Film Event notice for `recipients` (FR-13.9, FR-13.10, FR-13.12,
+    /// FR-14.5, FR-14.6; screenings design J2). `kind`: "night_created", "vote_reminder",
+    /// "night_decided", "night_pick_needed", "night_live", "night_changed", "night_cancelled",
+    /// "event_changed", "event_cancelled", "event_reminder". `target` is the night or event.
+    ScreeningNotice {
+        kind: &'static str,
+        room: RoomId,
+        target: Uuid,
+        recipients: Vec<UserId>,
     },
     ReleaseUpcoming {
         film: FilmId,

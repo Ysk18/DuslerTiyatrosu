@@ -1,6 +1,7 @@
 # 0019. The design lives in `design/`, with one token source and frozen screen IDs
 
-- **Status:** Proposed
+- **Status:** Proposed; the export rule (never edit `mobile/`, `web/`, `email/`, `tokens/` by hand)
+  is superseded by [0029](0029-design-source-in-the-repository.md): the repository's copy is the source
 - **Date:** 2026-11-15
 - **Deciders:** @eemreyazc (proposed); whole team (WBS-16.5), to accept in the design PR
 

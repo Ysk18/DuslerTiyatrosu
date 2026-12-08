@@ -14,7 +14,10 @@ export function Loading() {
 export function NothingHere() {
   const navigate = useNavigate();
   return (
-    <section className="flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center">
+    <section
+      data-testid="W-SYSTEM-01"
+      className="flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center"
+    >
       <h1 className="text-3xl font-bold">Nothing here</h1>
       <p className="text-neutral-400">This page doesn't exist, or it's no longer available.</p>
       <button
@@ -45,10 +48,13 @@ export function LoadFailed({ retry }: { retry: () => void }) {
   );
 }
 
-/** Required by TMDB's terms on every page with its data (NFR-28). */
-export function TmdbAttribution() {
+/** Required by TMDB's terms on every page with its data (NFR-28); `<screenId>.attribution`. */
+export function TmdbAttribution({ screenId }: { screenId: string }) {
   return (
-    <footer className="mt-12 border-t border-neutral-800 pt-4 text-xs text-neutral-400">
+    <footer
+      data-testid={`${screenId}.attribution`}
+      className="mt-12 border-t border-neutral-800 pt-4 text-xs text-neutral-400"
+    >
       This product uses the TMDB API but is not endorsed or certified by TMDB.
     </footer>
   );

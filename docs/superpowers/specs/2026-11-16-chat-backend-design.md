@@ -30,10 +30,9 @@ Private conversations (`open_conversation`, FR-11.12) wait for `recommender::are
 **D1. Identity rules that are not on `develop` yet.** Every use case takes `actor: &Actor`, so
 the routes only add the extractor. Until identity offers them:
 
-- _Public rooms (FR-03.6):_ only verified users may create one. There is no way to ask yet, so
-  `create_room` refuses a public room (`Forbidden`). This fails closed: the rule cannot be
-  forgotten when verification lands, because the refusal is the only path. Tests create public
-  rooms with `chat::testing::room`.
+- _Public rooms (FR-03.6):_ only verified users may create one. Until verified accounts (#66)
+  were on `develop`, `create_room` refused every public room (fail closed). Since the routes
+  (D14) it asks `VerificationService::is_verified` and refuses the others with `Forbidden`.
 - _Blocks (FR-02.6, FR-11.9, FR-11.12):_ the history filter and the join and invite checks are
   written as ignored tests in `tests/identity_pending.rs` and turn on with authz-policy.
 
@@ -108,3 +107,100 @@ Every key column has an index. Tests create users with `identity::testing::user(
 identity's account deletion step calls chat before the cascade (proposed on #67): a room whose
 owner deletes their account keeps no owner (FR-11.7), and a private conversation keeps its other
 side. Both are ignored tests in `tests/account_deletion.rs`.
+
+## 3. Routes (added 2026-11-28)
+
+The routes part (`feat/chat-routes`) adds the HTTP routes and the rules they need. Decided by
+@tahacali (K1–K8, 2026-11-22 and 2026-11-28).
+
+**D12. Rate limits.** On identity's shared limiter (ADR 0021), in memory per API instance, keyed
+by user id and checked before any other work. A refusal is `429` with `Retry-After` and is not
+counted. The hourly job forgets idle keys (`ChatService::retain_recent_limits`).
+
+| Use case           | Limit                                               | Why                                                           |
+| ------------------ | --------------------------------------------------- | ------------------------------------------------------------- |
+| `send`             | 30 messages a minute per user                       | enough for a fast Movie Night chat, stops a flood             |
+| `create_room`      | 10 rooms a day per user                             | nobody needs more                                             |
+| `create_invite`    | 20 codes a day per user                             | codes are valid for 7 days                                    |
+| `join_public_room` | 30 joins an hour per user                           | a join and leave loop would flood every member with frames    |
+| `join_with_code`   | 10 wrong codes an hour per user; 30 attempts per IP | guessing a 40-bit code is hopeless, a typo never stops a user |
+
+Only wrong codes count per user (`peek` first, `check` after a miss), so a user who mistypes
+or joins several rooms is never stopped by it; the per-IP rule counts every attempt, against
+one person with many accounts. `join_with_code` takes the caller's address
+(`identity::ClientIp`).
+
+**D13. Bounded lists.** Every list chat answers is bounded or paged (`CLAUDE.md`, "Abuse"):
+
+- A user is in at most **100 open rooms**, private conversations included. Creating a room,
+  joining a public room and joining with a code answer `409 conflict` ("leave one first") at
+  the limit, so "my rooms" holds at most 100 rows. The check runs under an advisory lock per user
+  (`store::lock_rooms_of`, taken after the room lock), so parallel joins cannot both pass. A
+  closed room does not count.
+- A room has at most **10 active invite codes**; the 11th answers `409` ("revoke one first").
+  The count and the insert run under the room lock.
+- A public room **search** has at most 100 characters, as the catalogue's (SEC-CAT-02).
+- **Removals** come in pages of 50, newest first. Members (100), public rooms (pages of 20) and
+  the history (pages of 50) were bounded already.
+
+`open_conversation` (FR-11.12, next part) decides what a user at the room limit sees when a
+match opens a conversation.
+
+**D14. Routes and parameters.** Every route needs login (`actor: Actor`, `security(("bearer"
+= []))`) and only maps HTTP to one use case:
+
+| Route                                                              | Use case                                      |
+| ------------------------------------------------------------------ | --------------------------------------------- |
+| `POST /api/rooms` → `201`                                          | `create_room` (answers the room)              |
+| `GET /api/rooms/mine`, `GET /api/rooms/public?search&page`         | `my_rooms`, `public_rooms`                    |
+| `GET`, `PATCH /api/rooms/{room}`                                   | `room`, `edit_room`                           |
+| `POST /api/rooms/{room}/join`, `/leave`, `/read`                   | `join_public_room`, `leave_room`, `mark_read` |
+| `GET /api/rooms/{room}/members`, `DELETE …/members/{user}`         | `member_list`, `remove_member`                |
+| `PUT /api/rooms/{room}/members/{user}/role`                        | `set_room_role`                               |
+| `GET /api/rooms/{room}/removals?page`, `DELETE …/removals/{user}`  | `removed_users`, `lift_removal`               |
+| `POST`, `GET /api/rooms/{room}/invites`, `DELETE …/invites/{code}` | `create_invite`, `invites`, `revoke_invite`   |
+| `POST /api/invites/join` `{ "code" }`                              | `join_with_code`                              |
+| `GET /api/rooms/{room}/messages?before`, `POST` → `201`            | `history`, `send`                             |
+| `DELETE /api/rooms/{room}/messages/{message}`                      | `delete_message`                              |
+
+Path and query parameters answer in the error contract, as `moderation`'s routes do
+(`Result<Path<_>, PathRejection>`): a malformed id in the path is `404 not_found`, the same
+answer as an id that does not exist, and a wrong query value is `422 validation` with a fixed
+message that never quotes the value. The helpers live in `chat::http::params`; a kernel
+extractor would need an ADR (ADR 0016) and can come when a third area needs one.
+
+**D15. Names with the blue tick.** FR-03.4 (#82) shows the blue tick wherever a name is shown,
+so the answers name users as `ChatUser { id, username, verified }`, like screenings'
+`ScreeningUser`: message authors, members, removed users, the owner in the public list and the
+other side of a private conversation. Each answer reads the names and ticks once
+(`identity.usernames`, `VerificationService::is_verified`). A user whose account goes while the
+answer is built is left out of a list, or shown as `null`. The live `chat.message` names its
+author the same way (D17).
+
+`MessageView` is flat: `kind` (`text`, `deleted`, `card`) with `body`, `spoiler` and `card`
+present when they apply. It is the same JSON as the `chat.message` frame, and the Dart client
+generator cannot read the `oneOf` inside an `allOf` that a flattened tagged enum produces.
+
+**D17. Live frames (added 2026-12-02).** Decided by @tahacali for the web client's live
+updates:
+
+- **`chat.message` carries a `MessageView`**, the same JSON as a message of the history, with
+  the author as `ChatUser` (D15). Before, it carried the `TimelineItem` with a bare user id: a
+  client could not show the name or the blue tick of a new member's first message without
+  reloading. Sending reads the author's name once (`people`, two lookups); if that fails the
+  message is stored and not sent live, and clients see it when they reload (D6).
+- **The one who leaves is told too.** `leave_room` and `remove_member` send `chat.member_left`
+  before the user's sockets leave the room (`Hub::leave_room`), so their other devices and a
+  removed user's open page learn it at once. Nothing more reaches them after it (SEC-CHAT-01).
+- **Every frame's data is a schema in the contract**, listed in chat's `ApiDoc`
+  (`service/frames.rs`), so the web and Flutter clients use generated types:
+
+  | `type`                 | `data`             |
+  | ---------------------- | ------------------ |
+  | `chat.message`         | `MessageView`      |
+  | `chat.message_deleted` | `MessageGoneFrame` |
+  | `chat.message_removed` | `MessageGoneFrame` |
+  | `chat.member_left`     | `MemberLeftFrame`  |
+  | `chat.room_closed`     | `RoomClosedFrame`  |
+
+  `screenings.night_updated` is screenings' frame, sent through `broadcast`.

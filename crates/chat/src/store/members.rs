@@ -113,18 +113,22 @@ pub async fn delete_removal(db: &PgPool, room: Uuid, user: Uuid) -> sqlx::Result
 }
 
 /// The users removed from `room`, most recent first.
-pub async fn removals(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<Uuid>> {
+pub async fn removals(db: &PgPool, room: Uuid, limit: i64, offset: i64) -> sqlx::Result<Vec<Uuid>> {
     sqlx::query_scalar(
-        "SELECT user_id FROM chat.removals WHERE room_id = $1 ORDER BY removed_at DESC, user_id",
+        "SELECT user_id FROM chat.removals WHERE room_id = $1
+          ORDER BY removed_at DESC, user_id
+          LIMIT $2 OFFSET $3",
     )
     .bind(room)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(db)
     .await
 }
 
 /// Stores a new invite code valid for `days` days. `None` when the code is already taken.
 pub async fn insert_invite(
-    db: &PgPool,
+    db: impl PgExecutor<'_>,
     code: &str,
     room: Uuid,
     by: Uuid,
@@ -141,6 +145,17 @@ pub async fn insert_invite(
     .bind(by)
     .bind(days)
     .fetch_optional(db)
+    .await
+}
+
+/// Codes of `room` that still work: not revoked and not expired.
+pub async fn active_invite_count(db: impl PgExecutor<'_>, room: Uuid) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM chat.invites
+          WHERE room_id = $1 AND revoked_at IS NULL AND expires_at > now()",
+    )
+    .bind(room)
+    .fetch_one(db)
     .await
 }
 

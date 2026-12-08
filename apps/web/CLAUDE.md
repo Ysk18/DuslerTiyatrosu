@@ -38,8 +38,7 @@ admin and moderation screens (web only).
   `POST /api/auth/refresh` on startup and on `401`, single-flight across tabs with
   `navigator.locks.request('solaris-refresh', …)` (rotation is strict). `403 account_suspended`
   → suspended screen; `403 email_not_verified` → offer resend; `429` → honour `Retry-After`.
-  `/verify-email` and `/reset-password` read the token from `location.hash`. WebSocket: get a
-  ticket from `POST /api/auth/ws-ticket`, then open `/ws?ticket=…`.
+  `/verify-email` and `/reset-password` read the token from `location.hash`.
 - Session (`src/api/session.ts`): `useSession()` gives `unknown` (startup refresh running),
   `anonymous`, `authenticated` (with `user: Me`) or `suspended`; `useCurrentUser()` gives the
   `Me` (username, role, country) or `null`. After a change to the user, pass the new `Me` to
@@ -56,7 +55,8 @@ admin and moderation screens (web only).
   first, and on `401` refreshes once and sends again. Pass `{ retry: false }` when a `401` answers
   what the user typed and attempts are limited (password change).
 - Block and report (FR-02.6, FR-02.8, FR-02.11): never build your own. Open `BlockDialog`
-  (W-SAFETY-02) or `ReportDialog` (W-SAFETY-03) from `features/identity/`, only for a signed-in
+  (W-SAFETY-02) or `ReportDialog` (W-SAFETY-03) from `features/identity/`, or put both in a ⋯
+  menu with `SafetyMenu` (C-SAFETY-MENU, as on a visited cinema), only for a signed-in
   user and never on their own content; show `blockedToast(username)` (`identity/safety.ts`)
   after `onBlocked`, and leave content that is now hidden. A hidden target answers `404`, shown
   as "no longer available": never show anything that tells a user they were blocked
@@ -65,6 +65,13 @@ admin and moderation screens (web only).
   `redeemHandoffCode()` (`features/identity/handoff.ts`) after reading it with
   `useFragmentValue('code')`, which removes it from the address. `/stats` does this for the
   statistics.
+- Live updates (WBS-16.6): the app has **one** WebSocket, in `src/api/live.ts`; a screen never
+  opens its own. Listen with `useLive({ frame, resync })` (or `listen()` outside React): it is
+  open while the user is signed in and a screen listens, gets its ticket from
+  `POST /api/auth/ws-ticket` and follows the close codes and reconnect waits of
+  `crates/realtime/CLAUDE.md`. Frames are best effort: in `resync`, reload over REST what the
+  screen shows. Frame `data` types come from the contract. Tests replace `WebSocket` with
+  `fakeSockets()` from `src/test/fakeSocket.ts`.
 - Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR). The admin
   area is the exception: desktop only (below).
 - **Admin area** (`src/features/admin/`, T-04, W-ADMIN-…): every page is a child of the `admin`
