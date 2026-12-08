@@ -216,4 +216,39 @@ void main() {
 
     expect(byId('M-NIGHT-03.more'), findsNothing);
   });
+
+  testWidgets(
+    'reloads when the room says this night changed (J3), not for another night',
+    (tester) async {
+      final live = await FakeLive.start();
+      final api = FakeApi({
+        night: [
+          ok(votingNight()),
+          ok(votingNight()),
+          ok(votingNight(state: 'scheduled', winner: fallenLeaves)),
+        ],
+      });
+      int loads() => api.calls.where((call) => call == night).length;
+
+      await pumpAt(
+        tester,
+        '/movie-nights/n-friday',
+        api,
+        now: nightNow,
+        live: live.connection,
+      );
+      // A connection that opens reloads what may have been missed while it was closed.
+      await settle(tester);
+      expect(loads(), 2);
+
+      live.say('screenings.night_updated', 'n-other');
+      live.say('screenings.event_updated', 'n-friday');
+      await settle(tester);
+      expect(loads(), 2);
+
+      live.say('screenings.night_updated', 'n-friday');
+      await settle(tester);
+      expect(byId('M-NIGHT-05'), findsOneWidget);
+    },
+  );
 }
