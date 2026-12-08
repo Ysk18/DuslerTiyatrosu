@@ -201,3 +201,18 @@ test('opening a conversation from a link shows the Messages tab again', async ()
   expect(await screen.findByRole('list', { name: 'Your conversations' })).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: /^Messages/ })).toHaveAttribute('aria-selected', 'true');
 });
+
+test('a room links to its Movie Nights and Film Events, where new ones are planned', async () => {
+  fakeApi({
+    ...base,
+    'GET /api/rooms/r-club': json(clubDetails),
+    'GET /api/rooms/r-club/messages': json([]),
+    'POST /api/rooms/r-club/read': noContent(),
+  });
+
+  renderAt('/rooms/r-club');
+
+  const link = await screen.findByRole('link', { name: 'Nights and events' });
+  expect(link).toHaveAttribute('href', '/rooms/r-club/plans');
+  expect(link).toHaveAttribute('data-testid', 'W-NIGHT-02.open');
+});

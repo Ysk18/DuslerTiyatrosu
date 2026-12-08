@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
 import {
   type MyRoom,
@@ -50,6 +51,14 @@ export default function RoomPane({ roomId, row, meId, onRead }: Props) {
             {name}
             {row?.other?.verified && <Tick />}
           </h1>
+          {/* The room's Movie Nights and Film Events, and New… (W-NIGHT-02). */}
+          <Link
+            to={`/rooms/${encodeURIComponent(roomId)}/plans`}
+            data-testid="W-NIGHT-02.open"
+            className={buttonStyles.quiet}
+          >
+            Nights and events
+          </Link>
           <button
             type="button"
             className={`${buttonStyles.quiet} xl:hidden`}
