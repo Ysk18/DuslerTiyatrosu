@@ -9,6 +9,8 @@ const TOP_FILMS = 5;
 
 interface Option {
   href: string;
+  /** `W-SEARCH-01.person.<id>` or `W-SEARCH-01.film.<id>`. */
+  testId: string;
   name: string;
   detail: string;
 }
@@ -21,11 +23,13 @@ async function suggest(text: string, signal: AbortSignal) {
   const options: { people: Option[]; films: Option[] } = {
     people: people.slice(0, TOP_PEOPLE).map((p) => ({
       href: `/person/${p.id}`,
+      testId: `W-SEARCH-01.person.${p.id}`,
       name: p.name,
       detail: roleOf(p),
     })),
     films: films.films.slice(0, TOP_FILMS).map((f) => ({
       href: `/film/${f.id}`,
+      testId: `W-SEARCH-01.film.${f.id}`,
       name: f.title,
       detail: f.release_year == null ? '' : String(f.release_year),
     })),
@@ -83,6 +87,7 @@ export default function SearchBox() {
       <li
         key={option.href}
         id={optionId(n)}
+        data-testid={option.testId}
         role="option"
         aria-selected={n === active}
         onMouseDown={(event) => {
@@ -102,9 +107,10 @@ export default function SearchBox() {
   };
 
   return (
-    <div className="relative w-full max-w-md">
+    <div data-testid="W-SEARCH-01" className="relative w-full max-w-md">
       <input
         type="search"
+        data-testid="W-SEARCH-01.field"
         role="combobox"
         aria-label="Search films and people"
         aria-expanded={showList}
@@ -138,7 +144,11 @@ export default function SearchBox() {
               </li>
             )}
             {found.status === 'ok' && options.length === 0 && (
-              <li role="presentation" className="px-3 py-2 text-sm text-neutral-400">
+              <li
+                role="presentation"
+                data-testid="W-SEARCH-01.no-results"
+                className="px-3 py-2 text-sm text-neutral-400"
+              >
                 Nothing for “{query}”
               </li>
             )}
@@ -157,6 +167,7 @@ export default function SearchBox() {
             <li role="presentation" className="border-t border-neutral-800 px-3 py-2">
               <a
                 href={`/search?q=${encodeURIComponent(query)}`}
+                data-testid="W-SEARCH-01.see-all"
                 onMouseDown={(event) => {
                   event.preventDefault();
                   go(`/search?q=${encodeURIComponent(query)}`);

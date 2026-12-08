@@ -142,7 +142,7 @@ export default function ComingSoonPage() {
             <Footer wall={wall} loadMore={loadMore} />
           </>
         ))}
-      <TmdbAttribution />
+      <TmdbAttribution screenId="W-SOON-01" />
     </div>
   );
 }

@@ -44,7 +44,9 @@ types and forward the call, with no rules of their own.
 - `src/limits.rs` (ADR 0028): limits for every request, on top of the areas' own. A budget per
   client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`),
   request bodies up to 64 KiB (`413 payload_too_large`, also for bodies sent without
-  `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`503 timeout`). `AppState.request_limits` holds the
+  `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`REQUEST_TIMEOUT`,
+  `503 timeout`), 120 s for the upload routes of `limits::UPLOAD_ROUTES` (the profile photo;
+  `UPLOAD_TIMEOUT`, ADR 0030). `AppState.request_limits` holds the
   counters; `main.rs` sets the configured ones and forgets idle addresses every minute. Tests:
   `tests/request_limits.rs` (set a tight budget with `state.request_limits =
 RequestLimits::new(..)`; `limits::apply` also wraps a test router).
@@ -103,4 +105,6 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   README / ADR that explains it. Never give secrets a default value.
 - New route with a body that is not JSON (an upload): give it its own
   `DefaultBodyLimit::max(..)`, like the profile photo, or the 64 KiB cap of `limits.rs`
-  refuses it.
+  refuses it, and add it to `limits::UPLOAD_ROUTES` for 120 s instead of 30 s (ADR 0030;
+  `tests/upload_routes.rs` fails until you do). Timeouts are the named constants of
+  `limits.rs`, never bare numbers in code or tests.

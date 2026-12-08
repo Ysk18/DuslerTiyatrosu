@@ -70,6 +70,11 @@ public class MyCinemaPage {
     public static final Locator NEW_LIST =
             Locator.testId("M-PROFILE-02.new-list").web(Locator.testId("W-LISTS-02.new-list"));
 
+    /**
+     * Mobile only: "Your year in film · Opens in browser" (design state M-PROFILE-02.web-statistics), which opens the
+     * web statistics with a one-time code (FR-01.20, {@code year_in_film_card.dart}).
+     */
+    public static final Locator WEB_STATISTICS = Locator.testId("M-PROFILE-02.year-in-film");
     /** Web only: the first list card of the open Lists tab. The app keys each card by list id (.list-<id>). */
     public static final Locator FIRST_LIST = Locator.css("#panel-lists a[href^=\"/lists/\"]");
 }

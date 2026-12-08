@@ -138,6 +138,33 @@ describe('W-PRIVACY-01 · Privacy', () => {
     expect(choice('Reviews', 'Private')).toBeChecked();
   });
 
+  test("each level's visible label carries <row>.<level>, the app's id (acceptance tests tap it)", async () => {
+    const server = fakeApi({
+      [PRIVACY]: json(settings()),
+      [CHANGE]: json(settings({ profile: 'matches_only' })),
+    });
+    await renderPrivacy();
+    await screen.findByRole('radiogroup', { name: 'My cinema' });
+
+    for (const id of ['profile', 'diary', 'reviews', 'lists', 'watchlist', 'stats']) {
+      for (const level of ['public', 'matches-only', 'private']) {
+        const label = screen.getByTestId(`W-PRIVACY-01.${id}.${level}`);
+        expect(label.tagName).toBe('LABEL');
+        expect(label).toContainElement(screen.getByTestId(`W-PRIVACY-01.${id}-${level}`));
+      }
+    }
+    expect(screen.getByTestId('W-PRIVACY-01.profile.matches-only')).toHaveTextContent(
+      'Matches only',
+    );
+
+    await userEvent.click(screen.getByTestId('W-PRIVACY-01.profile.matches-only'));
+
+    expect(await screen.findByTestId('W-PRIVACY-01.toast')).toHaveTextContent(
+      'Privacy settings saved',
+    );
+    expect(server.bodies(CHANGE)).toEqual([{ profile: 'matches_only' }]);
+  });
+
   test('a change made while another is saved is not sent, and the controls keep their focus', async () => {
     let answer: (response: Response) => void = () => {};
     const server = fakeApi({

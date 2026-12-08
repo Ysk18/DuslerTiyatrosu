@@ -56,6 +56,9 @@ test('W-SOON-01: the wall groups films by month, nearest first, with their dates
   expect(titles[0]).toMatch(/Northbound/);
   expect(titles[1]).toMatch(/Glass Harbour/);
   expect(within(december).getByText('Thriller')).toBeInTheDocument();
+  expect(screen.getByTestId('W-SOON-01.attribution')).toHaveTextContent(
+    'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+  );
 });
 
 test('W-SOON-01: a film without a Turkish date carries the Worldwide date label (FR-06.3)', async () => {

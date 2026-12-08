@@ -8,11 +8,10 @@ Feature: Block and report
 
   No app scenario yet: the app's block and report sheets (#147) open from SafetyMenuButton, which no
   screen shows yet, and the app has no way to open another user's cinema without seeded reviews or
-  lists. When the ⋯ of M-PROFILE-01 exists, the web scenarios below apply to the app as well.
+  lists. When the ⋯ of M-PROFILE-01 exists, the web scenarios below apply to the app as well
+  (VisitedCinemaPage already names its ids).
 
-  # The web cinema page has no ⋯ menu yet: BlockDialog (W-SAFETY-02) exists but nothing opens it.
-  # Needs #171 (VisitedCinemaPage, CinemaNotFoundPage, whose web id is still empty) and VisitedCinemaPage.MORE/.BLOCK.
-  @web @pending @FR-02.6 @FR-02.7
+  @web @FR-02.6 @FR-02.7
   Scenario: A blocked user's cinema is "not found" until they are unblocked
     Given I open "/login"
     Then I should be on "LogInPage" page
@@ -37,9 +36,7 @@ Feature: Block and report
     When I open "/u/demo15"
     Then I should be on "VisitedCinemaPage" page
 
-  # The web cinema page has no ⋯ menu yet: ReportDialog (W-SAFETY-03) opens only from a review or a list.
-  # Needs #171 (VisitedCinemaPage) and VisitedCinemaPage.MORE/.REPORT.
-  @web @pending @FR-02.8
+  @web @FR-02.8
   Scenario: A user is reported from their cinema with a reason and a comment
     Given I open "/login"
     Then I should be on "LogInPage" page
@@ -61,9 +58,7 @@ Feature: Block and report
     When I tap on "DONE"
     Then I should be on "VisitedCinemaPage" page
 
-  # Needs #171: the list pages (MyCinemaPage, ListEditorPage, ListPage with REPORT, VisitedCinemaPage,
-  # HeaderMenu), where MyCinemaPage.NEW_LIST still has no web id. The report dialog is on develop.
-  @web @pending @FR-02.8
+  @web @FR-02.8
   Scenario: A list is reported with a reason and the report is confirmed
     Given I open "/login"
     Then I should be on "LogInPage" page

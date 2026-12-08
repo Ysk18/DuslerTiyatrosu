@@ -143,8 +143,8 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
   the PR.
 - **UI work starts from `design/`** (ADR 0019, rules in `design/CLAUDE.md`): find the screen in
   `design/screen-map.md`, build it from the tokens and components, use the texts in
-  `design/copy.md`, and cite its frozen ID (`W-CHAT-03`) in the PR. Do not edit the exported
-  folders by hand.
+  `design/copy.md`, and cite its frozen ID (`W-CHAT-03`) in the PR. The repository's copy of the
+  design is the source (ADR 0029): draw a UI change in the `design/` pages in the same PR.
 - The kernel is closed (ADR 0016): apart from a new `DomainEvent` variant or id type, a kernel
   change needs an ADR first.
 
