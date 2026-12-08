@@ -40,7 +40,8 @@ class ShelfFilm {
 }
 
 /// A titled row of poster tiles (M-HOME-01): the title in capitals, an optional [chip] next to
-/// it, [hint] between the title and the row. Swiped sideways; no arrows on phones.
+/// it, [hint] between the title and the row. Swiped sideways; no arrows on phones. With
+/// [onOpen] every tile is a button that opens its film (the film page's "also liked").
 class Shelf extends StatelessWidget {
   const Shelf({
     super.key,
@@ -49,6 +50,7 @@ class Shelf extends StatelessWidget {
     required this.films,
     this.chip,
     this.hint,
+    this.onOpen,
   });
 
   /// The shelf's test id (`M-HOME-01.for-you`).
@@ -57,6 +59,7 @@ class Shelf extends StatelessWidget {
   final List<ShelfFilm> films;
   final String? chip;
   final Widget? hint;
+  final void Function(ShelfFilm film)? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -122,7 +125,15 @@ class Shelf extends StatelessWidget {
               itemCount: films.length,
               separatorBuilder: (context, index) =>
                   const SizedBox(width: SolarisSpacing.s3),
-              itemBuilder: (context, index) => _FilmTile(films[index]),
+              itemBuilder: (context, index) {
+                final film = films[index];
+                if (onOpen == null) return _FilmTile(film);
+                // An open-able tile carries the film's id (`M-FILM-01.also-liked.<id>`).
+                return TestId(
+                  '$id.${film.id}',
+                  child: _FilmTile(film, onOpen: () => onOpen!(film)),
+                );
+              },
             ),
           ),
         ],
@@ -134,9 +145,10 @@ class Shelf extends StatelessWidget {
 /// A poster with the title under it. Its label is the title, year and, on For you, the
 /// prediction in words; "FOR YOU 4.6★" on the poster is for the eye only.
 class _FilmTile extends StatelessWidget {
-  const _FilmTile(this.film);
+  const _FilmTile(this.film, {this.onOpen});
 
   final ShelfFilm film;
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +160,7 @@ class _FilmTile extends StatelessWidget {
     final label = predicted == null
         ? name
         : '$name, your predicted rating $predicted stars';
-    return SizedBox(
+    final tile = SizedBox(
       width: SolarisSize.posterMWidth,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -180,6 +192,15 @@ class _FilmTile extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    if (onOpen == null) return tile;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(SolarisRadius.poster),
+        child: tile,
       ),
     );
   }
