@@ -189,8 +189,10 @@ export default function SuspendDialog({
         <legend className="mb-1.5 text-xs font-semibold text-neutral-300">Duration</legend>
         <div className="grid grid-cols-5 overflow-hidden rounded-lg border border-neutral-500">
           {DURATIONS.map((option) => (
+            // The input is screen-reader only, so the test id is on the label acceptance tests tap.
             <label
               key={option}
+              data-testid={`${id}.duration-${option.toLowerCase().replace(/\s+/g, '-')}`}
               className={`flex h-10 cursor-pointer items-center justify-center border-l border-neutral-700 text-center text-xs font-semibold first:border-l-0 has-focus-visible:outline-2 has-focus-visible:outline-rose-400 ${
                 option === duration ? 'bg-rose-950 text-neutral-100' : 'text-neutral-300'
               }`}
@@ -204,7 +206,6 @@ export default function SuspendDialog({
                   setDuration(option);
                   setDateError(false);
                 }}
-                data-testid={`${id}.duration-${option.toLowerCase().replace(/\s+/g, '-')}`}
               />
               {option}
             </label>

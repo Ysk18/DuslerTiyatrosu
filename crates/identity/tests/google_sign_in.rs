@@ -481,3 +481,50 @@ async fn a_mail_failure_on_auto_link_keeps_the_link_and_the_session(db: PgPool) 
     assert!(!logs_contain("ada@gmail.com"));
     assert!(!logs_contain(&token));
 }
+
+/// The names a first Google sign-in tries (spec §8.3, auth-google): `base`, `base2`, …,
+/// `base100`, then `base` with a random number of 4 to 7 digits. They are looked up in at most
+/// two queries, not one per name (review of #151): the sign-up holds a transaction, and the row
+/// lock of a pending account it replaces, while it searches.
+#[sqlx::test(migrations = "../../db/migrations")]
+#[tracing_test::traced_test]
+async fn generated_username_falls_back_to_a_random_number_in_two_lookups(db: PgPool) {
+    // `ece`, `ece2`, …, `ece100` are taken.
+    sqlx::query(
+        "INSERT INTO identity.users (id, email, username, email_verified_at)
+         SELECT gen_random_uuid(), 'ece' || n || '@solaris.test',
+                CASE WHEN n = 1 THEN 'ece' ELSE 'ece' || n END, now()
+           FROM generate_series(1, 100) AS n",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let (svc, _, keys) = google_test_service(db.clone());
+    let ece = google_sign_in(&svc, &keys, SUB, "ece@gmail.test")
+        .await
+        .unwrap();
+
+    let name = ece.tokens.user.username;
+    let number = name.strip_prefix("ece").unwrap_or_default();
+    assert!(
+        (4..=7).contains(&number.len()) && number.bytes().all(|b| b.is_ascii_digit()),
+        "{name}"
+    );
+    assert!(number.parse::<u32>().unwrap() >= 1000, "{name}");
+    // sqlx logs every statement (`sqlx::query`, debug), its text on one line.
+    logs_assert(|lines: &[&str]| {
+        let lookups = lines
+            .iter()
+            .filter(|line| {
+                line.contains("sqlx::query")
+                    && line.contains("FROM identity.users")
+                    && line.contains("WHERE username")
+            })
+            .count();
+        if lookups <= 2 {
+            Ok(())
+        } else {
+            Err(format!("{lookups} username lookups"))
+        }
+    });
+}

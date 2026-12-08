@@ -133,6 +133,7 @@ Map<String, Object?> lobby({
   List<Object?>? favorites,
   bool verified = false,
 }) => {
+  'id': 'u-$username',
   'username': username,
   'photo_version': photoVersion,
   'verified': verified,

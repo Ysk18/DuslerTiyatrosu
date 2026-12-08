@@ -55,7 +55,8 @@ admin and moderation screens (web only).
   first, and on `401` refreshes once and sends again. Pass `{ retry: false }` when a `401` answers
   what the user typed and attempts are limited (password change).
 - Block and report (FR-02.6, FR-02.8, FR-02.11): never build your own. Open `BlockDialog`
-  (W-SAFETY-02) or `ReportDialog` (W-SAFETY-03) from `features/identity/`, only for a signed-in
+  (W-SAFETY-02) or `ReportDialog` (W-SAFETY-03) from `features/identity/`, or put both in a ⋯
+  menu with `SafetyMenu` (C-SAFETY-MENU, as on a visited cinema), only for a signed-in
   user and never on their own content; show `blockedToast(username)` (`identity/safety.ts`)
   after `onBlocked`, and leave content that is now hidden. A hidden target answers `404`, shown
   as "no longer available": never show anything that tells a user they were blocked

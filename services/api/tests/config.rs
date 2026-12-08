@@ -2,7 +2,10 @@
 
 use std::collections::HashMap;
 
-use api::config::Config;
+use api::{
+    config::Config,
+    limits::{REQUEST_TIMEOUT, UPLOAD_TIMEOUT},
+};
 
 fn vars(overrides: &[(&str, Option<&str>)]) -> impl Fn(&str) -> Option<String> {
     let mut map: HashMap<String, String> = [
@@ -86,7 +89,8 @@ fn request_limits_default_and_read_from_the_environment() {
     let defaults = Config::from_vars(vars(&[])).unwrap().request_limits;
     assert_eq!(defaults.per_ip_per_minute, 1200);
     assert_eq!(defaults.max_body_bytes, 64 * 1024);
-    assert_eq!(defaults.timeout, std::time::Duration::from_secs(30));
+    assert_eq!(defaults.timeout, REQUEST_TIMEOUT);
+    assert_eq!(defaults.upload_timeout, UPLOAD_TIMEOUT);
     // An empty value (`KEY=` in an .env file) means "not set".
     let empty = Config::from_vars(vars(&[("API_RATE_LIMIT_PER_MINUTE", Some(" "))])).unwrap();
     assert_eq!(empty.request_limits.per_ip_per_minute, 1200);
@@ -103,6 +107,8 @@ fn request_limits_default_and_read_from_the_environment() {
         config.request_limits.timeout,
         std::time::Duration::from_secs(10)
     );
+    // ADR 0030: the upload time has no variable of its own.
+    assert_eq!(config.request_limits.upload_timeout, UPLOAD_TIMEOUT);
 }
 
 #[test]

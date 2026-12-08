@@ -620,6 +620,9 @@ impl From<FilmCard> for ProfileFilmCard {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LobbyDto {
+    /// The owner's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report (target
+    /// `user`) address them by it (FR-02.6, FR-02.8).
+    id: Uuid,
     username: String,
     /// `null` until the owner sets one: show the username alone.
     display_name: Option<String>,
@@ -638,6 +641,7 @@ pub struct LobbyDto {
 impl From<Lobby> for LobbyDto {
     fn from(lobby: Lobby) -> Self {
         Self {
+            id: lobby.user.0,
             username: lobby.username,
             display_name: lobby.display_name,
             bio: lobby.bio,

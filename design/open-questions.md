@@ -8,30 +8,30 @@ Each item: the question, the screen IDs it affects, what the design does now (th
 2. _(Resolved: each diary entry shows the rating given in that log; the film page shows the current rating.)_
 3. _(Resolved: Film Event in private conversations: no. Film Events exist only in rooms (FR-14.1); conversations offer New Movie Night only. (@itu-itis23-ciftcia22, #56))_
 4. _(Resolved: Match %: whole percent 1–100, top 20 only. Scores ≤ 0 are never shown: `recommender` drops them, and clients show `round(score × 100)`. (@Ysk18, #56))_
-5. _(Resolved: "Add to calendar" and "Open in maps": not in the first version (no requirement asks for them). The next export removes them; they can go to the optional scope list of the Plan. (@itu-itis23-ciftcia22, #56))_
+5. _(Resolved: "Add to calendar" and "Open in maps": not in the first version (no requirement asks for them). They are still to remove from the frames (see below); they can go to the optional scope list of the Plan. (@itu-itis23-ciftcia22, #56))_
 6. _(Resolved: Statistics page from the app: the app opens it already logged in. It gets a single-use code valid for 60 seconds and opens `/stats#code=…`. The code stays in the fragment, so it never reaches the server logs or the `Referer`. The web page exchanges the code for a web session and removes it from the address. A used or expired code falls back to [W-STATS-01.opened-from-the-app-log-in-first](web/diary-stats.dc.html#W-STATS-01.opened-from-the-app-log-in-first) (FR-01.20, #67). (@eemreyazc, #56))_
 7. _(Resolved: Guest browsing in the app: web only. The app starts at Welcome; the Flutter router keeps room for public routes later. (@itu-itis23-ciftcia22, @eemreyazc, #56))_
 8. **Web navigation.** Desktop uses a left sidebar plus a top bar. Is a top-only navigation preferred? Affects: all `W-*` desktop. Default: sidebar, collapsed to icons at 1024–1279. **Owner:** @cigdemahmet27 (web shell PR #46 uses a top navigation).
 9. _(Resolved: Report comment: optional for every reason, "Other" included (FR-02.8). (@itu-itis23-ciftcia22, @eemreyazc, #56))_
 10. **Invite code sharing until deep links exist.** How do people share an invite? Affects: M-CHAT and W-CHAT invite code frames. Default: share text with the 8-character code and the instruction "Rooms → Join with code". No link yet. **Owner:** @tahacali.
-11. _(Resolved: Accent fill: #C0242F (3.3:1), changed in the next export. (whole team, #56))_
+11. _(Resolved: Accent fill: #C0242F (3.3:1), still to change in the token file and the frames (see below). (whole team, #56))_
 12. _(Resolved: FR-13.4, merged in #41, refreshes unvoted suggestions on join and on leave.)_
 13. _(Resolved: Moderator suspensions: 1, 7 or 30 days, no custom length. FR-15.7 allows at most 30 days; longer suspensions are the Admin's (FR-04.4). (@itu-itis23-ciftcia22, #56))_
 14. _(Resolved: Dismiss: no confirmation, with an Undo toast. The client sends the dismiss only after the toast closes, so the API needs no "reopen" route. (@itu-itis23-ciftcia22, #56))_
 15. _(Resolved: Moderation shortcuts: as listed. (@itu-itis23-ciftcia22, #56))_
 16. _(Resolved: E-mail sender: the display name is "Solaris Team"; the address comes from `MAIL_FROM` (the project Gmail address until the domain). (@eemreyazc, #56))_
-17. _(Resolved: `{{support_text}}`: removed. The e-mails have no support line; the security mails keep their "if this wasn't you" step. The next export removes the placeholder. (@eemreyazc, #56))_
+17. _(Resolved: `{{support_text}}`: removed. The e-mails have no support line; the security mails keep their "if this wasn't you" step. The placeholder is still to remove from the e-mail pages (see below). (@eemreyazc, #56))_
 18. _(Resolved: six sections — Profile, Diary (entries, watched shelves, individual ratings), Reviews, Lists, Watchlist, Statistics.)_
 19. _(Resolved: Screens drawn in several files: the newest file wins. (whole team, #56))_
 20. _(Resolved: Ratings needed for film twins: 10 (`MIN_RATINGS`, provisional; it may change after real data). (@Ysk18, #56))_
 21. _(Resolved: Unmatching: none. Blocking ends contact. (@Ysk18, #56))_
 22. _(Resolved: Blue tick: everywhere a name is shown; FR-03.4 is widened to match. `VerificationService::is_verified(&[UserId])` answers for a whole page. (@Ysk18, #56))_
 23. _(Resolved: Rejection reason: an optional note of at most 500 characters, shown on the "Not approved" card when present. (@Ysk18, #56))_
-24. _(Resolved: Delete account: added. Deleting is immediate and cannot be undone, confirmed with the password (or the username for Google-only accounts). An Admin must be demoted first (FR-01.19, UC-01.6, #67). The flow goes into M-ACCOUNT-01 and W-ACCOUNT-01 in the next export; its texts are in `copy.md`. (@eemreyazc, #56))_
+24. _(Resolved: Delete account: added. Deleting is immediate and cannot be undone, confirmed with the password (or the username for Google-only accounts). An Admin must be demoted first (FR-01.19, UC-01.6, #67). The flow is still to draw in M-ACCOUNT-01 and W-ACCOUNT-01 (see below); its texts are in `copy.md`. (@eemreyazc, #56))_
 25. _(Resolved: Privacy sections: six, with `Scope::Watchlist` (FR-02.3). The Privacy screen also gets the switch "Use my ratings for film twins", on by default (FR-02.12, #67). (@eemreyazc, #56))_
 26. _(Resolved: `{{changed_at}}`: Europe/Istanbul, written with the zone, for example "19 Nov 2026, 14:05 (Istanbul time, UTC+3)". (@eemreyazc, #56))_
 27. _(Resolved: Search scope: films and people only. People come from the films whose details are stored, so an actor who appears only in other films is found once one of their films has been opened. (@akifdundar, #56))_
-28. _(Resolved: Attribution: as designed (TMDB in the film page footer and About, JustWatch next to "Where to watch"). **Changed:** a platform icon opens the platform's app or website on its **home page**, not on the film, because TMDB gives no per-film link. The next export redraws it. (@akifdundar, #56))_
+28. _(Resolved: Attribution: as designed (TMDB in the film page footer and About, JustWatch next to "Where to watch"). **Changed:** a platform icon opens the platform's app or website on its **home page**, not on the film, because TMDB gives no per-film link. The frames are still to redraw (see below). (@akifdundar, #56))_
 29. **Removed users and invite codes.** A removed user who tries a valid code sees "Invalid invite code", not "You were removed" (hidden-resource rule). OK, and does the API answer the same way? Affects: M-CHAT-06, W-CHAT-03. Default: same message. **Owner:** @tahacali.
 30. **Notification types and placement.** The list of types (including "your report was reviewed" and "your content was removed") and the bell in the mobile app bar instead of a tab (FR-12.9). Affects: M-NOTIF-01, M-NOTIF-02, W-NOTIF-01, W-NOTIF-02, M-HOME-01. Default: as in `copy.md`. **Owner:** @tahacali.
 31. **Not in chat.** Typing indicators, read receipts, reactions, editing, images and link previews are left out (not in the spec). Confirm. Affects: M-CHAT-10, W-CHAT-07. Default: none. **Owner:** @tahacali.
@@ -42,10 +42,11 @@ Each item: the question, the screen IDs it affects, what the design does now (th
 36. _(Resolved: Moderation item: blur as designed. The context is limited to a few messages before and after a reported message, read through an optional `ContentSource` method that chat implements after #60. (@itu-itis23-ciftcia22, #56))_
 37. _(Resolved: Date pickers stop where the API stops: a Movie Night starts at most 180 days ahead, a Film Event at most 365 days (FR-13.1, FR-13.10, FR-14.1 through #74). The pickers on [M-NIGHT-02](mobile/night-events.dc.html#M-NIGHT-02), [W-NIGHT-03](web/night-events.dc.html#W-NIGHT-03), [M-EVENT-01](mobile/night-events.dc.html#M-EVENT-01) and [W-EVENT-01](web/night-events.dc.html#W-EVENT-01) offer no later date, so the apps never offer a time the server refuses. (@cigdemahmet27, @itu-itis23-ciftcia22, @eemreyazc, #70))_
 
-## Changes for the next export
+## Frame changes still to draw
 
-The answers above that change frames. Make them in the Claude Design project and export again
-(never edit `mobile/`, `web/`, `email/` or `tokens/` by hand):
+The answers above that change frames. Since ADR 0029 the repository's copy of the design is the
+source: draw each change by editing the `.dc.html` pages in `design/`, in the PR that builds it,
+and move the entry to "Drawn" below.
 
 - `accent.fill` → #C0242F (11).
 - E-01 to E-04: sender "Solaris Team", no `{{support_text}}` line (16, 17).
@@ -62,3 +63,9 @@ The answers above that change frames. Make them in the Claude Design project and
 - M-CHAT-10: the apps have no "You're offline" banner and no "{n} NEW MESSAGES" divider yet; the "Reconnecting…" / "Back online" banner and the Jump button's "{n} new" cover them for now (#157). Keep the two frames if they get built before the freeze, otherwise drop them.
 - W-CHAT-07: the room header has a "Nights and events" link to the room's plans page (W-NIGHT-02, with New Movie Night and New Film Event); a Movie Night or Film Event card in the timeline opens its page. M-CHAT-10: New… (M-NIGHT-01) is an app bar button, and a card opens its screen (room links).
 - After #59 is agreed: "Mark as spoiler" in the room moderator menu, the read-only banner for non-participants of a live night, and (if accepted) the film clock and the "spoiler at {time}" placeholder.
+
+## Drawn
+
+Frame changes from the list above that are now in the pages.
+
+- W-PROFILE-01.profile-menu, the cinema ⋯ menu on the web (#186, ADR 0029): C-SAFETY-MENU closed and open in [W-PROFILE-01.safety-menu-states](web/auth-settings.dc.html#W-PROFILE-01.safety-menu-states) and in the design system's component index; the "Share cinema" toasts in [W-PROFILE-01.link-copied](web/cinema.dc.html#W-PROFILE-01.link-copied) and [W-PROFILE-01.copy-failed](web/cinema.dc.html#W-PROFILE-01.copy-failed); the report dialog for a user, without a context line, in [W-SAFETY-03.report-user](web/auth-settings.dc.html#W-SAFETY-03.report-user) and its thanks with "Also block" in [W-SAFETY-03.report-user-thanks](web/auth-settings.dc.html#W-SAFETY-03.report-user-thanks). ⋯ is now drawn only for a signed-in visitor: the visited cinema frames keep it, my own cinema frames lost it (confirmed by @eemreyazc, 2026-12-06).

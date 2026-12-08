@@ -12,6 +12,7 @@ public class SuspendDialog {
     /** The reason the user will see (required). */
     public static final Locator REASON = Locator.testId("W-ADMIN-05.reason");
 
+    /** The duration labels (their radios are screen-reader only, so the label carries the id). */
     public static final Locator SEVEN_DAYS = Locator.testId("W-ADMIN-05.duration-7-days");
     public static final Locator UNTIL_LIFTED = Locator.testId("W-ADMIN-05.duration-until-lifted");
 

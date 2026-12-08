@@ -37,6 +37,13 @@ pub enum DomainEvent {
         requester: UserId,
         target: UserId,
     },
+    /// `requester` withdrew their pending request to `target` (FR-09.4); notification takes back
+    /// the notice that told `target` (FR-12.5). A declined request publishes nothing, so the
+    /// requester never learns of a decline.
+    MatchRequestWithdrawn {
+        requester: UserId,
+        target: UserId,
+    },
     MatchApproved {
         a: UserId,
         b: UserId,
