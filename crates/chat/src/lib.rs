@@ -12,9 +12,10 @@ pub mod testing;
 
 pub use counts::ChatCounts;
 pub use domain::{
-    HISTORY_PAGE, INVITE_VALID_DAYS, Invite, ItemContent, MESSAGE_MAX, Member, Membership, MyRoom,
-    NewMessage, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT, RoomCard, RoomDetails,
-    RoomKind, RoomRole, Spoiler, TimelineItem,
+    ACTIVE_INVITES_PER_ROOM, ChatUser, HISTORY_PAGE, INVITE_VALID_DAYS, Invite, ItemContent,
+    MESSAGE_MAX, Member, Membership, MyRoom, NewMessage, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom,
+    REMOVALS_PAGE, ROOM_MEMBER_LIMIT, ROOMS_PER_USER, RoomCard, RoomDetails, RoomKind, RoomRole,
+    Spoiler, TimelineItem,
 };
 pub use http::{ApiDoc, router};
 pub use service::{AccountDeletion, ChatService, MessageSource, RoomAccess, RoomSource};

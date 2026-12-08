@@ -40,6 +40,12 @@ export default function Layout() {
           >
             Film twins
           </Link>
+          <Link
+            to="/rooms"
+            className="text-sm font-semibold whitespace-nowrap hover:text-neutral-300"
+          >
+            Rooms
+          </Link>
           <SearchBox />
           <AccountMenu />
         </nav>

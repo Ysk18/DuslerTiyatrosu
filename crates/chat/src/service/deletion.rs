@@ -5,11 +5,10 @@ use async_trait::async_trait;
 use identity::{AccountDeletionStep, AfterCommit};
 use kernel::{AppError, DomainEvent, EventBus, RoomId, UserId};
 use realtime::Hub;
-use serde_json::json;
 use sqlx::PgConnection;
 
 use super::rooms::{announce_left, leave_locked};
-use super::{ChatService, parse_kind, parse_role, push};
+use super::{ChatService, RoomClosedFrame, parse_kind, parse_role, push};
 use crate::domain::RoomKind;
 use crate::store;
 
@@ -92,7 +91,7 @@ impl AccountDeletion {
             }
             for room in conversations {
                 hub.leave_room(user, room);
-                push(&hub, room, "chat.room_closed", &json!({ "room": room }));
+                push(&hub, room, "chat.room_closed", &RoomClosedFrame { room });
                 events.publish(DomainEvent::RoomClosed { room });
             }
         }))

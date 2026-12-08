@@ -58,11 +58,16 @@ impl AppState {
         let realtime = Hub::new();
         let moderation =
             ModerationService::new(db.clone(), identity.clone()).with_events(events.clone());
+        // Application links also meet moderation's blocked domains (SEC-VER-02).
+        let verification =
+            VerificationService::new(db.clone()).with_link_check(Arc::new(moderation.clone()));
         let chat = ChatService::new(
             db.clone(),
             events.clone(),
             moderation.clone(),
             realtime.clone(),
+            identity.clone(),
+            verification.clone(),
         );
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
@@ -85,9 +90,6 @@ impl AppState {
         // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
-        // Application links also meet moderation's blocked domains (SEC-VER-02).
-        let verification =
-            VerificationService::new(db.clone()).with_link_check(Arc::new(moderation.clone()));
         let profile = ProfileService::new(
             db.clone(),
             events.clone(),
@@ -142,13 +144,18 @@ impl AppState {
                 // The Movie Night candidates (screenings C3, FR-10.3).
                 Arc::new(screenings::RecommendedFilms::new(recommender.clone())),
             ),
+            notification: NotificationService::new(
+                db.clone(),
+                identity.clone(),
+                verification.clone(),
+                realtime.clone(),
+            ),
             identity,
             verification,
             admin,
             moderation,
             recommender,
             profile,
-            notification: NotificationService::new(db.clone()),
             catalog,
             chat,
             realtime,
