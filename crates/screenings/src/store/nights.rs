@@ -429,3 +429,45 @@ pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
     .fetch_optional(db)
     .await
 }
+
+/// J1 step 1: marks the voting reminder of up to `limit` open nights whose deadline is within the
+/// hour, and returns them as `(id, room_id)`. A conditional update, so each night is reminded
+/// once even when two runs overlap (NFR-33).
+pub async fn claim_vote_reminders(
+    db: &PgPool,
+    now: OffsetDateTime,
+    limit: i64,
+) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
+    sqlx::query_as(
+        "UPDATE screenings.movie_nights SET vote_reminder_at = $1
+          WHERE id IN (SELECT id FROM screenings.movie_nights
+                        WHERE state = 'voting' AND removed_at IS NULL
+                          AND vote_reminder_at IS NULL
+                          AND voting_deadline > $1
+                          AND voting_deadline <= $1 + interval '1 hour'
+                        ORDER BY voting_deadline, id
+                        LIMIT $2
+                        FOR UPDATE SKIP LOCKED)
+            AND vote_reminder_at IS NULL
+        RETURNING id, room_id",
+    )
+    .bind(now)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
+/// The participants of `night` who have not voted on every candidate (FR-13.12).
+pub async fn not_fully_voted(db: &PgPool, night: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT p.user_id FROM screenings.night_participants p
+          WHERE p.night_id = $1
+            AND (SELECT count(*) FROM screenings.night_votes v
+                  WHERE v.night_id = $1 AND v.user_id = p.user_id)
+              < (SELECT count(*) FROM screenings.night_candidates c WHERE c.night_id = $1)
+          ORDER BY p.joined_at, p.user_id",
+    )
+    .bind(night)
+    .fetch_all(db)
+    .await
+}
