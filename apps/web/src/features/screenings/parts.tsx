@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { filmFacts, posterUrl } from './format.ts';
 import { buttonStyles, fieldStyle, messageOf } from './ui.ts';
+import SafetyMenu from '../identity/SafetyMenu.tsx';
 
 /** A red line that screen readers announce. */
 export function ErrorLine({ message }: { message: string | null }) {
@@ -215,4 +216,28 @@ export function PageFrame({ testId, children }: { testId: string; children: Reac
 /** What a signed-out visitor sees on a page that needs an account. */
 export function NeedsLogin({ what }: { what: string }) {
   return <p className="px-4 py-6 text-neutral-300">Log in to see this {what}.</p>;
+}
+
+/**
+ * The ⋯ menu with "Report Movie Night" or "Report Film Event" (FR-15.5, W-SAFETY-03), for a
+ * member who does not manage it: never on one's own (FR-02.11). Test ids: `id`, `<id>.report`.
+ */
+export function ReportMenu({
+  id,
+  target,
+  context,
+}: {
+  id: string;
+  target: { kind: 'movie_night' | 'film_event'; id: string };
+  context: string;
+}) {
+  return (
+    <SafetyMenu
+      id={id}
+      report={{ target, context }}
+      reportLabel={target.kind === 'movie_night' ? 'Report Movie Night' : 'Report Film Event'}
+      // No author to block here: the menu offers Report only.
+      onBlocked={() => undefined}
+    />
+  );
 }

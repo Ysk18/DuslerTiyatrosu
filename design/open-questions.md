@@ -61,6 +61,7 @@ and move the entry to "Drawn" below.
 - M-CHAT-05, W-CHAT-04: a room has several active invite codes (up to 10), and "New code" adds one instead of revoking the old one (frame B3 note); all three clients and the backend agree (#155). Remove "Earlier codes".
 - M-CHAT-08, W-CHAT-05: remove "Since {date}" and "Removed by {name}" from the member and removed-user rows, and the mute counters; the API gives none of them (#155).
 - M-CHAT-10: the apps have no "You're offline" banner and no "{n} NEW MESSAGES" divider yet; the "Reconnecting…" / "Back online" banner and the Jump button's "{n} new" cover them for now (#157). Keep the two frames if they get built before the freeze, otherwise drop them.
+- W-NIGHT-04, W-NIGHT-05, W-EVENT-02: Report is the C-SAFETY-MENU ⋯ next to "Back to the room", for a member who does not manage the night or event, like M-NIGHT-04 and M-EVENT-02 in the app (FR-02.11, FR-15.5). The frames show a "Report" button only in the event pane, beside Edit and Cancel; draw the ⋯ on both detail frames and drop that button.
 - After #59 is agreed: "Mark as spoiler" in the room moderator menu, the read-only banner for non-participants of a live night, and (if accepted) the film clock and the "spoiler at {time}" placeholder.
 
 ## Drawn
