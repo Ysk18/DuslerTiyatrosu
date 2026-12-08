@@ -48,8 +48,9 @@ export const chatRoutes: RouteObject[] = [
 
 The admin panel lives under `/admin` (`admin/routes.tsx`): wrap a new admin page as a child of
 that route, so it gets `RequireAdmin` (Admins only, desktop only, W-SYSTEM-04) and the staff
-layout. Moderation pages (`moderation/routes.tsx`, #141) sit next to it; the staff navigation in
-`admin/AdminLayout.tsx` links to `/moderation`.
+layout. Moderation pages (`moderation/routes.tsx`, #141) sit next to it, each a child of
+`ModerationLayout` (their own navigation: Queue, Word lists, Blocked domains, Settings, and the
+flag-only banner); the staff navigation in `admin/AdminLayout.tsx` links to `/moderation`.
 
 Read the user with `useCurrentUser()` from `src/api/session.ts`. Settings sections go under the
 `settings` route in `identity/routes.tsx` (already behind `RequireLogin`), as children next to
@@ -87,6 +88,21 @@ import { blockedToast } from '../identity/safety.ts';
     />
   );
 }
+```
+
+A page with a ⋯ menu uses `SafetyMenu` (C-SAFETY-MENU, design W-PROFILE-01.profile-menu)
+instead: it lists the page's own entries ("Share cinema"), then "Report …" and "Block @name",
+opens the two dialogs itself and calls `onBlocked(username)` after either way of blocking:
+
+```tsx
+<SafetyMenu
+  id="W-PROFILE-01.more" // entries: W-PROFILE-01.more.share / .report / .block
+  items={[{ name: 'share', label: 'Share cinema', icon: 'share', onSelect: share }]}
+  report={{ target: { kind: 'user', id: lobby.id }, username: lobby.username }}
+  reportLabel={`Report @${lobby.username}`}
+  blockable={{ id: lobby.id, username: lobby.username }}
+  onBlocked={(username) => showToast(blockedToast(username))}
+/>
 ```
 
 `ReportDialog` titles itself from `target.kind` ("Report @name" needs `username` for `user`).

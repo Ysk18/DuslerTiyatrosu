@@ -5,14 +5,13 @@ use std::collections::HashSet;
 use kernel::{Actor, AppError, DomainEvent, EventBus, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
 use realtime::{ConnectionId, Hub};
-use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{ChatService, parse_kind, parse_role, push};
+use super::{ChatService, MemberLeftFrame, parse_kind, parse_role, push};
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
-    RoomDetails, RoomKind, RoomRole,
+    ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole, SEARCH_MAX,
 };
 use crate::store;
 
@@ -20,12 +19,18 @@ impl ChatService {
     /// Creates a room owned by `actor` (FR-11.1) and returns its id. The name and the
     /// description pass the content filter (FR-15.1).
     ///
-    /// Public rooms are only for verified users (FR-03.6). Until identity can tell who is
-    /// verified, every public room is refused (`Forbidden`, design D1).
+    /// Public rooms are only for verified users (FR-03.6): `VerificationService::is_verified`
+    /// decides, anyone else gets `Forbidden`. At most 10 rooms a day per user (design D12).
     pub async fn create_room(&self, actor: &Actor, new: NewRoom) -> Result<RoomId, AppError> {
+        self.limits.create_room.check(&actor.id.to_string())?;
         match new.kind {
             RoomKind::Private => {}
-            RoomKind::Public => return Err(AppError::Forbidden),
+            RoomKind::Public => {
+                let verified = self.verification.is_verified(&[actor.id]).await?;
+                if !verified.contains(&actor.id) {
+                    return Err(AppError::Forbidden);
+                }
+            }
             RoomKind::Direct => {
                 return Err(AppError::Validation(
                     "A private conversation is opened with a match, not created.".into(),
@@ -39,6 +44,7 @@ impl ChatService {
             .await?;
 
         let mut tx = self.db.begin().await?;
+        ensure_room_slot(&mut tx, actor.id).await?;
         store::insert_room(
             &mut *tx,
             id,
@@ -99,10 +105,13 @@ impl ChatService {
         search: Option<&str>,
         page: u32,
     ) -> Result<Vec<PublicRoom>, AppError> {
-        let pattern = search
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(domain::like_pattern);
+        let search = search.map(str::trim).filter(|s| !s.is_empty());
+        if search.is_some_and(|search| search.chars().count() > SEARCH_MAX) {
+            return Err(AppError::Validation(format!(
+                "A search has at most {SEARCH_MAX} characters."
+            )));
+        }
+        let pattern = search.map(domain::like_pattern);
         let rows = store::public_rooms(
             &self.db,
             pattern.as_deref(),
@@ -130,6 +139,7 @@ impl ChatService {
         actor: &Actor,
         room: RoomId,
     ) -> Result<Membership, AppError> {
+        self.limits.join_public.check(&actor.id.to_string())?;
         let mut tx = self.db.begin().await?;
         let (kind, open) = store::lock_room(&mut *tx, room.0)
             .await?
@@ -251,6 +261,7 @@ impl ChatService {
         if store::member_count(&mut **tx, room.0).await? >= ROOM_MEMBER_LIMIT {
             return Err(AppError::Conflict("room is full".into()));
         }
+        ensure_room_slot(tx, user).await?;
         store::insert_member(&mut **tx, room.0, user.0, RoomRole::Member.as_str()).await?;
         Ok(())
     }
@@ -273,6 +284,21 @@ impl ChatService {
         };
         self.moderation.screen(actor.id, target, &text).await
     }
+}
+
+/// Refuses a new room for `user` who is already in `ROOMS_PER_USER` open rooms (design D13).
+/// Holds `user`'s joins until the transaction ends, so two joins at once cannot both pass.
+async fn ensure_room_slot(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user: UserId,
+) -> Result<(), AppError> {
+    store::lock_rooms_of(&mut **tx, user.0).await?;
+    if store::open_room_count(&mut **tx, user.0).await? >= ROOMS_PER_USER {
+        return Err(AppError::Conflict(format!(
+            "You are in {ROOMS_PER_USER} rooms. Leave one first."
+        )));
+    }
+    Ok(())
 }
 
 /// `user` leaves the group room `room`, whose row the caller holds locked (`store::lock_room`)
@@ -308,9 +334,10 @@ pub(super) async fn leave_locked(
     }
 }
 
-/// What the room learns after [`leave_locked`] committed: the user's sockets leave the room,
-/// the members get `chat.member_left`, screenings gets `RoomMemberLeft` and, when the room
-/// closed, `RoomClosed`.
+/// What the room learns after [`leave_locked`] committed: the members get `chat.member_left`,
+/// then the user's sockets leave the room, screenings gets `RoomMemberLeft` and, when the room
+/// closed, `RoomClosed`. The frame goes first, so the user's other devices hear it too
+/// (design D17).
 pub(super) fn announce_left(
     hub: &Hub,
     events: &EventBus,
@@ -318,13 +345,13 @@ pub(super) fn announce_left(
     user: UserId,
     closed: bool,
 ) {
-    hub.leave_room(user, room);
     push(
         hub,
         room,
         "chat.member_left",
-        &json!({ "room": room, "user": user }),
+        &MemberLeftFrame { room, user },
     );
+    hub.leave_room(user, room);
     events.publish(DomainEvent::RoomMemberLeft { room, user });
     if closed {
         events.publish(DomainEvent::RoomClosed { room });

@@ -38,6 +38,17 @@ public class VisitedCinemaPage {
     /** Web only: the first list card of the open Lists tab. */
     public static final Locator FIRST_LIST = Locator.css("#panel-lists a[href^=\"/lists/\"]");
 
+    /**
+     * The ⋯ "More options" button (W-PROFILE-01.profile-menu, C-SAFETY-MENU), for a signed-in visitor only. The app's
+     * ids follow its SafetyMenuButton ({@code <id>.report}, {@code <id>.block}) for when M-PROFILE-01 shows it.
+     */
+    public static final Locator MORE = Locator.testId("M-PROFILE-01.more").web(Locator.testId("W-PROFILE-01.more"));
+    /** The menu's entries: Share cinema (web only for now), Report @name, Block @name. */
+    public static final Locator SHARE = Locator.testId("W-PROFILE-01.more.share");
+    public static final Locator REPORT =
+            Locator.testId("M-PROFILE-01.more.report").web(Locator.testId("W-PROFILE-01.more.report"));
+    public static final Locator BLOCK =
+            Locator.testId("M-PROFILE-01.more.block").web(Locator.testId("W-PROFILE-01.more.block"));
     /** "<username> keeps this section private." in the open tab. */
     public static final Locator SECTION_PRIVATE =
             Locator.testId("M-PROFILE-01.section-private").web(Locator.testId("W-PROFILE-01.section-private"));

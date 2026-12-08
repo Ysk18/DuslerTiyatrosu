@@ -1,5 +1,5 @@
-//! Rooms and conversations for tests of other crates (feature `test-util`), until the chat
-//! routes exist. They write the rows directly: no moderation, verification, match or block
+//! Rooms and conversations for tests of other crates (feature `test-util`), written straight
+//! to the database. They do no moderation, verification, match or block
 //! check. Never compiled into the API binary. Each helper panics on failure, as a test should.
 //! Every user must be a row in `identity.users` (the chat keys of ADR 0020): create them with
 //! `identity::testing::user(db)`.
@@ -17,11 +17,14 @@ use crate::store;
 /// A chat service on `db` with its own event bus, an empty content filter and a new hub.
 /// Build the service with [`ChatService::new`] instead to watch its events or frames.
 pub fn service(db: PgPool) -> ChatService {
+    let identity = identity::testing::test_service(db.clone()).0;
     ChatService::new(
         db.clone(),
         EventBus::default(),
-        ModerationService::new(db.clone(), identity::testing::test_service(db).0),
+        ModerationService::new(db.clone(), identity.clone()),
         Hub::new(),
+        identity,
+        identity::VerificationService::new(db),
     )
 }
 
