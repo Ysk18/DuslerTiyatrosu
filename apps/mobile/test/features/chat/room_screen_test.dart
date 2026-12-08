@@ -508,4 +508,83 @@ void main() {
     expect(dayLabel(DateTime(2026, 11, 9), now), 'MON 9 NOV');
     expect(dayLabel(DateTime(2025, 11, 9), now), 'SUN 9 NOV 2025');
   });
+
+  // Movie Nights and Film Events from the room (FR-11.15, M-NIGHT-01)
+
+  testWidgets('a Movie Night card opens the night', (tester) async {
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          history: [
+            message(
+              'm1',
+              deniz,
+              null,
+              kind: 'card',
+              card: {'type': 'movie_night', 'id': 'n1'},
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Movie Night'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('page /movie-nights/n1'), findsOneWidget);
+  });
+
+  testWidgets('a Film Event card opens the event', (tester) async {
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          history: [
+            message(
+              'm1',
+              deniz,
+              null,
+              kind: 'card',
+              card: {'type': 'film_event', 'id': 'e1'},
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Film Event'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('page /film-events/e1'), findsOneWidget);
+  });
+
+  testWidgets('M-NIGHT-01: New… plans a Movie Night in this room', (
+    tester,
+  ) async {
+    await pumpChat(tester, '/rooms/$roomId', answers(_base()));
+
+    await tester.tap(byId('M-NIGHT-01'));
+    await tester.pumpAndSettle();
+    expect(byId('M-NIGHT-01.film-event'), findsOneWidget);
+    await tester.tap(byId('M-NIGHT-01.movie-night'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('page /rooms/$roomId/movie-nights/new'), findsOneWidget);
+  });
+
+  testWidgets('M-NIGHT-01: New… plans a Film Event in this room', (
+    tester,
+  ) async {
+    await pumpChat(tester, '/rooms/$roomId', answers(_base()));
+
+    await tester.tap(byId('M-NIGHT-01'));
+    await tester.pumpAndSettle();
+    await tester.tap(byId('M-NIGHT-01.film-event'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('page /rooms/$roomId/film-events/new'), findsOneWidget);
+  });
 }
