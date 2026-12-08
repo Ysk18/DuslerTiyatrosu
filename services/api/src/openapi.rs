@@ -10,8 +10,18 @@ use crate::routes::{HealthResponse, HealthStatus};
 #[openapi(
     info(
         title = "Solaris API",
-        description = "REST API of the Solaris social film platform.",
+        // The page's introduction; `docs/api.md` is the full guide (WBS-18.5).
+        description = include_str!("openapi_intro.md"),
         license(name = "Private course project")
+    ),
+    tags(
+        (name = "auth", description = "Accounts, sessions and tokens: register, verify, log in, refresh, log out, passwords, account deletion, the live connection ticket and the web hand-off."),
+        (name = "users", description = "The caller's username, country, privacy settings and blocks."),
+        (name = "catalog", description = "Films, people, genres and Coming Soon, from TMDB and cached. No login needed."),
+        (name = "profile", description = "Cinemas: the lobby, diary, ratings, reviews, watchlist, shelves, lists, photos and yearly statistics."),
+        (name = "recommendations", description = "\"For you\" and \"People who liked this also liked\"."),
+        (name = "moderation", description = "Reports from users, and the queue for moderators and admins."),
+        (name = "system", description = "Health of the API and its database.")
     ),
     paths(crate::routes::health::health),
     components(schemas(HealthResponse, HealthStatus)),

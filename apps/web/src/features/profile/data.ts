@@ -2,7 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
-import { useSession } from '../../api/session.ts';
+import { type Session, useSession } from '../../api/session.ts';
 
 export type FilmCard = Schemas['ProfileFilmCard'];
 
@@ -42,26 +42,34 @@ export const paths = {
 };
 
 /**
- * The signed-in user (`GET /api/auth/me`), or `null` while signed out or not known yet. A
- * cinema whose username is theirs gets the owner's actions.
+ * The signed-in user, or `null` while signed out or not known yet. A cinema whose username is
+ * theirs gets the owner's actions.
+ *
+ * The session store already holds the account from the login or refresh answer. A session
+ * without one (unit tests sign in with a token only) asks `GET /api/auth/me`, and that answer
+ * counts only for the session it was asked in: after a logout, or a login as someone else, the
+ * old account never comes back.
  */
 export function useMe(): Schemas['Me'] | null {
   const session = useSession();
-  const signedIn = session.status === 'authenticated';
-  const [me, setMe] = useState<Schemas['Me'] | null>(null);
+  const known = session.status === 'authenticated' ? session.user : undefined;
+  const needsFetch = session.status === 'authenticated' && known === undefined;
+  const [fetched, setFetched] = useState<{ session: Session; me: Schemas['Me'] } | null>(null);
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!needsFetch) return;
     const controller = new AbortController();
     api<Schemas['Me']>(paths.me, { signal: controller.signal })
-      .then(setMe)
+      .then((me) => setFetched({ session, me }))
       .catch(() => {
         // Without it the page stays read-only, as for a visitor.
       });
     return () => controller.abort();
-  }, [signedIn]);
+  }, [needsFetch, session]);
 
-  return signedIn ? me : null;
+  if (session.status !== 'authenticated') return null;
+  if (known) return known;
+  return fetched?.session === session ? fetched.me : null;
 }
 
 /**

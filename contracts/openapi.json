@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Solaris API",
-    "description": "REST API of the Solaris social film platform.",
+    "description": "REST API of the Solaris social film platform. The guide `docs/api.md` in the repository explains everything below in full, plus the live connection (`/ws`), which this page cannot show.\n\n- **Log in:** `POST /api/auth/login` answers an access token for 15 minutes. Send it as `Authorization: Bearer <token>` (the **Authorize** button here). Operations with a lock need it; \"Login is optional\" ones answer guests too. `POST /api/auth/refresh` gives a new one: the web sends its `HttpOnly` cookie, the app sends `X-Client: mobile` and the refresh token in the body. Refresh tokens work once.\n- **Errors** always look like `{\"error\": {\"code\": \"not_found\", \"message\": \"…\"}}`; the message can be shown to users. A thing the caller may not see answers `404`, the same as one that does not exist.\n- **Pages** start at `page=1`; ask for the next while `has_more` is `true`.\n- **Limits:** `429 rate_limited` with `Retry-After: <seconds>`.\n- **Times** are RFC 3339 in UTC; field names are `snake_case`.\n",
     "license": {
       "name": "Private course project"
     },
@@ -263,6 +263,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Revoked"
@@ -275,6 +285,9 @@
           },
           "404": {
             "description": "`not_found`: no such user, or not verified"
+          },
+          "422": {
+            "description": "`validation`: the reason is missing, blank or over 500 characters"
           }
         },
         "security": [
@@ -2112,6 +2125,52 @@
         }
       }
     },
+    "/api/invites/join": {
+      "post": {
+        "tags": ["chat"],
+        "summary": "Joins a private room with an invite code (FR-11.3). A wrong, expired or revoked code, and a\ncode used by someone removed from the room, all answer \"Invalid invite code.\" After 10 wrong\ncodes in an hour, or 30 attempts from one address, `429`.",
+        "operationId": "join_with_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinWithCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The caller's membership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Membership"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "409": {
+            "description": "`conflict`: the room is full, or the caller is in 100 rooms"
+          },
+          "422": {
+            "description": "`validation`: Invalid invite code."
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/lists": {
       "post": {
         "tags": ["profile"],
@@ -2788,6 +2847,114 @@
         ]
       }
     },
+    "/api/moderation/domains": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "Every blocked domain, newest first (W-MOD-07). Moderators and Admins only.",
+        "operationId": "blocked_domains",
+        "responses": {
+          "200": {
+            "description": "The list (at most 2,000 domains)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedDomainList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Blocks a domain and its subdomains in new content (FR-15.3).",
+        "operationId": "block_domain",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBlockedDomain"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedDomain"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "409": {
+            "description": "`conflict`: already blocked, or the list is full"
+          },
+          "422": {
+            "description": "`validation`: not a domain like example.com"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/domains/{domain}": {
+      "delete": {
+        "tags": ["moderation"],
+        "summary": "Allows a domain again in new content; removed content stays removed.",
+        "operationId": "unblock_domain",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "description": "The blocked domain, e.g. example.com",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Allowed again (also when it was not blocked)"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/moderation/queue": {
       "get": {
         "tags": ["moderation"],
@@ -2948,6 +3115,77 @@
         ]
       }
     },
+    "/api/moderation/settings": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "Flag-only mode and who changed it last (W-MOD-08). Moderators and Admins read it.",
+        "operationId": "settings",
+        "responses": {
+          "200": {
+            "description": "The mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": ["moderation"],
+        "summary": "Turns flag-only mode on or off (FR-15.2). Admins only.",
+        "operationId": "set_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "422": {
+            "description": "`validation`: `flag_only` is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/moderation/users/{id}/decisions": {
       "get": {
         "tags": ["moderation"],
@@ -2996,6 +3234,185 @@
           },
           "422": {
             "description": "`validation`: `before` is not an id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/words": {
+      "get": {
+        "tags": ["moderation"],
+        "summary": "One word list, newest first (W-MOD-06). Moderators and Admins only.",
+        "operationId": "word_list",
+        "parameters": [
+          {
+            "name": "list",
+            "in": "query",
+            "description": "`en` or `tr`.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WordList"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole list (at most 2,000 entries)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordListPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "422": {
+            "description": "`validation`: `list` is not `en` or `tr`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Adds a word or phrase to a list; new content meets it at once (FR-15.9).",
+        "operationId": "add_word",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordEntry"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "409": {
+            "description": "`conflict`: already on the list (the message names the entry), or the list is full"
+          },
+          "422": {
+            "description": "`validation`: not one to four words of at most 60 characters"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/moderation/words/{id}": {
+      "delete": {
+        "tags": ["moderation"],
+        "summary": "Removes an entry; items already in the queue stay. Removing twice is `204`.",
+        "operationId": "remove_word",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["moderation"],
+        "summary": "Changes what an entry does (block or flag).",
+        "operationId": "change_word",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordEntry"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not a Moderator or Admin"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: `action` is not `block` or `flag`"
           }
         },
         "security": [
@@ -3434,6 +3851,132 @@
           },
           "422": {
             "description": "`validation`: not a candidate"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "tags": ["notification"],
+        "summary": "The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4).",
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000, default 1; 20 notifications per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 1000,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: `page` is not a number from 1 to 1000"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/read-all": {
+      "post": {
+        "tags": ["notification"],
+        "summary": "Marks every notification of the actor read (FR-12.4).",
+        "operationId": "mark_all_read",
+        "responses": {
+          "204": {
+            "description": "All read"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/unread": {
+      "get": {
+        "tags": ["notification"],
+        "summary": "The unread counter for the bell (FR-12.9).",
+        "operationId": "unread",
+        "responses": {
+          "200": {
+            "description": "The counter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/{id}/read": {
+      "post": {
+        "tags": ["notification"],
+        "summary": "Marks one notification read, when the user opens it (FR-12.4).",
+        "operationId": "mark_read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Notification id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Read"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the actor's, unknown or hidden"
           }
         },
         "security": [
@@ -4393,6 +4936,238 @@
         ]
       }
     },
+    "/api/rooms": {
+      "post": {
+        "tags": ["chat"],
+        "summary": "Creates a room; the caller is its owner (FR-11.1). Public rooms only for verified users\n(FR-03.6). At most 10 rooms a day, and a user is in at most 100 rooms.",
+        "operationId": "create_room",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRoom"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: a public room from a user without the blue tick"
+          },
+          "409": {
+            "description": "`conflict`: the caller is in 100 rooms"
+          },
+          "422": {
+            "description": "`validation`: name, description, kind, or blocked by the content filter"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/mine": {
+      "get": {
+        "tags": ["chat"],
+        "summary": "The caller's open rooms and private conversations, most recently active first, with unread\ncounters (FR-11.14, FR-11.16). At most 100.",
+        "operationId": "my_rooms",
+        "responses": {
+          "200": {
+            "description": "The caller's rooms",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyRoomView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/public": {
+      "get": {
+        "tags": ["chat"],
+        "summary": "Public rooms, most members first, 20 per page (FR-11.2).",
+        "operationId": "public_rooms",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the room name, ignoring case; at most 100 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 0; 20 rooms per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicRoomView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: `page` is not a number from 0, or `search` has over 100 characters"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}": {
+      "get": {
+        "tags": ["chat"],
+        "summary": "A room the caller is a member of. Any other room is `404` (FR-11.3).",
+        "operationId": "room",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["chat"],
+        "summary": "The owner changes the name and description (FR-11.6).",
+        "operationId": "edit_room",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditRoomRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the owner"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: name or description, or blocked by the content filter"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/rooms/{room}/film-events": {
       "get": {
         "tags": ["screenings"],
@@ -4449,6 +5224,564 @@
         ]
       }
     },
+    "/api/rooms/{room}/invites": {
+      "get": {
+        "tags": ["chat"],
+        "summary": "The room's active codes, newest first. Owner and room moderators.",
+        "operationId": "invites",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "At most 10 codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Invite"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the owner or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["chat"],
+        "summary": "A new invite code for a private room, valid for 7 days (FR-11.3). Owner and room moderators;\nat most 10 active codes per room and 20 new codes a day per user.",
+        "operationId": "create_invite",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invite"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the owner or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: 10 active codes"
+          },
+          "422": {
+            "description": "`validation`: not a private room"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/invites/{code}": {
+      "delete": {
+        "tags": ["chat"],
+        "summary": "Revokes a code: it stops working at once (FR-11.3). Owner and room moderators.",
+        "operationId": "revoke_invite",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "code",
+            "in": "path",
+            "description": "The invite code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked, or there was no such code"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the owner or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/join": {
+      "post": {
+        "tags": ["chat"],
+        "summary": "Joins a public room (FR-11.2). Joining again answers the membership. At most 30 joins an\nhour per user, `429`.",
+        "operationId": "join_public_room",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's membership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Membership"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: removed from the room (FR-11.5)"
+          },
+          "404": {
+            "description": "`not_found`: no such public room"
+          },
+          "409": {
+            "description": "`conflict`: the room is full, or the caller is in 100 rooms"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/leave": {
+      "post": {
+        "tags": ["chat"],
+        "summary": "Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or\nmember; the last member's leaving closes it. A private conversation cannot be left.",
+        "operationId": "leave_room",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Left"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: a private conversation"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/members": {
+      "get": {
+        "tags": ["chat"],
+        "summary": "The members and their roles, longest-standing first (FR-11.16). At most 100.",
+        "operationId": "members",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The members",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MemberView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/members/{user}": {
+      "delete": {
+        "tags": ["chat"],
+        "summary": "The owner or a room moderator removes a member, who cannot join again until the removal is\nlifted (FR-11.5). A room moderator cannot remove the owner or another room moderator.",
+        "operationId": "remove_member",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user",
+            "in": "path",
+            "description": "The member to remove",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`"
+          },
+          "404": {
+            "description": "`not_found`: no such room or member"
+          },
+          "422": {
+            "description": "`validation`: the caller themselves (leave instead)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/members/{user}/role": {
+      "put": {
+        "tags": ["chat"],
+        "summary": "The owner appoints a room moderator or makes one a member again (FR-11.6).",
+        "operationId": "set_room_role",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user",
+            "in": "path",
+            "description": "The member",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Set"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the owner"
+          },
+          "404": {
+            "description": "`not_found`: no such room or member"
+          },
+          "422": {
+            "description": "`validation`: the owner role, or the owner themselves"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/messages": {
+      "get": {
+        "tags": ["chat"],
+        "summary": "The 50 newest timeline items before `before`, newest first: messages, \"message deleted\" and\nMovie Night / Film Event cards (FR-11.9, FR-11.15).",
+        "operationId": "room_history",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The id of the oldest item seen: the next page holds the 50 items before it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MessageView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: `before` is not a message id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["chat"],
+        "summary": "Sends a message, optionally tagged as a spoiler (FR-11.8, FR-11.11). The text passes the\ncontent filter; the members get it live as `chat.message`. At most 30 a minute.",
+        "operationId": "send",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Stored and sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: 1 to 2,000 characters, unknown film, or blocked by the content filter"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/messages/{message}": {
+      "delete": {
+        "tags": ["chat"],
+        "summary": "Deletes a message: the author their own, the owner and room moderators any (FR-11.10). It\nstays in the timeline as \"message deleted\".",
+        "operationId": "delete_message",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "message",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted, or it already was"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: someone else's message"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: a card (it goes with its night or event)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/rooms/{room}/movie-nights": {
       "get": {
         "tags": ["screenings"],
@@ -4496,6 +5829,151 @@
           },
           "422": {
             "description": "`validation`: a page outside 1 to 1000"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/read": {
+      "post": {
+        "tags": ["chat"],
+        "summary": "Marks the room as read now: its unread counter goes to 0 (FR-11.14).",
+        "operationId": "mark_room_read",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/removals": {
+      "get": {
+        "tags": ["chat"],
+        "summary": "The users removed from the room, newest first, 50 per page. Owner and room moderators.",
+        "operationId": "removals",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 0; 50 per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatUser"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the owner or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: `page` is not a number from 0"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/removals/{user}": {
+      "delete": {
+        "tags": ["chat"],
+        "summary": "Lifts a removal: the user may join again (FR-11.5). Owner and room moderators.",
+        "operationId": "lift_removal",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user",
+            "in": "path",
+            "description": "The removed user",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Lifted, or there was none"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the owner or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
           }
         },
         "security": [
@@ -5078,6 +6556,17 @@
           },
           "user": {
             "$ref": "#/components/schemas/AdminUser"
+          },
+          "verification": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserVerification",
+                "description": "The blue tick's account type and approval time (\"Film club · since …\"); `null` when\nthe user is not verified."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -5097,7 +6586,17 @@
       "Application": {
         "type": "object",
         "description": "A verification application with its current status.",
-        "required": ["id", "user", "account_type", "description", "link", "status", "created_at"],
+        "required": [
+          "id",
+          "user",
+          "account_type",
+          "description",
+          "link",
+          "status",
+          "created_at",
+          "username",
+          "registered_at"
+        ],
         "properties": {
           "account_type": {
             "$ref": "#/components/schemas/AccountType"
@@ -5129,9 +6628,23 @@
           "link": {
             "type": "string"
           },
+          "registered_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the applicant's account was created (\"Joined\" on W-ADMIN-08)."
+          },
           "rejection_reason": {
             "type": ["string", "null"],
             "description": "The admin's optional note on a rejection, shown to the applicant (FR-03.2, V7)."
+          },
+          "revocation_reason": {
+            "type": ["string", "null"],
+            "description": "The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`\nunless revoked, and for ticks revoked before reasons were kept."
+          },
+          "revoked_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When an Admin removed the blue tick; `null` unless `status` is `revoked`."
           },
           "status": {
             "$ref": "#/components/schemas/VerificationStatus"
@@ -5139,6 +6652,10 @@
           "user": {
             "type": "string",
             "format": "uuid"
+          },
+          "username": {
+            "type": "string",
+            "description": "The applicant's current username (W-ADMIN-08 lists applications by applicant)."
           }
         }
       },
@@ -5184,6 +6701,40 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FilmCard"
+            }
+          }
+        }
+      },
+      "BlockedDomain": {
+        "type": "object",
+        "description": "One blocked domain.",
+        "required": ["domain", "added_by_name", "added_at"],
+        "properties": {
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "added_by": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "added_by_name": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          }
+        }
+      },
+      "BlockedDomainList": {
+        "type": "object",
+        "description": "Every blocked domain, newest first (at most [`LIST_MAX_ENTRIES`]).",
+        "required": ["entries"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedDomain"
             }
           }
         }
@@ -5332,6 +6883,23 @@
         "properties": {
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "ChatUser": {
+        "type": "object",
+        "description": "A user as the chat routes show them: the current username and the blue tick, which shows\nwherever a name does (FR-03.4). Read for a whole answer at once (design D15).",
+        "required": ["id", "username", "verified"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
           }
         }
       },
@@ -5639,6 +7207,18 @@
             "type": "string",
             "format": "date",
             "example": "2026-11-26"
+          }
+        }
+      },
+      "EditRoomRequest": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "description": {
+            "type": ["string", "null"]
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -6158,6 +7738,17 @@
         "description": "One entry of a user's history. The fields a kind does not have are `null`.",
         "required": ["kind", "at"],
         "properties": {
+          "account_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountType",
+                "description": "On a verification entry, the application's account type."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "at": {
             "type": "string",
             "format": "date-time"
@@ -6221,7 +7812,14 @@
       "HistoryKind": {
         "type": "string",
         "description": "What happened.",
-        "enum": ["role_changed", "suspended", "suspension_lifted"]
+        "enum": [
+          "role_changed",
+          "suspended",
+          "suspension_lifted",
+          "verification_approved",
+          "verification_rejected",
+          "verification_revoked"
+        ]
       },
       "HistoryPage": {
         "type": "object",
@@ -6243,6 +7841,23 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "Invite": {
+        "type": "object",
+        "description": "An invite code of a private room (FR-11.3). Times are RFC 3339 UTC text (D9).",
+        "required": ["code", "room", "expires_at"],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -6268,6 +7883,21 @@
           },
           "item": {
             "$ref": "#/components/schemas/QueueItem"
+          }
+        }
+      },
+      "ItemKind": {
+        "type": "string",
+        "description": "What a timeline item is.",
+        "enum": ["text", "deleted", "card"]
+      },
+      "JoinWithCodeRequest": {
+        "type": "object",
+        "required": ["code"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The 8-character code, in any case."
           }
         }
       },
@@ -6596,6 +8226,145 @@
           }
         }
       },
+      "MemberLeftFrame": {
+        "type": "object",
+        "description": "`chat.member_left`: `user` left or was removed. Sent before that user's own sockets leave the\nroom, so their other devices and the removed user learn it too (FR-11.5).",
+        "required": ["room", "user"],
+        "properties": {
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "MemberView": {
+        "type": "object",
+        "description": "A member and their role (FR-11.16).",
+        "required": ["user", "role"],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/RoomRole"
+          },
+          "user": {
+            "$ref": "#/components/schemas/ChatUser"
+          }
+        }
+      },
+      "Membership": {
+        "type": "object",
+        "description": "A user's membership of a room, as `ChatService::ensure_member` returns it.",
+        "required": ["room", "kind", "role"],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/RoomKind"
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoomRole"
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "MessageGoneFrame": {
+        "type": "object",
+        "description": "`chat.message_deleted` (the author or a room moderator deleted it: show \"Message deleted\",\nFR-11.10) and `chat.message_removed` (a Moderator removed it: drop it, FR-15.6).",
+        "required": ["room", "id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "MessageView": {
+        "type": "object",
+        "description": "One item of the room timeline (FR-11.9, FR-11.15), and the data of the `chat.message` frame.\n`kind` says which fields are there: `body` (and maybe `spoiler`) for `text`, `card` for\n`card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator\ncannot read.",
+        "required": ["id", "room", "created_at", "kind"],
+        "properties": {
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChatUser",
+                "description": "`null` only for a card whose creator deleted their account."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "type": ["string", "null"]
+          },
+          "card": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "RFC 3339 UTC."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6)."
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spoiler": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Spoiler"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ModerationSettings": {
+        "type": "object",
+        "description": "The filter's mode (W-MOD-08).",
+        "required": ["flag_only"],
+        "properties": {
+          "changed_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "changed_by_name": {
+            "type": ["string", "null"],
+            "description": "Who changed the mode last; `null` before anyone did."
+          },
+          "flag_only": {
+            "type": "boolean",
+            "description": "Nothing is refused; every match is flagged instead (FR-15.2)."
+          }
+        }
+      },
       "MonthCountDto": {
         "type": "object",
         "description": "Viewings in one month.",
@@ -6777,6 +8546,15 @@
             "type": ["string", "null"],
             "description": "The admin's optional note on a rejection (FR-03.2)."
           },
+          "revocation_reason": {
+            "type": ["string", "null"],
+            "description": "The admin's reason for removing the blue tick (`revoked` only; `null` for ticks revoked\nbefore reasons were kept)."
+          },
+          "revoked_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the blue tick was removed (`revoked` only)."
+          },
           "status": {
             "$ref": "#/components/schemas/VerificationStatus"
           }
@@ -6784,9 +8562,13 @@
       },
       "MyAttendance": {
         "type": "object",
-        "description": "The caller's own part in an event.",
-        "required": ["going", "has_ticket"],
+        "description": "The caller's own part in an event, and what they may do with it.",
+        "required": ["going", "has_ticket", "can_manage"],
         "properties": {
+          "can_manage": {
+            "type": "boolean",
+            "description": "May change or cancel (E4): the creator or a room moderator, before the start of an\nevent that is not cancelled."
+          },
           "going": {
             "type": "boolean"
           },
@@ -6797,9 +8579,17 @@
       },
       "MyNightPart": {
         "type": "object",
-        "description": "The caller's own part in a night.",
-        "required": ["participant"],
+        "description": "The caller's own part in a night, and what they may do with it. The apps show only the\nactions that will work; the service checks every action again.",
+        "required": ["participant", "can_manage", "can_pick"],
         "properties": {
+          "can_manage": {
+            "type": "boolean",
+            "description": "May change the time or cancel (N6, N7): the creator or a room moderator, before live."
+          },
+          "can_pick": {
+            "type": "boolean",
+            "description": "May pick the film (V5): the night waits for a pick and the caller is the creator, or a\nroom moderator once the creator has left the room."
+          },
           "participant": {
             "type": "boolean"
           }
@@ -6851,6 +8641,46 @@
           }
         }
       },
+      "MyRoomView": {
+        "type": "object",
+        "description": "A row of the caller's own room list, with the unread counter (FR-11.14, FR-11.16).",
+        "required": ["id", "kind", "role", "members", "unread"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RoomKind"
+          },
+          "members": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": ["string", "null"],
+            "description": "`null` for a private conversation: show `other` instead."
+          },
+          "other": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChatUser",
+                "description": "The other user of a private conversation."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoomRole"
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "MyVerification": {
         "type": "object",
         "description": "The caller's latest application, `null` if they never applied.",
@@ -6864,6 +8694,17 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "NewBlockedDomain": {
+        "type": "object",
+        "description": "A domain staff block (W-MOD-07).",
+        "required": ["domain"],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "`example.com`, without `https://` or a path; subdomains are included (design W3)."
           }
         }
       },
@@ -6912,6 +8753,26 @@
           }
         }
       },
+      "NewMessage": {
+        "type": "object",
+        "description": "A message to send (FR-11.8, FR-11.11).",
+        "required": ["text"],
+        "properties": {
+          "spoiler": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Spoiler"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "NewMovieNight": {
         "type": "object",
         "description": "A new Movie Night (N1, N2, FR-13.1). Times carry their UTC offset (NFR-34).",
@@ -6951,6 +8812,39 @@
           }
         }
       },
+      "NewRoom": {
+        "type": "object",
+        "description": "A room to create (FR-11.1). Direct rooms are opened between matches, not created.",
+        "required": ["kind", "name"],
+        "properties": {
+          "description": {
+            "type": ["string", "null"]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RoomKind"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "NewWord": {
+        "type": "object",
+        "description": "A word or phrase staff add to a list (W-MOD-06).",
+        "required": ["list", "word", "action"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
+          },
+          "list": {
+            "$ref": "#/components/schemas/WordList"
+          },
+          "word": {
+            "type": "string",
+            "description": "One to four words, at most 60 characters (design W1)."
+          }
+        }
+      },
       "NightCancelReason": {
         "type": "string",
         "description": "Why a Movie Night was cancelled.",
@@ -6980,6 +8874,126 @@
           "voting_deadline": {
             "type": ["string", "null"],
             "format": "date-time"
+          }
+        }
+      },
+      "NotificationKind": {
+        "type": "string",
+        "description": "What a notification is about (FR-12.1). The client picks the icon from it.",
+        "enum": [
+          "match_requested",
+          "match_approved",
+          "direct_message",
+          "room_moderator",
+          "removed_from_room",
+          "content_removed",
+          "night_created",
+          "vote_reminder",
+          "night_decided",
+          "night_pick_needed",
+          "night_live",
+          "night_changed",
+          "night_cancelled",
+          "event_changed",
+          "event_cancelled",
+          "event_reminder"
+        ]
+      },
+      "NotificationPage": {
+        "type": "object",
+        "description": "One page of the list with the unread counter (FR-12.4).",
+        "required": ["items", "page", "has_more", "unread"],
+        "properties": {
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether a later page has more notifications."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationView"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "description": "This page's number, from 1.",
+            "minimum": 0
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "NotificationUser": {
+        "type": "object",
+        "description": "The user who caused a notification, with the blue tick (FR-03.4).",
+        "required": ["id", "username", "verified"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NotificationView": {
+        "type": "object",
+        "description": "One notification as the list and the live frames show it (FR-12.2).",
+        "required": ["id", "kind", "text", "target_kind", "target_id", "count", "read", "time"],
+        "properties": {
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationUser",
+                "description": "The user who caused it; none for moderation and screening notices."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many private messages it combines (FR-12.7); 1 for every other kind."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NotificationKind"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "room": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The room it belongs to, if any."
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_kind": {
+            "type": "string",
+            "description": "What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`, or\nfor `content_removed` the content kind (`review`, `list`, `message`, ...)."
+          },
+          "text": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was created, or when the last message was combined into it."
           }
         }
       },
@@ -7285,6 +9299,38 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "PublicRoomView": {
+        "type": "object",
+        "description": "A row of the public room list (FR-11.2), most members first.",
+        "required": ["id", "name", "members"],
+        "properties": {
+          "description": {
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "members": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChatUser",
+                "description": "`null` only while the owner's account is being deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -7681,6 +9727,85 @@
           }
         }
       },
+      "RevokeRequest": {
+        "type": "object",
+        "required": ["reason"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the blue tick is removed; the user sees it. Required, 1–500 characters."
+          }
+        }
+      },
+      "RoomCard": {
+        "type": "object",
+        "description": "The JSON of a [`RoomCard`] for the API contract: utoipa cannot describe the kernel ids inside\nits variants, so this type only describes the shape.",
+        "required": ["type", "id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The Movie Night or Film Event id."
+          },
+          "type": {
+            "$ref": "#/components/schemas/RoomCardKind"
+          }
+        }
+      },
+      "RoomCardKind": {
+        "type": "string",
+        "enum": ["movie_night", "film_event"]
+      },
+      "RoomClosedFrame": {
+        "type": "object",
+        "description": "`chat.room_closed`: a Moderator removed the room, or its last member left (FR-15.6).",
+        "required": ["room"],
+        "properties": {
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RoomDetails": {
+        "type": "object",
+        "description": "A room as its members see it.",
+        "required": ["id", "kind", "members", "role"],
+        "properties": {
+          "description": {
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RoomKind"
+          },
+          "members": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": ["string", "null"],
+            "description": "`None` for a direct room."
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoomRole",
+            "description": "The viewer's role."
+          }
+        }
+      },
+      "RoomKind": {
+        "type": "string",
+        "description": "What kind of room: anyone can join a public room (FR-11.2); a private room needs an invite\ncode (FR-11.3); a direct room is the private conversation of two matched users (FR-11.12).",
+        "enum": ["public", "private", "direct"]
+      },
+      "RoomRole": {
+        "type": "string",
+        "description": "A member's role inside one room (FR-11.6). It is separate from the platform role\n(`kernel::Role`). Direct rooms have two `Member`s and no owner.",
+        "enum": ["owner", "moderator", "member"]
+      },
       "ScreeningFilm": {
         "type": "object",
         "description": "A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the\ncatalogue's summaries. `runtime_minutes` is `None` until the film's details are stored\n(FR-05.14); the overview is on the film page (`GET /api/films/{id}`).",
@@ -7727,6 +9852,26 @@
           }
         }
       },
+      "SetRoleRequest": {
+        "type": "object",
+        "required": ["role"],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/RoomRole",
+            "description": "`moderator` or `member`; the owner role passes only when the owner leaves."
+          }
+        }
+      },
+      "SettingsChange": {
+        "type": "object",
+        "description": "An Admin's change of the mode.",
+        "required": ["flag_only"],
+        "properties": {
+          "flag_only": {
+            "type": "boolean"
+          }
+        }
+      },
       "ShelfFilmDto": {
         "type": "object",
         "description": "A film on the shelves: watched at least once.",
@@ -7764,6 +9909,16 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "Spoiler": {
+        "type": "object",
+        "description": "The spoiler tag of a message, optionally with the film it is about (FR-11.11).",
+        "properties": {
+          "film": {
+            "type": ["integer", "null"],
+            "format": "int64"
           }
         }
       },
@@ -7933,6 +10088,17 @@
         "description": "Why a twin list is empty, or that it is not.",
         "enum": ["ready", "too_few_ratings", "unavailable"]
       },
+      "UnreadCount": {
+        "type": "object",
+        "description": "The unread counter of the bell (FR-12.9).",
+        "required": ["unread"],
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "UpcomingFilmDto": {
         "type": "object",
         "description": "A film on \"Coming Soon\". Show `release_date` with a \"not the Turkish date\" note when\n`turkish_date` is `false` (FR-06.3).",
@@ -8046,6 +10212,21 @@
         "description": "Account status filter.",
         "enum": ["active", "suspended"]
       },
+      "UserVerification": {
+        "type": "object",
+        "description": "A verified user's blue tick on their admin page (W-ADMIN-03, T-03).",
+        "required": ["account_type", "since"],
+        "properties": {
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When an Admin approved the application."
+          }
+        }
+      },
       "VerificationStatus": {
         "type": "string",
         "description": "The status of an application as the applicant and the admin see it (FR-03.2, V6).",
@@ -8103,6 +10284,75 @@
           "expires_in": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "WordAction": {
+        "type": "string",
+        "description": "What a word list entry does when it matches. In JSON and in the database: `block`, `flag`.",
+        "enum": ["block", "flag"]
+      },
+      "WordChange": {
+        "type": "object",
+        "description": "A new action for a list entry.",
+        "required": ["action"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
+          }
+        }
+      },
+      "WordEntry": {
+        "type": "object",
+        "description": "One word list entry.",
+        "required": ["id", "list", "word", "action", "added_by_name", "added_at"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
+          },
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "added_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` after that account was deleted; the name stays (ADR 0020)."
+          },
+          "added_by_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "list": {
+            "$ref": "#/components/schemas/WordList"
+          },
+          "word": {
+            "type": "string",
+            "description": "As staff typed it."
+          }
+        }
+      },
+      "WordList": {
+        "type": "string",
+        "description": "The word lists (W-MOD-06 tabs). In JSON and in the database: `en`, `tr`.",
+        "enum": ["en", "tr"]
+      },
+      "WordListPage": {
+        "type": "object",
+        "description": "A whole word list, newest first (at most [`LIST_MAX_ENTRIES`]).",
+        "required": ["list", "entries"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WordEntry"
+            }
+          },
+          "list": {
+            "$ref": "#/components/schemas/WordList"
           }
         }
       },
@@ -8208,5 +10458,39 @@
         "description": "Access token from login or refresh (15 minutes)."
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "auth",
+      "description": "Accounts, sessions and tokens: register, verify, log in, refresh, log out, passwords, account deletion, the live connection ticket and the web hand-off."
+    },
+    {
+      "name": "users",
+      "description": "The caller's username, country, privacy settings and blocks."
+    },
+    {
+      "name": "catalog",
+      "description": "Films, people, genres and Coming Soon, from TMDB and cached. No login needed."
+    },
+    {
+      "name": "profile",
+      "description": "Cinemas: the lobby, diary, ratings, reviews, watchlist, shelves, lists, photos and yearly statistics."
+    },
+    {
+      "name": "recommendations",
+      "description": "\"For you\" and \"People who liked this also liked\"."
+    },
+    {
+      "name": "moderation",
+      "description": "Reports from users, and the queue for moderators and admins."
+    },
+    {
+      "name": "system",
+      "description": "Health of the API and its database."
+    },
+    {
+      "name": "chat",
+      "description": "Rooms, members, invite codes and messages (T-11)"
+    }
+  ]
 }

@@ -320,7 +320,14 @@ async fn the_verified_filter_agrees_with_verification(db: PgPool) {
     verification.approve(&admin, application.id).await.unwrap();
     assert_eq!(names(&svc, &admin, verified()).await, ["critic"]);
     assert!(svc.user(&admin, critic).await.unwrap().user.verified);
-    verification.revoke(&admin, critic).await.unwrap();
+    verification
+        .revoke(
+            &admin,
+            critic,
+            "The club website no longer links to this account.",
+        )
+        .await
+        .unwrap();
     assert!(names(&svc, &admin, verified()).await.is_empty());
     assert!(!svc.user(&admin, critic).await.unwrap().user.verified);
 }

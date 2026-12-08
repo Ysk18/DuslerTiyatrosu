@@ -10,6 +10,7 @@ import 'models/my_application.dart' as models show MyApplication;
 import 'models/my_verification.dart' as models show MyVerification;
 import 'models/pending_applications.dart' as models show PendingApplications;
 import 'models/reject_request.dart' as models show RejectRequest;
+import 'models/revoke_request.dart' as models show RevokeRequest;
 
 class VerificationClient {
   VerificationClient(this._transport);
@@ -36,6 +37,7 @@ class VerificationClient {
 
     /// User id
     required String id,
+    required models.RevokeRequest body,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
       throw ArgumentError('Invalid path segment.');
@@ -44,12 +46,18 @@ class VerificationClient {
       method: "POST",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
       validateStatus: (status) => status != null && (status == 204),
     );
     await _transport.request<dynamic>(
       "/api/admin/users/" + Uri.encodeComponent(id) + "/revoke-verification",
       options: _options,
+      data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
   }

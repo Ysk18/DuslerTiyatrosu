@@ -58,7 +58,10 @@ function Person({ person }: { person: PersonPageDto }) {
   const order = <T,>(items: T[]) => (oldestFirst ? [...items].reverse() : items);
 
   return (
-    <article className="grid gap-10 py-8 lg:grid-cols-[20rem_minmax(0,1fr)]">
+    <article
+      data-testid="W-PERSON-01"
+      className="grid gap-10 py-8 lg:grid-cols-[20rem_minmax(0,1fr)]"
+    >
       <header className="space-y-4">
         {photo ? (
           <img
@@ -72,7 +75,9 @@ function Person({ person }: { person: PersonPageDto }) {
         {roles && (
           <p className="font-mono text-xs tracking-widest text-rose-400 uppercase">{roles}</p>
         )}
-        <h1 className="text-4xl font-black uppercase sm:text-5xl">{person.name}</h1>
+        <h1 data-testid="W-PERSON-01.name" className="text-4xl font-black uppercase sm:text-5xl">
+          {person.name}
+        </h1>
         {dates && <p className="text-neutral-300">{dates}</p>}
         {person.biography && <Biography text={person.biography} />}
       </header>
@@ -111,7 +116,7 @@ function Person({ person }: { person: PersonPageDto }) {
             been opened.
           </p>
         )}
-        <TmdbAttribution />
+        <TmdbAttribution screenId="W-PERSON-01" />
       </div>
     </article>
   );
@@ -174,7 +179,11 @@ function Credits({
                 <span className="h-16 w-11 shrink-0 rounded bg-neutral-800" />
               )}
               <div className="min-w-0">
-                <Link to={`/film/${film.id}`} className="font-semibold hover:underline">
+                <Link
+                  to={`/film/${film.id}`}
+                  data-testid={`W-PERSON-01.${id}.${film.id}`}
+                  className="font-semibold hover:underline"
+                >
                   {film.title}
                 </Link>
                 {role && <p className="text-sm text-neutral-400">{role}</p>}

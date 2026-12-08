@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
@@ -247,4 +247,40 @@ test('the owner removes a film from the watchlist', async () => {
 
   expect(await screen.findByRole('status')).toHaveTextContent('Removed from your watchlist');
   expect(requestedPaths(fetchMock)).toContain('DELETE /api/watchlist/438631');
+});
+
+test('the owner actions go away on logout and do not come back for the next account', async () => {
+  const shelf = {
+    '/api/profiles/deniz': lobby,
+    '/api/profiles/deniz/shelves?page=1&sort=watched': emptyShelf,
+  };
+  stubApi({ ...shelf, '/api/auth/me': me('deniz') });
+  open('/u/deniz');
+  expect(await screen.findByRole('button', { name: 'Log a film' })).toBeInTheDocument();
+
+  act(() => signOutLocally());
+  expect(screen.queryByRole('button', { name: 'Log a film' })).not.toBeInTheDocument();
+  expect(screen.queryByText('My cinema')).not.toBeInTheDocument();
+
+  // Someone else logs in on the same page; their account cannot be read.
+  const fetchMock = stubApi(shelf);
+  act(() => signIn('other-token'));
+  expect(screen.queryByRole('button', { name: 'Log a film' })).not.toBeInTheDocument();
+  await waitFor(() => expect(requestedPaths(fetchMock)).toContain('/api/auth/me'));
+  expect(screen.queryByRole('button', { name: 'Log a film' })).not.toBeInTheDocument();
+});
+
+test('the account from the login answer decides ownership without asking again', async () => {
+  const fetchMock = stubApi({
+    '/api/profiles/deniz': lobby,
+    '/api/profiles/deniz/shelves?page=1&sort=watched': emptyShelf,
+  });
+  signIn('token', me('deniz'));
+  open('/u/deniz');
+  expect(await screen.findByRole('button', { name: 'Log a film' })).toBeInTheDocument();
+  expect(requestedPaths(fetchMock)).not.toContain('/api/auth/me');
+
+  act(() => signIn('ece-token', me('ece')));
+  expect(screen.queryByRole('button', { name: 'Log a film' })).not.toBeInTheDocument();
+  expect(screen.queryByText('My cinema')).not.toBeInTheDocument();
 });

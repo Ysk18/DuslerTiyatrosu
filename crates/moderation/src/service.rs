@@ -12,13 +12,17 @@ use uuid::Uuid;
 
 use crate::{
     domain::{
+        BlockedDomain, BlockedDomainList, LIST_MAX_ENTRIES, ModerationSettings, NewBlockedDomain,
+        NewWord, WordAction, WordEntry, WordList, WordListPage, parse_domain, word_key,
+    },
+    domain::{
         ContentKind, ContentRef, Decision, DecisionAction, DecisionEntry, DecisionInput,
         DecisionPage, Filter, HISTORY_PAGE, ItemHistory, MyReport, MyReportPage, NewReport,
         QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
         REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, ReportStatus, Verdict,
         check_decision, distinct_in_order, removal_notice,
     },
-    store::{self, DecisionRow, ItemRow, NewDecision, NewReportRow, Signal},
+    store::{self, DecisionRow, DomainRow, ItemRow, NewDecision, NewReportRow, Signal, WordRow},
 };
 
 /// The author and text of a content item, as its owner area returns it.
@@ -59,6 +63,8 @@ pub struct ModerationService {
     pub(crate) report_limit: KeyedLimit,
     /// Notices after a decision (D8); `services/api` passes the shared bus.
     events: EventBus,
+    /// One list change and its reload at a time, so an older reload never replaces a newer one.
+    lists: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Verification links meet the same link rule as Film Event links (identity SEC-VER-02): only
@@ -81,6 +87,7 @@ impl ModerationService {
                 Quota::per_hour(REPORTS_PER_HOUR),
             ),
             events: EventBus::default(),
+            lists: Arc::default(),
         }
     }
 
@@ -504,6 +511,167 @@ impl ModerationService {
         }
     }
 
+    // Word lists, blocked domains and the mode (word lists design, FR-15.9).
+
+    /// Reads the word lists, the blocked domains and the mode from the database and replaces
+    /// the filter. `services/api` calls it at startup; every change below calls it again, so
+    /// new content meets the change at once.
+    pub async fn load_filter(&self) -> Result<(), AppError> {
+        let mut conn = self.db.acquire().await?;
+        let words = store::all_words(&mut conn).await?;
+        let domains = store::blocked_domains(&mut conn).await?;
+        let settings = store::settings(&mut conn).await?;
+        drop(conn);
+        let words = words
+            .into_iter()
+            .map(|(word, action)| Ok((word, parse_word_action(&action)?)))
+            .collect::<Result<Vec<_>, AppError>>()?;
+        let domains = domains.into_iter().map(|row| row.domain);
+        self.set_filter(Filter::new(words, domains).flag_only(settings.flag_only));
+        Ok(())
+    }
+
+    /// One word list, newest first (W-MOD-06). Staff only.
+    pub async fn word_list(&self, actor: &Actor, list: WordList) -> Result<WordListPage, AppError> {
+        actor.require(Role::Moderator)?;
+        let rows = store::word_list(&mut *self.db.acquire().await?, list.as_str()).await?;
+        Ok(WordListPage {
+            list,
+            entries: rows.into_iter().map(word_entry).collect::<Result<_, _>>()?,
+        })
+    }
+
+    /// Adds a word or phrase (W1, W4). Staff only. The same key on the list is a `Conflict`
+    /// that names the entry already there.
+    pub async fn add_word(&self, actor: &Actor, input: NewWord) -> Result<WordEntry, AppError> {
+        actor.require(Role::Moderator)?;
+        let key = word_key(input.list, &input.word)?;
+        let name = self.name_of(actor.id).await?;
+        let list = input.list.as_str();
+        let _changing = self.lists.lock().await;
+        let mut tx = self.db.begin().await?;
+        if store::count_words(&mut tx, list).await? >= LIST_MAX_ENTRIES {
+            return Err(AppError::Conflict(format!(
+                "The {} list is full: it holds at most {LIST_MAX_ENTRIES} entries. Remove one first.",
+                input.list.name()
+            )));
+        }
+        let typed = input.word.trim();
+        let row = store::NewWordRow {
+            list,
+            word: typed,
+            key: &key,
+            action: input.action.as_str(),
+            added_by: actor.id.0,
+            added_by_name: &name,
+        };
+        let Some(added) = store::insert_word(&mut tx, &row).await? else {
+            let existing = store::word_by_key(&mut tx, list, &key)
+                .await?
+                .ok_or_else(|| AppError::internal("a word list conflict without an entry"))?;
+            return Err(already_listed(input.list, &existing, typed));
+        };
+        tx.commit().await?;
+        self.load_filter().await?;
+        word_entry(added)
+    }
+
+    /// Changes what an entry does. Staff only; an unknown entry is `NotFound`.
+    pub async fn change_word(
+        &self,
+        actor: &Actor,
+        id: Uuid,
+        action: WordAction,
+    ) -> Result<WordEntry, AppError> {
+        actor.require(Role::Moderator)?;
+        let _changing = self.lists.lock().await;
+        let changed = store::set_word_action(&mut *self.db.acquire().await?, id, action.as_str())
+            .await?
+            .ok_or(AppError::NotFound)?;
+        self.load_filter().await?;
+        word_entry(changed)
+    }
+
+    /// Removes an entry; items already in the queue stay. Staff only; removing twice is `Ok`.
+    pub async fn remove_word(&self, actor: &Actor, id: Uuid) -> Result<(), AppError> {
+        actor.require(Role::Moderator)?;
+        let _changing = self.lists.lock().await;
+        store::delete_word(&mut *self.db.acquire().await?, id).await?;
+        self.load_filter().await
+    }
+
+    /// Every blocked domain, newest first (W-MOD-07). Staff only.
+    pub async fn blocked_domains(&self, actor: &Actor) -> Result<BlockedDomainList, AppError> {
+        actor.require(Role::Moderator)?;
+        let rows = store::blocked_domains(&mut *self.db.acquire().await?).await?;
+        Ok(BlockedDomainList {
+            entries: rows.into_iter().map(blocked_domain).collect(),
+        })
+    }
+
+    /// Blocks a domain and its subdomains in new content (W3, W4). Staff only.
+    pub async fn block_domain(
+        &self,
+        actor: &Actor,
+        input: NewBlockedDomain,
+    ) -> Result<BlockedDomain, AppError> {
+        actor.require(Role::Moderator)?;
+        let domain = parse_domain(&input.domain)?;
+        let name = self.name_of(actor.id).await?;
+        let _changing = self.lists.lock().await;
+        let mut tx = self.db.begin().await?;
+        if store::count_domains(&mut tx).await? >= LIST_MAX_ENTRIES {
+            return Err(AppError::Conflict(format!(
+                "The blocked domains list is full: it holds at most {LIST_MAX_ENTRIES} domains. Remove one first."
+            )));
+        }
+        let added = store::insert_domain(&mut tx, &domain, actor.id.0, &name)
+            .await?
+            .ok_or_else(|| AppError::Conflict(format!("{domain} is already blocked.")))?;
+        tx.commit().await?;
+        self.load_filter().await?;
+        Ok(blocked_domain(added))
+    }
+
+    /// Allows a domain again in new content; removed content stays removed. Staff only;
+    /// unblocking one that is not blocked is `Ok`.
+    pub async fn unblock_domain(&self, actor: &Actor, domain: &str) -> Result<(), AppError> {
+        actor.require(Role::Moderator)?;
+        let Ok(domain) = parse_domain(domain) else {
+            return Ok(());
+        };
+        let _changing = self.lists.lock().await;
+        store::delete_domain(&mut *self.db.acquire().await?, &domain).await?;
+        self.load_filter().await
+    }
+
+    /// Flag-only mode and who changed it last (W-MOD-08). Staff read it.
+    pub async fn settings(&self, actor: &Actor) -> Result<ModerationSettings, AppError> {
+        actor.require(Role::Moderator)?;
+        let row = store::settings(&mut *self.db.acquire().await?).await?;
+        Ok(moderation_settings(row))
+    }
+
+    /// Turns flag-only mode on or off (FR-15.2). Admin only: a Moderator sees it read-only.
+    pub async fn set_flag_only(
+        &self,
+        actor: &Actor,
+        on: bool,
+    ) -> Result<ModerationSettings, AppError> {
+        actor.require(Role::Admin)?;
+        let name = self.name_of(actor.id).await?;
+        let _changing = self.lists.lock().await;
+        let row =
+            store::set_flag_only(&mut *self.db.acquire().await?, on, actor.id.0, &name).await?;
+        self.load_filter().await?;
+        Ok(moderation_settings(row))
+    }
+
+    /// The username of a logged-in user, for the snapshot next to their id (ADR 0020).
+    async fn name_of(&self, user: UserId) -> Result<String, AppError> {
+        Ok(self.names(&[user]).await?.remove(&user).unwrap_or_default())
+    }
+
     /// Registers the area that owns `kind`. Called once per kind in `services/api`.
     pub fn set_source(&self, kind: ContentKind, source: Arc<dyn ContentSource>) {
         self.sources
@@ -533,6 +701,58 @@ impl ModerationService {
     /// Runs `check` under the read lock; the lock is released before any `.await`.
     fn with_filter<T>(&self, check: impl FnOnce(&Filter) -> T) -> T {
         check(&self.filter.read().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+fn parse_word_action(value: &str) -> Result<WordAction, AppError> {
+    WordAction::parse(value)
+        .ok_or_else(|| AppError::internal(format!("unknown word action {value}")))
+}
+
+fn word_entry(row: WordRow) -> Result<WordEntry, AppError> {
+    Ok(WordEntry {
+        id: row.id,
+        list: WordList::parse(&row.list)
+            .ok_or_else(|| AppError::internal(format!("unknown word list {}", row.list)))?,
+        word: row.word,
+        action: parse_word_action(&row.action)?,
+        added_by: row.added_by,
+        added_by_name: row.added_by_name,
+        added_at: row.created_at,
+    })
+}
+
+/// W-MOD-06.duplicate-entry: names the entry already there; the second sentence only when the
+/// typed word differs from it.
+fn already_listed(list: WordList, existing: &WordRow, typed: &str) -> AppError {
+    let action = WordAction::parse(&existing.action).map_or("", WordAction::label);
+    let mut message = format!(
+        "\"{}\" is already on the {} list ({action}).",
+        existing.word,
+        list.name()
+    );
+    if typed != existing.word {
+        message.push_str(&format!(
+            " Matching ignores case, so \"{typed}\" is the same word."
+        ));
+    }
+    AppError::Conflict(message)
+}
+
+fn blocked_domain(row: DomainRow) -> BlockedDomain {
+    BlockedDomain {
+        domain: row.domain,
+        added_by: row.added_by,
+        added_by_name: row.added_by_name,
+        added_at: row.created_at,
+    }
+}
+
+fn moderation_settings(row: store::SettingsRow) -> ModerationSettings {
+    ModerationSettings {
+        flag_only: row.flag_only,
+        changed_by_name: row.changed_by_name,
+        changed_at: row.changed_at,
     }
 }
 

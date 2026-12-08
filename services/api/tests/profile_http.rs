@@ -1211,7 +1211,15 @@ async fn the_lobby_says_whether_the_owner_is_verified(db: PgPool) {
     let (_, lobby) = app.get("/api/profiles/ada", None).await;
     assert_eq!(lobby["verified"], true);
 
-    app.state.verification.revoke(&admin, ada).await.unwrap();
+    app.state
+        .verification
+        .revoke(
+            &admin,
+            ada,
+            "The club website no longer links to this account.",
+        )
+        .await
+        .unwrap();
     let (_, lobby) = app.get("/api/profiles/ada", None).await;
     assert_eq!(lobby["verified"], false);
 }
