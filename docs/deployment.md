@@ -84,20 +84,30 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
      through Azure, not with `ssh-keyscan` over the network).
 6. **First deploy:** run the Deploy workflow (Actions → Deploy → Run workflow) and check
    `https://<host>/api/health`.
-7. **First catalogue:** as the admin, in `/opt/solaris` (the admin is not in the `docker`
-   group and the folder belongs to `deploy`, so every command takes `sudo`). Use the image tag
-   that is running: the deploy pulls only `sha-<commit>` and logs out of GHCR, so the default
-   `develop` tag is not on the server.
+7. **First catalogue:** as the admin. The admin is not in the `docker` group and
+   `/opt/solaris` belongs to `deploy` and is closed to others, so every command takes `sudo`,
+   and even the `cd` runs inside it. Use the image tag that is running: the deploy pulls only
+   `sha-<commit>` and logs out of GHCR, so the default `develop` tag is not on the server.
 
    ```sh
-   cd /opt/solaris
    tag=$(sudo docker inspect --format '{{.Config.Image}}' solaris-api-1 | cut -d: -f2)
-   sudo IMAGE_TAG="$tag" docker compose run --rm api catalog_import
-   sudo IMAGE_TAG="$tag" docker compose run --rm api grant_admin <email>
+   sudo env IMAGE_TAG="$tag" sh -c      'cd /opt/solaris && docker compose run -d --name solaris-import api catalog_import'
+   sudo docker logs -f solaris-import
    ```
 
-   `catalog_import` needs `TMDB_ACCESS_TOKEN` in `.env`; `grant_admin` makes the first Admin
-   (ADR 0021).
+   The import takes an hour or more. It runs in the background, so a dropped SSH session does
+   not stop it; `Ctrl+C` only stops following the log. It ends with a line
+   `films: …, details: …, details failed: …, people: …`; then remove the container with
+   `sudo docker rm solaris-import`. To stop it early: `sudo docker stop solaris-import`.
+   It is safe to run again; it updates what is there.
+
+   Then make the first Admin (ADR 0021) with an e-mail that has signed up and been verified:
+
+   ```sh
+   sudo env IMAGE_TAG="$tag" sh -c      'cd /opt/solaris && docker compose run --rm api grant_admin <email>'
+   ```
+
+   `catalog_import` needs `TMDB_ACCESS_TOKEN` in `.env`.
 
 8. **Check the client address:** after logging in once, the API log
    (`sudo docker logs solaris-api-1`) must show your own IP,
