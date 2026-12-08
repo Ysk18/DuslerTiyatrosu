@@ -601,3 +601,50 @@ async fn the_match_lookup_answers_for_identity(db: PgPool) {
     );
     assert!(lookup.matched_among(ada, &[]).await.unwrap().is_empty());
 }
+
+/// The `MatchRequestWithdrawn` events published so far (the others are skipped).
+fn withdrawals(events: &mut Receiver<DomainEvent>) -> Vec<DomainEvent> {
+    std::iter::from_fn(|| events.try_recv().ok())
+        .filter(|e| matches!(e, DomainEvent::MatchRequestWithdrawn { .. }))
+        .collect()
+}
+
+/// Withdrawing a pending request tells the other areas once, so notification can take back the
+/// target's "Match request from …" notice (#136). Nothing else does: no request, a second
+/// withdrawal, a decline, or withdrawing a declined request (the decline stays hidden).
+/// Protects: FR-09.4, FR-12.5.
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn only_withdrawing_a_pending_request_publishes_match_request_withdrawn(db: PgPool) {
+    let (service, mut events) = service(db);
+    let (ada, deniz, baran) = (user(ADA), user(DENIZ), user(3));
+
+    // No request yet.
+    assert!(service.withdraw_request(&actor(ada), deniz).await.is_err());
+    assert_eq!(withdrawals(&mut events), vec![]);
+
+    service.request_match(&actor(ada), deniz).await.unwrap();
+    service.withdraw_request(&actor(ada), deniz).await.unwrap();
+    assert_eq!(
+        withdrawals(&mut events),
+        vec![DomainEvent::MatchRequestWithdrawn {
+            requester: ada,
+            target: deniz
+        }]
+    );
+
+    // A second withdrawal finds nothing.
+    assert!(service.withdraw_request(&actor(ada), deniz).await.is_err());
+    assert_eq!(withdrawals(&mut events), vec![]);
+
+    // A decline publishes nothing, and neither does withdrawing the declined request.
+    service.request_match(&actor(baran), deniz).await.unwrap();
+    service.decline(&actor(deniz), baran).await.unwrap();
+    service
+        .withdraw_request(&actor(baran), deniz)
+        .await
+        .unwrap();
+    assert_eq!(withdrawals(&mut events), vec![]);
+}
