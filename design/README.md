@@ -4,8 +4,8 @@ Design for the Solaris mobile app (Flutter, iOS and Android) and web app (React 
 
 ## How this folder is maintained
 
-- **The Markdown files are owned by the repository** after this hand-off: `README.md`, `screen-map.md`, `components.md`, `copy.md`, `open-questions.md` (and `id-map.json`). Edit them in the repository, for example to fill in requirement IDs or close open questions.
-- **The screens and tokens stay in the design project.** Later design exports only replace `mobile/`, `web/`, `email/` and `tokens/`. They never overwrite the Markdown files.
+- **Everything here is owned by the repository** after this hand-off: the Markdown files (`README.md`, `screen-map.md`, `components.md`, `copy.md`, `open-questions.md`), `id-map.json`, and since ADR 0029 also the screens and tokens in `mobile/`, `web/`, `email/` and `tokens/`.
+- **Design changes are made here, by hand,** in the same pull request as the screen they change (rules in `CLAUDE.md`). No export replaces these folders; a later Claude Design import would start from this copy and come back as a pull request.
 
 ## What is here
 
