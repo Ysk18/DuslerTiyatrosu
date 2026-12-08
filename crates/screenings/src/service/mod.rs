@@ -7,7 +7,7 @@ use catalog::CatalogService;
 use chat::{ChatService, Membership};
 use identity::config::{Clock, SystemClock};
 use identity::{IdentityService, KeyedLimit, Quota, VerificationService};
-use kernel::{Actor, AppError, RoomId, UserId};
+use kernel::{Actor, AppError, EventBus, RoomId, UserId};
 use moderation::ModerationService;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -16,6 +16,7 @@ pub mod due;
 pub mod events;
 pub mod films;
 pub mod nights;
+mod notices;
 pub mod people;
 mod room_events;
 pub mod sources;
@@ -41,6 +42,8 @@ pub struct ScreeningsService {
     /// SEC-SCR-01: writes per user; idle keys are forgotten by `jobs::hourly`.
     pub(crate) write_limit: KeyedLimit,
     clock: Arc<dyn Clock>,
+    /// Where the notices go (design J2); `None` publishes nothing (tests that do not read them).
+    pub(crate) events: Option<EventBus>,
 }
 
 impl ScreeningsService {
@@ -66,7 +69,14 @@ impl ScreeningsService {
                 Quota::per_minute(WRITES_PER_MINUTE),
             ),
             clock: Arc::new(SystemClock),
+            events: None,
         }
+    }
+
+    /// Publishes the notices (`ScreeningNotice`, design J2) on the shared bus (`services/api`).
+    pub fn with_events(mut self, bus: EventBus) -> Self {
+        self.events = Some(bus);
+        self
     }
 
     /// Replaces the clock (tests pass `identity::testing::FixedClock`).
