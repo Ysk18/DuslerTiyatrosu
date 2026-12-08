@@ -319,3 +319,255 @@ async fn a_new_event_and_going_tell_nobody(db: PgPool) {
     // FR-14 has no notice for a new event: its card is in the room (FR-11.15).
     assert_eq!(notices(&mut rx), vec![]);
 }
+
+// ---------------------------------------------------------------------------------------------
+// The minute job (J1): decided, pick needed, live, cancelled without a film, and the reminders
+// ---------------------------------------------------------------------------------------------
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_decided_night_tells_every_participant(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    let screenings = &r.world.screenings;
+    screenings
+        .add_candidate(&r.bob, night, MATRIX)
+        .await
+        .unwrap();
+    screenings.vote(&r.cem, night, MATRIX, true).await.unwrap();
+    let mut rx = r.world.listen();
+
+    screenings.run_due(DEADLINE).await.unwrap();
+
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("night_decided", night.0, &[&r.bob, &r.cem])]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_night_without_a_yes_asks_its_creator_to_pick(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    r.world
+        .screenings
+        .add_candidate(&r.bob, night, MATRIX)
+        .await
+        .unwrap();
+    let mut rx = r.world.listen();
+
+    r.world.screenings.run_due(DEADLINE).await.unwrap();
+
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("night_pick_needed", night.0, &[&r.bob])]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn with_the_creator_gone_the_room_moderators_are_asked_to_pick(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    r.world
+        .screenings
+        .add_candidate(&r.bob, night, MATRIX)
+        .await
+        .unwrap();
+    chat::testing::set_role(&r.world.chat, r.room, r.cem.id, chat::RoomRole::Moderator).await;
+    chat::testing::remove(&r.world.chat, r.room, r.bob.id).await;
+    let mut rx = r.world.listen();
+
+    r.world.screenings.run_due(DEADLINE).await.unwrap();
+
+    // Ada owns the room, Cem moderates it (V5, FR-13.7 as amended on #87).
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("night_pick_needed", night.0, &[&r.ada, &r.cem])]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_picked_film_tells_the_other_participants(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    let screenings = &r.world.screenings;
+    screenings
+        .add_candidate(&r.bob, night, MATRIX)
+        .await
+        .unwrap();
+    screenings.run_due(DEADLINE).await.unwrap();
+    let mut rx = r.world.listen();
+
+    screenings.pick_film(&r.bob, night, MATRIX).await.unwrap();
+
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("night_decided", night.0, &[&r.cem])]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_night_going_live_tells_every_participant_once(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    let screenings = &r.world.screenings;
+    screenings
+        .add_candidate(&r.bob, night, MATRIX)
+        .await
+        .unwrap();
+    screenings.vote(&r.bob, night, MATRIX, true).await.unwrap();
+    screenings.run_due(DEADLINE).await.unwrap();
+    let mut rx = r.world.listen();
+
+    screenings.run_due(STARTS_AT).await.unwrap();
+    screenings.run_due(STARTS_AT).await.unwrap();
+
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("night_live", night.0, &[&r.bob, &r.cem])]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_night_nobody_picked_for_is_cancelled_with_a_notice(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    let screenings = &r.world.screenings;
+    screenings
+        .add_candidate(&r.bob, night, MATRIX)
+        .await
+        .unwrap();
+    screenings.run_due(DEADLINE).await.unwrap();
+    let mut rx = r.world.listen();
+
+    screenings.run_due(STARTS_AT).await.unwrap();
+
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("night_cancelled", night.0, &[&r.bob, &r.cem])]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_hour_before_the_deadline_participants_who_have_not_voted_on_everything_are_reminded_once(
+    db: PgPool,
+) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    let screenings = &r.world.screenings;
+    screenings
+        .add_candidate(&r.bob, night, MATRIX)
+        .await
+        .unwrap();
+    // Bob voted on the only candidate; Cem has not.
+    screenings.vote(&r.bob, night, MATRIX, false).await.unwrap();
+    let mut rx = r.world.listen();
+
+    let early = screenings
+        .run_due(DEADLINE - Duration::minutes(61))
+        .await
+        .unwrap();
+    let due = screenings
+        .run_due(DEADLINE - Duration::minutes(60))
+        .await
+        .unwrap();
+    let again = screenings
+        .run_due(DEADLINE - Duration::minutes(30))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (
+            early.vote_reminders,
+            due.vote_reminders,
+            again.vote_reminders
+        ),
+        (0, 1, 0)
+    );
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("vote_reminder", night.0, &[&r.cem])]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_night_where_everyone_voted_sends_no_reminder(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    let screenings = &r.world.screenings;
+    screenings
+        .add_candidate(&r.bob, night, MATRIX)
+        .await
+        .unwrap();
+    screenings.vote(&r.bob, night, MATRIX, true).await.unwrap();
+    screenings.vote(&r.cem, night, MATRIX, false).await.unwrap();
+    let mut rx = r.world.listen();
+
+    screenings
+        .run_due(DEADLINE - Duration::minutes(60))
+        .await
+        .unwrap();
+
+    assert_eq!(notices(&mut rx), vec![]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_day_before_an_event_everyone_going_is_reminded_once(db: PgPool) {
+    let r = Room::new(db).await;
+    let event = r.event().await;
+    let starts = NOW + Duration::days(3);
+    let mut rx = r.world.listen();
+
+    let early = r
+        .world
+        .screenings
+        .run_due(starts - Duration::hours(25))
+        .await
+        .unwrap();
+    let due = r
+        .world
+        .screenings
+        .run_due(starts - Duration::hours(24))
+        .await
+        .unwrap();
+    let again = r
+        .world
+        .screenings
+        .run_due(starts - Duration::hours(2))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (
+            early.event_reminders,
+            due.event_reminders,
+            again.event_reminders
+        ),
+        (0, 1, 0)
+    );
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("event_reminder", event.0, &[&r.bob, &r.cem])]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_cancelled_event_sends_no_reminder(db: PgPool) {
+    let r = Room::new(db).await;
+    let event = r.event().await;
+    r.world
+        .screenings
+        .cancel_event(&r.bob, event)
+        .await
+        .unwrap();
+    let mut rx = r.world.listen();
+
+    let report = r
+        .world
+        .screenings
+        .run_due(NOW + Duration::days(3) - Duration::hours(24))
+        .await
+        .unwrap();
+
+    assert_eq!(report.event_reminders, 0);
+    assert_eq!(notices(&mut rx), vec![]);
+}
