@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
@@ -341,12 +342,62 @@ class _RoomScreenState extends State<RoomScreen> {
     _Status.ok => TestId(_id, child: _screen(_room!)),
   };
 
+  /// M-NIGHT-01: the New… menu; each entry opens its create screen for this room.
+  Future<void> _newPlan() async {
+    const id = 'M-NIGHT-01';
+    final path = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TestId(
+              '$id.movie-night',
+              child: ListTile(
+                leading: const Icon(Icons.live_tv_outlined),
+                title: const Text('Movie Night'),
+                subtitle: const Text('Vote on a film to watch together online'),
+                onTap: () => Navigator.of(context).pop('movie-nights'),
+              ),
+            ),
+            TestId(
+              '$id.film-event',
+              child: ListTile(
+                leading: const Icon(Icons.event_outlined),
+                title: const Text('Film Event'),
+                subtitle: const Text('Meet at a screening in person'),
+                onTap: () => Navigator.of(context).pop('film-events'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (path == null || !mounted) return;
+    unawaited(
+      context.push('/rooms/${Uri.encodeComponent(widget.id)}/$path/new'),
+    );
+  }
+
   Widget _screen(RoomDetails room) {
     final id = _id;
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
         title: _Header(room: room, other: _other),
+        actions: [
+          // M-NIGHT-01: plan a Movie Night or a Film Event in this room.
+          if (!_removed)
+            TestId(
+              'M-NIGHT-01',
+              child: IconButton(
+                icon: const Icon(Icons.add_circle_outline),
+                tooltip: 'New…',
+                onPressed: _newPlan,
+              ),
+            ),
+        ],
       ),
       body: Column(
         children: [
@@ -607,7 +658,8 @@ class _Item extends StatelessWidget {
     final theme = Theme.of(context).textTheme;
     if (message.kind == ItemKind.card) {
       final event = message.card?.type == RoomCardKind.filmEvent;
-      // The Movie Night and Film Event screens link their cards (WBS-13).
+      final card = message.card;
+      // A card opens its Movie Night or Film Event (FR-11.15).
       return TestId(
         '$id.message.${message.id}',
         child: Card(
@@ -617,6 +669,14 @@ class _Item extends StatelessWidget {
             ),
             title: Text(event ? 'Film Event' : 'Movie Night'),
             subtitle: Text(timeLabel(message.createdAt)),
+            trailing: card == null ? null : const Icon(Icons.chevron_right),
+            onTap: card == null
+                ? null
+                : () => context.push(
+                    event
+                        ? '/film-events/${Uri.encodeComponent(card.id)}'
+                        : '/movie-nights/${Uri.encodeComponent(card.id)}',
+                  ),
           ),
         ),
       );
