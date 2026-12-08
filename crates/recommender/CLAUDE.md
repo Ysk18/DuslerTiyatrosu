@@ -19,7 +19,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `also_liked` (T-10, written with the model), `match_requests`, `matches`, `dirty_users`. Migrations: `db/migrations/*_recommender_*.sql`. Every user column references `identity.users` `ON DELETE CASCADE` (ADR 0020, `*_recommender_user_keys.sql`), so tests write rows only for users with an account: the fixture `tests/fixtures/users.sql` creates accounts for `Uuid::from_u128(0..=499)`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): every 15 minutes; fits the first model, folds marked users in again (safety net) and refits on all ratings at most every `REFIT_EVERY` (1 h), only when ratings changed. The model and the twin index live in the service's memory (`src/service/engine.rs`); twin lists are computed per request
-- Events: publishes `MatchRequested` and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating). Blocks are not an event here: every match use case reads them from identity's `AccessPolicy`
+- Events: publishes `MatchRequested`, `MatchRequestWithdrawn` (a pending request withdrawn; nothing for a declined one) and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating). Blocks are not an event here: every match use case reads them from identity's `AccessPolicy`
 
 ## Public API
 

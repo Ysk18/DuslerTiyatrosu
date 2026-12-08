@@ -1,7 +1,7 @@
 //! Google sign-in, link and unlink (identity auth spec D8, §8.3, §27; auth-google). Every new
 //! link, by hand or by an auto-link, sends the notice mail E-05 after commit (ADR 0027).
 
-use std::net::IpAddr;
+use std::{collections::HashSet, net::IpAddr};
 
 use kernel::{Actor, AppError};
 use sqlx::PgConnection;
@@ -344,7 +344,8 @@ impl IdentityService {
 }
 
 /// The first free, allowed name: `base`, `base2`, `base3`, … ([`NUMBERED_NAMES`] tries), then
-/// `base` with a random number. `except`'s own name counts as free.
+/// `base` with a random number (10 tries). `except`'s own name counts as free. Each group is
+/// looked up in one query, so at most two run inside the sign-up's transaction (review of #151).
 async fn free_username(
     conn: &mut PgConnection,
     base: &str,
@@ -355,14 +356,37 @@ async fn free_username(
         let bytes = Uuid::now_v7().into_bytes();
         1000 + u32::from_be_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) % 9_000_000
     };
-    let tries = (1..=NUMBERED_NAMES).chain(std::iter::repeat_with(random).take(10));
-    for n in tries {
-        let candidate = username_candidate(base, n);
-        if parse_username(&candidate).is_ok()
-            && !users::username_taken(conn, &candidate, except).await?
-        {
-            return Ok(candidate);
-        }
+    let numbered: Vec<u32> = (1..=NUMBERED_NAMES).collect();
+    if let Some(name) = first_free(conn, base, &numbered, except).await? {
+        return Ok(name);
     }
-    Err(AppError::internal("no free username for a Google sign-up"))
+    let random: Vec<u32> = std::iter::repeat_with(random).take(10).collect();
+    first_free(conn, base, &random, except)
+        .await?
+        .ok_or_else(|| AppError::internal("no free username for a Google sign-up"))
+}
+
+/// The first of `base`'s candidates `numbers` (in order) that is an allowed name and free, in
+/// one query.
+async fn first_free(
+    conn: &mut PgConnection,
+    base: &str,
+    numbers: &[u32],
+    except: Option<Uuid>,
+) -> Result<Option<String>, AppError> {
+    let candidates: Vec<String> = numbers
+        .iter()
+        .map(|&n| username_candidate(base, n))
+        .filter(|candidate| parse_username(candidate).is_ok())
+        .collect();
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    let taken: HashSet<String> = users::usernames_taken(conn, &candidates, except)
+        .await?
+        .into_iter()
+        .collect();
+    Ok(candidates
+        .into_iter()
+        .find(|candidate| !taken.contains(candidate)))
 }

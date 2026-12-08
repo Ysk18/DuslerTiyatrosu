@@ -22,12 +22,14 @@ vi.mock('./photo.ts', async (original) => ({
 const emptyShelf = { films: [], page: 1, has_more: false };
 type Lobby = Schemas['LobbyDto'];
 const withPhoto: Lobby = {
+  id: '0190e6c0-0000-7000-8000-0000000000d1',
   username: 'deniz',
   favorites: [],
   photo_version: 'v1',
   verified: false,
 };
 const withoutPhoto: Lobby = {
+  id: '0190e6c0-0000-7000-8000-0000000000d1',
   username: 'deniz',
   favorites: [],
   photo_version: null,
