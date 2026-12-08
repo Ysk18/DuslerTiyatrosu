@@ -146,6 +146,15 @@ Future<FakeAdapter> pumpChat(
         path: '/:other',
         builder: (_, state) => Text('page ${state.uri.path}'),
       ),
+      // The Movie Night and Film Event screens a room opens.
+      GoRoute(
+        path: '/:a/:b',
+        builder: (_, state) => Text('page ${state.uri.path}'),
+      ),
+      GoRoute(
+        path: '/:a/:b/:c/:d',
+        builder: (_, state) => Text('page ${state.uri.path}'),
+      ),
     ],
   );
   addTearDown(router.dispose);
