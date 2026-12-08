@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   buttonStyles,
   filterLabel,
@@ -98,4 +98,88 @@ export function LoadProblem({
         </section>
       );
   }
+}
+
+/**
+ * A small confirmation for the lists and the settings (W-MOD-06, W-MOD-07, W-MOD-08): an eyebrow,
+ * the question as its title, what happens, then Cancel and the action. Escape cancels; the
+ * first button takes the focus.
+ */
+export function Confirm({
+  testId,
+  eyebrow,
+  title,
+  children,
+  action,
+  danger = false,
+  busy = false,
+  error = null,
+  onConfirm,
+  onCancel,
+}: {
+  testId: string;
+  eyebrow: string;
+  title: string;
+  children: ReactNode;
+  action: string;
+  danger?: boolean;
+  busy?: boolean;
+  error?: string | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const titleId = useId();
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancel.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCancel]);
+  return (
+    <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/70 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        data-testid={testId}
+        className="flex w-full max-w-lg flex-col gap-4 rounded-lg border border-neutral-700 bg-neutral-900 p-5"
+      >
+        <div>
+          <p className="text-xs tracking-wide text-neutral-400 uppercase">{eyebrow}</p>
+          <h2 id={titleId} className="text-xl font-bold">
+            {title}
+          </h2>
+        </div>
+        <div className="text-sm text-neutral-300">{children}</div>
+        {error && (
+          <p role="alert" className="text-sm text-orange-300">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button
+            ref={cancel}
+            type="button"
+            data-testid={`${testId}.cancel`}
+            className={buttonStyles.secondary}
+            onClick={onCancel}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            data-testid={`${testId}.confirm`}
+            className={danger ? buttonStyles.danger : buttonStyles.primary}
+            disabled={busy}
+            onClick={onConfirm}
+          >
+            {action}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
