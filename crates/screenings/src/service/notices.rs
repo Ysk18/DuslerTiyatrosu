@@ -12,10 +12,15 @@ use crate::store;
 /// The notice kinds (the kernel's `ScreeningNotice::kind`).
 pub(crate) mod kind {
     pub const NIGHT_CREATED: &str = "night_created";
+    pub const VOTE_REMINDER: &str = "vote_reminder";
+    pub const NIGHT_DECIDED: &str = "night_decided";
+    pub const NIGHT_PICK_NEEDED: &str = "night_pick_needed";
+    pub const NIGHT_LIVE: &str = "night_live";
     pub const NIGHT_CHANGED: &str = "night_changed";
     pub const NIGHT_CANCELLED: &str = "night_cancelled";
     pub const EVENT_CHANGED: &str = "event_changed";
     pub const EVENT_CANCELLED: &str = "event_cancelled";
+    pub const EVENT_REMINDER: &str = "event_reminder";
 }
 
 impl ScreeningsService {

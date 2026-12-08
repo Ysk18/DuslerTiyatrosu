@@ -294,8 +294,8 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   (`ORDER BY least(voting_deadline, starts_at)`), so 500 or more such nights would keep the
   rest waiting. Each failure is logged; at our scale this is accepted, and the fix, if it is
   ever needed, is to skip a night for a while after it failed.
-  Steps 2–4 are built (`run_due`, `jobs::every_minute`); steps 1 and 5 send notifications and
-  come with them (J2).
+  All five steps are built (`run_due`, `jobs::every_minute`); steps 1 and 5 claim the reminder
+  with a conditional update and send their notice (J2).
 
 - **J2. Notifications (FR-13.12, FR-14.5, FR-14.6).** `notification` cannot ask `chat` who is in
   a room (layer 3 below layer 4), so `screenings` puts the recipients into the event (agreed on
@@ -312,6 +312,9 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   `MovieNightCreated` stays in the kernel unused (removing it would need an ADR); the
   architecture table is updated. Recipients: on creation, the other room members (or the other
   user of the conversation); otherwise the participants. Events are published after commit.
+  Built (`service/notices.rs`): a user's change leaves out that user and everyone blocked with
+  them (FR-12.5), since the notice carries no actor for notification to filter; a pick-needed
+  notice goes to whoever may pick (V5); a removal by moderation and a closed room send none.
 
 - **J3. Live updates.** After a change, `screenings` calls
   `chat.broadcast(room, "screenings.night_updated" | "screenings.event_updated", { id })`. The

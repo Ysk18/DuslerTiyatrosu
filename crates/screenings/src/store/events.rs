@@ -301,3 +301,30 @@ pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
     .fetch_optional(db)
     .await
 }
+
+/// J1 step 5 (E5): marks the reminder of up to `limit` open events that start within 24 hours,
+/// and returns them as `(id, room_id)`. A conditional update, so each event is reminded once
+/// (NFR-33).
+pub async fn claim_reminders(
+    db: &PgPool,
+    now: OffsetDateTime,
+    limit: i64,
+) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
+    sqlx::query_as(
+        "UPDATE screenings.film_events SET reminder_at = $1
+          WHERE id IN (SELECT id FROM screenings.film_events
+                        WHERE cancelled_at IS NULL AND removed_at IS NULL
+                          AND reminder_at IS NULL
+                          AND starts_at > $1
+                          AND starts_at <= $1 + interval '24 hours'
+                        ORDER BY starts_at, id
+                        LIMIT $2
+                        FOR UPDATE SKIP LOCKED)
+            AND reminder_at IS NULL
+        RETURNING id, room_id",
+    )
+    .bind(now)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}

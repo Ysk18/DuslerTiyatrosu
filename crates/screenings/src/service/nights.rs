@@ -548,6 +548,8 @@ impl ScreeningsService {
         }
         tx.commit().await?;
         self.night_updated(RoomId(row.room_id), id);
+        self.notify_night(kind::NIGHT_DECIDED, RoomId(row.room_id), id, Some(actor))
+            .await;
         Ok(())
     }
 
