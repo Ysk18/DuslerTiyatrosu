@@ -301,12 +301,21 @@ pub async fn save_details(db: &PgPool, details: &DetailsRows) -> sqlx::Result<u6
     Ok(people)
 }
 
+/// The rows without repeated ids (the first one wins), sorted by id. People and providers are
+/// shared by every film, and an upsert locks its rows in array order: writing them in id order
+/// keeps two films stored at once from locking the same rows in opposite orders (deadlock).
+fn in_id_order<T, K: Ord + Copy>(rows: &[T], id: impl Fn(&T) -> K) -> Vec<&T> {
+    let mut rows: Vec<&T> = rows.iter().collect();
+    rows.sort_by_key(|row| id(row));
+    rows.dedup_by_key(|row| id(row));
+    rows
+}
+
 async fn upsert_people(
     tx: &mut Transaction<'_, Postgres>,
     people: &[PersonRow],
 ) -> sqlx::Result<u64> {
-    let mut seen = HashSet::new();
-    let people: Vec<&PersonRow> = people.iter().filter(|p| seen.insert(p.id)).collect();
+    let people = in_id_order(people, |p| p.id);
     if people.is_empty() {
         return Ok(0);
     }
@@ -385,8 +394,7 @@ async fn upsert_providers(
     tx: &mut Transaction<'_, Postgres>,
     providers: &[ProviderRow],
 ) -> sqlx::Result<()> {
-    let mut seen = HashSet::new();
-    let providers: Vec<&ProviderRow> = providers.iter().filter(|p| seen.insert(p.id)).collect();
+    let providers = in_id_order(providers, |p| p.id);
     if providers.is_empty() {
         return Ok(());
     }

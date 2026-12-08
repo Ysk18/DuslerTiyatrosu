@@ -19,8 +19,10 @@ async fn main() -> anyhow::Result<()> {
     let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
     let access_token = api::config::tmdb_access_token()?;
 
+    // Supabase's Session pooler allows 15 connections on the free plan, and the running API
+    // keeps up to 10 of them: 4 here leave one for `grant_admin` or a psql check.
     let db = PgPoolOptions::new()
-        .max_connections(10)
+        .max_connections(4)
         .connect(&database_url)
         .await
         .context("failed to connect to the database")?;
