@@ -12,6 +12,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::films::{FilmCards, ScreeningFilm};
+use super::notices::kind;
 use super::people::ScreeningUser;
 use super::{ScreeningsService, acts_as_creator, may_manage, may_pick};
 use crate::domain::{self, CandidateState, NightState, ROOM_LIST_PAGE, Source};
@@ -206,6 +207,13 @@ impl ScreeningsService {
             tracing::error!(%error, night = %id, "the Movie Night card could not be posted");
         }
         self.night_updated(input.room, id);
+        match self.chat.members(input.room).await {
+            Ok(members) => {
+                self.notify(kind::NIGHT_CREATED, input.room, id.0, members, Some(actor))
+                    .await
+            }
+            Err(error) => tracing::error!(%error, night = %id, "screening notice not sent"),
+        }
         self.movie_night(actor, id).await
     }
 
@@ -376,6 +384,8 @@ impl ScreeningsService {
         store::nights::set_times(&mut tx, id.0, change.starts_at, deadline, ends_at, now).await?;
         tx.commit().await?;
         self.night_updated(RoomId(row.room_id), id);
+        self.notify_night(kind::NIGHT_CHANGED, RoomId(row.room_id), id, Some(actor))
+            .await;
         self.movie_night(actor, id).await
     }
 
@@ -404,6 +414,8 @@ impl ScreeningsService {
         }
         tx.commit().await?;
         self.night_updated(RoomId(row.room_id), id);
+        self.notify_night(kind::NIGHT_CANCELLED, RoomId(row.room_id), id, Some(actor))
+            .await;
         self.movie_night(actor, id).await
     }
 
