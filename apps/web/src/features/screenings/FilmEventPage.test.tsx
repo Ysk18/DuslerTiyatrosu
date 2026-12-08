@@ -175,6 +175,8 @@ test('the creator cancels after confirming', async () => {
 
 test('a started event can no longer be joined or changed', async () => {
   vi.setSystemTime(new Date('2026-12-12T18:00:00Z'));
+  // A token from eleven days ago would be refreshed by the live connection, and refused here.
+  signIn('token');
   fakeApi({
     [EVENT]: json({ ...festivalEvent, me: { going: false, has_ticket: false, can_manage: true } }),
   });

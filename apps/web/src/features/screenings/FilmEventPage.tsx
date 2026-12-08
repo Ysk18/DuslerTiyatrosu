@@ -7,7 +7,7 @@ import { EventFields } from './EventFields.tsx';
 import { type EventDraft, draftProblem, optional } from './eventDraft.ts';
 import { filmFacts, fromLocalInput, isSecureLink, toLocalInput, when } from './format.ts';
 import { ConfirmDialog, ErrorLine, NeedsLogin, PageFrame, Poster, UserName } from './parts.tsx';
-import { buttonStyles, messageOf, useLoad, useNow } from './ui.ts';
+import { buttonStyles, messageOf, useLiveReload, useLoad, useNow } from './ui.ts';
 
 type FilmEvent = Schemas['FilmEvent'];
 
@@ -28,6 +28,7 @@ export default function FilmEventPage() {
   );
   const [error, setError] = useState<string | null>(null);
   const now = useNow();
+  useLiveReload('screenings.event_updated', eventId, reload);
 
   if (session.status === 'anonymous') return <NeedsLogin what="Film Event" />;
   if (!signedIn || state.kind === 'loading') return <p className="px-4 py-6">Loading…</p>;
