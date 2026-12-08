@@ -249,6 +249,7 @@ void main() {
       live.say('screenings.night_updated', 'n-friday');
       await settle(tester);
       expect(byId('M-NIGHT-05'), findsOneWidget);
+      await live.close(tester);
     },
   );
 }

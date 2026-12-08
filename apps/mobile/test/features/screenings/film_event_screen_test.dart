@@ -162,6 +162,7 @@ void main() {
       live.say('screenings.event_updated', 'e-atlas');
       await settle(tester);
       expect(find.text('Kadıköy Sineması'), findsOneWidget);
+      await live.close(tester);
     },
   );
 }

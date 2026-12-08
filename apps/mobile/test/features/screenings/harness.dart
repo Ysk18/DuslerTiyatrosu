@@ -113,6 +113,12 @@ class FakeLive {
     return FakeLive._(live, sockets);
   }
 
+  /// Closes the screen, then lets the connection's last timers run (it lingers 1 s).
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  }
+
   /// The room says that [type] changed for [id] (`screenings.night_updated`, design J3).
   void say(String type, String id) => _sockets.single.say(
     jsonEncode({
