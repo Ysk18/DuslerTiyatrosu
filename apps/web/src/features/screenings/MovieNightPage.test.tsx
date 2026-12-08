@@ -301,3 +301,38 @@ test('names hidden from the viewer are left out, the counts stay', async () => {
   expect(within(people).getAllByRole('listitem')).toHaveLength(1);
   expect(screen.getByText('3 participants')).toBeInTheDocument();
 });
+
+test('a participant who does not manage the night reports it from the ⋯ menu', async () => {
+  const calls = fakeApi({
+    [NIGHT]: json({
+      ...votingNight,
+      me: { participant: true, can_manage: false, can_pick: false },
+    }),
+    'POST /api/reports': noContent(),
+  });
+  const user = userEvent.setup();
+
+  renderNight();
+  await user.click(await screen.findByTestId('W-NIGHT-04.more'));
+  await user.click(screen.getByTestId('W-NIGHT-04.more.report'));
+  const dialog = screen.getByRole('dialog', { name: 'Report Movie Night' });
+  expect(within(dialog).getByText('Friday sci-fi')).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('radio', { name: 'Spam' }));
+  await user.click(within(dialog).getByTestId('W-SAFETY-03.send'));
+
+  expect(await screen.findByRole('dialog', { name: 'Thanks for reporting' })).toBeInTheDocument();
+  expect(calls.bodyOf('POST /api/reports')).toEqual({
+    target: { kind: 'movie_night', id: 'n-friday' },
+    reason: 'spam',
+    comment: null,
+  });
+});
+
+test('whoever manages the night gets no Report entry (FR-02.11)', async () => {
+  fakeApi({ [NIGHT]: json(votingNight) });
+
+  renderNight();
+
+  await screen.findByTestId('W-NIGHT-04');
+  expect(screen.queryByTestId('W-NIGHT-04.more')).not.toBeInTheDocument();
+});
