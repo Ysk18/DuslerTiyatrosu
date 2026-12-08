@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/app/app_scope.dart';
+import 'package:solaris/core/live/live_connection.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
 import 'package:solaris/features/screenings/screenings_parts.dart';
@@ -13,6 +14,7 @@ import 'package:solaris/features/screenings/screenings_routes.dart';
 import 'package:solaris/theme/solaris_theme.dart';
 
 import '../../core/api/fake_http.dart';
+import '../../core/live/fake_socket.dart';
 
 export 'package:dio/dio.dart' show ResponseBody;
 
@@ -56,6 +58,7 @@ Future<void> pumpAt(
   FakeApi api, {
   required DateTime now,
   Widget home = const SizedBox(),
+  LiveConnection? live,
 }) async {
   screeningsClock = () => now;
   addTearDown(() => screeningsClock = DateTime.now);
@@ -75,6 +78,7 @@ Future<void> pumpAt(
     AppScope(
       session: SessionController(MemoryTokenStore()),
       api: SolarisApi(dio),
+      live: live,
       child: MaterialApp.router(
         theme: SolarisTheme.dark(),
         routerConfig: router,
@@ -82,6 +86,46 @@ Future<void> pumpAt(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+/// A signed-in live connection whose socket the test drives; give [connection] to [pumpAt].
+class FakeLive {
+  FakeLive._(this.connection, this._sockets);
+
+  final LiveConnection connection;
+  final List<FakeSocket> _sockets;
+
+  static Future<FakeLive> start() async {
+    final session = SessionController(MemoryTokenStore());
+    await session.signIn(const Tokens(accessToken: 'a', refreshToken: 'r'));
+    final sockets = <FakeSocket>[];
+    final live = LiveConnection(
+      session: session,
+      baseUrl: 'http://solaris.test',
+      ticket: () async => 't',
+      connect: (_) async {
+        final socket = FakeSocket();
+        sockets.add(socket);
+        return socket;
+      },
+    );
+    addTearDown(live.dispose);
+    return FakeLive._(live, sockets);
+  }
+
+  /// Closes the screen, then lets the connection's last timers run (it lingers 1 s).
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  }
+
+  /// The room says that [type] changed for [id] (`screenings.night_updated`, design J3).
+  void say(String type, String id) => _sockets.single.say(
+    jsonEncode({
+      'type': type,
+      'data': {'id': id},
+    }),
+  );
 }
 
 /// Lets the API calls started by an action reach the fake API (Dio encodes a request body with
