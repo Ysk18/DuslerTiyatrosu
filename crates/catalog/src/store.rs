@@ -91,9 +91,9 @@ pub async fn upsert_genres(db: &PgPool, genres: &[(i32, String)]) -> sqlx::Resul
 
 /// Inserts or updates films of the list. Returns the number of rows written.
 pub async fn upsert_films(db: &PgPool, films: &[FilmRow]) -> sqlx::Result<u64> {
-    // A statement may not update the same row twice: keep the first of each id.
-    let mut seen = HashSet::new();
-    let films: Vec<&FilmRow> = films.iter().filter(|f| seen.insert(f.id)).collect();
+    // A statement may not update the same row twice, and parallel writers (the upcoming sync)
+    // must lock films in one order: first row of each id, by id.
+    let films = in_id_order(films, |f| f.id);
     if films.is_empty() {
         return Ok(0);
     }
@@ -302,8 +302,9 @@ pub async fn save_details(db: &PgPool, details: &DetailsRows) -> sqlx::Result<u6
 }
 
 /// The rows without repeated ids (the first one wins), sorted by id. People and providers are
-/// shared by every film, and an upsert locks its rows in array order: writing them in id order
-/// keeps two films stored at once from locking the same rows in opposite orders (deadlock).
+/// shared by every film, and films by the import and the upcoming sync; an upsert locks its rows
+/// in array order: writing them in id order keeps two writers from locking the same rows in
+/// opposite orders (deadlock).
 fn in_id_order<T, K: Ord + Copy>(rows: &[T], id: impl Fn(&T) -> K) -> Vec<&T> {
     let mut rows: Vec<&T> = rows.iter().collect();
     rows.sort_by_key(|row| id(row));
@@ -474,6 +475,8 @@ pub async fn save_upcoming_list(
     films: &[FilmRow],
     today: time::Date,
 ) -> sqlx::Result<u64> {
+    // By id, like `upsert_films`: the initial import may write the same films at the same time.
+    let films = in_id_order(films, |f| f.id);
     let mut tx = db.begin().await?;
     let ids: Vec<i64> = films.iter().map(|f| f.id).collect();
     let genre_ids: Vec<String> = films
