@@ -63,10 +63,15 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   (`domain::photo::check_photo` judges the type by the bytes, limits 5 MB and 4096 px, refuses
   animated files and strips EXIF/XMP/text metadata without decoding), `remove_photo(user)`,
   `visible_photo(viewer, username)` (`Scope::Profile`, like the lobby). `Lobby::photo_version`
-  is `None` without a photo. Files go to a `PhotoStore` (`photos.rs`): `MemoryPhotoStore` by
-  default (a restart forgets the files, the `GET` then answers `404`), another store with
-  `with_photo_store` (`MemoryPhotoStore` is for development only: the S3 / Supabase Storage store
-  must be wired in `services/api` before staging, #52). Apps fetch the photo with their token (it
+  is `None` without a photo. Files go to a `PhotoStore` (`photos/`): `S3PhotoStore`
+  (`photos/s3.rs`, issue #52, ADR 0004) in staging and production, set with `with_photo_store` by
+  `services/api` when `S3_*` are set: the private Supabase Storage bucket `profile-photos`,
+  path-style URLs under the endpoint's prefix (`…/storage/v1/s3`), SigV4 signed by hand, keys only
+  on the server (`S3Settings` hides them in `Debug`). The API reads the object and serves it
+  after the privacy check, so the bucket needs no public or signed URL. Development and tests use
+  `MemoryPhotoStore`, the default (a restart forgets the files, the `GET` then answers `404`); no
+  local S3 container (decision on #52, 2026-12-08). Tests: `tests/photo_s3.rs` against a faked S3
+  server (wiremock). Apps fetch the photo with their token (it
   follows the privacy level), not with a bare `<img src>`, at `?v=<photo_version>`: the route
   answers `private, no-cache` with the version as `ETag`, so every view is checked again and an
   unchanged photo is a `304` (sent only after the privacy check). Tests: `profile::photo_samples` builds small JPEG/PNG/WebP files.
@@ -109,8 +114,6 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 Planned:
 
-- An S3 `PhotoStore` (SeaweedFS in development, a private Supabase Storage bucket in production,
-  issue #52, ADR 0004), wired with `with_photo_store`
 - `ProfileCounts::new(db)`: logged films (diary entries) and reviews not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area

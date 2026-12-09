@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import '../../core/test_id.dart';
@@ -131,6 +133,19 @@ class _RoomScreenState extends State<RoomScreen> {
       await _api.chat.markRoomRead(room: widget.id);
     } on DioException {
       // The counter stays until the next visit; nothing to tell the user.
+    }
+  }
+
+  /// Opens room info or invite codes, then reads the room again: its name, members or the
+  /// viewer's role may have changed there.
+  Future<void> _openInfo(String location) async {
+    await context.push(location);
+    if (!mounted) return;
+    try {
+      final room = await _api.chat.room(room: widget.id);
+      if (mounted) setState(() => _room = room);
+    } on DioException {
+      // The room as it was stays.
     }
   }
 
@@ -347,6 +362,17 @@ class _RoomScreenState extends State<RoomScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: _Header(room: room, other: _other),
+        actions: [
+          if (room.kind != RoomKind.direct)
+            TestId(
+              '$id.info',
+              child: IconButton(
+                icon: const Icon(Icons.info_outline),
+                tooltip: 'Room info',
+                onPressed: () => _openInfo(Routes.roomInfoOf(room.id)),
+              ),
+            ),
+        ],
       ),
       body: Column(
         children: [
@@ -367,6 +393,26 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   Widget _timeline(String id) {
+    final room = _room!;
+    if (_messages.isEmpty &&
+        _pending.isEmpty &&
+        room.kind == RoomKind.private &&
+        room.role != RoomRole.member) {
+      // M-CHAT-04.new-room-invite-prompt: who can make codes is asked to invite people.
+      return Center(
+        child: SingleChildScrollView(
+          child: ChatEmpty(
+            screenId: ScreenIds.room,
+            icon: Icons.confirmation_number_outlined,
+            title: "It's quiet in here",
+            text: 'Invite people with a code. It works for 7 days.',
+            action: 'Invite people',
+            actionIcon: Icons.vpn_key_outlined,
+            onAction: () => _openInfo(Routes.roomInvitesOf(room.id)),
+          ),
+        ),
+      );
+    }
     if (_messages.isEmpty && _pending.isEmpty) {
       // M-CHAT-10.room-with-no-messages: the composer stays ready.
       return const Center(

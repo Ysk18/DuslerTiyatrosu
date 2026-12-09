@@ -14,10 +14,15 @@ types and forward the call, with no rules of their own.
   `API_RATE_LIMIT_PER_MINUTE`, `API_MAX_BODY_BYTES`, `API_REQUEST_TIMEOUT_SECS` (optional,
   `limits.rs`; an empty value keeps the default);
   `TMDB_ACCESS_TOKEN`, secret, read by the catalog jobs and by `main.rs` for the film and
-  person pages; optional for the server: without it those pages show only stored details. Dev values in
+  person pages; optional for the server: without it those pages show only stored details;
+  `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (the
+  profile photo bucket, `Config::photo_store`: all or none, no defaults; none set keeps photos in
+  memory and `main.rs` logs a warning). Dev values in
   `.devcontainer/compose.yaml`. List and rules: identity auth spec, section 14.
 - `src/state.rs`: `AppState::new(db, identity_config, mailer)` builds every service in
-  dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`). This is the
+  dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`);
+  `AppState::with_photo_store(.., Option<S3Settings>)` (what `main.rs` calls) also puts profile
+  photos in the S3 bucket (`tests/photo_store.rs`). This is the
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
   It also builds the one `realtime::Hub` (`state.realtime`), shares it with `chat`, and

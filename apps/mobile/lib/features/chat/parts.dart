@@ -1,9 +1,13 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
 import '../../api/generated/solaris_api.dart';
+import '../../core/api/api_error.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../catalog/parts.dart' show LoadFailed;
+import '../system/not_found_screen.dart';
 import 'chat_data.dart';
 
 /// A room or person as initials: rounded square for rooms, circle for people (design, M-CHAT-01).
@@ -211,4 +215,50 @@ Future<bool> confirmSheet(
     },
   );
   return answer ?? false;
+}
+
+/// Where a screen that loads from the API is.
+enum LoadStatus { loading, ready, failed, notFound }
+
+/// The status a failed call answered, or `null` for a failure without one.
+int? statusOf(Object error) =>
+    error is DioException ? ApiError.from(error).status : null;
+
+/// The loading, failed and not-found states of a chat screen; [ready] builds the rest. A room
+/// the viewer cannot see answers `404` and shows "not found", like a room that does not exist.
+class LoadStates extends StatelessWidget {
+  const LoadStates({
+    super.key,
+    required this.screenId,
+    required this.title,
+    required this.status,
+    required this.retry,
+    required this.ready,
+  });
+
+  final String screenId;
+  final String title;
+  final LoadStatus status;
+  final VoidCallback retry;
+  final WidgetBuilder ready;
+
+  @override
+  Widget build(BuildContext context) => switch (status) {
+    LoadStatus.notFound => const NotFoundScreen(),
+    LoadStatus.ready => TestId(screenId, child: ready(context)),
+    LoadStatus.loading => TestId(
+      screenId,
+      child: Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: const Center(child: CircularProgressIndicator()),
+      ),
+    ),
+    LoadStatus.failed => TestId(
+      screenId,
+      child: Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: LoadFailed(screenId: screenId, retry: retry),
+      ),
+    ),
+  };
 }
