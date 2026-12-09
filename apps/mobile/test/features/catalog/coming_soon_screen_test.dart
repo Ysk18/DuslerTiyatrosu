@@ -351,6 +351,20 @@ void main() {
         findsOneWidget,
       );
       expect(tester.getSize(bookmark(1)).height, greaterThanOrEqualTo(48));
+      // A screen reader can press it too.
+      expect(
+        tester.getSemantics(
+          find.bySemanticsLabel('Add The Long Light to watchlist'),
+        ),
+        matchesSemantics(
+          label: 'Add The Long Light to watchlist',
+          isButton: true,
+          hasToggledState: true,
+          isEnabled: true,
+          hasEnabledState: true,
+          hasTapAction: true,
+        ),
+      );
 
       await tester.tap(bookmark(1));
       await tester.pumpAndSettle();

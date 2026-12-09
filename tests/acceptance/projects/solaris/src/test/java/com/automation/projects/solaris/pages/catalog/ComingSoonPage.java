@@ -49,13 +49,16 @@ public class ComingSoonPage {
     public static final Locator HARBOUR_BOOKMARK = Locator.testId("M-SOON-01.film-9100003.watchlist")
             .web(Locator.testId("W-SOON-01.film-9100003.watchlist"));
 
-    /** Web: Harbour of Echoes' bookmark pressed, so the film is on the watchlist. */
+    /**
+     * Web: Harbour of Echoes' bookmark pressed, so the film is on the watchlist, and the change answered
+     * (the button is disabled while it is on its way; a tap then would do nothing).
+     */
     public static final Locator HARBOUR_ON_WATCHLIST =
-            Locator.css("[data-testid=\"W-SOON-01.film-9100003.watchlist\"][aria-pressed=\"true\"]");
+            Locator.css("[data-testid=\"W-SOON-01.film-9100003.watchlist\"][aria-pressed=\"true\"]:not([disabled])");
 
-    /** Web: Harbour of Echoes' bookmark not pressed. */
+    /** Web: Harbour of Echoes' bookmark not pressed, and the change answered. */
     public static final Locator HARBOUR_NOT_ON_WATCHLIST =
-            Locator.css("[data-testid=\"W-SOON-01.film-9100003.watchlist\"][aria-pressed=\"false\"]");
+            Locator.css("[data-testid=\"W-SOON-01.film-9100003.watchlist\"][aria-pressed=\"false\"]:not([disabled])");
 
     /** "This product uses the TMDB API but is not endorsed or certified by TMDB." (NFR-28). */
     public static final Locator ATTRIBUTION =
