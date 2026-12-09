@@ -44,6 +44,7 @@ function open() {
 
 test('W-SOON-01: a guest’s bookmark asks them to log in and comes back here (FR-06.6)', async () => {
   const fetchMock = stubApi({ '/api/genres': GENRES, '/api/releases/upcoming': WALL });
+  signOutLocally(); // the startup refresh answered: nobody is signed in
   const user = userEvent.setup();
 
   const router = open();
