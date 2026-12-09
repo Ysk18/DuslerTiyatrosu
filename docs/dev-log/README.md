@@ -8,6 +8,7 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 
 | Date       | Entry                                                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-09 | [The first staging catalogue import: deadlocks and a full pooler](2026-12-09-staging-catalog-import.md)                 |
 | 2026-12-06 | [Editing the design pages by hand](2026-12-06-design-hand-edits.md)                                                     |
 | 2026-12-06 | [Uploads get 120 s instead of the 30 s request limit](2026-12-06-upload-time-limit.md)                                  |
 | 2026-12-03 | [Identity web: log in, sign up, recovery and account settings](2026-12-03-identity-auth-web.md)                         |
