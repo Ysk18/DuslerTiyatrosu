@@ -15,7 +15,7 @@ pub use domain::ShelfSort;
 pub use domain::photo::{PHOTO_MAX_BYTES, samples as photo_samples};
 pub use domain::stats::{DirectorCount, GenreCount, YearStats};
 pub use http::{ApiDoc, router};
-pub use photos::{MemoryPhotoStore, PhotoStore};
+pub use photos::{MemoryPhotoStore, PhotoStore, S3PhotoStore, S3Settings};
 pub use screen::{ProfileText, TextScreen};
 pub use service::{
     About, AboutSource, DiaryEntry, DiaryItem, EntryChange, FilmCard, FilmReview, FilmReviews,

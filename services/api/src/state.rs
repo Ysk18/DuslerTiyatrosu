@@ -8,7 +8,7 @@ use identity::{
 use kernel::EventBus;
 use moderation::{ContentKind, ModerationService};
 use notification::NotificationService;
-use profile::ProfileService;
+use profile::{ProfileService, S3PhotoStore, S3Settings};
 use realtime::Hub;
 use recommender::RecommenderService;
 use screenings::ScreeningsService;
@@ -52,6 +52,18 @@ impl AppState {
     /// `main` passes the SMTP mailer; tests pass `identity::mail::MemoryMailer` and
     /// `identity::testing::test_config()`.
     pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
+        Self::with_photo_store(db, identity, mailer, None)
+    }
+
+    /// Like [`Self::new`], with profile photos in the S3 bucket `photo_store` names (`main`, from
+    /// `S3_*`, issue #52). `None` keeps them in memory (`MemoryPhotoStore`): tests, and
+    /// development without a bucket.
+    pub fn with_photo_store(
+        db: PgPool,
+        identity: IdentityConfig,
+        mailer: Arc<dyn Mailer>,
+        photo_store: Option<S3Settings>,
+    ) -> Self {
         let events = EventBus::default();
         let catalog = CatalogService::new(db.clone()).with_events(events.clone());
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
@@ -92,7 +104,7 @@ impl AppState {
         // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
-        let profile = ProfileService::new(
+        let mut profile = ProfileService::new(
             db.clone(),
             events.clone(),
             identity.clone(),
@@ -100,8 +112,13 @@ impl AppState {
             catalog.clone(),
             Arc::new(ModerationTextScreen::new(moderation.clone())),
         );
+        // The photo bucket goes in before the moderation sources: `about_source` copies the
+        // store, and a moderator's removal must delete the file from the bucket.
+        if let Some(settings) = photo_store {
+            profile = profile.with_photo_store(Arc::new(S3PhotoStore::new(settings)));
+        }
         // Profiles, reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no
-        // cycle. A photo store set later with `with_photo_store` must be set before this.
+        // cycle.
         moderation.set_source(
             ContentKind::User,
             Arc::new(ProfileAboutSource::new(profile.about_source())),
