@@ -11,7 +11,10 @@ import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
 import 'package:solaris/features/chat/create_room_screen.dart';
 import 'package:solaris/features/chat/discover_screen.dart';
+import 'package:solaris/features/chat/invites_screen.dart';
 import 'package:solaris/features/chat/join_with_code_screen.dart';
+import 'package:solaris/features/chat/members_screen.dart';
+import 'package:solaris/features/chat/room_info_screen.dart';
 import 'package:solaris/features/chat/room_screen.dart';
 import 'package:solaris/features/chat/rooms_screen.dart';
 import 'package:solaris/theme/solaris_theme.dart';
@@ -98,6 +101,25 @@ Map<String, Object?> message(
   'card': ?card,
 };
 
+/// A member as `GET /api/rooms/{id}/members` lists them.
+Map<String, Object?> member(Map<String, Object?> user, String role) => {
+  'role': role,
+  'user': user,
+};
+
+/// An active invite code that ends in [days] days.
+Map<String, Object?> invite(String code, {int days = 7}) => {
+  'code': code,
+  'room': roomId,
+  'expires_at': DateTime.now()
+      .toUtc()
+      .add(Duration(days: days, minutes: -1))
+      .toIso8601String(),
+};
+
+/// An empty `204` answer, built again for every request.
+ResponseBody noContent(RequestOptions _) => json(204, {});
+
 /// Answers by `METHOD /path` (with `?query` when there is one); a function gets the request.
 /// Anything else is `404`.
 Handler answers(Map<String, Object?> table) => (request) {
@@ -141,6 +163,23 @@ Future<FakeAdapter> pumpChat(
       GoRoute(
         path: Routes.room,
         builder: (_, state) => RoomScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: Routes.roomInfo,
+        builder: (_, state) => RoomInfoScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: Routes.roomMembers,
+        builder: (_, state) => MembersScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: Routes.removedUsers,
+        builder: (_, state) =>
+            RemovedUsersScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: Routes.roomInvites,
+        builder: (_, state) => InvitesScreen(id: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/:other',

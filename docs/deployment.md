@@ -158,14 +158,15 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
    after the first deploy.
 3. **A database role for the API** that owns the area schemas, instead of Supabase's `postgres`
    role (SEC-OPS-02): "Database role for the API" below, before the first deploy.
-4. **Photo storage:** a private Storage bucket for profile photos (issue #52), **and** the API
-   wired to it (`ProfileService::with_photo_store` in `services/api`). Without that, `profile`
-   keeps photos in the API's memory (`MemoryPhotoStore`): they are lost at every restart or
-   deploy, and each active user can hold up to about 50 MB of memory until the hourly sweep
-   (SEC-PROF-06, #99). Do not open staging with the memory store.
+4. **Photo storage:** a private Storage bucket for profile photos (issue #52), and its S3
+   connection in `.env`: `S3_ENDPOINT` (`https://<project-ref>.storage.supabase.co/storage/v1/s3`),
+   `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all five or none). Without
+   them the API logs a warning at startup and keeps photos in its memory (`MemoryPhotoStore`):
+   they are lost at every restart or deploy, and each active user can hold up to about 50 MB of
+   memory until the hourly sweep (SEC-PROF-06, #99). Do not open staging with the memory store.
 5. **Secrets** in GitHub Actions secrets and the server environment only, never in the
    repository: `DATABASE_URL`, `TMDB_ACCESS_TOKEN` (TMDB's API Read Access Token), the storage
-   keys, `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM` (identity auth spec, section 14).
+   keys (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`), `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM` (identity auth spec, section 14).
    `GOOGLE_CLIENT_IDS` is not a secret (see "Google sign-in" below); it sits in the same `.env`.
 6. **Backups:** a scheduled `pg_dump` of the Supabase database to storage outside Supabase
    (risk R-01, SEC-OPS-03). The free plan has no automatic backups.
