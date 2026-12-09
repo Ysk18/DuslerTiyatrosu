@@ -297,4 +297,128 @@ void main() {
     expect(byId(ScreenIds.comingSoon), findsOneWidget);
     expect(find.text('Northbound'), findsOneWidget);
   });
+
+  group('M-SOON-01: the watchlist bookmark (FR-06.6)', () {
+    Map<String, Object?> state(bool on) => {
+      'rating': null,
+      'on_watchlist': on,
+      'logged': false,
+    };
+
+    /// Answers by method and path; a change answers `204` unless `fail` names it.
+    Handler answers(
+      Map<String, Object?> reads, {
+      Set<String> fail = const {},
+    }) => (request) {
+      final key = _key(request);
+      if (request.method != 'GET') {
+        final change = '${request.method} $key';
+        if (fail.contains(change)) return apiError(500, 'internal', 'Boom.');
+        return ResponseBody.fromString('', 204);
+      }
+      if (reads.containsKey(key)) return json(200, reads[key]!);
+      return apiError(404, 'not_found');
+    };
+
+    Finder bookmark(int film) =>
+        byId('${ScreenIds.comingSoon}.film-$film.watchlist');
+
+    List<String> changes(FakeAdapter adapter) => [
+      for (final r in adapter.requests)
+        if (r.method != 'GET') '${r.method} ${r.path}',
+    ];
+
+    testWidgets('each film shows its state and is added and removed at once', (
+      tester,
+    ) async {
+      final adapter = await pumpScreen(
+        tester,
+        answers({
+          '/api/genres': _genres,
+          '/api/releases/upcoming': _page([_longLight, _northbound]),
+          '/api/profiles/me/films/1': state(false),
+          '/api/profiles/me/films/2': state(true),
+        }),
+      );
+
+      expect(bookmark(1), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Add The Long Light to watchlist'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('Remove Northbound from watchlist'),
+        findsOneWidget,
+      );
+      expect(tester.getSize(bookmark(1)).height, greaterThanOrEqualTo(48));
+
+      await tester.tap(bookmark(1));
+      await tester.pumpAndSettle();
+
+      expect(changes(adapter), ['PUT /api/watchlist/1']);
+      expect(find.text('Added to your watchlist'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Remove The Long Light from watchlist'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('film 1'),
+        findsNothing,
+        reason: 'the bookmark does not open the film',
+      );
+
+      await tester.tap(bookmark(1));
+      await tester.pumpAndSettle();
+
+      expect(changes(adapter).last, 'DELETE /api/watchlist/1');
+      expect(find.text('Removed from your watchlist'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Add The Long Light to watchlist'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a failed change goes back and says why', (tester) async {
+      await pumpScreen(
+        tester,
+        answers(
+          {
+            '/api/genres': _genres,
+            '/api/releases/upcoming': _page([_longLight]),
+            '/api/profiles/me/films/1': state(false),
+          },
+          fail: {'PUT /api/watchlist/1'},
+        ),
+      );
+
+      await tester.tap(bookmark(1));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text("Couldn't change your watchlist. Try again."),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('Add The Long Light to watchlist'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a film whose state does not load shows no bookmark', (
+      tester,
+    ) async {
+      await pumpScreen(
+        tester,
+        answers({
+          '/api/genres': _genres,
+          '/api/releases/upcoming': _page([_longLight, _northbound]),
+          '/api/profiles/me/films/2': state(false),
+        }),
+      );
+
+      expect(bookmark(1), findsNothing);
+      expect(bookmark(2), findsOneWidget);
+      expect(find.text('The Long Light'), findsOneWidget);
+    });
+  });
 }
