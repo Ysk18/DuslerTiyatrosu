@@ -58,9 +58,11 @@ impl AppState {
         let realtime = Hub::new();
         let moderation =
             ModerationService::new(db.clone(), identity.clone()).with_events(events.clone());
-        // Application links also meet moderation's blocked domains (SEC-VER-02).
-        let verification =
-            VerificationService::new(db.clone()).with_link_check(Arc::new(moderation.clone()));
+        // Application links also meet moderation's blocked domains (SEC-VER-02); decisions are
+        // published on the shared bus after their commit.
+        let verification = VerificationService::new(db.clone())
+            .with_link_check(Arc::new(moderation.clone()))
+            .with_events(events.clone());
         let chat = ChatService::new(
             db.clone(),
             events.clone(),

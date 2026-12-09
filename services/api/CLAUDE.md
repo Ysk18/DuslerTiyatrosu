@@ -56,9 +56,9 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   events) and runs the scheduled jobs (recommender twin recompute every 15 minutes,
   screenings' Movie Night steps every minute; every hour, catalog's upcoming sync (runs once a
   day) and the release reminders of the day). `close_ended_connections` is the hub's own event
-  subscription and `notify_from_events` is notification's. `state.rs` gives catalog the shared
-  bus (`with_events`);
-  `tests/catalog_events.rs` checks it.
+  subscription and `notify_from_events` is notification's. `state.rs` gives catalog and
+  verification the shared bus (`with_events`); `tests/catalog_events.rs` and
+  `tests/verification_http.rs` check it.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/bin/catalog_import.rs`: the one-off initial TMDB import, `yarn catalog:import` (needs
