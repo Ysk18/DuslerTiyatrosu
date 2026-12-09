@@ -506,21 +506,66 @@ async fn a_withdrawn_request_disappears_and_can_be_sent_again(db: PgPool) {
     ));
 }
 
-/// Withdrawing a declined request answers like a pending one (the decline stays hidden) and
-/// does not shorten the 30 days. Protects: FR-09.4.
+/// SEC-REC-03 (product owner, 2026-12-07): withdrawing a declined request looks exactly like
+/// withdrawing a pending one. The request leaves "Sent", the button offers a new request, a second
+/// withdrawal is `NotFound`, and sending it again is "requested" again. The decline still holds in
+/// secret: the target is not asked again before the 30 days are over. Protects: FR-09.4.
 #[sqlx::test(
     migrations = "../../db/migrations",
     fixtures(path = "fixtures", scripts("users"))
 )]
-async fn withdrawing_a_declined_request_keeps_the_waiting_time(db: PgPool) {
-    let (service, _events) = service(db);
+async fn withdrawing_a_declined_request_looks_like_withdrawing_a_pending_one(db: PgPool) {
+    let (service, mut events) = service(db.clone());
     let (ada, deniz) = (user(ADA), user(DENIZ));
     service.request_match(&actor(ada), deniz).await.unwrap();
     service.decline(&actor(deniz), ada).await.unwrap();
+    requests(&mut events);
 
     service.withdraw_request(&actor(ada), deniz).await.unwrap();
-    let resent = service.request_match(&actor(ada), deniz).await;
-    assert!(matches!(resent, Err(AppError::Conflict(_))), "{resent:?}");
+    let seen = service.relations(&actor(ada), &[deniz]).await.unwrap();
+    assert_eq!(
+        seen[&deniz],
+        Relation::None,
+        "gone, like a withdrawn pending request"
+    );
+    assert!(matches!(
+        service.withdraw_request(&actor(ada), deniz).await,
+        Err(AppError::NotFound)
+    ));
+
+    let again = service.request_match(&actor(ada), deniz).await.unwrap();
+    assert_eq!(again, MatchRequestOutcome::Requested);
+    let seen = service.relations(&actor(ada), &[deniz]).await.unwrap();
+    assert_eq!(seen[&deniz], Relation::RequestSent);
+    let twice = service.request_match(&actor(ada), deniz).await;
+    assert!(matches!(twice, Err(AppError::Conflict(_))), "{twice:?}");
+
+    // deniz is not asked again: no request to answer, no event for a notification.
+    assert!(requests(&mut events).is_empty());
+    assert!(
+        service
+            .incoming_requests(&actor(deniz))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let deniz_sees = service.relations(&actor(deniz), &[ada]).await.unwrap();
+    assert_eq!(deniz_sees[&ada], Relation::None);
+
+    // After the 30 days a new request reaches deniz as usual.
+    service.withdraw_request(&actor(ada), deniz).await.unwrap();
+    decline_days_ago(&db, ada, deniz, 31).await;
+    let later = service.request_match(&actor(ada), deniz).await.unwrap();
+    assert_eq!(later, MatchRequestOutcome::Requested);
+    assert_eq!(requests(&mut events).len(), 1);
+    assert_eq!(
+        service
+            .incoming_requests(&actor(deniz))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 /// Every listed user shows where the viewer stands, like follow requests on Instagram: the one
