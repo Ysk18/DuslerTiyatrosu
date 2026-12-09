@@ -15,7 +15,8 @@ network to Supabase they do. `upsert_people` and `upsert_providers` now write in
 overlap.
 
 **Rule:** a transaction that upserts rows other transactions also touch writes them in key
-order. `upsert_films` still writes in TMDB order; it can meet the hourly upcoming sync (follow-up).
+order. The film list followed in #217: `upsert_films` (the import) and `save_upcoming_list`
+(the hourly upcoming sync) write `catalog.films` in id order too.
 
 ## Supabase's Session pooler allows 15 connections
 
