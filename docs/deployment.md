@@ -91,20 +91,23 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
 
    ```sh
    tag=$(sudo docker inspect --format '{{.Config.Image}}' solaris-api-1 | cut -d: -f2)
-   sudo env IMAGE_TAG="$tag" sh -c      'cd /opt/solaris && docker compose run -d --name solaris-import api catalog_import'
+   sudo env IMAGE_TAG="$tag" sh -c \
+     'cd /opt/solaris && docker compose run -d --name solaris-import api catalog_import'
    sudo docker logs -f solaris-import
    ```
 
    The import takes an hour or more. It runs in the background, so a dropped SSH session does
    not stop it; `Ctrl+C` only stops following the log. It ends with a line
    `films: …, details: …, details failed: …, people: …`; then remove the container with
-   `sudo docker rm solaris-import`. To stop it early: `sudo docker stop solaris-import`.
+   `sudo docker rm solaris-import`. To stop it early: `sudo docker stop solaris-import`, then
+   `sudo docker rm solaris-import` too, or the next run's `--name` is already in use.
    It is safe to run again; it updates what is there.
 
    Then make the first Admin (ADR 0021) with an e-mail that has signed up and been verified:
 
    ```sh
-   sudo env IMAGE_TAG="$tag" sh -c      'cd /opt/solaris && docker compose run --rm api grant_admin <email>'
+   sudo env IMAGE_TAG="$tag" sh -c \
+     'cd /opt/solaris && docker compose run --rm api grant_admin <email>'
    ```
 
    `catalog_import` needs `TMDB_ACCESS_TOKEN` in `.env`.
