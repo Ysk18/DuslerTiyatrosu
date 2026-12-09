@@ -6,7 +6,9 @@
 use identity::{
     AccountType, ApplicationForm, ApplicationId, VerificationService, VerificationStatus,
 };
-use kernel::{Actor, AppError, Role, SessionId, UserId};
+use kernel::{
+    Actor, AppError, DomainEvent, EventBus, Role, SessionId, UserId, VerificationDecision,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -608,4 +610,145 @@ async fn a_revocation_needs_a_reason_and_the_applicant_sees_it(db: PgPool) {
     // An application that was never revoked has neither.
     let again = service.apply(&user, form()).await.unwrap();
     assert_eq!((again.revocation_reason, again.revoked_at), (None, None));
+}
+
+/// Every event published so far (the bus delivers at once, so nothing is still on its way).
+fn published(receiver: &mut tokio::sync::broadcast::Receiver<DomainEvent>) -> Vec<DomainEvent> {
+    std::iter::from_fn(|| receiver.try_recv().ok()).collect()
+}
+
+/// The service with a bus, and a receiver subscribed before anything happens.
+fn with_bus(
+    db: &PgPool,
+) -> (
+    VerificationService,
+    tokio::sync::broadcast::Receiver<DomainEvent>,
+) {
+    let bus = EventBus::default();
+    let receiver = bus.subscribe();
+    (
+        VerificationService::new(db.clone()).with_events(bus),
+        receiver,
+    )
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn each_decision_publishes_one_event_for_the_applicant(db: PgPool) {
+    let (service, mut events) = with_bus(&db);
+    let (ada, deniz, admin) = (
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::Admin).await,
+    );
+
+    // Applying is not a decision.
+    let approved = service.apply(&ada, form()).await.unwrap();
+    let rejected = service.apply(&deniz, form()).await.unwrap();
+    assert_eq!(published(&mut events), vec![]);
+
+    service.approve(&admin, approved.id).await.unwrap();
+    assert_eq!(
+        published(&mut events),
+        vec![DomainEvent::VerificationDecided {
+            user: ada.id,
+            application: approved.id.0,
+            decision: VerificationDecision::Approved,
+            reason: None,
+        }]
+    );
+
+    // The note as the applicant sees it: trimmed.
+    service
+        .reject(&admin, rejected.id, Some("  The link does not open.  "))
+        .await
+        .unwrap();
+    assert_eq!(
+        published(&mut events),
+        vec![DomainEvent::VerificationDecided {
+            user: deniz.id,
+            application: rejected.id.0,
+            decision: VerificationDecision::Rejected,
+            reason: Some("The link does not open.".into()),
+        }]
+    );
+
+    // A rejection without a note.
+    let again = service.apply(&deniz, form()).await.unwrap();
+    service.reject(&admin, again.id, None).await.unwrap();
+    assert_eq!(
+        published(&mut events),
+        vec![DomainEvent::VerificationDecided {
+            user: deniz.id,
+            application: again.id.0,
+            decision: VerificationDecision::Rejected,
+            reason: None,
+        }]
+    );
+
+    // Revoking names the approved application and carries the reason.
+    service
+        .revoke(&admin, ada.id, " The club closed. ")
+        .await
+        .unwrap();
+    assert_eq!(
+        published(&mut events),
+        vec![DomainEvent::VerificationDecided {
+            user: ada.id,
+            application: approved.id.0,
+            decision: VerificationDecision::Revoked,
+            reason: Some("The club closed.".into()),
+        }]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_refused_or_lost_decision_publishes_nothing(db: PgPool) {
+    let (service, mut events) = with_bus(&db);
+    let (user, other, moderator, admin, second_admin) = (
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::Moderator).await,
+        actor(&db, Role::Admin).await,
+        actor(&db, Role::Admin).await,
+    );
+    let app = service.apply(&user, form()).await.unwrap();
+    let own = service.apply(&admin, form()).await.unwrap();
+    let unknown = ApplicationId(Uuid::now_v7());
+
+    // 403: not an Admin, or the Admin's own application.
+    assert!(service.approve(&moderator, app.id).await.is_err());
+    assert!(service.reject(&moderator, app.id, None).await.is_err());
+    assert!(service.revoke(&moderator, user.id, "No.").await.is_err());
+    assert!(service.approve(&admin, own.id).await.is_err());
+    // 404: no such application, or a user who is not verified.
+    assert!(service.approve(&admin, unknown).await.is_err());
+    assert!(
+        service
+            .revoke(&admin, other.id, "Not verified.")
+            .await
+            .is_err()
+    );
+    // 422: a note that is too long, a revocation without a reason.
+    let long = "x".repeat(501);
+    assert!(service.reject(&admin, app.id, Some(&long)).await.is_err());
+    assert_eq!(published(&mut events), vec![]);
+
+    service.approve(&admin, app.id).await.unwrap();
+    assert!(service.revoke(&admin, user.id, "   ").await.is_err());
+    assert_eq!(published(&mut events).len(), 1, "only the approval");
+
+    // 409: another Admin decided first; a tick already removed.
+    assert!(service.reject(&second_admin, app.id, None).await.is_err());
+    service
+        .revoke(&admin, user.id, "The club closed.")
+        .await
+        .unwrap();
+    assert_eq!(published(&mut events).len(), 1, "only the revocation");
+    assert!(
+        service
+            .revoke(&second_admin, user.id, "Again.")
+            .await
+            .is_err()
+    );
+    assert_eq!(published(&mut events), vec![]);
 }
