@@ -696,6 +696,9 @@ class _Bookmark extends StatelessWidget {
         label: label,
         button: true,
         toggled: on,
+        enabled: !busy,
+        // The IconButton's own semantics are left out, so the tap is given here.
+        onTap: busy ? null : press,
         excludeSemantics: true,
         child: IconButton(
           onPressed: busy ? null : press,

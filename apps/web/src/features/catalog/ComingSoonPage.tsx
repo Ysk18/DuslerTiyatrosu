@@ -159,7 +159,8 @@ type Mark = { guest: true } | { guest: false; on: boolean; busy: boolean } | nul
 
 /**
  * The watchlist bookmarks of the films on the wall (FR-06.6). A guest's bookmark goes to Log in
- * and back. For a signed-in user each film's state comes from `GET /api/profiles/me/films/{id}`
+ * and back; while the session is still starting there is none, so a signed-in user is never sent
+ * to Log in. For a signed-in user each film's state comes from `GET /api/profiles/me/films/{id}`
  * (once per film, as films load); a film whose state does not load shows no bookmark, so it never
  * claims a wrong state. A press adds or removes the film at once and goes back if the API refuses.
  */
@@ -220,7 +221,13 @@ function useBookmarks(films: Film[]): [BookmarkOf, ReactNode] {
 
   const bookmark: BookmarkOf = (film, placement) => {
     const state = marks[film.id];
-    const mark: Mark = !signedIn ? { guest: true } : state ? { guest: false, ...state } : null;
+    // A session still starting (or a suspended one) shows nothing: the visitor may be signed in.
+    const mark: Mark =
+      session.status === 'anonymous'
+        ? { guest: true }
+        : signedIn && state
+          ? { guest: false, ...state }
+          : null;
     if (mark === null) return null;
     const press = mark.guest
       ? () => {
