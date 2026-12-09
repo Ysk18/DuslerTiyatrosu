@@ -21,17 +21,26 @@ use tower_http::trace::TraceLayer;
 /// Migrations from `db/migrations`, embedded at compile time.
 pub static MIGRATOR: Migrator = sqlx::migrate!("../../db/migrations");
 
+/// Connections Supabase's Session pooler allows on the free plan; the 16th is refused
+/// (`EMAXCONNSESSION`, dev log 2026-12-09).
+pub const SESSION_POOLER_MAX_CONNECTIONS: u32 = 15;
+
+/// The running API's pool (`main.rs`).
+pub const API_MAX_CONNECTIONS: u32 = 10;
+
+/// The pool of `catalog_import`: with the API's it leaves one connection for a `psql` check.
+pub const CATALOG_IMPORT_MAX_CONNECTIONS: u32 = 4;
+
 /// How long a `catalog_import` save waits for a connection before its film counts as failed.
 pub const CATALOG_IMPORT_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// The pool of `catalog_import` (dev log 2026-12-09). Supabase's Session pooler allows 15
-/// connections on the free plan and the running API keeps up to 10, so the import takes 4 and
-/// leaves one for a `psql` check while it runs. It saves up to 8 films at once: a save takes a
-/// connection only after its TMDB fetch and holds it for one short transaction, so a wait is
-/// short; [`CATALOG_IMPORT_ACQUIRE_TIMEOUT`] keeps a slow moment from failing a film.
+/// The pool of `catalog_import` (dev log 2026-12-09): [`CATALOG_IMPORT_MAX_CONNECTIONS`], so it
+/// fits next to the running API in the Session pooler. It saves up to 8 films at once: a save
+/// takes a connection only after its TMDB fetch and holds it for one short transaction, so a
+/// wait is short; [`CATALOG_IMPORT_ACQUIRE_TIMEOUT`] keeps a slow moment from failing a film.
 pub fn catalog_import_pool() -> PgPoolOptions {
     PgPoolOptions::new()
-        .max_connections(4)
+        .max_connections(CATALOG_IMPORT_MAX_CONNECTIONS)
         .acquire_timeout(CATALOG_IMPORT_ACQUIRE_TIMEOUT)
 }
 

@@ -27,7 +27,8 @@ film's transaction; the pool waits `CATALOG_IMPORT_ACQUIRE_TIMEOUT` (2 minutes) 
 sqlx's 30 s, so a slow moment is not counted as a failed film.
 
 **Rule:** a second program on the staging database (an import, `grant_admin`, `psql`) counts
-against the same 15; the API's 10 are always taken first.
+against the same 15, and the API may use up to 10 of them. The sizes are named constants in
+`services/api/src/lib.rs`, and `tests/catalog_import_pool.rs` checks that they fit.
 
 ## Running it on the server
 
