@@ -17,7 +17,10 @@ public class VerificationStatusPage {
             Locator.testId("M-VERIFIED-04.approved").web(Locator.testId("W-VERIFIED-03.approved"));
     public static final Locator NOT_APPROVED =
             Locator.testId("M-VERIFIED-04.not-approved").web(Locator.testId("W-VERIFIED-03.not-approved"));
-    /** The Admin's note on a rejected application. */
+    /** The design's "blue tick removed" state; the app's card id is shorter. */
+    public static final Locator BLUE_TICK_REMOVED =
+            Locator.testId("M-VERIFIED-04.tick-removed").web(Locator.testId("W-VERIFIED-03.blue-tick-removed"));
+    /** The Admin's note on a rejected application, or the reason a blue tick was removed. */
     public static final Locator REASON =
             Locator.testId("M-VERIFIED-04.reason").web(Locator.testId("W-VERIFIED-03.reason"));
     public static final Locator APPLY_AGAIN =
