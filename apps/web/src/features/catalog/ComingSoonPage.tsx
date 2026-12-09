@@ -304,6 +304,7 @@ function ViewSwitch({
       {(['wall', 'list'] as const).map((option) => (
         <label
           key={option}
+          data-testid={`W-SOON-01.view-${option}`}
           className={`cursor-pointer rounded px-3 py-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-rose-400 ${
             view === option ? 'bg-rose-950 text-neutral-100' : 'text-neutral-300'
           }`}
