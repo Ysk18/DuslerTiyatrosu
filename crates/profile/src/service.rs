@@ -223,7 +223,7 @@ pub struct ProfileService {
     screen: Arc<dyn TextScreen>,
     /// SEC-PROF-01: every profile write route counts here first.
     write_limit: KeyedLimit,
-    /// Photo files (FR-07.4); in memory until the S3 store ([`ProfileService::with_photo_store`]).
+    /// Photo files (FR-07.4): in memory unless [`ProfileService::with_photo_store`] sets the S3 store.
     photos: Arc<dyn PhotoStore>,
     /// SEC-PROF-06: photo uploads per user, on top of the write limit.
     photo_limit: KeyedLimit,
