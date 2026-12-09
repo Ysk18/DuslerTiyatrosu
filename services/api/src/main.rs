@@ -39,7 +39,14 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!("{warning}");
     }
     let request_limits = config.request_limits;
-    let mut state = AppState::new(db, config.identity, Arc::new(mailer));
+    if config.photo_store.is_none() {
+        tracing::warn!(
+            "S3_* are not set: profile photos are kept in memory and a restart forgets them \
+             (development only)"
+        );
+    }
+    let mut state =
+        AppState::with_photo_store(db, config.identity, Arc::new(mailer), config.photo_store);
     state.request_limits = api::limits::RequestLimits::new(request_limits);
     // The stored word lists, blocked domains and mode (FR-15.9); without this the filter
     // starts empty until staff change a list.
