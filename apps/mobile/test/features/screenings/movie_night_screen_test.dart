@@ -192,7 +192,10 @@ void main() {
     'a member reports it from the ⋯ menu; who manages it has no menu (FR-02.8)',
     (tester) async {
       await open(tester, {
-        night: [ok(votingNight(canManage: false)), ok(votingNight())],
+        night: [
+          ok(votingNight(canManage: false, canReport: true)),
+          ok(votingNight()),
+        ],
       });
 
       await tester.tap(byId('M-NIGHT-03.more'));
@@ -216,4 +219,21 @@ void main() {
 
     expect(byId('M-NIGHT-03.more'), findsNothing);
   });
+
+  testWidgets(
+    'the creator sees no Report once the night is live and can no longer be changed',
+    (tester) async {
+      // #211 review: `can_manage` is false on a live night, but it is still the creator's own.
+      await open(tester, {
+        night: [
+          ok(
+            votingNight(state: 'live', winner: fallenLeaves, canManage: false),
+          ),
+        ],
+      });
+
+      expect(byId('M-NIGHT-05'), findsOneWidget);
+      expect(byId('M-NIGHT-03.more'), findsNothing);
+    },
+  );
 }

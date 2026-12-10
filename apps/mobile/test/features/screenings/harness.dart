@@ -135,6 +135,7 @@ Map<String, Object?> votingNight({
   bool participant = true,
   bool canManage = true,
   bool canPick = false,
+  bool canReport = false,
   String state = 'voting',
   int participants = 3,
   Object? winner,
@@ -159,6 +160,7 @@ Map<String, Object?> votingNight({
     'participant': participant,
     'can_manage': canManage,
     'can_pick': canPick,
+    'can_report': canReport,
   },
   'candidates': [
     {
@@ -210,6 +212,7 @@ Map<String, Object?> festivalEvent({
   bool going = true,
   bool hasTicket = true,
   bool canManage = true,
+  bool canReport = false,
   String? cancelled,
 }) => {
   'id': 'e-atlas',
@@ -227,5 +230,10 @@ Map<String, Object?> festivalEvent({
   'cancelled': cancelled,
   'going_count': 3,
   'going': [ada, deniz],
-  'me': {'going': going, 'has_ticket': hasTicket, 'can_manage': canManage},
+  'me': {
+    'going': going,
+    'has_ticket': hasTicket,
+    'can_manage': canManage,
+    'can_report': canReport,
+  },
 };

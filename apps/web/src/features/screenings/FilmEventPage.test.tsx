@@ -177,7 +177,10 @@ test('a started event can no longer be joined or changed', async () => {
 
 test('a member who does not manage the event reports it (W-EVENT-02)', async () => {
   const calls = fakeApi({
-    [EVENT]: json({ ...festivalEvent, me: { going: true, has_ticket: false, can_manage: false } }),
+    [EVENT]: json({
+      ...festivalEvent,
+      me: { going: true, has_ticket: false, can_manage: false, can_report: true },
+    }),
     'POST /api/reports': noContent(),
   });
   const user = userEvent.setup();
@@ -200,6 +203,23 @@ test('a member who does not manage the event reports it (W-EVENT-02)', async () 
 
 test('whoever manages the event gets no Report entry (FR-02.11)', async () => {
   fakeApi({ [EVENT]: json(festivalEvent) });
+
+  renderEvent();
+
+  await screen.findByTestId('W-EVENT-02');
+  expect(screen.queryByTestId('W-EVENT-02.more')).not.toBeInTheDocument();
+});
+
+test('the creator gets no Report entry once the event is cancelled (FR-02.11)', async () => {
+  // #211 review: `can_manage` is false on a cancelled or started event, but it is still the
+  // creator's own.
+  fakeApi({
+    [EVENT]: json({
+      ...festivalEvent,
+      cancelled: 'creator',
+      me: { going: true, has_ticket: true, can_manage: false, can_report: false },
+    }),
+  });
 
   renderEvent();
 

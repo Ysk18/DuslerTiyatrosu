@@ -111,7 +111,7 @@ export const votingNight: Schemas['MovieNight'] = {
   participant_count: 3,
   participants: [ada, deniz],
   finished_voters: 1,
-  me: { participant: true, can_manage: true, can_pick: false },
+  me: { participant: true, can_manage: true, can_pick: false, can_report: false },
   candidates: [
     {
       film: winterSleep,
@@ -141,7 +141,7 @@ export const scheduledNight: Schemas['MovieNight'] = {
 export const awaitingPickNight: Schemas['MovieNight'] = {
   ...votingNight,
   state: 'awaiting_pick',
-  me: { participant: true, can_manage: true, can_pick: true },
+  me: { participant: true, can_manage: true, can_pick: true, can_report: false },
   candidates: votingNight.candidates.map((candidate) => ({ ...candidate, my_vote: false })),
 };
 
@@ -183,7 +183,7 @@ export const festivalEvent: Schemas['FilmEvent'] = {
   cancelled: null,
   going_count: 3,
   going: [ada, deniz],
-  me: { going: true, has_ticket: true, can_manage: true },
+  me: { going: true, has_ticket: true, can_manage: true, can_report: false },
 };
 
 export const filmSearch: Schemas['FilmCardsDto'] = {
