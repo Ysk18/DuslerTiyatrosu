@@ -216,3 +216,21 @@ test('a room links to its Movie Nights and Film Events, where new ones are plann
   expect(link).toHaveAttribute('href', '/rooms/r-club/plans');
   expect(link).toHaveAttribute('data-testid', 'W-NIGHT-02.open');
 });
+
+test('a user removed while inside the room no longer gets the link to its plans', async () => {
+  // #209 review: the app hides New… then too; the plans page would only say "not available".
+  fakeApi({
+    ...base,
+    'GET /api/rooms/r-club': json(clubDetails),
+    'GET /api/rooms/r-club/messages': json([]),
+    'POST /api/rooms/r-club/read': noContent(),
+    'POST /api/rooms/r-club/messages': failure(404, 'not_found'),
+  });
+  const user = userEvent.setup();
+
+  renderAt('/rooms/r-club');
+  await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'hello{Enter}');
+
+  expect(await screen.findByText(/You were removed from this room/)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Nights and events' })).not.toBeInTheDocument();
+});
