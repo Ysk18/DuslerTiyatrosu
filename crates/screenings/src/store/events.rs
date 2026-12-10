@@ -135,6 +135,8 @@ pub async fn with_ticket(
     .await
 }
 
+/// E4: the new details. An event moved later gets its 24-hour reminder again (#208 review);
+/// moved earlier, everyone going was reminded already and is told about the change.
 pub async fn update(
     conn: &mut PgConnection,
     id: Uuid,
@@ -144,7 +146,8 @@ pub async fn update(
     sqlx::query(
         "UPDATE screenings.film_events
             SET starts_at = $2, venue_name = $3, venue_address = $4, festival_url = $5,
-                ticket_url = $6, note = $7, changed_at = $8
+                ticket_url = $6, note = $7, changed_at = $8,
+                reminder_at = CASE WHEN $2 > starts_at THEN NULL ELSE reminder_at END
           WHERE id = $1",
     )
     .bind(id)

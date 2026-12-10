@@ -51,7 +51,8 @@ jobs, routes).
   `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
 - HTTP (`http.rs`): every route of design section 12; tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
 - Minute job (`service/due.rs`): `run_due(now) -> DueReport` (also `vote_reminders`,
-  `event_reminders`: each claimed once with a conditional update, NFR-33). A tie asks
+  `event_reminders`: each claimed once with a conditional update, NFR-33, and claimed again
+  when the deadline or event moves later). A tie asks
   `GroupFilms::scores` (`TieScore`); a failing engine counts as no engine (V4). Closing the
   vote is prepared before the row lock (the tie, the winner's runtime) and applied only if the
   count is unchanged; `pick_film` asks the runtime first too. Never ask another area while

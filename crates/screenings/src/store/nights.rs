@@ -251,7 +251,8 @@ pub async fn votes(conn: &mut PgConnection, nights: &[Uuid]) -> sqlx::Result<Vec
     .await
 }
 
-/// N6: new times; `ends_at` moves with the start once a winner exists.
+/// N6: new times; `ends_at` moves with the start once a winner exists. A deadline moved later
+/// gets its voting reminder again (#208 review).
 pub async fn set_times(
     conn: &mut PgConnection,
     id: Uuid,
@@ -262,7 +263,9 @@ pub async fn set_times(
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE screenings.movie_nights
-            SET starts_at = $2, voting_deadline = $3, ends_at = $4, time_changed_at = $5
+            SET starts_at = $2, voting_deadline = $3, ends_at = $4, time_changed_at = $5,
+                vote_reminder_at = CASE WHEN $3 > voting_deadline THEN NULL
+                                        ELSE vote_reminder_at END
           WHERE id = $1",
     )
     .bind(id)

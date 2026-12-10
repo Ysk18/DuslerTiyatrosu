@@ -229,7 +229,7 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   `changed_at` is set; the participants are notified; ticket cards follow automatically, since
   they are read from the event.
 - **E5. Reminder (FR-14.5).** The job notifies every participant 24 hours before `starts_at`,
-  once (`reminder_at`).
+  once (`reminder_at`; an event moved later is reminded again, J1).
 - **E6. States** are not stored apart from `cancelled_at`: upcoming, today, started and past
   come from `starts_at` (#56, question 35).
 
@@ -295,7 +295,12 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   rest waiting. Each failure is logged; at our scale this is accepted, and the fix, if it is
   ever needed, is to skip a night for a while after it failed.
   All five steps are built (`run_due`, `jobs::every_minute`); steps 1 and 5 claim the reminder
-  with a conditional update and send their notice (J2).
+  with a conditional update and send their notice (J2). A reminder is sent at most once: the
+  claim commits before the recipients are read and the notice is published, so a failure or a
+  restart in between loses that reminder (accepted for a reminder; #208 review). Moving the
+  deadline or the event later clears the claim (`vote_reminder_at`, `reminder_at`), so the
+  reminder comes again before the new time; moving it earlier does not, since the change itself
+  is announced.
 
 - **J2. Notifications (FR-13.12, FR-14.5, FR-14.6).** `notification` cannot ask `chat` who is in
   a room (layer 3 below layer 4), so `screenings` puts the recipients into the event (agreed on
