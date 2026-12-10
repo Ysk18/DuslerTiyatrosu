@@ -587,4 +587,32 @@ void main() {
 
     expect(find.text('page /rooms/$roomId/film-events/new'), findsOneWidget);
   });
+
+  testWidgets(
+    'M-NIGHT-01: in a private conversation New… offers only a Movie Night',
+    (tester) async {
+      // #209 review: screenings refuses a Film Event in a private conversation (422).
+      await pumpChat(
+        tester,
+        '/rooms/$roomId',
+        answers(
+          _base(
+            room: details(kind: 'direct'),
+            more: {
+              'GET $_room/members': [
+                {'user': me, 'role': 'member'},
+                {'user': selin, 'role': 'member'},
+              ],
+            },
+          ),
+        ),
+      );
+
+      await tester.tap(byId('M-NIGHT-01'));
+      await tester.pumpAndSettle();
+
+      expect(byId('M-NIGHT-01.movie-night'), findsOneWidget);
+      expect(byId('M-NIGHT-01.film-event'), findsNothing);
+    },
+  );
 }

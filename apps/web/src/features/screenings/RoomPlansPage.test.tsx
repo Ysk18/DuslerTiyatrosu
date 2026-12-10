@@ -60,6 +60,27 @@ test("lists the room's nights and events with links to plan new ones", async () 
   expect(screen.queryByRole('button', { name: /Load more/ })).not.toBeInTheDocument();
 });
 
+test('a private conversation offers only a Movie Night', async () => {
+  // #209 review: screenings refuses a Film Event in a private conversation (422).
+  fakeApi({
+    'GET /api/rooms/r-club': json({
+      id: 'r-club',
+      kind: 'direct',
+      name: null,
+      members: 2,
+      role: 'member',
+    }),
+    'GET /api/rooms/r-club/movie-nights': json(page([votingNight])),
+    'GET /api/rooms/r-club/film-events': json(page([])),
+  });
+
+  renderPlans();
+
+  expect(await screen.findByRole('link', { name: 'New Movie Night' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'New Film Event' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Film Events' })).not.toBeInTheDocument();
+});
+
 test('loads older nights a page at a time and keeps the events', async () => {
   const user = userEvent.setup();
   const calls = fakeApi({

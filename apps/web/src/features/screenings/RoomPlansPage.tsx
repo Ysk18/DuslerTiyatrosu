@@ -114,6 +114,8 @@ function RoomPlans({ roomId }: { roomId: string }) {
   const [status, setStatus] = useState<Status>({ kind: 'loading' });
   const [nights, setNights] = useState<List<Schemas['MovieNight']>>(EMPTY);
   const [events, setEvents] = useState<List<Schemas['FilmEvent']>>(EMPTY);
+  // A private conversation has no Film Events: screenings refuses them there (#209 review).
+  const [direct, setDirect] = useState(false);
   const base = `/api/rooms/${encodeURIComponent(roomId)}`;
   // The requests of the room shown; moving to another room aborts them.
   const room = useRef(new AbortController());
@@ -126,11 +128,14 @@ function RoomPlans({ roomId }: { roomId: string }) {
     Promise.all([
       api<Schemas['MovieNightPage']>(`${base}/movie-nights`, { signal }),
       api<Schemas['FilmEventPage']>(`${base}/film-events`, { signal }),
+      // Only for the kind of room: without it the page offers both, as before.
+      api<Schemas['RoomDetails']>(base, { signal }).catch(() => null),
     ])
-      .then(([nightPage, eventPage]) => {
+      .then(([nightPage, eventPage, details]) => {
         if (signal.aborted) return;
         setNights(firstPage(nightPage));
         setEvents(firstPage(eventPage));
+        setDirect(details?.kind === 'direct');
         setStatus({ kind: 'ready' });
       })
       .catch((error: unknown) => {
@@ -167,13 +172,15 @@ function RoomPlans({ roomId }: { roomId: string }) {
         >
           New Movie Night
         </Link>
-        <Link
-          to={`/rooms/${roomId}/film-events/new`}
-          className={buttonStyles.secondary}
-          data-testid="W-NIGHT-02.new-film-event"
-        >
-          New Film Event
-        </Link>
+        {!direct && (
+          <Link
+            to={`/rooms/${roomId}/film-events/new`}
+            className={buttonStyles.secondary}
+            data-testid="W-NIGHT-02.new-film-event"
+          >
+            New Film Event
+          </Link>
+        )}
       </div>
 
       <h2 className="text-lg font-semibold">Movie Nights</h2>
@@ -206,36 +213,40 @@ function RoomPlans({ roomId }: { roomId: string }) {
         onMore={() => loadMore(`${base}/movie-nights`, nights, setNights, room.current.signal)}
       />
 
-      <h2 className="text-lg font-semibold">Film Events</h2>
-      {events.items.length === 0 && <p className="text-neutral-400">No Film Events yet.</p>}
-      <ul aria-label="Film Events" className="flex flex-col gap-2">
-        {events.items.map((event) => (
-          <li key={event.id}>
-            <Link
-              to={`/film-events/${event.id}`}
-              data-testid={`W-EVENT-03.card-${event.id}`}
-              className="flex items-center gap-3 rounded border border-neutral-800 p-2 hover:bg-neutral-900"
-            >
-              <Poster film={event.film} size="w92" className="w-10" />
-              <span className="flex flex-1 flex-col">
-                <span className="font-semibold">{event.film.title}</span>
-                <span className="text-sm text-neutral-400">
-                  {`${when(event.starts_at)} · ${event.venue_name}`}
-                </span>
-              </span>
-              <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs">
-                {event.cancelled ? 'Cancelled' : `${event.going_count} going`}
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      <LoadMore
-        list={events}
-        testId="W-NIGHT-02.more-events"
-        label="Load more Film Events"
-        onMore={() => loadMore(`${base}/film-events`, events, setEvents, room.current.signal)}
-      />
+      {!direct && (
+        <>
+          <h2 className="text-lg font-semibold">Film Events</h2>
+          {events.items.length === 0 && <p className="text-neutral-400">No Film Events yet.</p>}
+          <ul aria-label="Film Events" className="flex flex-col gap-2">
+            {events.items.map((event) => (
+              <li key={event.id}>
+                <Link
+                  to={`/film-events/${event.id}`}
+                  data-testid={`W-EVENT-03.card-${event.id}`}
+                  className="flex items-center gap-3 rounded border border-neutral-800 p-2 hover:bg-neutral-900"
+                >
+                  <Poster film={event.film} size="w92" className="w-10" />
+                  <span className="flex flex-1 flex-col">
+                    <span className="font-semibold">{event.film.title}</span>
+                    <span className="text-sm text-neutral-400">
+                      {`${when(event.starts_at)} · ${event.venue_name}`}
+                    </span>
+                  </span>
+                  <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs">
+                    {event.cancelled ? 'Cancelled' : `${event.going_count} going`}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <LoadMore
+            list={events}
+            testId="W-NIGHT-02.more-events"
+            label="Load more Film Events"
+            onMore={() => loadMore(`${base}/film-events`, events, setEvents, room.current.signal)}
+          />
+        </>
+      )}
     </PageFrame>
   );
 }

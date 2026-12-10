@@ -26,6 +26,10 @@ interface Props {
 export default function RoomPane({ roomId, row, meId, onRead }: Props) {
   const [details, reload] = useApiData<RoomDetails>(roomPath(roomId));
   const [infoOpen, setInfoOpen] = useState(false);
+  // The room the viewer was removed from while it was open: its plans link goes, as New… does
+  // in the app (#209 review). Kept per room, so another room starts with the link.
+  const [removedFrom, setRemovedFrom] = useState<string | null>(null);
+  const removed = removedFrom === roomId;
   const ready = details.status === 'ready';
 
   // Opening the room marks it read (FR-11.14).
@@ -52,13 +56,15 @@ export default function RoomPane({ roomId, row, meId, onRead }: Props) {
             {row?.other?.verified && <Tick />}
           </h1>
           {/* The room's Movie Nights and Film Events, and New… (W-NIGHT-02). */}
-          <Link
-            to={`/rooms/${encodeURIComponent(roomId)}/plans`}
-            data-testid="W-NIGHT-02.open"
-            className={buttonStyles.quiet}
-          >
-            Nights and events
-          </Link>
+          {!removed && (
+            <Link
+              to={`/rooms/${encodeURIComponent(roomId)}/plans`}
+              data-testid="W-NIGHT-02.open"
+              className={buttonStyles.quiet}
+            >
+              Nights and events
+            </Link>
+          )}
           <button
             type="button"
             className={`${buttonStyles.quiet} xl:hidden`}
@@ -70,7 +76,13 @@ export default function RoomPane({ roomId, row, meId, onRead }: Props) {
           </button>
         </header>
         {/* A new room starts a new timeline: no answer of the previous one can land in it. */}
-        <Timeline key={roomId} roomId={roomId} role={room.role} meId={meId} />
+        <Timeline
+          key={roomId}
+          roomId={roomId}
+          role={room.role}
+          meId={meId}
+          onRemoved={() => setRemovedFrom(roomId)}
+        />
       </section>
       <aside
         id="room-info"

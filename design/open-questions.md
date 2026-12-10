@@ -61,7 +61,7 @@ and move the entry to "Drawn" below.
 - M-CHAT-05, W-CHAT-04: a room has several active invite codes (up to 10), and "New code" adds one instead of revoking the old one (frame B3 note); all three clients and the backend agree (#155). Remove "Earlier codes".
 - M-CHAT-08, W-CHAT-05: remove "Since {date}" and "Removed by {name}" from the member and removed-user rows, and the mute counters; the API gives none of them (#155).
 - M-CHAT-10: the apps have no "You're offline" banner and no "{n} NEW MESSAGES" divider yet; the "Reconnecting…" / "Back online" banner and the Jump button's "{n} new" cover them for now (#157). Keep the two frames if they get built before the freeze, otherwise drop them.
-- W-CHAT-07: the room header has a "Nights and events" link to the room's plans page (W-NIGHT-02, with New Movie Night and New Film Event); a Movie Night or Film Event card in the timeline opens its page. M-CHAT-10: New… (M-NIGHT-01) is an app bar button, and a card opens its screen (room links).
+- W-CHAT-07: the room header has a "Nights and events" link to the room's plans page (W-NIGHT-02, with New Movie Night and New Film Event); a Movie Night or Film Event card in the timeline opens its page. M-CHAT-10: New… (M-NIGHT-01) is an app bar button, and a card opens its screen (room links). In a private conversation (M-CHAT-09) New… and W-NIGHT-02 offer only a Movie Night, since a Film Event is refused there; once the user is removed from the room, neither New… nor the link is shown.
 - After #59 is agreed: "Mark as spoiler" in the room moderator menu, the read-only banner for non-participants of a live night, and (if accepted) the film clock and the "spoiler at {time}" placeholder.
 
 ## Drawn

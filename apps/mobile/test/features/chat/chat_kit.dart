@@ -146,7 +146,8 @@ Future<FakeAdapter> pumpChat(
         path: '/:other',
         builder: (_, state) => Text('page ${state.uri.path}'),
       ),
-      // The Movie Night and Film Event screens a room opens.
+      // The Movie Night and Film Event screens a room opens. These catch-alls must stay last:
+      // go_router takes the first match, so a route added after them is never reached.
       GoRoute(
         path: '/:a/:b',
         builder: (_, state) => Text('page ${state.uri.path}'),

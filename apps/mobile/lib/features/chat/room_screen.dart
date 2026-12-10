@@ -342,8 +342,10 @@ class _RoomScreenState extends State<RoomScreen> {
     _Status.ok => TestId(_id, child: _screen(_room!)),
   };
 
-  /// M-NIGHT-01: the New… menu; each entry opens its create screen for this room.
+  /// M-NIGHT-01: the New… menu; each entry opens its create screen for this room. A private
+  /// conversation offers only a Movie Night: screenings refuses a Film Event there.
   Future<void> _newPlan() async {
+    final direct = _room?.kind == RoomKind.direct;
     const id = 'M-NIGHT-01';
     final path = await showModalBottomSheet<String>(
       context: context,
@@ -361,15 +363,16 @@ class _RoomScreenState extends State<RoomScreen> {
                 onTap: () => Navigator.of(context).pop('movie-nights'),
               ),
             ),
-            TestId(
-              '$id.film-event',
-              child: ListTile(
-                leading: const Icon(Icons.event_outlined),
-                title: const Text('Film Event'),
-                subtitle: const Text('Meet at a screening in person'),
-                onTap: () => Navigator.of(context).pop('film-events'),
+            if (!direct)
+              TestId(
+                '$id.film-event',
+                child: ListTile(
+                  leading: const Icon(Icons.event_outlined),
+                  title: const Text('Film Event'),
+                  subtitle: const Text('Meet at a screening in person'),
+                  onTap: () => Navigator.of(context).pop('film-events'),
+                ),
               ),
-            ),
           ],
         ),
       ),
