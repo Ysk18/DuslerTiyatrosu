@@ -137,6 +137,7 @@ describe('the user page (W-ADMIN-03)', () => {
     openAsAdmin(`/admin/users/${ADMIN_ID}`);
 
     await screen.findByTestId('W-ADMIN-03');
+    // The page sets its crumbs in an effect, one render after its content (#198).
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
     await waitFor(() => expect(crumbs).toHaveTextContent('@bkoc (you)'));
   });
