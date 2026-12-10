@@ -246,6 +246,20 @@ describe('live', () => {
     expect(screen.queryAllByText('Unread')).toEqual([]);
   });
 
+  test('a notification deleted on the server leaves the dropdown, and the counter follows', async () => {
+    const { api, sockets } = renderApp();
+    const user = userEvent.setup();
+    await user.click(await bell(2));
+    await screen.findByRole('link', { name: /Voting closes in 1 hour/ });
+    const socket = await connected(sockets, api);
+
+    receive(socket, 'notification.deleted', { ids: ['n-vote', 'n-unknown'], unread: 1 });
+
+    expect(await bell(1)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Voting closes in 1 hour/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Match request from mert/ })).toBeInTheDocument();
+  });
+
   test('when the connection opens, the counter is read again', async () => {
     let unread = 2;
     const { sockets, api } = renderApp({

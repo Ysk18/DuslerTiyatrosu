@@ -246,3 +246,23 @@ test('a live notification goes to the top, a combined one moves there, and reads
   expect(within(rows()[1]).queryByText('Unread')).not.toBeInTheDocument();
   expect(within(main()).getByText('2 unread')).toBeInTheDocument();
 });
+
+test('a notification deleted on the server leaves the list', async () => {
+  const { api, sockets } = renderAt('/notifications');
+  expect(await within(main()).findByText('Voting closes in 1 hour')).toBeInTheDocument();
+  const socket = await connected(sockets, api);
+
+  act(() =>
+    socket.receive({
+      type: 'notification.deleted',
+      data: { ids: ['n-vote', 'n-match'], unread: 1 },
+    }),
+  );
+
+  await vi.waitFor(() =>
+    expect(within(main()).queryByText('Voting closes in 1 hour')).not.toBeInTheDocument(),
+  );
+  expect(within(main()).queryByText('Match request from mert')).not.toBeInTheDocument();
+  expect(within(main()).getByText('3 new messages from deniz')).toBeInTheDocument();
+  expect(within(main()).getByText('1 unread')).toBeInTheDocument();
+});
