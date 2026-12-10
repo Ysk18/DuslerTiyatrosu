@@ -42,6 +42,9 @@ sealed class NotificationUpdate {
         'notification.read' => NotificationsRead(
           NotificationReadFrame.fromJson(data),
         ),
+        'notification.deleted' => NotificationsDeleted(
+          NotificationDeletedFrame.fromJson(data),
+        ),
         _ => null,
       };
     } on Object {
@@ -70,6 +73,16 @@ final class NotificationsRead extends NotificationUpdate {
   final String? id;
 }
 
+/// Notifications the server deleted ([ids]): the user left or lost the room, it closed, or
+/// moderation removed what they link to.
+final class NotificationsDeleted extends NotificationUpdate {
+  NotificationsDeleted(NotificationDeletedFrame frame)
+    : ids = frame.ids,
+      super(frame.unread);
+
+  final List<String> ids;
+}
+
 /// [arrived] at the top: new, or a combined message notice moving up (newest first).
 List<NotificationView> withArrived(
   List<NotificationView> items,
@@ -95,6 +108,15 @@ NotificationView readCopy(NotificationView notification) => NotificationView(
   text: notification.text,
   time: notification.time,
 );
+
+/// [items] without the rows in [ids].
+List<NotificationView> withoutDeleted(
+  List<NotificationView> items,
+  List<String> ids,
+) => [
+  for (final item in items)
+    if (!ids.contains(item.id)) item,
+];
 
 /// [next] after [current] without repeating a row: a row that moved up while the next page
 /// loaded shows once, where it is newest.

@@ -177,6 +177,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           notification,
         ),
         NotificationsRead(:final id) => withRead(items, id),
+        NotificationsDeleted(:final ids) => withoutDeleted(items, ids),
       };
     });
   }
