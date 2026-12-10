@@ -82,6 +82,31 @@ async fn a_conversation_is_hidden_from_both_users_while_a_block_exists(db: PgPoo
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_conversation_cannot_be_opened_across_a_block(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (user(&db).await, user(&db).await);
+    // The match row can outlive the block, so the block check is what refuses (SEC-CHAT-07).
+    h.matched(&ada, &bob).await;
+    identity::testing::block(&db, bob.id, ada.id).await;
+
+    assert_not_found(h.chat.open_conversation(&ada, bob.id).await);
+    assert_not_found(h.chat.open_conversation(&bob, ada.id).await);
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM chat.rooms WHERE kind = 'direct'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0, "no conversation is stored for a blocked pair");
+
+    // After the unblock the matched pair can open it again.
+    h.identity.unblock(&bob, ada.id).await.unwrap();
+    let opened = h.chat.open_conversation(&ada, bob.id).await.unwrap();
+    assert_eq!(
+        h.chat.my_rooms(&bob).await.unwrap()[0].id,
+        opened.membership.room
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn a_message_from_a_blocked_user_is_not_delivered_live(db: PgPool) {
     let h = harness(&db);
     let (ada, bob, cem) = (user(&db).await, user(&db).await, user(&db).await);
