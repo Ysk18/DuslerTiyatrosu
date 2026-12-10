@@ -12,6 +12,7 @@ import 'core/live/live_connection.dart';
 import 'core/session/google_auth.dart';
 import 'core/session/session_controller.dart';
 import 'core/session/token_store.dart';
+import 'features/notification/notification_center.dart';
 import 'theme/font_licenses.dart';
 
 void main() {
@@ -33,11 +34,17 @@ void main() {
     ticket: () async => (await api.auth.wsTicket()).ticket,
   );
   WidgetsBinding.instance.addObserver(live);
+  final notifications = NotificationCenter(
+    session: session,
+    api: api.notification,
+    live: live,
+  );
   runApp(
     AppScope(
       session: session,
       api: api,
       live: live,
+      notifications: notifications,
       google: PluginGoogleAuth(),
       child: SolarisApp(session: session),
     ),

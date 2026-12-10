@@ -35,6 +35,8 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
   in the contract.
 - Web: the bell and `/notifications` in `apps/web/src/features/notification/` (design,
   section 8).
+- App: the bell's counter, the notification center (M-NOTIF-01) and the in-app banner
+  (M-NOTIF-02) in `apps/mobile/lib/features/notification/` (design, section 9).
 
 ## Public API
 
