@@ -248,6 +248,31 @@ pub struct UnreadCount {
     pub unread: i64,
 }
 
+/// The data of `notification.created` (a new notification) and `notification.updated` (a
+/// private message combined into an unread one), sent to `Topic::User` (FR-12.3).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotificationFrame {
+    pub notification: NotificationView,
+    pub unread: i64,
+}
+
+/// The data of `notification.read`: `id` was opened, or every notification when `null` ("Mark
+/// all as read"); sent to all the user's connections so every bell follows (FR-12.9).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotificationReadFrame {
+    pub id: Option<Uuid>,
+    pub unread: i64,
+}
+
+/// The data of `notification.deleted`: these notifications went (the user left or lost the
+/// room, the room closed, or moderation removed what they link to); sent to all the user's
+/// connections so the open lists drop them and every bell follows (FR-12.9).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotificationDeletedFrame {
+    pub ids: Vec<Uuid>,
+    pub unread: i64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

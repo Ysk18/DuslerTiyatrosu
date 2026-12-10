@@ -3863,7 +3863,7 @@
     "/api/notifications": {
       "get": {
         "tags": ["notification"],
-        "summary": "The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4).",
+        "summary": "The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4);\nwith `unread=true` only the unread ones.",
         "operationId": "list_notifications",
         "parameters": [
           {
@@ -3876,6 +3876,15 @@
               "format": "int32",
               "maximum": 1000,
               "minimum": 1
+            }
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "description": "`true`: only the unread notifications (the \"Unread\" tab).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -3894,7 +3903,7 @@
             "description": "`unauthorized`"
           },
           "422": {
-            "description": "`validation`: `page` is not a number from 1 to 1000"
+            "description": "`validation`: `page` is not a number from 1 to 1000, or `unread` not `true` or `false`"
           }
         },
         "security": [
@@ -8877,6 +8886,38 @@
           }
         }
       },
+      "NotificationDeletedFrame": {
+        "type": "object",
+        "description": "The data of `notification.deleted`: these notifications went (the user left or lost the\nroom, the room closed, or moderation removed what they link to); sent to all the user's\nconnections so the open lists drop them and every bell follows (FR-12.9).",
+        "required": ["ids", "unread"],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "NotificationFrame": {
+        "type": "object",
+        "description": "The data of `notification.created` (a new notification) and `notification.updated` (a\nprivate message combined into an unread one), sent to `Topic::User` (FR-12.3).",
+        "required": ["notification", "unread"],
+        "properties": {
+          "notification": {
+            "$ref": "#/components/schemas/NotificationView"
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "NotificationKind": {
         "type": "string",
         "description": "What a notification is about (FR-12.1). The client picks the icon from it.",
@@ -8922,6 +8963,21 @@
             "format": "int32",
             "description": "This page's number, from 1.",
             "minimum": 0
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "NotificationReadFrame": {
+        "type": "object",
+        "description": "The data of `notification.read`: `id` was opened, or every notification when `null` (\"Mark\nall as read\"); sent to all the user's connections so every bell follows (FR-12.9).",
+        "required": ["unread"],
+        "properties": {
+          "id": {
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "unread": {
             "type": "integer",

@@ -121,12 +121,13 @@ ScreeningNotice { kind: &'static str, room: RoomId, target: Uuid, recipients: Ve
 
 ## 5. Reading (UC-12.2, FR-12.4)
 
-| Route                               | Does                                                                                                       |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `GET /api/notifications?page=`      | 20 per page (`page` 1 to 1000, default 1), newest `updated_at` first, with `page`, `has_more` and `unread` |
-| `GET /api/notifications/unread`     | `{ "unread": n }` for the bell                                                                             |
-| `POST /api/notifications/{id}/read` | `204`; someone else's or a hidden id is `404`                                                              |
-| `POST /api/notifications/read-all`  | `204`                                                                                                      |
+| Route                                | Does                                                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `GET /api/notifications?page=`       | 20 per page (`page` 1 to 1000, default 1), newest `updated_at` first, with `page`, `has_more` and `unread` |
+| `GET /api/notifications?unread=true` | the same, only the unread ones (the web page's "Unread" tab, section 8)                                    |
+| `GET /api/notifications/unread`      | `{ "unread": n }` for the bell                                                                             |
+| `POST /api/notifications/{id}/read`  | `204`; someone else's or a hidden id is `404`                                                              |
+| `POST /api/notifications/read-all`   | `204`                                                                                                      |
 
 Pages are offsets over `updated_at DESC`. A combined message notice that moves to the top
 shifts the later pages by one, so a client that loads the next page afterwards can see a row
@@ -135,8 +136,16 @@ Pages start at 1 and answer `has_more`, like every other list of the API (`docs/
 on 2026-12-04; it was `page` from 0 without `has_more`). A keyset cursor
 (`before=<updated_at, id>`) replaces it if a client scrolls endlessly.
 
-Marking read publishes `notification.read` `{ "id": <id or null for all>, "unread": n }` to the
-user's other connections, so every bell follows (FR-12.9). `NotificationView`:
+The Unread filter (`?unread=true`) shifts more: every row the user opens leaves the filter, so
+after opening k rows "Load more" skips k unread rows. Accepted for now (a reload shows them, and
+20 rows per page cover most users); the keyset cursor above closes it too.
+
+Marking read publishes `notification.read` `{ "id": <id or null for all>, "unread": n }` to
+every connection of the user, the one that marked it included, so every bell follows (FR-12.9).
+The frame can arrive before the answer to the `POST`, so a client sets the counter from the
+frame or from `GET /api/notifications/unread`, and never lowers it by one. The frame data are schemas in the
+contract: `NotificationFrame { notification, unread }` for `notification.created` and
+`.updated`, `NotificationReadFrame { id, unread }` for `notification.read`. `NotificationView`:
 `{ id, kind, text, actor: { id, username, verified } | null, target_kind, target_id,
 room | null, count, read, time }`.
 
@@ -150,3 +159,24 @@ than 90 days before `now`; the hourly job in `services/api` calls it.
 Users never create notifications directly: every one comes from an action that has its own
 limit (30 messages a minute, 30 match requests a day with #94, moderation). A busy conversation is one
 notification with a counter, lists are paged, and rows expire after 90 days.
+
+## 8. The web bell (added 2026-12-02)
+
+FR-12.9 on the web, `apps/web/src/features/notification/` (W-NOTIF-01, W-NOTIF-02). Decided by
+@tahacali:
+
+- **The bell** in the header shows the unread counter (also in the tab title, "(3) Solaris"),
+  and opens the latest five with "Mark all as read" and "See all" (arrow keys move, Esc closes
+  and returns focus). A notification arriving live raises the counter and shows a toast for
+  6 s, paused while hovered or focused.
+- **The page** `/notifications` groups rows under Today, This week and Earlier, with All and
+  Unread tabs (`?filter=unread`, served by `?unread=true`, not filtered in the browser) and
+  pages of 20.
+- **Rows open the target's own page** and mark it read. The design's preview panel (the target
+  beside the list) needs every area's data and comes later. Links: match requests
+  `/twins?tab=requests`, accepted matches `/twins?tab=matches`, messages and room moderator
+  `/rooms/{id}`, screening notices `/movie-nights/{id}` and `/film-events/{id}`. A removal
+  (`removed_from_room`, `content_removed`) opens nothing.
+- **Live** through the web app's one connection (`src/api/live.ts`): the bell and the page
+  follow `notification.*` frames; when the connection opens, the counter and the first page are
+  read again. The counter is one store shared by the bell, the toast and the page.
