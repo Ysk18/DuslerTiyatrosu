@@ -89,6 +89,9 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   is first opened.
 - Write a film's details in one transaction and upsert (`ON CONFLICT (film_id) DO UPDATE`),
   so two users opening the same film at once cannot fail or leave half-written details.
+- Rows shared by several writers (films, people, providers) are upserted in id order
+  (`store::in_id_order`): the import, the upcoming sync and the detail saves run at once, and
+  two writers locking the same rows in opposite orders deadlock (dev log 2026-12-09).
 - Update `last_viewed_at` at most once a day per film.
 - Nightly clean-up: delete `film_details` rows with `NOT permanent` and `last_viewed_at`
   older than 30 days, then delete `people` rows that no longer have any credits.
