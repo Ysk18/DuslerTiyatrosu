@@ -39,11 +39,12 @@ export function linkOf(notification: Notification): string | null {
 /** The notification frames (`Topic::User`); their `data` types come from the contract. */
 export type NotificationFrame =
   | { type: 'notification.created' | 'notification.updated'; data: Schemas['NotificationFrame'] }
-  | { type: 'notification.read'; data: Schemas['NotificationReadFrame'] };
+  | { type: 'notification.read'; data: Schemas['NotificationReadFrame'] }
+  | { type: 'notification.deleted'; data: Schemas['NotificationDeletedFrame'] };
 
 /** `frame` as a notification frame, or `null` for another area's frame. */
 export function notificationFrame(frame: LiveFrame): NotificationFrame | null {
-  const data = frame.data as { unread?: unknown; notification?: unknown } | null;
+  const data = frame.data as { unread?: unknown; notification?: unknown; ids?: unknown } | null;
   if (typeof data !== 'object' || data === null || typeof data.unread !== 'number') return null;
   switch (frame.type) {
     case 'notification.created':
@@ -53,6 +54,8 @@ export function notificationFrame(frame: LiveFrame): NotificationFrame | null {
         : null;
     case 'notification.read':
       return frame as NotificationFrame;
+    case 'notification.deleted':
+      return Array.isArray(data.ids) ? (frame as NotificationFrame) : null;
     default:
       return null;
   }
@@ -66,6 +69,11 @@ export function withArrived(items: Notification[], arrived: Notification): Notif
 /** `id` read, or every row when `id` is `null` ("Mark all as read"). */
 export function withRead(items: Notification[], id: string | null | undefined): Notification[] {
   return items.map((item) => (id == null || item.id === id ? { ...item, read: true } : item));
+}
+
+/** Without the rows the server deleted (`notification.deleted`). */
+export function withoutDeleted(items: Notification[], ids: string[]): Notification[] {
+  return items.filter((item) => !ids.includes(item.id));
 }
 
 export type Group = 'Today' | 'This week' | 'Earlier';

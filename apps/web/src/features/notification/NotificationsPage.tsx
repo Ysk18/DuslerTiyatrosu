@@ -11,6 +11,7 @@ import {
   notificationFrame,
   withArrived,
   withRead,
+  withoutDeleted,
 } from './data.ts';
 import { NotificationRow } from './parts.tsx';
 import { markRead } from './read.ts';
@@ -74,6 +75,8 @@ function SignedInPage() {
       if (!frame) return;
       if (frame.type === 'notification.read') {
         update((items) => withRead(items, frame.data.id));
+      } else if (frame.type === 'notification.deleted') {
+        update((items) => withoutDeleted(items, frame.data.ids));
       } else {
         update((items) => withArrived(items, frame.data.notification));
       }
