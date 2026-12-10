@@ -84,20 +84,33 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
      through Azure, not with `ssh-keyscan` over the network).
 6. **First deploy:** run the Deploy workflow (Actions → Deploy → Run workflow) and check
    `https://<host>/api/health`.
-7. **First catalogue:** as the admin, in `/opt/solaris` (the admin is not in the `docker`
-   group and the folder belongs to `deploy`, so every command takes `sudo`). Use the image tag
-   that is running: the deploy pulls only `sha-<commit>` and logs out of GHCR, so the default
-   `develop` tag is not on the server.
+7. **First catalogue:** as the admin. The admin is not in the `docker` group and
+   `/opt/solaris` belongs to `deploy` and is closed to others, so every command takes `sudo`,
+   and even the `cd` runs inside it. Use the image tag that is running: the deploy pulls only
+   `sha-<commit>` and logs out of GHCR, so the default `develop` tag is not on the server.
 
    ```sh
-   cd /opt/solaris
    tag=$(sudo docker inspect --format '{{.Config.Image}}' solaris-api-1 | cut -d: -f2)
-   sudo IMAGE_TAG="$tag" docker compose run --rm api catalog_import
-   sudo IMAGE_TAG="$tag" docker compose run --rm api grant_admin <email>
+   sudo env IMAGE_TAG="$tag" sh -c \
+     'cd /opt/solaris && docker compose run -d --name solaris-import api catalog_import'
+   sudo docker logs -f solaris-import
    ```
 
-   `catalog_import` needs `TMDB_ACCESS_TOKEN` in `.env`; `grant_admin` makes the first Admin
-   (ADR 0021).
+   The import takes an hour or more. It runs in the background, so a dropped SSH session does
+   not stop it; `Ctrl+C` only stops following the log. It ends with a line
+   `films: …, details: …, details failed: …, people: …`; then remove the container with
+   `sudo docker rm solaris-import`. To stop it early: `sudo docker stop solaris-import`, then
+   `sudo docker rm solaris-import` too, or the next run's `--name` is already in use.
+   It is safe to run again; it updates what is there.
+
+   Then make the first Admin (ADR 0021) with an e-mail that has signed up and been verified:
+
+   ```sh
+   sudo env IMAGE_TAG="$tag" sh -c \
+     'cd /opt/solaris && docker compose run --rm api grant_admin <email>'
+   ```
+
+   `catalog_import` needs `TMDB_ACCESS_TOKEN` in `.env`.
 
 8. **Check the client address:** after logging in once, the API log
    (`sudo docker logs solaris-api-1`) must show your own IP,
@@ -145,14 +158,15 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
    after the first deploy.
 3. **A database role for the API** that owns the area schemas, instead of Supabase's `postgres`
    role (SEC-OPS-02): "Database role for the API" below, before the first deploy.
-4. **Photo storage:** a private Storage bucket for profile photos (issue #52), **and** the API
-   wired to it (`ProfileService::with_photo_store` in `services/api`). Without that, `profile`
-   keeps photos in the API's memory (`MemoryPhotoStore`): they are lost at every restart or
-   deploy, and each active user can hold up to about 50 MB of memory until the hourly sweep
-   (SEC-PROF-06, #99). Do not open staging with the memory store.
+4. **Photo storage:** a private Storage bucket for profile photos (issue #52), and its S3
+   connection in `.env`: `S3_ENDPOINT` (`https://<project-ref>.storage.supabase.co/storage/v1/s3`),
+   `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all five or none). Without
+   them the API logs a warning at startup and keeps photos in its memory (`MemoryPhotoStore`):
+   they are lost at every restart or deploy, and each active user can hold up to about 50 MB of
+   memory until the hourly sweep (SEC-PROF-06, #99). Do not open staging with the memory store.
 5. **Secrets** in GitHub Actions secrets and the server environment only, never in the
    repository: `DATABASE_URL`, `TMDB_ACCESS_TOKEN` (TMDB's API Read Access Token), the storage
-   keys, `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM` (identity auth spec, section 14).
+   keys (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`), `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM` (identity auth spec, section 14).
    `GOOGLE_CLIENT_IDS` is not a secret (see "Google sign-in" below); it sits in the same `.env`.
 6. **Backups:** a scheduled `pg_dump` of the Supabase database to storage outside Supabase
    (risk R-01, SEC-OPS-03). The free plan has no automatic backups.

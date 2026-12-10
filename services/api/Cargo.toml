@@ -45,3 +45,4 @@ tokio-tungstenite.workspace = true
 time.workspace = true
 tower.workspace = true
 uuid.workspace = true
+wiremock.workspace = true
