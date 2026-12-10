@@ -50,7 +50,8 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
 - Jobs (hourly): delete expired refresh/e-mail tokens and challenges, delete accounts unverified
   for 7 days, sweep WebSocket tickets, hand-off codes and idle rate-limit keys
 - Events: publishes `UserBlocked`, `UserSuspended`, `SessionsRevoked` (also on account
-  deletion); listens to nothing
+  deletion), and `VerificationDecided` after each approval, rejection and revocation
+  (`VerificationService::with_events`; nothing for a refused or lost decision); listens to nothing
 - Environment: `JWT_SECRET`, `PUBLIC_BASE_URL`, `SMTP_URL`, `MAIL_FROM` (bare address; sender
   name "Solaris Team"), `GOOGLE_CLIENT_IDS`, `TRUSTED_PROXIES` (spec, section 14)
 

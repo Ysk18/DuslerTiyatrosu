@@ -18,7 +18,13 @@ identity.workspace = true
 catalog.workspace = true
 async-trait.workspace = true
 uuid.workspace = true
+reqwest.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+hex.workspace = true
+time.workspace = true
 
 [dev-dependencies]
 identity = { workspace = true, features = ["test-util"] }
 tokio.workspace = true
+wiremock.workspace = true
