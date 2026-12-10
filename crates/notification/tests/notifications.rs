@@ -421,6 +421,122 @@ async fn removed_content_hides_the_notifications_that_link_to_it(db: PgPool) {
     );
 }
 
+// Live deletes (FR-12.9): a notice that goes leaves the open lists and the bell at once
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn leaving_a_room_takes_its_notifications_off_the_users_open_lists(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let (club, other) = (room(), room());
+    h.notice("night_created", club, Uuid::now_v7(), &[&ada, &bob])
+        .await;
+    h.notice("night_created", other, Uuid::now_v7(), &[&ada])
+        .await;
+    let gone = h.list(&ada).await[1].id;
+    let (mut laptop, mut bobs) = (h.connect(&ada), h.connect(&bob));
+
+    h.handle(DomainEvent::RoomMemberLeft {
+        room: club,
+        user: ada.id,
+    })
+    .await;
+
+    let received = frames(&mut laptop);
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].kind, "notification.deleted");
+    assert_eq!(received[0].data, json!({ "ids": [gone], "unread": 1 }));
+    assert!(frames(&mut bobs).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_closed_room_takes_its_notifications_off_every_members_lists(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let club = room();
+    h.notice("night_cancelled", club, Uuid::now_v7(), &[&ada, &bob])
+        .await;
+    let (adas, bobs) = (h.list(&ada).await[0].id, h.list(&bob).await[0].id);
+    h.notifications.mark_read(&bob, bobs).await.unwrap();
+    let (mut laptop, mut phone) = (h.connect(&ada), h.connect(&bob));
+
+    h.handle(DomainEvent::RoomClosed { room: club }).await;
+
+    let (ada_frames, bob_frames) = (frames(&mut laptop), frames(&mut phone));
+    assert_eq!(ada_frames.len(), 1);
+    assert_eq!(ada_frames[0].data, json!({ "ids": [adas], "unread": 0 }));
+    // A read notice leaves the list too; the counter was already right.
+    assert_eq!(bob_frames.len(), 1);
+    assert_eq!(bob_frames[0].data, json!({ "ids": [bobs], "unread": 0 }));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_removal_takes_the_rooms_notices_off_before_the_removal_notice_arrives(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let club = room();
+    h.notice("night_created", club, Uuid::now_v7(), &[&ada])
+        .await;
+    let gone = h.list(&ada).await[0].id;
+    let mut laptop = h.connect(&ada);
+
+    h.handle(DomainEvent::RoomMemberRemoved {
+        room: club,
+        user: ada.id,
+    })
+    .await;
+
+    let received = frames(&mut laptop);
+    let types: Vec<&str> = received.iter().map(|f| f.kind.as_str()).collect();
+    assert_eq!(types, vec!["notification.deleted", "notification.created"]);
+    assert_eq!(received[0].data, json!({ "ids": [gone], "unread": 0 }));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn removed_content_takes_its_notifications_off_the_open_lists(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let night = Uuid::now_v7();
+    h.notice("night_created", room(), night, &[&bob]).await;
+    h.notice("night_created", room(), Uuid::now_v7(), &[&bob])
+        .await;
+    let gone = h
+        .list(&bob)
+        .await
+        .into_iter()
+        .find(|item| item.target_id == night)
+        .unwrap()
+        .id;
+    let mut phone = h.connect(&bob);
+
+    h.handle(DomainEvent::ContentRemoved {
+        author: ada.id,
+        kind: "movie_night",
+        id: night,
+        reason: "Spam.".into(),
+    })
+    .await;
+
+    let received = frames(&mut phone);
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].kind, "notification.deleted");
+    assert_eq!(received[0].data, json!({ "ids": [gone], "unread": 1 }));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn nothing_is_sent_when_nothing_was_deleted(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let mut laptop = h.connect(&ada);
+
+    h.handle(DomainEvent::RoomMemberLeft {
+        room: room(),
+        user: ada.id,
+    })
+    .await;
+
+    assert!(frames(&mut laptop).is_empty());
+}
+
 // Reading (FR-12.4)
 
 #[sqlx::test(migrations = "../../db/migrations")]
