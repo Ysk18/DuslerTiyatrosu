@@ -147,7 +147,23 @@ Delivery is **best effort**: whatever a frame announces is stored first, so afte
 (re)connect a client reloads what it shows over REST. Each client keeps one connection for all
 its screens (the web's comes with #139, the app's with #156).
 
-Areas add their frame types to this section when they publish them.
+Areas add their frame types to this section when they publish them. Today's frames:
+
+| `type`                     | Goes to                   | `data`                                                  | When                                                                   |
+| -------------------------- | ------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `chat.message`             | the room's members        | `MessageView`, the same JSON as the history             | a message or a Movie Night / Film Event card arrives                   |
+| `chat.message_deleted`     | the room's members        | `MessageGoneFrame { room, id }`                         | its author or a room moderator deleted it: show "Message deleted"      |
+| `chat.message_removed`     | the room's members        | `MessageGoneFrame { room, id }`                         | a Moderator removed it: drop it                                        |
+| `chat.member_left`         | the room's members        | `MemberLeftFrame { room, user }`                        | `user` left or was removed (their own devices hear it too)             |
+| `chat.room_closed`         | the room's members        | `RoomClosedFrame { room }`                              | the last member left, or a Moderator removed the room                  |
+| `screenings.night_updated` | the room's members        | `{ id }`                                                | a Movie Night changed: reload it                                       |
+| `screenings.event_updated` | the room's members        | `{ id }`                                                | a Film Event changed: reload it                                        |
+| `notification.created`     | all of the user's devices | `{ notification, unread }`                              | a new notification                                                     |
+| `notification.updated`     | all of the user's devices | `{ notification, unread }`                              | an unread message notice combined another message and moved to the top |
+| `notification.read`        | all of the user's devices | `{ id, unread }`, `id` is `null` for "Mark all as read" | read here or on another device                                         |
+
+Room frames reach only connections subscribed to the room: a connection is subscribed to the
+user's open rooms and conversations when it opens and follows joins and leaves after that.
 
 ## The areas
 
@@ -161,6 +177,12 @@ descriptions.
 | `catalog`         | films, people, genres, "Coming Soon" (from TMDB, cached)               | @akifdundar               |
 | `profile`         | cinemas, diary, ratings, reviews, watchlist, lists, photos, statistics | @cigdemahmet27            |
 | `recommendations` | "For you" and "People who liked this also liked"                       | @Ysk18                    |
+| `admin`           | the Admin's users, roles, suspensions and statistics                   | @eemreyazc                |
+| `verification`    | blue tick applications and the Admin's decisions                       | @Ysk18                    |
+| `matches`         | match requests, matches and taste twins                                | @Ysk18                    |
+| `chat`            | rooms, members, room moderators, invite codes, messages                | @tahacali                 |
+| `notification`    | the notification list, the unread counter, read marks                  | @tahacali                 |
+| `screenings`      | Movie Nights (votes, the pick) and Film Events (going, tickets)        | @itu-itis23-ciftcia22     |
 | `moderation`      | reports and the moderator queue                                        | @itu-itis23-ciftcia22     |
 | `system`          | health                                                                 | everyone (`services/api`) |
 
