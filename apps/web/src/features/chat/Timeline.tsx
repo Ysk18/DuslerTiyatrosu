@@ -13,6 +13,8 @@ interface Props {
   /** The viewer's role: the owner and room moderators delete any message (FR-11.10). */
   role: RoomRole;
   meId: string;
+  /** Called once the viewer turns out to be removed from the room (a send answered 404). */
+  onRemoved?: () => void;
 }
 
 type State =
@@ -21,7 +23,7 @@ type State =
   | { status: 'ready'; items: Message[]; more: boolean };
 
 /** The room's timeline, oldest first, and the composer under it (FR-11.8–FR-11.11, FR-11.15). */
-export default function Timeline({ roomId, role, meId }: Props) {
+export default function Timeline({ roomId, role, meId, onRemoved }: Props) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [version, setVersion] = useState(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -141,7 +143,10 @@ export default function Timeline({ roomId, role, meId }: Props) {
         <Composer
           roomId={roomId}
           onSent={(message) => update((current) => [...current, message])}
-          onRemoved={() => setRemoved(true)}
+          onRemoved={() => {
+            setRemoved(true);
+            onRemoved?.();
+          }}
         />
       )}
       {deleting && (
