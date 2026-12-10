@@ -62,8 +62,8 @@ assets/fonts/          bundled fonts with their OFL licenses
   the screen ID in a short comment on the widget. Never import prototype code.
 - **Theme only from tokens.** Use `Theme.of(context)` (colors, text styles, component sizes) and
   `context.palette` for the rest (blue tick, spoiler veil, poster scrim). Never hard-code a
-  color, size or font. `tokens.g.dart` is generated; change the design, export, then run the
-  generator.
+  color, size or font. `tokens.g.dart` is generated; change `design/tokens/solaris.tokens.json`
+  (ADR 0029), then run the generator.
 - **API calls only through the generated client** (`AppScope.of(context).api`). Never hand-write
   DTOs; when the contract changes, run `yarn api:generate`. Show failures with
   `ApiError.from(error).message`: the API's messages are written for users.
@@ -133,7 +133,7 @@ assets/fonts/          bundled fonts with their OFL licenses
   (`choosingUsername`, dropped by every other session change) the router holds M-AUTH-06
   (`Routes.chooseUsername`). M-ACCOUNT-01 has CONNECTED ACCOUNTS (Connect opens
   Google's picker at once, no password: ADR 0027); a Google-only account confirms deletion with Google. The ID token is never
-  logged or stored. Passkeys and deep links wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
+  logged or stored. Deep links wait for the project domain; passkeys are not built (ADR 0032). No guest browsing in the app (#56, question 7): signed-out users
   see Welcome, log in, create account and recovery only.
 
 ## Privacy and safety (T-02; identity spec §11.2 and "Blocks, privacy levels and suspensions")

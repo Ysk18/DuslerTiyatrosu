@@ -790,6 +790,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/invites/join': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Joins a private room with an invite code (FR-11.3). A wrong, expired or revoked code, and a
+     *     code used by someone removed from the room, all answer "Invalid invite code." After 10 wrong
+     *     codes in an hour, or 30 attempts from one address, `429`.
+     */
+    post: operations['join_with_code'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/lists': {
     parameters: {
       query?: never;
@@ -1780,6 +1801,81 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/rooms': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Creates a room; the caller is its owner (FR-11.1). Public rooms only for verified users
+     *     (FR-03.6). At most 10 rooms a day, and a user is in at most 100 rooms.
+     */
+    post: operations['create_room'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/mine': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The caller's open rooms and private conversations, most recently active first, with unread
+     *     counters (FR-11.14, FR-11.16). At most 100.
+     */
+    get: operations['my_rooms'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/public': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Public rooms, most members first, 20 per page (FR-11.2). */
+    get: operations['public_rooms'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A room the caller is a member of. Any other room is `404` (FR-11.3). */
+    get: operations['room'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** The owner changes the name and description (FR-11.6). */
+    patch: operations['edit_room'];
+    trace?: never;
+  };
   '/api/rooms/{room}/film-events': {
     parameters: {
       query?: never;
@@ -1797,6 +1893,182 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/rooms/{room}/invites': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The room's active codes, newest first. Owner and room moderators. */
+    get: operations['invites'];
+    put?: never;
+    /**
+     * A new invite code for a private room, valid for 7 days (FR-11.3). Owner and room moderators;
+     *     at most 10 active codes per room and 20 new codes a day per user.
+     */
+    post: operations['create_invite'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/invites/{code}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Revokes a code: it stops working at once (FR-11.3). Owner and room moderators. */
+    delete: operations['revoke_invite'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/join': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Joins a public room (FR-11.2). Joining again answers the membership. At most 30 joins an
+     *     hour per user, `429`.
+     */
+    post: operations['join_public_room'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/leave': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or
+     *     member; the last member's leaving closes it. A private conversation cannot be left.
+     */
+    post: operations['leave_room'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/members': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The members and their roles, longest-standing first (FR-11.16). At most 100. */
+    get: operations['members'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/members/{user}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * The owner or a room moderator removes a member, who cannot join again until the removal is
+     *     lifted (FR-11.5). A room moderator cannot remove the owner or another room moderator.
+     */
+    delete: operations['remove_member'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/members/{user}/role': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** The owner appoints a room moderator or makes one a member again (FR-11.6). */
+    put: operations['set_room_role'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/messages': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The 50 newest timeline items before `before`, newest first: messages, "message deleted" and
+     *     Movie Night / Film Event cards (FR-11.9, FR-11.15).
+     */
+    get: operations['room_history'];
+    put?: never;
+    /**
+     * Sends a message, optionally tagged as a spoiler (FR-11.8, FR-11.11). The text passes the
+     *     content filter; the members get it live as `chat.message`. At most 30 a minute.
+     */
+    post: operations['send'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/messages/{message}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Deletes a message: the author their own, the owner and room moderators any (FR-11.10). It
+     *     stays in the timeline as "message deleted".
+     */
+    delete: operations['delete_message'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/rooms/{room}/movie-nights': {
     parameters: {
       query?: never;
@@ -1809,6 +2081,57 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/read': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Marks the room as read now: its unread counter goes to 0 (FR-11.14). */
+    post: operations['mark_room_read'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/removals': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The users removed from the room, newest first, 50 per page. Owner and room moderators. */
+    get: operations['removals'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/removals/{user}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Lifts a removal: the user may join again (FR-11.5). Owner and room moderators. */
+    delete: operations['lift_removal'];
     options?: never;
     head?: never;
     patch?: never;
@@ -2174,6 +2497,16 @@ export interface components {
       username: string;
     };
     /**
+     * @description A user as the chat routes show them: the current username and the blue tick, which shows
+     *     wherever a name does (FR-03.4). Read for a whole answer at once (design D15).
+     */
+    ChatUser: {
+      /** Format: uuid */
+      id: string;
+      username: string;
+      verified: boolean;
+    };
+    /**
      * @description A kind of content that moderation can screen, queue and remove.
      * @enum {string}
      */
@@ -2319,6 +2652,10 @@ export interface components {
        * @example 2026-11-26
        */
       watched_on: string;
+    };
+    EditRoomRequest: {
+      description?: string | null;
+      name: string;
     };
     /**
      * @description Why a Film Event was cancelled.
@@ -2588,12 +2925,28 @@ export interface components {
       /** Format: int32 */
       page_size: number;
     };
+    /** @description An invite code of a private room (FR-11.3). Times are RFC 3339 UTC text (D9). */
+    Invite: {
+      code: string;
+      expires_at: string;
+      /** Format: uuid */
+      room: string;
+    };
     /** @description One queue item of a content item, open or closed, with its decision (W-MOD-05). */
     ItemHistory: {
       /** Format: date-time */
       closed_at?: string | null;
       decision?: components['schemas']['Decision'] | null;
       item: components['schemas']['QueueItem'];
+    };
+    /**
+     * @description What a timeline item is.
+     * @enum {string}
+     */
+    ItemKind: 'text' | 'deleted' | 'card';
+    JoinWithCodeRequest: {
+      /** @description The 8-character code, in any case. */
+      code: string;
     };
     /** @description Why an Admin lifts a suspension (W-ADMIN-06). */
     LiftSuspensionRequest: {
@@ -2647,6 +3000,12 @@ export interface components {
       display_name?: string | null;
       /** @description At most four, in the owner's order. */
       favorites: components['schemas']['ProfileFilmCard'][];
+      /**
+       * Format: uuid
+       * @description The owner's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report (target
+       *     `user`) address them by it (FR-02.6, FR-02.8).
+       */
+      id: string;
       /**
        * @description `null`: no photo, show the default image. Otherwise the photo is at
        *     `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
@@ -2736,6 +3095,59 @@ export interface components {
       passkey_count: number;
       role: components['schemas']['UserRole'];
       username: string;
+    };
+    /**
+     * @description `chat.member_left`: `user` left or was removed. Sent before that user's own sockets leave the
+     *     room, so their other devices and the removed user learn it too (FR-11.5).
+     */
+    MemberLeftFrame: {
+      /** Format: uuid */
+      room: string;
+      /** Format: uuid */
+      user: string;
+    };
+    /** @description A member and their role (FR-11.16). */
+    MemberView: {
+      role: components['schemas']['RoomRole'];
+      user: components['schemas']['ChatUser'];
+    };
+    /** @description A user's membership of a room, as `ChatService::ensure_member` returns it. */
+    Membership: {
+      kind: components['schemas']['RoomKind'];
+      role: components['schemas']['RoomRole'];
+      /** Format: uuid */
+      room: string;
+    };
+    /**
+     * @description `chat.message_deleted` (the author or a room moderator deleted it: show "Message deleted",
+     *     FR-11.10) and `chat.message_removed` (a Moderator removed it: drop it, FR-15.6).
+     */
+    MessageGoneFrame: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      room: string;
+    };
+    /**
+     * @description One item of the room timeline (FR-11.9, FR-11.15), and the data of the `chat.message` frame.
+     *     `kind` says which fields are there: `body` (and maybe `spoiler`) for `text`, `card` for
+     *     `card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator
+     *     cannot read.
+     */
+    MessageView: {
+      author?: components['schemas']['ChatUser'] | null;
+      body?: string | null;
+      card?: components['schemas']['RoomCard'] | null;
+      /** @description RFC 3339 UTC. */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      kind: components['schemas']['ItemKind'];
+      /** @description Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6). */
+      removed?: boolean;
+      /** Format: uuid */
+      room: string;
+      spoiler?: components['schemas']['Spoiler'] | null;
     };
     /** @description The filter's mode (W-MOD-08). */
     ModerationSettings: {
@@ -2878,6 +3290,20 @@ export interface components {
       next?: string | null;
       reports: components['schemas']['MyReport'][];
     };
+    /** @description A row of the caller's own room list, with the unread counter (FR-11.14, FR-11.16). */
+    MyRoomView: {
+      /** Format: uuid */
+      id: string;
+      kind: components['schemas']['RoomKind'];
+      /** Format: int64 */
+      members: number;
+      /** @description `null` for a private conversation: show `other` instead. */
+      name?: string | null;
+      other?: components['schemas']['ChatUser'] | null;
+      role: components['schemas']['RoomRole'];
+      /** Format: int64 */
+      unread: number;
+    };
     /** @description The caller's latest application, `null` if they never applied. */
     MyVerification: {
       application?: components['schemas']['MyApplication'] | null;
@@ -2906,6 +3332,11 @@ export interface components {
       /** Format: uuid */
       user_id: string;
     };
+    /** @description A message to send (FR-11.8, FR-11.11). */
+    NewMessage: {
+      spoiler?: components['schemas']['Spoiler'] | null;
+      text: string;
+    };
     /** @description A new Movie Night (N1, N2, FR-13.1). Times carry their UTC offset (NFR-34). */
     NewMovieNight: {
       /** Format: uuid */
@@ -2922,6 +3353,12 @@ export interface components {
       comment?: string | null;
       reason: components['schemas']['ReportReason'];
       target: components['schemas']['ContentRef'];
+    };
+    /** @description A room to create (FR-11.1). Direct rooms are opened between matches, not created. */
+    NewRoom: {
+      description?: string | null;
+      kind: components['schemas']['RoomKind'];
+      name: string;
     };
     /** @description A word or phrase staff add to a list (W-MOD-06). */
     NewWord: {
@@ -2947,6 +3384,16 @@ export interface components {
       starts_at: string;
       /** Format: date-time */
       voting_deadline?: string | null;
+    };
+    /**
+     * @description The data of `notification.deleted`: these notifications went (the user left or lost the
+     *     room, the room closed, or moderation removed what they link to); sent to all the user's
+     *     connections so the open lists drop them and every bell follows (FR-12.9).
+     */
+    NotificationDeletedFrame: {
+      ids: string[];
+      /** Format: int64 */
+      unread: number;
     };
     /**
      * @description The data of `notification.created` (a new notification) and `notification.updated` (a
@@ -3172,6 +3619,16 @@ export interface components {
       release_year?: number | null;
       title: string;
     };
+    /** @description A row of the public room list (FR-11.2), most members first. */
+    PublicRoomView: {
+      description?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: int64 */
+      members: number;
+      name: string;
+      owner?: components['schemas']['ChatUser'] | null;
+    };
     QueueFlag: {
       /** Format: date-time */
       created_at: string;
@@ -3375,6 +3832,50 @@ export interface components {
       reason: string;
     };
     /**
+     * @description The JSON of a [`RoomCard`] for the API contract: utoipa cannot describe the kernel ids inside
+     *     its variants, so this type only describes the shape.
+     */
+    RoomCard: {
+      /**
+       * Format: uuid
+       * @description The Movie Night or Film Event id.
+       */
+      id: string;
+      type: components['schemas']['RoomCardKind'];
+    };
+    /** @enum {string} */
+    RoomCardKind: 'movie_night' | 'film_event';
+    /** @description `chat.room_closed`: a Moderator removed the room, or its last member left (FR-15.6). */
+    RoomClosedFrame: {
+      /** Format: uuid */
+      room: string;
+    };
+    /** @description A room as its members see it. */
+    RoomDetails: {
+      description?: string | null;
+      /** Format: uuid */
+      id: string;
+      kind: components['schemas']['RoomKind'];
+      /** Format: int64 */
+      members: number;
+      /** @description `None` for a direct room. */
+      name?: string | null;
+      /** @description The viewer's role. */
+      role: components['schemas']['RoomRole'];
+    };
+    /**
+     * @description What kind of room: anyone can join a public room (FR-11.2); a private room needs an invite
+     *     code (FR-11.3); a direct room is the private conversation of two matched users (FR-11.12).
+     * @enum {string}
+     */
+    RoomKind: 'public' | 'private' | 'direct';
+    /**
+     * @description A member's role inside one room (FR-11.6). It is separate from the platform role
+     *     (`kernel::Role`). Direct rooms have two `Member`s and no owner.
+     * @enum {string}
+     */
+    RoomRole: 'owner' | 'moderator' | 'member';
+    /**
      * @description A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the
      *     catalogue's summaries. `runtime_minutes` is `None` until the film's details are stored
      *     (FR-05.14); the overview is on the film page (`GET /api/films/{id}`).
@@ -3401,6 +3902,10 @@ export interface components {
       username: string;
       verified: boolean;
     };
+    SetRoleRequest: {
+      /** @description `moderator` or `member`; the owner role passes only when the owner leaves. */
+      role: components['schemas']['RoomRole'];
+    };
     /** @description An Admin's change of the mode. */
     SettingsChange: {
       flag_only: boolean;
@@ -3424,6 +3929,11 @@ export interface components {
       has_more: boolean;
       /** Format: int32 */
       page: number;
+    };
+    /** @description The spoiler tag of a message, optionally with the film it is about (FR-11.11). */
+    Spoiler: {
+      /** Format: int64 */
+      film?: number | null;
     };
     /** @description A suspension given from the admin panel. */
     SuspendRequest: {
@@ -5922,6 +6432,58 @@ export interface operations {
         content: {
           'application/json': components['schemas']['HealthResponse'];
         };
+      };
+    };
+  };
+  join_with_code: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['JoinWithCodeRequest'];
+      };
+    };
+    responses: {
+      /** @description The caller's membership */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Membership'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the room is full, or the caller is in 100 rooms */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: Invalid invite code. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -8722,6 +9284,223 @@ export interface operations {
       };
     };
   };
+  create_room: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewRoom'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoomDetails'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: a public room from a user without the blue tick */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the caller is in 100 rooms */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: name, description, kind, or blocked by the content filter */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  my_rooms: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's rooms */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyRoomView'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  public_rooms: {
+    parameters: {
+      query?: {
+        /** @description Part of the room name, ignoring case; at most 100 characters. */
+        search?: string;
+        /** @description From 0; 20 rooms per page. */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PublicRoomView'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `page` is not a number from 0, or `search` has over 100 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  room: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The room */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoomDetails'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  edit_room: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EditRoomRequest'];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoomDetails'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the owner */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: name or description, or blocked by the content filter */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   room_events: {
     parameters: {
       query?: {
@@ -8761,6 +9540,555 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: a page outside 1 to 1000 */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  invites: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description At most 10 codes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Invite'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the owner or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  create_invite: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Invite'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the owner or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: 10 active codes */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: not a private room */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  revoke_invite: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+        /** @description The invite code */
+        code: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Revoked, or there was no such code */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the owner or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  join_public_room: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's membership */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Membership'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: removed from the room (FR-11.5) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such public room */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the room is full, or the caller is in 100 rooms */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  leave_room: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Left */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a private conversation */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  members: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The members */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MemberView'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  remove_member: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+        /** @description The member to remove */
+        user: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such room or member */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the caller themselves (leave instead) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  set_room_role: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+        /** @description The member */
+        user: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SetRoleRequest'];
+      };
+    };
+    responses: {
+      /** @description Set */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the owner */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such room or member */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the owner role, or the owner themselves */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  room_history: {
+    parameters: {
+      query?: {
+        /** @description The id of the oldest item seen: the next page holds the 50 items before it. */
+        before?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MessageView'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `before` is not a message id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  send: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewMessage'];
+      };
+    };
+    responses: {
+      /** @description Stored and sent */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MessageView'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: 1 to 2,000 characters, unknown film, or blocked by the content filter */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  delete_message: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+        /** @description Message id */
+        message: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted, or it already was */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: someone else's message */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a card (it goes with its night or event) */
       422: {
         headers: {
           [name: string]: unknown;
@@ -8809,6 +10137,139 @@ export interface operations {
       };
       /** @description `validation`: a page outside 1 to 1000 */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  mark_room_read: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Marked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  removals: {
+    parameters: {
+      query?: {
+        /** @description From 0; 50 per page. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ChatUser'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the owner or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: `page` is not a number from 0 */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  lift_removal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+        /** @description The removed user */
+        user: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lifted, or there was none */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the owner or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
         headers: {
           [name: string]: unknown;
         };

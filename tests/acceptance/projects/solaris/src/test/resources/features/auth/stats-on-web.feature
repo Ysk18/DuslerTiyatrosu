@@ -6,9 +6,7 @@ Feature: Statistics on the web from the app
   there, the web scenario that a used or expired code asks to log in first and then opens the
   user's statistics. Uses the seeded demo account (yarn db:reset); nothing here changes it.
 
-  # Needs #173: its "Your year in film" card on My cinema opens the statistics on the web
-  # (M-PROFILE-02.web-statistics), and MyCinemaPage.WEB_STATISTICS for that id.
-  @android @ios @pending @FR-01.20
+  @android @ios @FR-01.20
   Scenario: My cinema offers the statistics on the web
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"
@@ -22,8 +20,7 @@ Feature: Statistics on the web from the app
     And I verify page for following items
       | WEB_STATISTICS |
 
-  # Needs #171 (YearStatsPage). The hand-off page and the Stats tab are on develop.
-  @web @pending @FR-01.20
+  @web @FR-01.20
   Scenario: A code that is used or expired asks to log in first, then opens the statistics
     Given I open "/stats#code=acceptance-expired-code"
     Then I should be on "LogInPage" page

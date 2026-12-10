@@ -143,6 +143,8 @@ impl World {
             kernel::EventBus::default(),
             moderation.clone(),
             hub.clone(),
+            identity.clone(),
+            VerificationService::new(db.clone()),
         );
         let clock = FixedClock::new(NOW);
         let films = Arc::new(FakeFilms::default());

@@ -3,7 +3,7 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use kernel::{Actor, AppError, Role, UserId};
+use kernel::{Actor, AppError, DomainEvent, EventBus, Role, UserId, VerificationDecision};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -106,6 +106,9 @@ pub struct VerificationService {
     apply_limit: KeyedLimit,
     /// `None` in tests that build the service alone: identity's own link rule still applies.
     link_check: Option<Arc<dyn LinkCheck>>,
+    /// Where `VerificationDecided` goes; `services/api` passes the shared bus
+    /// ([`Self::with_events`]). Alone, the service publishes to a bus nobody listens to.
+    events: EventBus,
 }
 
 impl VerificationService {
@@ -117,12 +120,20 @@ impl VerificationService {
                 Quota::per_day(APPLY_PER_DAY),
             ),
             link_check: None,
+            events: EventBus::default(),
         }
     }
 
     /// Also refuses links that `check` refuses (moderation's blocked domains).
     pub fn with_link_check(mut self, check: Arc<dyn LinkCheck>) -> Self {
         self.link_check = Some(check);
+        self
+    }
+
+    /// Publishes every decision to `events` after it is stored (notification tells the
+    /// applicant, FR-12.1).
+    pub fn with_events(mut self, events: EventBus) -> Self {
+        self.events = events;
         self
     }
 
@@ -196,7 +207,9 @@ impl VerificationService {
 
     /// Approves a pending application: the applicant becomes verified (FR-03.3).
     pub async fn approve(&self, actor: &Actor, id: ApplicationId) -> Result<Application, AppError> {
-        self.decide(actor, id, "approved", None).await
+        let app = self.decide(actor, id, "approved", None).await?;
+        self.announce(&app, VerificationDecision::Approved, None);
+        Ok(app)
     }
 
     /// Rejects a pending application: the applicant stays unverified and may apply again
@@ -209,7 +222,11 @@ impl VerificationService {
         reason: Option<&str>,
     ) -> Result<Application, AppError> {
         let reason = domain::validate_reason(reason)?;
-        self.decide(actor, id, "rejected", reason.as_deref()).await
+        let app = self
+            .decide(actor, id, "rejected", reason.as_deref())
+            .await?;
+        self.announce(&app, VerificationDecision::Rejected, reason);
+        Ok(app)
     }
 
     /// Removes `user`'s blue tick (FR-03.5, UC-03.2) with `reason`, which the user sees: trimmed,
@@ -221,11 +238,16 @@ impl VerificationService {
         let Some(reason) = domain::validate_reason(Some(reason))? else {
             return Err(AppError::Validation("reason is required".into()));
         };
-        if store::revoke(&self.db, user, actor.id, &reason).await? {
-            Ok(())
-        } else {
-            Err(AppError::NotFound)
-        }
+        let application = store::revoke(&self.db, user, actor.id, &reason)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        self.events.publish(DomainEvent::VerificationDecided {
+            user,
+            application,
+            decision: VerificationDecision::Revoked,
+            reason: Some(reason),
+        });
+        Ok(())
     }
 
     /// The account type of `user`'s blue tick and when it was approved; `None` when they are
@@ -255,6 +277,16 @@ impl VerificationService {
             .await?
             .into_iter()
             .collect())
+    }
+
+    /// Tells the other areas about a stored approval or rejection.
+    fn announce(&self, app: &Application, decision: VerificationDecision, reason: Option<String>) {
+        self.events.publish(DomainEvent::VerificationDecided {
+            user: app.user,
+            application: app.id.0,
+            decision,
+            reason,
+        });
     }
 
     /// Approve or reject (V5, V9).

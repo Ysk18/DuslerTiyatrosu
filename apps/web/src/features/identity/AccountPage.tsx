@@ -23,7 +23,7 @@ type Open = 'username' | 'password' | 'log-out-everywhere' | 'delete' | null;
 
 /**
  * W-ACCOUNT-01 · Account (Settings): e-mail (read-only), username, password, the connected Google
- * account, sessions and account deletion. Passkeys (W-ACCOUNT-03) are not shown yet.
+ * account, sessions and account deletion. Passkeys (W-ACCOUNT-03) are not built (ADR 0032).
  */
 export default function AccountPage() {
   const me = useCurrentUser();

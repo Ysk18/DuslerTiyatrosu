@@ -41,6 +41,12 @@ export default function Layout() {
           >
             Film twins
           </Link>
+          <Link
+            to="/rooms"
+            className="text-sm font-semibold whitespace-nowrap hover:text-neutral-300"
+          >
+            Rooms
+          </Link>
           <SearchBox />
           <div className="ml-auto flex items-center gap-4">
             <Bell />

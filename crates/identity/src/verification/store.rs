@@ -134,25 +134,26 @@ pub(crate) async fn decide(
     .await
 }
 
-/// Revokes the user's approved application with `reason`; `false` when the user is not verified.
+/// Revokes the user's approved application with `reason` and returns its id; `None` when the
+/// user is not verified.
 pub(crate) async fn revoke(
     db: &PgPool,
     user: UserId,
     admin: UserId,
     reason: &str,
-) -> sqlx::Result<bool> {
-    let done = sqlx::query(
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
         "UPDATE identity.verification_requests SET revoked_at = now(), revoked_by = $2,
              revoked_by_name = (SELECT username::text FROM identity.users WHERE id = $2),
              revocation_reason = $3
-         WHERE user_id = $1 AND status = 'approved' AND revoked_at IS NULL",
+         WHERE user_id = $1 AND status = 'approved' AND revoked_at IS NULL
+         RETURNING id",
     )
     .bind(user)
     .bind(admin)
     .bind(reason)
-    .execute(db)
-    .await?;
-    Ok(done.rows_affected() > 0)
+    .fetch_optional(db)
+    .await
 }
 
 /// Those of `users` who are verified.

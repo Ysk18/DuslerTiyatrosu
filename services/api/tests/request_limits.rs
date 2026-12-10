@@ -6,7 +6,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use api::{
     AppState,
-    limits::{RequestLimitSettings, RequestLimits},
+    limits::{REQUEST_TIMEOUT, RequestLimitSettings, RequestLimits, UPLOAD_TIMEOUT},
 };
 use axum::{
     Router,
@@ -328,4 +328,97 @@ async fn a_slow_request_answers_503_timeout() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+}
+
+/// The pause between two chunks of `slow_body`.
+const GAP: Duration = Duration::from_secs(10);
+
+/// How many chunks of `slow_body` take `length` to send.
+fn chunks_lasting(length: Duration) -> usize {
+    (length.as_secs() / GAP.as_secs()) as usize
+}
+
+/// A body of `chunks` chunks of 1 KiB with `GAP` between them, as a slow phone sends a photo
+/// (Caddy streams the body to the API without buffering it).
+fn slow_body(chunks: usize) -> Body {
+    let stream = futures::stream::unfold(0, move |sent| async move {
+        if sent == chunks {
+            return None;
+        }
+        tokio::time::sleep(GAP).await;
+        Some((
+            Ok::<_, std::io::Error>(Bytes::from(vec![0xAB; 1024])),
+            sent + 1,
+        ))
+    });
+    Body::from_stream(stream)
+}
+
+/// The real upload route's path and method, with a handler that only counts the bytes, next to
+/// an ordinary route that reads its body the same way.
+fn upload_and_ordinary_routes() -> Router {
+    let count = |body: Bytes| async move { body.len().to_string() };
+    Router::new()
+        .route(
+            "/api/profiles/me/photo",
+            axum::routing::put(count).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)),
+        )
+        .route("/api/auth/refresh", axum::routing::post(count))
+}
+
+/// Review of #153 (point 1), ADR 0030: a 5 MB photo on a slow connection takes longer than
+/// `REQUEST_TIMEOUT`, so the upload route gets more time (`UPLOAD_TIMEOUT`) than every other
+/// route.
+#[tokio::test(start_paused = true)]
+async fn a_slow_upload_is_not_cut_at_30_seconds() {
+    let app = api::limits::apply(upload_and_ordinary_routes(), RequestLimits::default());
+    // Twice an ordinary request's time (60 s), within the upload's (120 s).
+    let length = REQUEST_TIMEOUT * 2;
+    assert!(length < UPLOAD_TIMEOUT);
+    let chunks = chunks_lasting(length);
+    let (status, _, body) = send(
+        &app,
+        Request::put("/api/profiles/me/photo")
+            .header(header::CONTENT_TYPE, "application/octet-stream"),
+        "198.51.100.7:4000",
+        slow_body(chunks),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The handler read the whole body.
+    assert_eq!(body, json!(chunks * 1024));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_body_on_an_ordinary_route_still_ends_after_30_seconds() {
+    let app = api::limits::apply(upload_and_ordinary_routes(), RequestLimits::default());
+    let started = tokio::time::Instant::now();
+    let (status, _, body) = send(
+        &app,
+        Request::post("/api/auth/refresh").header(header::CONTENT_TYPE, "text/plain"),
+        "198.51.100.7:4000",
+        slow_body(chunks_lasting(REQUEST_TIMEOUT * 2)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["error"]["code"], "timeout");
+    assert_eq!(started.elapsed().as_secs(), REQUEST_TIMEOUT.as_secs());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_upload_still_ends_after_120_seconds() {
+    let app = api::limits::apply(upload_and_ordinary_routes(), RequestLimits::default());
+    let started = tokio::time::Instant::now();
+    // Past the upload's time (150 s of body for 120 s).
+    let (status, _, body) = send(
+        &app,
+        Request::put("/api/profiles/me/photo")
+            .header(header::CONTENT_TYPE, "application/octet-stream"),
+        "198.51.100.7:4000",
+        slow_body(chunks_lasting(UPLOAD_TIMEOUT + GAP * 3)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["error"]["code"], "timeout");
+    assert_eq!(started.elapsed().as_secs(), UPLOAD_TIMEOUT.as_secs());
 }

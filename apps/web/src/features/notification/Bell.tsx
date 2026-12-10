@@ -12,6 +12,7 @@ import {
   notificationFrame,
   withArrived,
   withRead,
+  withoutDeleted,
 } from './data.ts';
 import { NotificationRow } from './parts.tsx';
 import { markRead } from './read.ts';
@@ -86,6 +87,8 @@ function SignedInBell() {
       setUnread(frame.data.unread);
       if (frame.type === 'notification.read') {
         setRows((current) => current && withRead(current, frame.data.id));
+      } else if (frame.type === 'notification.deleted') {
+        setRows((current) => current && withoutDeleted(current, frame.data.ids));
       } else {
         const arrived = frame.data.notification;
         setRows((current) => current && withArrived(current, arrived).slice(0, LATEST));

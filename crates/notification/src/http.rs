@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use crate::NotificationService;
 use crate::domain::{
-    NotificationFrame, NotificationKind, NotificationPage, NotificationReadFrame, NotificationUser,
-    NotificationView, UnreadCount,
+    NotificationDeletedFrame, NotificationFrame, NotificationKind, NotificationPage,
+    NotificationReadFrame, NotificationUser, NotificationView, UnreadCount,
 };
 
 /// OpenAPI description of the notification routes; `services/api` merges it.
@@ -32,7 +32,8 @@ use crate::domain::{
         NotificationPage,
         UnreadCount,
         NotificationFrame,
-        NotificationReadFrame
+        NotificationReadFrame,
+        NotificationDeletedFrame
     ))
 )]
 pub struct ApiDoc;

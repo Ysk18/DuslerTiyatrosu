@@ -144,39 +144,51 @@ pub async fn mark_all_read(db: &PgPool, recipient: Uuid) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// A deleted notification: its id and who it was for, so their open clients can be told.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Deleted {
+    pub id: Uuid,
+    pub recipient_id: Uuid,
+}
+
 /// `user` left or was removed from `room`: their notices of the room go.
-pub async fn delete_of_member(db: &PgPool, user: Uuid, room: Uuid) -> sqlx::Result<u64> {
-    let deleted = sqlx::query(
-        "DELETE FROM notification.notifications WHERE recipient_id = $1 AND room_id = $2",
+pub async fn delete_of_member(db: &PgPool, user: Uuid, room: Uuid) -> sqlx::Result<Vec<Deleted>> {
+    sqlx::query_as(
+        "DELETE FROM notification.notifications WHERE recipient_id = $1 AND room_id = $2
+         RETURNING id, recipient_id",
     )
     .bind(user)
     .bind(room)
-    .execute(db)
-    .await?;
-    Ok(deleted.rows_affected())
+    .fetch_all(db)
+    .await
 }
 
 /// `room` closed: every notice of the room goes.
-pub async fn delete_of_room(db: &PgPool, room: Uuid) -> sqlx::Result<u64> {
-    let deleted = sqlx::query("DELETE FROM notification.notifications WHERE room_id = $1")
-        .bind(room)
-        .execute(db)
-        .await?;
-    Ok(deleted.rows_affected())
+pub async fn delete_of_room(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<Deleted>> {
+    sqlx::query_as(
+        "DELETE FROM notification.notifications WHERE room_id = $1 RETURNING id, recipient_id",
+    )
+    .bind(room)
+    .fetch_all(db)
+    .await
 }
 
 /// Moderation removed a piece of content: the notices that link to it go, except the author's
 /// removal notice itself.
-pub async fn delete_of_target(db: &PgPool, target_kind: &str, id: Uuid) -> sqlx::Result<u64> {
-    let deleted = sqlx::query(
+pub async fn delete_of_target(
+    db: &PgPool,
+    target_kind: &str,
+    id: Uuid,
+) -> sqlx::Result<Vec<Deleted>> {
+    sqlx::query_as(
         "DELETE FROM notification.notifications
-          WHERE target_kind = $1 AND target_id = $2 AND kind <> 'content_removed'",
+          WHERE target_kind = $1 AND target_id = $2 AND kind <> 'content_removed'
+          RETURNING id, recipient_id",
     )
     .bind(target_kind)
     .bind(id)
-    .execute(db)
-    .await?;
-    Ok(deleted.rows_affected())
+    .fetch_all(db)
+    .await
 }
 
 /// Deletes the notifications last updated before `before` (FR-12.8).

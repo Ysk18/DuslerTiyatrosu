@@ -1,5 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
+import { endSession, signIn } from '../../api/session.ts';
 
 /** A fake answer with a status; `body` is sent as JSON (none for `204`). */
 export interface Reply {
@@ -121,4 +122,59 @@ export function decision(
     decided_at: '2026-12-01T11:00:00Z',
     ...overrides,
   };
+}
+
+/** Signs in as a staff member for a test; the session ends when the test does. */
+export function signInAs(role: 'moderator' | 'admin', username = 'deniz') {
+  signIn('token', {
+    id: `u-${username}`,
+    email: `${username}@solaris.test`,
+    username,
+    role,
+    country: 'TR',
+    created_at: '2026-11-01T00:00:00Z',
+    google_linked: false,
+    has_password: true,
+    passkey_count: 0,
+  });
+  onTestFinished(endSession);
+}
+
+/** A word list entry added by deniz. */
+export function word(
+  id: string,
+  text: string,
+  overrides: Partial<Schemas['WordEntry']> = {},
+): Schemas['WordEntry'] {
+  return {
+    id,
+    list: 'en',
+    word: text,
+    action: 'flag',
+    added_by: 'u-deniz',
+    added_by_name: 'deniz',
+    added_at: '2026-11-14T10:00:00Z',
+    ...overrides,
+  };
+}
+
+/** A blocked domain added by deniz. */
+export function blockedDomain(
+  domain: string,
+  overrides: Partial<Schemas['BlockedDomain']> = {},
+): Schemas['BlockedDomain'] {
+  return {
+    domain,
+    added_by: 'u-deniz',
+    added_by_name: 'deniz',
+    added_at: '2026-11-14T10:00:00Z',
+    ...overrides,
+  };
+}
+
+/** Flag-only mode as the server answers it; off and never changed by default. */
+export function settings(
+  overrides: Partial<Schemas['ModerationSettings']> = {},
+): Schemas['ModerationSettings'] {
+  return { flag_only: false, changed_by_name: null, changed_at: null, ...overrides };
 }

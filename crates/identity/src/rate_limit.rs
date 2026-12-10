@@ -171,7 +171,7 @@ pub enum Rule {
     BlockPerUser,
     /// Privacy setting changes per user (authz-policy).
     PrivacyChangePerUser,
-    /// Google sign-ins per IP (spec §12: with refresh and passkey login).
+    /// Google sign-ins per IP (spec §12: with refresh; passkey login is not built, ADR 0032).
     GooglePerIp,
     /// Linking and unlinking Google per user (auth-google).
     GoogleLinkPerUser,

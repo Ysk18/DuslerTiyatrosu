@@ -2,10 +2,9 @@
 
 use kernel::{Actor, AppError, DomainEvent, MessageId, Role, RoomId};
 use moderation::{ContentKind, ContentRef};
-use serde_json::json;
 use uuid::Uuid;
 
-use super::{ChatService, timeline_item};
+use super::{ChatService, MessageGoneFrame, timeline_item};
 use crate::domain::{self, HISTORY_PAGE, ItemContent, NewMessage, RoomKind, TimelineItem};
 use crate::store;
 
@@ -14,13 +13,15 @@ impl ChatService {
     /// the film it is about (FR-11.11). The text passes the content filter first (FR-15.1,
     /// FR-15.3); a blocked text is refused and nothing is stored. The message is stored, then
     /// `MessageSent` is published and the frame goes to the room (design D6). In a private
-    /// conversation `DirectMessageSent` follows, naming the other user for the notification.
+    /// conversation `DirectMessageSent` follows, naming the other user for the notification. At
+    /// most 30 messages a minute per user (design D12).
     pub async fn send(
         &self,
         actor: &Actor,
         room: RoomId,
         message: NewMessage,
     ) -> Result<TimelineItem, AppError> {
+        self.limits.send.check(&actor.id.to_string())?;
         let membership = self.ensure_member(actor.id, room).await?;
         let text = domain::message_text(&message.text)?;
         let id = Uuid::now_v7();
@@ -63,7 +64,7 @@ impl ChatService {
                 });
             }
         }
-        self.push(room, "chat.message", &item);
+        self.push_item(item.clone()).await;
         Ok(item)
     }
 
@@ -115,7 +116,7 @@ impl ChatService {
         self.push(
             room,
             "chat.message_deleted",
-            &json!({ "room": room, "id": message }),
+            &MessageGoneFrame { room, id: message },
         );
         Ok(())
     }

@@ -22,6 +22,14 @@ import '../features/catalog/coming_soon_screen.dart';
 import '../features/catalog/film_screen.dart';
 import '../features/catalog/person_screen.dart';
 import '../features/catalog/search_screen.dart';
+import '../features/chat/create_room_screen.dart';
+import '../features/chat/discover_screen.dart';
+import '../features/chat/invites_screen.dart';
+import '../features/chat/join_with_code_screen.dart';
+import '../features/chat/members_screen.dart';
+import '../features/chat/room_info_screen.dart';
+import '../features/chat/room_screen.dart';
+import '../features/chat/rooms_screen.dart';
 import '../features/diary/diary_screen.dart';
 import '../features/diary/log_film_screen.dart';
 import '../features/home/home_screen.dart';
@@ -88,27 +96,6 @@ GoRouter buildRouter(SessionController session) {
       session.status,
       session.ended,
       session.choosingUsername,
-    ),
-  );
-
-  GoRoute tab(
-    String path,
-    String id,
-    String title,
-    String workItem, {
-    List<Widget> actions = const [],
-    bool settings = false,
-  }) => GoRoute(
-    path: path,
-    builder: (context, state) => PlaceholderScreen(
-      id: id,
-      title: title,
-      workItem: workItem,
-      actions: [
-        ...actions,
-        if (settings) SettingsButton(screenId: id),
-        BellButton(screenId: id),
-      ],
     ),
   );
 
@@ -222,6 +209,53 @@ GoRouter buildRouter(SessionController session) {
         builder: (context, state) =>
             PersonScreen(id: state.pathParameters['id'] ?? ''),
       ),
+      // The chat screens above the tabs (M-CHAT-02 to M-CHAT-10); the fixed paths come before
+      // the room id.
+      GoRoute(
+        path: Routes.discoverRooms,
+        parentNavigatorKey: root,
+        builder: (context, state) => const DiscoverScreen(),
+      ),
+      GoRoute(
+        path: Routes.createRoom,
+        parentNavigatorKey: root,
+        builder: (context, state) => const CreateRoomScreen(),
+      ),
+      GoRoute(
+        path: Routes.joinWithCode,
+        parentNavigatorKey: root,
+        builder: (context, state) => const JoinWithCodeScreen(),
+      ),
+      GoRoute(
+        path: Routes.room,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            RoomScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.roomInfo,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            RoomInfoScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.roomMembers,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            MembersScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.removedUsers,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            RemovedUsersScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.roomInvites,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            InvitesScreen(id: state.pathParameters['id'] ?? ''),
+      ),
       GoRoute(
         path: Routes.comingSoon,
         parentNavigatorKey: root,
@@ -254,7 +288,12 @@ GoRouter buildRouter(SessionController session) {
             ],
           ),
           StatefulShellBranch(
-            routes: [tab(Routes.rooms, ScreenIds.rooms, 'Rooms', 'WBS-11.3')],
+            routes: [
+              GoRoute(
+                path: Routes.rooms,
+                builder: (context, state) => const RoomsScreen(),
+              ),
+            ],
           ),
           StatefulShellBranch(
             routes: [
