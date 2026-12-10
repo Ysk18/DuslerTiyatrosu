@@ -87,7 +87,10 @@ class NotificationCenter extends ChangeNotifier {
     if (notification.read) return true;
     try {
       await _api.markRead(id: notification.id);
-      _setUnread((_unread ?? 1) - 1);
+      // Read the counter again, never lower it by one: the server also sends
+      // `notification.read` with the new counter to this device, and that frame can come
+      // before this answer. Not through [refresh]: a read started before the POST is too old.
+      unawaited(_readUnread());
       return true;
     } on DioException catch (error) {
       if (error.response?.statusCode == 404) {
