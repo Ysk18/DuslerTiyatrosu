@@ -12,6 +12,7 @@ import '../../core/api/api_error.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../safety/report_sheet.dart';
 import 'chat_data.dart';
 import 'parts.dart';
 
@@ -216,6 +217,21 @@ class _RoomInfoScreenState extends State<RoomInfoScreen> {
                   danger: true,
                   onTap: _leaving ? null : () => _leave(room),
                 ),
+                // Rooms are reported, never blocked; not by their owner (design E3, E7).
+                if (!owner)
+                  _Row(
+                    id: '$_id.report',
+                    icon: Icons.flag_outlined,
+                    label: 'Report room',
+                    chevron: false,
+                    onTap: () => showReportSheet(
+                      context,
+                      ReportTarget.room(
+                        id: room.id,
+                        subtitle: roomName(name: room.name),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ],
@@ -313,6 +329,7 @@ class _Row extends StatelessWidget {
     required this.onTap,
     this.value,
     this.danger = false,
+    this.chevron = true,
   });
 
   final String id;
@@ -320,6 +337,9 @@ class _Row extends StatelessWidget {
   final String label;
   final String? value;
   final bool danger;
+
+  /// A row that opens a sheet rather than a screen has no chevron.
+  final bool chevron;
   final VoidCallback? onTap;
 
   @override
@@ -331,7 +351,7 @@ class _Row extends StatelessWidget {
       child: ListTile(
         leading: Icon(icon, color: color),
         title: Text(label, style: TextStyle(color: color)),
-        trailing: danger
+        trailing: danger || !chevron
             ? null
             : Row(
                 mainAxisSize: MainAxisSize.min,

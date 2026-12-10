@@ -140,6 +140,10 @@ M-CHAT-04), Join with code (`/rooms/join`, M-CHAT-06) and the room or private co
 (`/rooms/:id/invites`, M-CHAT-05, `share_plus`). Live (`LiveUpdates`): the room applies the
 five frames, shows "Reconnecting…" and "Back online, {n} new messages" and catches up over
 REST; frames that deleted or removed a message also correct every page read later; the Rooms
-list reloads at most every 0.5 s. Limits in
+list reloads at most every 0.5 s. Report and Block (FR-02.11) use the safety area's sheets:
+"Report message" and "Block @name" in the long-press sheet of someone else's text message,
+"Report room" in Room info for anyone but the owner, and the conversation header's ⋯
+(`SafetyMenuButton`, "Report @name", "Block @name"). A block drops the author's messages at
+once; in a conversation it goes back to the Rooms tab. Limits in
 `chat_data.dart` mirror `domain.rs`, and `leaveText` mirrors `next_owner`; the tests share the
 fake API in `test/features/chat/chat_kit.dart`.
