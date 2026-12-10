@@ -3,7 +3,6 @@ import 'package:go_router/go_router.dart';
 
 import '../core/session/session_controller.dart';
 import '../api/generated/solaris_api.dart';
-import '../core/widgets/placeholder_screen.dart';
 import '../features/account/account_screen.dart';
 import '../features/account/change_password_screen.dart';
 import '../features/account/change_username_screen.dart';
@@ -45,7 +44,6 @@ import '../features/twins/twins_screen.dart';
 import '../features/verification/verified_screen.dart';
 import 'app_shell.dart';
 import 'routes.dart';
-import 'screen_ids.dart';
 
 /// Where the session sends a user who asks for [path], or `null` to let them stay. After a
 /// session [ended] on the server (expired, or "log out of all devices") a signed-out user goes to
