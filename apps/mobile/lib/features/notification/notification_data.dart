@@ -195,6 +195,9 @@ IconData iconOf(NotificationKind kind) => switch (kind) {
   NotificationKind.nightDecided ||
   NotificationKind.nightPickNeeded => Icons.movie_outlined,
   NotificationKind.eventReminder => Icons.event_outlined,
+  NotificationKind.verificationApproved => Icons.verified_outlined,
+  NotificationKind.verificationRejected ||
+  NotificationKind.verificationRevoked => Icons.gpp_bad_outlined,
 };
 
 /// What a screen reader hears for a row: the text, the tick, unread and the time.
