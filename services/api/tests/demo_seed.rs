@@ -231,3 +231,43 @@ async fn the_demo_has_an_account_suspended_until_lifted(db: PgPool) {
         "gizem has ratings"
     );
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_demo_has_the_chat_rooms_of_the_acceptance_tests(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let user = |n: usize| Actor {
+        id: demo(n),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let lounge = kernel::RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000d001").unwrap());
+    let club = kernel::RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000d002").unwrap());
+
+    // demo08 finds the lounge in Discover, joins it and reads deniz's welcome.
+    let found = state
+        .chat
+        .public_rooms(Some("Acceptance Lounge"), 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        found.iter().map(|room| room.id).collect::<Vec<_>>(),
+        [lounge]
+    );
+    assert_eq!(found[0].owner, named("deniz"));
+    state.chat.join_public_room(&user(8), lounge).await.unwrap();
+    let history = state.chat.history(&user(8), lounge, None).await.unwrap();
+    assert_eq!(history.len(), 1);
+
+    // demo09 joins the club with its invite code.
+    let joined = state
+        .chat
+        .join_with_code(&user(9), IpAddr::from([127, 0, 0, 1]), "CHATRM27")
+        .await
+        .unwrap();
+    assert_eq!(joined.room, club);
+}

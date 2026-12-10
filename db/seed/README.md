@@ -26,3 +26,7 @@ checks both.
 `036_identity_demo_suspension.sql` is written by hand too: `gizem` (no ratings, so the taste
 groups above stay as they are) is suspended by the Admin until lifted, for the suspended screen
 (FR-02.10) and its acceptance scenario. `demo_seed.rs` checks that her login is refused.
+
+`091_chat_demo_acceptance.sql` is written by hand for the chat acceptance scenarios
+(`tests/acceptance`, `features/chat`): a public room owned by `deniz` with one message, and a
+private room owned by `demo07` with the invite code `CHATRM27`. `demo_seed.rs` checks both.
