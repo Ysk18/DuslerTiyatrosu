@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
@@ -52,9 +52,9 @@ describe('the verification queue (W-ADMIN-08)', () => {
     expect(rows[0]).toHaveTextContent('@modafilm');
     expect(rows[0]).toHaveTextContent('Film club');
     expect(rows[1]).toHaveTextContent('Independent cinema');
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
-      'Admin›Verification requests',
-    );
+    // The page sets its crumbs in an effect, one render after its content (#198).
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    await waitFor(() => expect(crumbs).toHaveTextContent('Admin›Verification requests'));
   });
 
   test('an empty queue says so', async () => {
