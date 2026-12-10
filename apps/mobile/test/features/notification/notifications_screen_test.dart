@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/routes.dart';
@@ -163,9 +165,10 @@ void main() {
     testWidgets('opening a row marks it read and opens its target', (
       tester,
     ) async {
+      var unread = 2;
       final rig = await pumpNotifications(tester, {
         'GET /api/notifications/unread': [
-          ok({'unread': 2}),
+          () => ok({'unread': unread})(),
         ],
         'GET /api/notifications': [
           ok(
@@ -175,7 +178,12 @@ void main() {
             ], unread: 2),
           ),
         ],
-        'POST /api/notifications/a/read': [noContent()],
+        'POST /api/notifications/a/read': [
+          () {
+            unread = 1;
+            return noContent()();
+          },
+        ],
       }, location: Routes.notifications);
       await tester.pumpAndSettle();
       expect(rig.center.unread, 2);
@@ -187,6 +195,43 @@ void main() {
       expect(rig.center.unread, 1);
       await finish(tester, rig);
     });
+
+    testWidgets(
+      'a read frame that comes before the answer is not counted again',
+      (tester) async {
+        var unread = 2;
+        late final NotificationRig rig;
+        rig = await pumpNotifications(tester, {
+          'GET /api/notifications/unread': [
+            () => ok({'unread': unread})(),
+          ],
+          'GET /api/notifications': [
+            ok(page([notice('a'), notice('b')], unread: 2)),
+          ],
+          'POST /api/notifications/a/read': [
+            () {
+              // The server pushes the read to this device too, before it answers.
+              unread = 1;
+              rig.sockets.last.say(
+                jsonEncode({
+                  'type': 'notification.read',
+                  'data': {'id': 'a', 'unread': 1},
+                }),
+              );
+              return noContent()();
+            },
+          ],
+        }, location: Routes.notifications);
+        await tester.pumpAndSettle();
+        expect(rig.center.unread, 2);
+
+        await tester.tap(row('a'));
+        await tester.pumpAndSettle();
+        expect(rig.requests, contains('POST /api/notifications/a/read'));
+        expect(rig.center.unread, 1);
+        await finish(tester, rig);
+      },
+    );
 
     testWidgets('a row with nothing to open only becomes read', (tester) async {
       final rig = await pumpNotifications(tester, {
@@ -446,11 +491,16 @@ void main() {
     testWidgets('tapping it opens the target and marks it read', (
       tester,
     ) async {
+      var unread = 0;
       final rig = await pumpNotifications(tester, {
+        'GET /api/notifications/unread': [
+          () => ok({'unread': unread})(),
+        ],
         'POST /api/notifications/a/read': [noContent()],
       });
       await tester.pumpAndSettle();
 
+      unread = 1;
       await rig.say(tester, 'notification.created', {
         'notification': notice(
           'a',
@@ -460,6 +510,7 @@ void main() {
         'unread': 1,
       });
       await tester.pumpAndSettle();
+      unread = 0;
       await tester.tap(byId('M-NOTIF-02'));
       await tester.pumpAndSettle();
       expect(find.text('Film twins'), findsOneWidget);
