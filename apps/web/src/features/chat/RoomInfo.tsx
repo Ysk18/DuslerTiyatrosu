@@ -151,10 +151,20 @@ function Safety({
     if (!other) return null;
     return (
       <div className="flex flex-col items-start gap-2">
-        <button type="button" className={buttonStyles.quiet} onClick={() => setOpen('report')}>
+        <button
+          type="button"
+          className={buttonStyles.quiet}
+          onClick={() => setOpen('report')}
+          data-testid="W-CHAT-07.report-user"
+        >
           Report @{other.username}
         </button>
-        <button type="button" className={buttonStyles.danger} onClick={() => setOpen('block')}>
+        <button
+          type="button"
+          className={buttonStyles.danger}
+          onClick={() => setOpen('block')}
+          data-testid="W-CHAT-07.block-user"
+        >
           Block @{other.username}
         </button>
         {open === 'report' && (
@@ -180,7 +190,12 @@ function Safety({
   if (room.role === 'owner') return null;
   return (
     <div className="flex flex-col items-start gap-2">
-      <button type="button" className={buttonStyles.quiet} onClick={() => setOpen('report')}>
+      <button
+        type="button"
+        className={buttonStyles.quiet}
+        onClick={() => setOpen('report')}
+        data-testid="W-CHAT-07.report-room"
+      >
         Report room
       </button>
       {open === 'report' && (

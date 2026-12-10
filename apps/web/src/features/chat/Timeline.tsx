@@ -390,6 +390,7 @@ function Item({
               <button
                 type="button"
                 aria-label={`Report message by ${author}`}
+                data-testid="W-CHAT-07.report-message"
                 className="text-neutral-400 hover:text-neutral-100"
                 onClick={onReport}
               >
@@ -398,6 +399,7 @@ function Item({
               <button
                 type="button"
                 aria-label={`Block @${author}`}
+                data-testid="W-CHAT-07.block-author"
                 className="text-rose-300 hover:text-rose-200"
                 onClick={onBlock}
               >
