@@ -10,6 +10,10 @@ class MyNightPart {
     /// May pick the film (V5): the night waits for a pick and the caller is the creator, or a
     /// room moderator once the creator has left the room.
     required this.canPick,
+
+    /// May report it (FR-15.5): anyone but its creator, in every state, since moderation
+    /// refuses one's own content (FR-02.11).
+    required this.canReport,
     required this.participant,
     this.additionalProperties = const {},
   });
@@ -17,6 +21,7 @@ class MyNightPart {
   factory MyNightPart.fromJson(Map<String, Object?> json) => MyNightPart(
     canManage: json["can_manage"] as bool,
     canPick: json["can_pick"] as bool,
+    canReport: json["can_report"] as bool,
     participant: json["participant"] as bool,
     additionalProperties: {
       for (final entry in json.entries)
@@ -31,9 +36,13 @@ class MyNightPart {
   /// room moderator once the creator has left the room.
   final bool canPick;
 
+  /// May report it (FR-15.5): anyone but its creator, in every state, since moderation
+  /// refuses one's own content (FR-02.11).
+  final bool canReport;
+
   final bool participant;
 
-  static const _knownKeys = <String>{"can_manage", "can_pick", "participant"};
+  static const _knownKeys = <String>{"can_manage", "can_pick", "can_report", "participant"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -42,6 +51,7 @@ class MyNightPart {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     "can_manage": this.canManage,
     "can_pick": this.canPick,
+    "can_report": this.canReport,
     "participant": this.participant,
   };
 }

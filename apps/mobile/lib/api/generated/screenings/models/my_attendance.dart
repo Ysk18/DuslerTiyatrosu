@@ -6,6 +6,10 @@ class MyAttendance {
     /// May change or cancel (E4): the creator or a room moderator, before the start of an
     /// event that is not cancelled.
     required this.canManage,
+
+    /// May report it (FR-15.5): anyone but its creator, also once it started or was
+    /// cancelled, since moderation refuses one's own content (FR-02.11).
+    required this.canReport,
     required this.going,
     required this.hasTicket,
     this.additionalProperties = const {},
@@ -13,6 +17,7 @@ class MyAttendance {
 
   factory MyAttendance.fromJson(Map<String, Object?> json) => MyAttendance(
     canManage: json["can_manage"] as bool,
+    canReport: json["can_report"] as bool,
     going: json["going"] as bool,
     hasTicket: json["has_ticket"] as bool,
     additionalProperties: {
@@ -25,11 +30,15 @@ class MyAttendance {
   /// event that is not cancelled.
   final bool canManage;
 
+  /// May report it (FR-15.5): anyone but its creator, also once it started or was
+  /// cancelled, since moderation refuses one's own content (FR-02.11).
+  final bool canReport;
+
   final bool going;
 
   final bool hasTicket;
 
-  static const _knownKeys = <String>{"can_manage", "going", "has_ticket"};
+  static const _knownKeys = <String>{"can_manage", "can_report", "going", "has_ticket"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -37,6 +46,7 @@ class MyAttendance {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     "can_manage": this.canManage,
+    "can_report": this.canReport,
     "going": this.going,
     "has_ticket": this.hasTicket,
   };
