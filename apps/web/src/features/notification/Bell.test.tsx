@@ -114,8 +114,13 @@ describe('the bell', () => {
   });
 
   test('a row opens its target, marks it read and closes the dropdown', async () => {
+    let unreadNow = 2;
     const { api, router } = renderApp({
-      'POST /api/notifications/n-match/read': noContent(),
+      'GET /api/notifications/unread': () => Response.json({ unread: unreadNow }),
+      'POST /api/notifications/n-match/read': () => {
+        unreadNow = 1;
+        return new Response(null, { status: 204 });
+      },
     });
     const user = userEvent.setup();
     await user.click(await bell(2));
@@ -226,6 +231,51 @@ describe('live', () => {
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(toast()).not.toBeInTheDocument();
     expect(await bell(4)).toBeInTheDocument();
+  });
+
+  test('a read frame that comes before the answer is not counted twice', async () => {
+    let unreadNow = 3;
+    let answer = () => {};
+    const { api, sockets } = renderApp({
+      'GET /api/notifications/unread': () => Response.json({ unread: unreadNow }),
+      'GET /api/notifications?page=1': json(page(latest, 3)),
+      'POST /api/notifications/n-match/read': () =>
+        new Promise<Response>((resolve) => {
+          answer = () => {
+            unreadNow = 2;
+            resolve(new Response(null, { status: 204 }));
+          };
+        }),
+    });
+    const user = userEvent.setup();
+    await user.click(await bell(3));
+    await screen.findAllByRole('listitem');
+    const socket = await connected(sockets, api);
+
+    await user.click(screen.getByRole('link', { name: /Match request from mert/ }));
+    // The server pushes the read to this tab too, before the POST answers.
+    receive(socket, 'notification.read', { id: 'n-match', unread: 2 });
+    expect(await bell(2)).toBeInTheDocument();
+
+    await act(async () => answer());
+    await settle();
+    expect(await bell(2)).toBeInTheDocument();
+    expect(api.keys()).toContain('POST /api/notifications/n-match/read');
+  });
+
+  test('a counter change does not restart the toast timer', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { api, sockets } = renderApp();
+    await bell(2);
+    const socket = await connected(sockets, api);
+    const toast = () => screen.queryByRole('status', { name: 'New notification' });
+
+    receive(socket, 'notification.created', { notification: matchRequest, unread: 3 });
+    act(() => vi.advanceTimersByTime(4000));
+    receive(socket, 'notification.read', { id: 'n-other', unread: 2 });
+    expect(toast()).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(2000));
+    expect(toast()).not.toBeInTheDocument();
   });
 
   test('reading on another device lowers the counter here', async () => {

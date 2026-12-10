@@ -136,8 +136,14 @@ Pages start at 1 and answer `has_more`, like every other list of the API (`docs/
 on 2026-12-04; it was `page` from 0 without `has_more`). A keyset cursor
 (`before=<updated_at, id>`) replaces it if a client scrolls endlessly.
 
-Marking read publishes `notification.read` `{ "id": <id or null for all>, "unread": n }` to the
-user's other connections, so every bell follows (FR-12.9). The frame data are schemas in the
+The Unread filter (`?unread=true`) shifts more: every row the user opens leaves the filter, so
+after opening k rows "Load more" skips k unread rows. Accepted for now (a reload shows them, and
+20 rows per page cover most users); the keyset cursor above closes it too.
+
+Marking read publishes `notification.read` `{ "id": <id or null for all>, "unread": n }` to
+every connection of the user, the one that marked it included, so every bell follows (FR-12.9).
+The frame can arrive before the answer to the `POST`, so a client sets the counter from the
+frame or from `GET /api/notifications/unread`, and never lowers it by one. The frame data are schemas in the
 contract: `NotificationFrame { notification, unread }` for `notification.created` and
 `.updated`, `NotificationReadFrame { id, unread }` for `notification.read`. `NotificationView`:
 `{ id, kind, text, actor: { id, username, verified } | null, target_kind, target_id,
