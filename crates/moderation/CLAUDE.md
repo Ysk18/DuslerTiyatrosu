@@ -70,11 +70,18 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 
 `apps/web/src/features/moderation/` (WBS-15.2): the queue with the item panel, the remove
 dialog and the suspend dialog at `/moderation` (W-MOD-01, W-MOD-02, W-MOD-03: a removal with
-`suspend_days` of 1, 7 or 30), and the histories at `/moderation/users/:userId` (W-MOD-04) and
-`/moderation/content/:kind/:contentId` (W-MOD-05). Offensive text and spoilers are veiled until
-revealed. Not built yet: the keyboard shortcuts, the author's role badge (the queue item has no
-role, so a staff author is refused by the server instead of a disabled button), word lists,
-domains and flag-only settings (W-MOD-06 to 08, FR-15.9).
+`suspend_days` of 1, 7 or 30), the histories at `/moderation/users/:userId` (W-MOD-04) and
+`/moderation/content/:kind/:contentId` (W-MOD-05), the word lists at `/moderation/words/:list`
+(W-MOD-06, `tr` first), the blocked domains at `/moderation/domains` (W-MOD-07) and flag-only
+mode at `/moderation/settings` (W-MOD-08, Admins change it). Every page sits in
+`ModerationLayout`: the staff navigation (shown only after `GET /api/moderation/settings`
+answers, so only to staff) and the flag-only banner (C-BANNER, Admins get Turn off);
+`useModerationSettings()` and `useFlagOnly()` (`settings.ts`) read and change the mode.
+Offensive text and spoilers are veiled until revealed. Not built yet: the keyboard shortcuts,
+the author's role badge (the queue item has no role, so a staff author is refused by the server
+instead of a disabled button), masking offensive list entries (W-MOD-06 note: an entry has no
+"offensive" mark), and the scan of stored content for a new domain (W-MOD-07
+`.scanning-existing-content`, waits for the FR-15.4 backend).
 
 ## Rules for this area
 

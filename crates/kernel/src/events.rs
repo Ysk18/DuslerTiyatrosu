@@ -37,6 +37,13 @@ pub enum DomainEvent {
         requester: UserId,
         target: UserId,
     },
+    /// `requester` withdrew their pending request to `target` (FR-09.4); notification takes back
+    /// the notice that told `target` (FR-12.5). A declined request publishes nothing, so the
+    /// requester never learns of a decline.
+    MatchRequestWithdrawn {
+        requester: UserId,
+        target: UserId,
+    },
     MatchApproved {
         a: UserId,
         b: UserId,
@@ -110,6 +117,24 @@ pub enum DomainEvent {
         item: Uuid,
         reporters: Vec<UserId>,
     },
+    /// An Admin decided on `user`'s verification application `application` (FR-03.3, FR-03.5):
+    /// approved, rejected or the blue tick removed; for the notice that tells `user` (FR-12.1).
+    /// `reason` is the rejection note or the revocation reason, the text the user already sees
+    /// on their status card; the deciding Admin is not named.
+    VerificationDecided {
+        user: UserId,
+        application: Uuid,
+        decision: VerificationDecision,
+        reason: Option<String>,
+    },
+}
+
+/// What an Admin decided on a verification application ([`DomainEvent::VerificationDecided`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerificationDecision {
+    Approved,
+    Rejected,
+    Revoked,
 }
 
 /// Fan-out channel for [`DomainEvent`]s. Cloning shares the same channel.

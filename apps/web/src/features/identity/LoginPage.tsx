@@ -23,7 +23,7 @@ type Problem =
  * W-AUTH-02 · Log in. After logging in the user goes to `next` (a same-site path only) or Home;
  * a logged-in user who opens this page goes there at once. Google comes first when configured
  * (`VITE_GOOGLE_CLIENT_ID`); a first Google sign-in goes through W-AUTH-06. Passkeys are not
- * offered yet (W-ACCOUNT-03).
+ * built (ADR 0032), so the design's passkey button is left out.
  */
 export default function LoginPage() {
   const session = useSession();

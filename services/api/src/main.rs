@@ -39,7 +39,14 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!("{warning}");
     }
     let request_limits = config.request_limits;
-    let mut state = AppState::new(db, config.identity, Arc::new(mailer));
+    if config.photo_store.is_none() {
+        tracing::warn!(
+            "S3_* are not set: profile photos are kept in memory and a restart forgets them \
+             (development only)"
+        );
+    }
+    let mut state =
+        AppState::with_photo_store(db, config.identity, Arc::new(mailer), config.photo_store);
     state.request_limits = api::limits::RequestLimits::new(request_limits);
     // The stored word lists, blocked domains and mode (FR-15.9); without this the filter
     // starts empty until staff change a list.
@@ -82,6 +89,7 @@ fn spawn_hourly_jobs(state: &AppState) {
     let identity = state.identity.clone();
     let moderation = state.moderation.clone();
     let verification = state.verification.clone();
+    let chat = state.chat.clone();
     let notification = state.notification.clone();
     let screenings = state.screenings.clone();
     let admin = state.admin.clone();
@@ -99,6 +107,7 @@ fn spawn_hourly_jobs(state: &AppState) {
             screenings::jobs::hourly(&screenings);
             admin.retain_recent();
             profile.retain_recent();
+            chat.retain_recent_limits();
             match notification
                 .delete_older_than(time::OffsetDateTime::now_utc())
                 .await

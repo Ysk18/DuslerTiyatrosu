@@ -6,8 +6,8 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{PASSWORD, TestApp, User, expect, expect_error};
-use kernel::{Actor, Role, SessionId, UserId};
+use common::{PASSWORD, TestApp, User, columns_holding, expect, expect_error};
+use kernel::{Actor, Role, SessionId};
 use recommender::MatchRequestOutcome;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -15,39 +15,6 @@ use uuid::Uuid;
 
 const DUNE: i64 = 438_631;
 const ARRIVAL: i64 = 329_865;
-
-/// Every `uuid` column of the area schemas that still holds `user`, as `schema.table.column`.
-async fn columns_holding(db: &PgPool, user: UserId) -> Vec<String> {
-    let columns: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT table_schema::text, table_name::text, column_name::text
-         FROM information_schema.columns
-         WHERE data_type = 'uuid'
-           AND table_schema NOT IN ('pg_catalog', 'information_schema', 'public')
-           AND table_schema NOT LIKE 'pg\\_%'
-         ORDER BY 1, 2, 3",
-    )
-    .fetch_all(db)
-    .await
-    .unwrap();
-    assert!(
-        columns.len() > 10,
-        "the area schemas are there: {columns:?}"
-    );
-    let mut holding = Vec::new();
-    for (schema, table, column) in columns {
-        // Identifiers from the catalogue of this test database, not from a client.
-        let sql = format!(r#"SELECT count(*) FROM "{schema}"."{table}" WHERE "{column}" = $1"#);
-        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-            .bind(user.0)
-            .fetch_one(db)
-            .await
-            .unwrap();
-        if count > 0 {
-            holding.push(format!("{schema}.{table}.{column}"));
-        }
-    }
-    holding
-}
 
 /// Ada uses every profile feature and reports Bob.
 async fn ada_uses_everything(app: &TestApp, ada: &User, bob: &User) -> (String, String) {

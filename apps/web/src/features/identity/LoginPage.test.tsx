@@ -65,7 +65,7 @@ describe('W-AUTH-02 · Log in', () => {
       'href',
       '/register',
     );
-    // No Google client id configured: Google is not offered. Passkeys come later (W-ACCOUNT-03).
+    // No Google client id configured: Google is not offered. Passkeys are not built (ADR 0032).
     expect(within(page).queryByText(/google/i)).not.toBeInTheDocument();
     expect(within(page).queryByText(/passkey/i)).not.toBeInTheDocument();
   });
