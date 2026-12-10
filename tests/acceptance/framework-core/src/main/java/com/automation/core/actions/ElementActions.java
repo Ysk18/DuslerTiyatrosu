@@ -4,6 +4,7 @@ import com.automation.core.config.ConfigManager;
 import com.automation.core.config.Platform;
 import com.automation.core.driver.DriverManager;
 import com.automation.core.pages.ElementRef;
+import io.appium.java_client.HidesKeyboard;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -58,6 +59,9 @@ public final class ElementActions {
                 if (platform() == Platform.WEB) {
                     clearWithKeys(el);
                 } else {
+                    // Flutter text fields take text from outside only while they have the focus
+                    // (found in the first live Android run): tap first, then clear and type.
+                    el.click();
                     el.clear();
                 }
             } catch (StaleElementReferenceException e) {
@@ -66,8 +70,26 @@ public final class ElementActions {
                 log.debug("{} cannot be cleared: {}", element.label(), e.getMessage());
             }
             el.sendKeys(text);
+            if (platform() != Platform.WEB) {
+                hideKeyboard();
+            }
             return Boolean.TRUE;
         }, () -> "Cannot type into " + describe(element) + ": not visible");
+    }
+
+    /**
+     * Mobile: closes the on-screen keyboard after typing, as a user would, so the fields and
+     * buttons it covered are on screen again (a Flutter app leaves off-screen widgets out of the
+     * accessibility tree, so a covered field cannot be found). No keyboard shown: nothing to do.
+     */
+    private static void hideKeyboard() {
+        if (DriverManager.get() instanceof HidesKeyboard keyboard) {
+            try {
+                keyboard.hideKeyboard();
+            } catch (WebDriverException e) {
+                log.debug("no keyboard to hide: {}", e.getMessage());
+            }
+        }
     }
 
     /**

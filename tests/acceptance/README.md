@@ -68,9 +68,16 @@ Scenarios tagged only for other platforms are skipped (shown as skipped, not fai
    ```
 
 The Solaris app is built with Flutter. Its test ids (`TestId` in `apps/mobile`) set the Flutter
-`Semantics(identifier:)`, which Android shows as the `resource-id` that `Locator.testId` looks for. The
-framework has not run a Flutter app before, so the first Android run is also the check of this: if an
-id is not found, see the screen XML that a failure saves in `target/failure-evidence/`.
+`Semantics(identifier:)`, which Android shows as the `resource-id` that `Locator.testId` looks for
+(checked in the first live Android run, 2026-12-10). On the phone, typing taps the field first (a
+Flutter text field takes text only while it has the focus) and closes the keyboard afterwards (a field
+the keyboard covers is not on screen, so Flutter leaves it out of what Appium sees). If an id is not
+found, see the screen XML that a failure saves in `target/failure-evidence/`.
+
+The emulator needs free space for the debug app (about 200 MB, more while installing): with
+`INSTALL_FAILED_INSUFFICIENT_STORAGE`, give the virtual device more internal storage (Device Manager →
+Edit → Internal storage, which takes effect after a wipe), or build for the emulator only:
+`flutter build apk --debug --target-platform android-x64`.
 
 ### Run the iOS tests (Mac only)
 

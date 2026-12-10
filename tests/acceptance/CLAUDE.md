@@ -120,9 +120,11 @@ Non-obvious rules (covered by `FrameworkConfigTest`):
 - Selenium stores `platformName` as its `Platform` enum in `asMap()`; compare case-insensitively.
 - With `noReset=true` the app resumes its previous screen; `forceAppLaunch` + `shouldTerminateApp` restart it.
   Activities from other packages on top of the app's task (e.g. Settings search) survive even that.
-- Flutter apps are untested: `Semantics(identifier:)` (Solaris `TestId`) → Android `resource-id` →
-  `Locator.testId` is an expectation, not a verified fact, until the first live Android run of
-  `projects/solaris`. appium-flutter-driver is not supported.
+- Flutter on Android (first live run 2026-12-10): `Semantics(identifier:)` (Solaris `TestId`) → Android
+  `resource-id` → `Locator.testId` works. A Flutter text field ignores text sent while it has no focus,
+  and widgets under the keyboard are not in the accessibility tree: on mobile `ElementActions.type` taps
+  the field first and hides the keyboard after typing. iOS is still unchecked. appium-flutter-driver is
+  not supported.
 - `${key}` reads environment variables before `testdata.properties`: `${user}` became `$USER`. Solaris test
   data keys are always prefixed (`login.email`).
 - A Gherkin description line starting with `@` is parsed as a tag and breaks the whole feature file.
