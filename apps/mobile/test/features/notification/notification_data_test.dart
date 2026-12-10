@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/core/live/live_connection.dart';
@@ -40,6 +41,28 @@ void main() {
       ]) {
         expect(targetOf(view('a', kind: kind)), isNull, reason: kind);
       }
+    });
+
+    test('verification decisions have nothing to open and show a badge', () {
+      for (final kind in [
+        'verification_approved',
+        'verification_rejected',
+        'verification_revoked',
+      ]) {
+        expect(targetOf(view('a', kind: kind)), isNull, reason: kind);
+      }
+      expect(
+        iconOf(NotificationKind.verificationApproved),
+        Icons.verified_outlined,
+      );
+      expect(
+        iconOf(NotificationKind.verificationRejected),
+        Icons.gpp_bad_outlined,
+      );
+      expect(
+        iconOf(NotificationKind.verificationRevoked),
+        Icons.gpp_bad_outlined,
+      );
     });
   });
 
