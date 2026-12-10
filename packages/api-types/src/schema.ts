@@ -3018,6 +3018,12 @@ export interface components {
       /** @description At most four, in the owner's order. */
       favorites: components['schemas']['ProfileFilmCard'][];
       /**
+       * Format: uuid
+       * @description The owner's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report (target
+       *     `user`) address them by it (FR-02.6, FR-02.8).
+       */
+      id: string;
+      /**
        * @description `null`: no photo, show the default image. Otherwise the photo is at
        *     `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
        *     photo, so the URL can be cached.

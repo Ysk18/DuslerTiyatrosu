@@ -14,10 +14,15 @@ types and forward the call, with no rules of their own.
   `API_RATE_LIMIT_PER_MINUTE`, `API_MAX_BODY_BYTES`, `API_REQUEST_TIMEOUT_SECS` (optional,
   `limits.rs`; an empty value keeps the default);
   `TMDB_ACCESS_TOKEN`, secret, read by the catalog jobs and by `main.rs` for the film and
-  person pages; optional for the server: without it those pages show only stored details. Dev values in
+  person pages; optional for the server: without it those pages show only stored details;
+  `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (the
+  profile photo bucket, `Config::photo_store`: all or none, no defaults; none set keeps photos in
+  memory and `main.rs` logs a warning). Dev values in
   `.devcontainer/compose.yaml`. List and rules: identity auth spec, section 14.
 - `src/state.rs`: `AppState::new(db, identity_config, mailer)` builds every service in
-  dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`). This is the
+  dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`);
+  `AppState::with_photo_store(.., Option<S3Settings>)` (what `main.rs` calls) also puts profile
+  photos in the S3 bucket (`tests/photo_store.rs`). This is the
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
   It also builds the one `realtime::Hub` (`state.realtime`), shares it and the recommender
@@ -45,7 +50,9 @@ types and forward the call, with no rules of their own.
 - `src/limits.rs` (ADR 0028): limits for every request, on top of the areas' own. A budget per
   client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`),
   request bodies up to 64 KiB (`413 payload_too_large`, also for bodies sent without
-  `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`503 timeout`). `AppState.request_limits` holds the
+  `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`REQUEST_TIMEOUT`,
+  `503 timeout`), 120 s for the upload routes of `limits::UPLOAD_ROUTES` (the profile photo;
+  `UPLOAD_TIMEOUT`, ADR 0030). `AppState.request_limits` holds the
   counters; `main.rs` sets the configured ones and forgets idle addresses every minute. Tests:
   `tests/request_limits.rs` (set a tight budget with `state.request_limits =
 RequestLimits::new(..)`; `limits::apply` also wraps a test router).
@@ -55,13 +62,14 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   events) and runs the scheduled jobs (recommender twin recompute every 15 minutes,
   screenings' Movie Night steps every minute; every hour, catalog's upcoming sync (runs once a
   day) and the release reminders of the day). `close_ended_connections` is the hub's own event
-  subscription and `notify_from_events` is notification's. `state.rs` gives catalog the shared
-  bus (`with_events`);
-  `tests/catalog_events.rs` checks it.
+  subscription and `notify_from_events` is notification's. `state.rs` gives catalog and
+  verification the shared bus (`with_events`); `tests/catalog_events.rs` and
+  `tests/verification_http.rs` check it.
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/bin/catalog_import.rs`: the one-off initial TMDB import, `yarn catalog:import` (needs
-  `TMDB_ACCESS_TOKEN`).
+  `TMDB_ACCESS_TOKEN`). Its pool is `catalog_import_pool()` in `lib.rs` (4 connections, so it
+  fits next to the API in Supabase's 15; `tests/catalog_import_pool.rs`).
 - `src/routes/`: system routes only (`/api/health`).
 - `tests/`: HTTP tests with `tower::ServiceExt::oneshot` and `#[sqlx::test(migrator = "api::MIGRATOR")]`.
 
@@ -104,4 +112,6 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   README / ADR that explains it. Never give secrets a default value.
 - New route with a body that is not JSON (an upload): give it its own
   `DefaultBodyLimit::max(..)`, like the profile photo, or the 64 KiB cap of `limits.rs`
-  refuses it.
+  refuses it, and add it to `limits::UPLOAD_ROUTES` for 120 s instead of 30 s (ADR 0030;
+  `tests/upload_routes.rs` fails until you do). Timeouts are the named constants of
+  `limits.rs`, never bare numbers in code or tests.

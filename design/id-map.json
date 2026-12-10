@@ -5057,6 +5057,45 @@
   "title": "Report · phone"
  },
  {
+  "id": "W-PROFILE-01",
+  "full": "W-PROFILE-01.safety-menu-states",
+  "screen": "Visited cinema",
+  "state": "safety-menu-states",
+  "flowStep": false,
+  "platform": "web",
+  "area": "PROFILE",
+  "device": "desktop",
+  "path": "web/auth-settings.dc.html",
+  "frame": "E7",
+  "title": "C-SAFETY-MENU · closed and open"
+ },
+ {
+  "id": "W-SAFETY-03",
+  "full": "W-SAFETY-03.report-user",
+  "screen": "Report dialog",
+  "state": "report-user",
+  "flowStep": false,
+  "platform": "web",
+  "area": "SAFETY",
+  "device": "desktop",
+  "path": "web/auth-settings.dc.html",
+  "frame": "E8",
+  "title": "Report @denizfilm"
+ },
+ {
+  "id": "W-SAFETY-03",
+  "full": "W-SAFETY-03.report-user-thanks",
+  "screen": "Report dialog",
+  "state": "report-user-thanks",
+  "flowStep": false,
+  "platform": "web",
+  "area": "SAFETY",
+  "device": "desktop",
+  "path": "web/auth-settings.dc.html",
+  "frame": "E9",
+  "title": "Thanks · Also block @denizfilm"
+ },
+ {
   "id": "W-SEARCH-02",
   "full": "W-SEARCH-02.results-filter-panel-poster-hover",
   "screen": "Search results",
@@ -5900,6 +5939,32 @@
   "path": "web/cinema.dc.html",
   "frame": "G5",
   "title": "Long name and bio"
+ },
+ {
+  "id": "W-PROFILE-01",
+  "full": "W-PROFILE-01.link-copied",
+  "screen": "Visited cinema",
+  "state": "link-copied",
+  "flowStep": false,
+  "platform": "web",
+  "area": "PROFILE",
+  "device": "desktop",
+  "path": "web/cinema.dc.html",
+  "frame": "G6",
+  "title": "Share cinema · Link copied"
+ },
+ {
+  "id": "W-PROFILE-01",
+  "full": "W-PROFILE-01.copy-failed",
+  "screen": "Visited cinema",
+  "state": "copy-failed",
+  "flowStep": false,
+  "platform": "web",
+  "area": "PROFILE",
+  "device": "desktop",
+  "path": "web/cinema.dc.html",
+  "frame": "G7",
+  "title": "Share cinema · Couldn't copy the link"
  },
  {
   "id": "W-PROFILE-04",

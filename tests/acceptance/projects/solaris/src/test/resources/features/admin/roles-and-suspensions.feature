@@ -7,8 +7,7 @@ Feature: Roles and suspensions
   two seeded demo users (yarn db:reset), opened by their seeded ids: demo07 (role change) and demo08
   (suspension). Every scenario puts the user back as it found them.
 
-  # The admin panel comes with #150 (AdminUserPage, with the history entries' ids).
-  @pending @FR-04.3 @FR-04.5
+  @FR-04.3 @FR-04.5
   Scenario: An Admin makes a user a Moderator, and the history lists it
     Given I open "/login"
     Then I should be on "LogInPage" page
@@ -25,16 +24,14 @@ Feature: Roles and suspensions
     Then I verify page for following items
       | ROLE_CHANGED                       |
       | AdminUserPage.HISTORY_ROLE_CHANGED |
-    When I use "AdminUserPage" page
-    And I tap on "CHANGE_ROLE"
+    When I tap on "AdminUserPage.CHANGE_ROLE"
     Then I should be on "ChangeRoleDialog" page
     When I tap on "ROLE_USER"
     And I tap on "CONFIRM"
     Then I verify page for following items
       | ROLE_CHANGED |
 
-  # The admin panel comes with #150 (AdminUserPage, with the history entries' ids).
-  @pending @FR-04.4 @FR-04.5 @FR-02.10
+  @FR-04.4 @FR-04.5 @FR-02.10
   Scenario: A suspended user sees the suspended screen until an Admin lifts the suspension
     Given I open "/login"
     Then I should be on "LogInPage" page

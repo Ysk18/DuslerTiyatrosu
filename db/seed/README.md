@@ -22,3 +22,7 @@ seed on a fresh database and checks the twins.
 `035_identity_demo_verification.sql` is written by hand: `deniz` is a verified critic (the blue
 tick) and `ece` has a pending film club application (Verification requests). `demo_seed.rs`
 checks both.
+
+`036_identity_demo_suspension.sql` is written by hand too: `gizem` (no ratings, so the taste
+groups above stay as they are) is suspended by the Admin until lifted, for the suspended screen
+(FR-02.10) and its acceptance scenario. `demo_seed.rs` checks that her login is refused.

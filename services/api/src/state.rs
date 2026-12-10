@@ -8,7 +8,7 @@ use identity::{
 use kernel::EventBus;
 use moderation::{ContentKind, ModerationService};
 use notification::NotificationService;
-use profile::ProfileService;
+use profile::{ProfileService, S3PhotoStore, S3Settings};
 use realtime::Hub;
 use recommender::RecommenderService;
 use screenings::ScreeningsService;
@@ -52,18 +52,32 @@ impl AppState {
     /// `main` passes the SMTP mailer; tests pass `identity::mail::MemoryMailer` and
     /// `identity::testing::test_config()`.
     pub fn new(db: PgPool, identity: IdentityConfig, mailer: Arc<dyn Mailer>) -> Self {
+        Self::with_photo_store(db, identity, mailer, None)
+    }
+
+    /// Like [`Self::new`], with profile photos in the S3 bucket `photo_store` names (`main`, from
+    /// `S3_*`, issue #52). `None` keeps them in memory (`MemoryPhotoStore`): tests, and
+    /// development without a bucket.
+    pub fn with_photo_store(
+        db: PgPool,
+        identity: IdentityConfig,
+        mailer: Arc<dyn Mailer>,
+        photo_store: Option<S3Settings>,
+    ) -> Self {
         let events = EventBus::default();
         let catalog = CatalogService::new(db.clone()).with_events(events.clone());
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
         let moderation =
             ModerationService::new(db.clone(), identity.clone()).with_events(events.clone());
-        // Application links also meet moderation's blocked domains (SEC-VER-02).
-        let verification =
-            VerificationService::new(db.clone()).with_link_check(Arc::new(moderation.clone()));
+        // Application links also meet moderation's blocked domains (SEC-VER-02); decisions are
+        // published on the shared bus after their commit.
+        let verification = VerificationService::new(db.clone())
+            .with_link_check(Arc::new(moderation.clone()))
+            .with_events(events.clone());
         // Built before chat, which asks recommender about matches. Their identity clones still
         // run chat's deletion step registered below: every clone shares the steps.
-        let profile = ProfileService::new(
+        let mut profile = ProfileService::new(
             db.clone(),
             events.clone(),
             identity.clone(),
@@ -71,6 +85,12 @@ impl AppState {
             catalog.clone(),
             Arc::new(ModerationTextScreen::new(moderation.clone())),
         );
+        // The photo bucket goes in before anything holds a clone of profile (recommender's
+        // ratings source, the moderation sources): `about_source` copies the store, and a
+        // moderator's removal must delete the file from the bucket.
+        if let Some(settings) = photo_store {
+            profile = profile.with_photo_store(Arc::new(S3PhotoStore::new(settings)));
+        }
         // Ratings and watched films come from profile (recommender D10).
         let recommender = RecommenderService::new(
             db.clone(),
@@ -114,7 +134,7 @@ impl AppState {
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
         // Profiles, reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no
-        // cycle. A photo store set later with `with_photo_store` must be set before this.
+        // cycle.
         moderation.set_source(
             ContentKind::User,
             Arc::new(ProfileAboutSource::new(profile.about_source())),

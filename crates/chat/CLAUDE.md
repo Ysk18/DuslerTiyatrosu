@@ -138,6 +138,9 @@ available once identity's auth-core is on `develop`.
 Design: `design/mobile/chat.dc.html`. Built: the Rooms tab (`/rooms`, M-CHAT-01), Discover with
 the preview sheet (`/rooms/discover`, M-CHAT-02, M-CHAT-03), New room (`/rooms/new`,
 M-CHAT-04), Join with code (`/rooms/join`, M-CHAT-06) and the room or private conversation
-(`/rooms/:id`, M-CHAT-10, M-CHAT-09). Next: room info, members, removals and invite codes
-(M-CHAT-05, M-CHAT-07, M-CHAT-08), then live updates over `/ws`. Limits in `chat_data.dart`
-mirror `domain.rs`; the tests share the fake API in `test/features/chat/chat_kit.dart`.
+(`/rooms/:id`, M-CHAT-10, M-CHAT-09), Room info with editing and leaving
+(`/rooms/:id/info`, M-CHAT-07), Members (`/rooms/:id/members`, M-CHAT-08), Removed users
+(`/rooms/:id/removed`, M-CHAT-08.removed-users) and Invite codes with the system share sheet
+(`/rooms/:id/invites`, M-CHAT-05, `share_plus`). Next: live updates over `/ws`. Limits in
+`chat_data.dart` mirror `domain.rs`, and `leaveText` mirrors `next_owner`; the tests share the
+fake API in `test/features/chat/chat_kit.dart`.

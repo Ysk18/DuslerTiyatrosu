@@ -1,6 +1,7 @@
 # 0028. Limits for every request, and a browser security policy
 
-- **Status:** Accepted (Emre agreed, 2026-12-03)
+- **Status:** Accepted (Emre agreed, 2026-12-03); the 30 s rule is partly amended by
+  [0030](0030-longer-time-limit-for-uploads.md): the upload routes get 120 s
 - **Date:** 2026-12-03
 - **Deciders:** @eemreyazc (identity owner, security review)
 - **Amends:** [0015](0015-rate-limiting-and-client-ip.md) (limits also outside the use cases)

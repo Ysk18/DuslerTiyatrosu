@@ -48,24 +48,30 @@ class LoadFailed extends StatelessWidget {
   }
 }
 
-/// Required by TMDB's terms on every screen with its data (NFR-28).
+/// Required by TMDB's terms on every screen with its data (NFR-28); `<screenId>.attribution`.
 class TmdbAttribution extends StatelessWidget {
-  const TmdbAttribution({super.key});
+  const TmdbAttribution({super.key, required this.screenId});
+
+  /// The design ID of the screen that shows it.
+  final String screenId;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Divider(color: palette.outlineSubtle),
-        const SizedBox(height: SolarisSpacing.s2),
-        Text(
-          'This product uses the TMDB API but is not endorsed or certified by TMDB.',
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: palette.textTertiary),
-        ),
-      ],
+    return TestId(
+      '$screenId.attribution',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Divider(color: palette.outlineSubtle),
+          const SizedBox(height: SolarisSpacing.s2),
+          Text(
+            'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: palette.textTertiary),
+          ),
+        ],
+      ),
     );
   }
 }
