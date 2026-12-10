@@ -38,6 +38,7 @@ lib/
   api/generated/       Dart client from contracts/openapi.json: never edit by hand
   core/
     api/               createDio, AuthInterceptor, ApiTokenRefresher, ApiError, ApiConfig
+    live/              LiveConnection: the one `/ws` connection (WBS-16.6)
     session/           SessionController, TokenStore (secure storage)
     widgets/           shared widgets (PlaceholderScreen)
     test_id.dart       TestId
@@ -72,6 +73,12 @@ assets/fonts/          bundled fonts with their OFL licenses
   check the login themselves.
 - **Placeholders:** `PlaceholderScreen` names the work item that replaces it. Replace it, keep
   the ID.
+- **Live updates:** screens never open their own socket. Mix `LiveUpdates` (`app/live_updates.dart`)
+  into the screen's `State` and override `onLiveFrame` (a `{type, data}` frame such as
+  `chat.message`) and `onLiveResync` (the connection (re)opened: reload over REST, since frames
+  may have been missed). `LiveConnection` (in `AppScope.live`) is open while the user is signed
+  in, the app is in the foreground and a screen listens; it follows the close codes of
+  `crates/realtime/CLAUDE.md` and shows its state in `live.state` for a "Reconnecting…" line.
 - **State:** `ChangeNotifier`/`ValueNotifier` with `AppScope`; propose a state library in a PR
   before adding one.
 
@@ -121,7 +128,7 @@ assets/fonts/          bundled fonts with their OFL licenses
   (`choosingUsername`, dropped by every other session change) the router holds M-AUTH-06
   (`Routes.chooseUsername`). M-ACCOUNT-01 has CONNECTED ACCOUNTS (Connect opens
   Google's picker at once, no password: ADR 0027); a Google-only account confirms deletion with Google. The ID token is never
-  logged or stored. Passkeys and deep links wait for the project domain. No guest browsing in the app (#56, question 7): signed-out users
+  logged or stored. Deep links wait for the project domain; passkeys are not built (ADR 0032). No guest browsing in the app (#56, question 7): signed-out users
   see Welcome, log in, create account and recovery only.
 
 ## Privacy and safety (T-02; identity spec §11.2 and "Blocks, privacy levels and suspensions")

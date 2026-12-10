@@ -1,7 +1,8 @@
 import type { Schemas } from '@solaris/api-types';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
+import type { LiveFrame } from '../../api/live.ts';
 
 export type MyRoom = Schemas['MyRoomView'];
 export type RoomDetails = Schemas['RoomDetails'];
@@ -53,7 +54,43 @@ export function useApiData<T>(path: string | null): [Loaded<T>, () => void] {
   return [loaded, reload];
 }
 
-/** What a room is, as the list and the info pane say it. */
+/** Chat's live frames (design D17 of the chat backend); `data` types come from the contract. */
+export type ChatFrame =
+  | { type: 'chat.message'; data: Message }
+  | { type: 'chat.message_deleted' | 'chat.message_removed'; data: Schemas['MessageGoneFrame'] }
+  | { type: 'chat.member_left'; data: Schemas['MemberLeftFrame'] }
+  | { type: 'chat.room_closed'; data: Schemas['RoomClosedFrame'] };
+
+const CHAT_FRAMES = new Set<string>([
+  'chat.message',
+  'chat.message_deleted',
+  'chat.message_removed',
+  'chat.member_left',
+  'chat.room_closed',
+]);
+
+/** `frame` as a chat frame, or `null` for another area's frame or one without a room. */
+export function chatFrame(frame: LiveFrame): ChatFrame | null {
+  if (!CHAT_FRAMES.has(frame.type)) return null;
+  const data = frame.data as { room?: unknown } | null;
+  if (typeof data !== 'object' || data === null || typeof data.room !== 'string') return null;
+  return frame as ChatFrame;
+}
+
+/** Calls the latest `run` once, `ms` after the last of several calls close together. */
+export function useDebounced(run: () => void, ms: number): () => void {
+  const latest = useRef(run);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    latest.current = run;
+  });
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => latest.current(), ms);
+  }, [ms]);
+}
+
 /**
  * The API path of a room. The id comes from the address, and React Router decodes `%2F`, so it
  * is encoded to stay one path segment (`/rooms/..%2Fauth%2Fme` must not reach `/api/auth/me`).

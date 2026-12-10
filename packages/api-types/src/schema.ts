@@ -3402,7 +3402,10 @@ export interface components {
       | 'night_cancelled'
       | 'event_changed'
       | 'event_cancelled'
-      | 'event_reminder';
+      | 'event_reminder'
+      | 'verification_approved'
+      | 'verification_rejected'
+      | 'verification_revoked';
     /** @description One page of the list with the unread counter (FR-12.4). */
     NotificationPage: {
       /** @description Whether a later page has more notifications. */

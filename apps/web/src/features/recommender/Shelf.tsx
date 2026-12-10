@@ -1,5 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
 import { type ReactNode, useId, useRef } from 'react';
+import { Link } from 'react-router';
 import { Poster } from './parts.tsx';
 
 /** A film on a shelf; "For you" films also carry the user's own predicted rating. */
@@ -8,12 +9,15 @@ export type ShelfFilm = Schemas['FilmCard'] & { predicted_rating?: number | null
 /**
  * A titled row of poster tiles with arrow buttons, as on W-HOME-01 (and the film page's
  * "also liked"). `chip` sits next to the title; `children` between the title and the row.
+ * `linked` makes every tile a link to its film page (the film page's "also liked"), with the
+ * test id `<testId>.<film id>`.
  */
 export function Shelf({
   title,
   chip,
   films,
   testId,
+  linked = false,
   children,
 }: {
   title: string;
@@ -21,6 +25,7 @@ export function Shelf({
   testId?: string;
   chip?: string;
   films: ShelfFilm[];
+  linked?: boolean;
   children?: ReactNode;
 }) {
   const titleId = useId();
@@ -58,18 +63,39 @@ export function Shelf({
       {children}
       <ul ref={row} className="flex gap-3 overflow-x-auto pb-2">
         {films.map((film) => (
-          <li key={film.id} className="flex w-36 shrink-0 flex-col gap-1">
-            <div className="relative">
-              <Poster film={film} width="w-36" />
-              {film.predicted_rating != null && <Prediction rating={film.predicted_rating} />}
-            </div>
-            <span className="truncate text-sm font-semibold" aria-hidden="true">
-              {film.title}
-            </span>
+          <li key={film.id} className="w-36 shrink-0">
+            {linked ? (
+              <Link
+                to={`/film/${film.id}`}
+                data-testid={testId ? `${testId}.${film.id}` : undefined}
+                className="group flex flex-col gap-1 rounded focus-visible:outline-2 focus-visible:outline-rose-500"
+              >
+                <Tile film={film} />
+              </Link>
+            ) : (
+              <div className="flex flex-col gap-1">
+                <Tile film={film} />
+              </div>
+            )}
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** A film's poster and title; the poster's text names the film, so the title is not read twice. */
+function Tile({ film }: { film: ShelfFilm }) {
+  return (
+    <>
+      <div className="relative group-hover:opacity-80">
+        <Poster film={film} width="w-36" />
+        {film.predicted_rating != null && <Prediction rating={film.predicted_rating} />}
+      </div>
+      <span className="truncate text-sm font-semibold group-hover:underline" aria-hidden="true">
+        {film.title}
+      </span>
+    </>
   );
 }
 

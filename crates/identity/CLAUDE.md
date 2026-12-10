@@ -24,7 +24,7 @@ is `{id}`, the name #114's verification routes use at the same position (axum re
   0020 (account deletion), 0021 (first Admin, web hand-off code, privacy additions, shared limiter),
   0022 (`JsonBody`), 0023 (account deletion steps of other areas), 0027 (link Google without a
   password, notice e-mail)
-- **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google, auth-passkey);
+- **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google; auth-passkey is not built, ADR 0032);
   auth-recovery: `docs/superpowers/plans/2026-11-19-identity-auth-recovery.md`
 
 ## Layout
@@ -38,8 +38,7 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
 ## Owns
 
 - Schema `identity`: `users`, `sessions`, `refresh_tokens`, `email_tokens`, `suspensions`
-  (auth-core); `oauth_identities` (auth-google); `passkeys`, `webauthn_challenges`
-  (auth-passkey); `privacy_settings` (six sections + `use_ratings_for_twins`), `blocks`
+  (auth-core); `oauth_identities` (auth-google); `privacy_settings` (six sections + `use_ratings_for_twins`), `blocks`
   (authz-policy); `role_changes` (admin-api); `verification_requests` (T-03). Reports are
   `moderation.reports` (#40). Migrations: `db/migrations/*_identity_*.sql`. Seed:
   `db/seed/010_identity_users.sql` (fixed demo ids). `users.country` (ISO 3166-1 alpha-2,

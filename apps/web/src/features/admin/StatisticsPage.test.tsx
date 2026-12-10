@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
@@ -48,9 +48,9 @@ describe('statistics (W-ADMIN-01)', () => {
     ).toBeVisible();
     const users = within(page).getByRole('link', { name: /Users.*Search by username or e-mail/ });
     expect(users).toHaveAttribute('href', '/admin/users');
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
-      'Admin›Statistics',
-    );
+    // The page sets its crumbs in an effect, one render after its content (#198).
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    await waitFor(() => expect(crumbs).toHaveTextContent('Admin›Statistics'));
   });
 
   test('an empty platform shows zeros, still readable', async () => {

@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import { FilmReviews } from '../profile/FilmReviews.tsx';
 import { LogFilmButton } from '../profile/LogFilmButton.tsx';
 import { WatchlistButton } from '../profile/WatchlistButton.tsx';
+import FilmAlsoLikedShelf from '../recommender/FilmAlsoLikedShelf.tsx';
 import { formatRuntime, parseId, tmdbImage, useApi } from './data.ts';
 import { LoadFailed, Loading, NothingHere, TmdbAttribution } from './parts.tsx';
 
@@ -13,8 +14,8 @@ type FilmDetails = Schemas['FilmDetailsDto'];
 
 /**
  * The film page (W-FILM-01; FR-05.3, FR-05.7, FR-05.8, FR-05.11, FR-05.14, UC-05.1): the film,
- * its directors, facts, overview and cast, "Where to watch" with a search link per platform, and
- * the TMDB attribution. Public: guests see Turkey's platforms, the API's default. The profile
+ * its directors, facts, overview and cast, "Where to watch" with a search link per platform,
+ * "People who liked this also liked" (FR-10.2, from the recommender) and the TMDB attribution. Public: guests see Turkey's platforms, the API's default. The profile
  * area adds "Log this film" for a signed-in viewer and the Solaris average with the reviews
  * (FR-08.1, FR-08.7).
  */
@@ -112,6 +113,11 @@ function Film({ page }: { page: FilmPageDto }) {
         <aside className="space-y-6">{details && <WhereToWatch details={details} />}</aside>
       </div>
 
+      {/* FR-10.2: loads on its own and is simply absent while loading, empty or failed. Keyed by
+          film, so a tile that opens another film never shows the old film's list. */}
+      <FilmAlsoLikedShelf key={film.id} filmId={film.id} />
+
+      {/* Last on the page: the shelf's posters and titles come from TMDB too (FR-05.3). */}
       <TmdbAttribution screenId="W-FILM-01" />
     </article>
   );
