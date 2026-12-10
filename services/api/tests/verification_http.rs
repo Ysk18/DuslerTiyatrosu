@@ -584,3 +584,49 @@ async fn a_decision_reaches_the_shared_event_bus(db: PgPool) {
         }]
     );
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_applicant_finds_the_decision_in_their_notifications(db: PgPool) {
+    // Verification publishes, `jobs::notify_from_events` hands it to notification (stage 3).
+    let app = TestApp::new(db);
+    let (_, club) = app.user("kadraj", Role::User).await;
+    let (_, admin) = app.user("selin", Role::Admin).await;
+    let id = app.apply(&club).await;
+    api::jobs::notify_from_events(&app.state);
+
+    let (status, _) = app
+        .call(
+            "POST",
+            &format!("/api/admin/verification/applications/{id}/approve"),
+            &admin,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let list = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let (_, list) = app.call("GET", "/api/notifications", &club, None).await;
+            if list["items"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+            {
+                return list;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the notice arrives in time");
+    let item = &list["items"][0];
+    assert_eq!(item["kind"], "verification_approved");
+    assert_eq!(item["text"], "Your application was approved");
+    assert_eq!(item["actor"], Value::Null);
+    assert_eq!(item["target_kind"], "verification");
+    assert_eq!(item["target_id"], id.as_str());
+    // The deciding Admin gets nothing.
+    let (_, unread) = app
+        .call("GET", "/api/notifications/unread", &admin, None)
+        .await;
+    assert_eq!(unread["unread"], 0);
+}
