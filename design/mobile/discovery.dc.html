@@ -101,6 +101,9 @@
     <sc-if value="{{ it.loaded }}"><div style="display:flex;gap:12px;overflow:hidden;padding:0 16px"><sc-for list="{{ it.f.cast }}" as="c" hint-placeholder-count="4"><div role="link" style="width:72px;flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center"><div style="width:64px;height:64px;border-radius:50%;background:{{ c.bg }}"></div><span style="font-size:12px;line-height:15px;font-weight:600;color:#F5EDE7">{{ c.name }}</span><span style="font-size:11px;line-height:14px;color:#9A8B84">{{ c.role }}</span></div></sc-for></div></sc-if>
     <sc-if value="{{ it.loading }}"><div style="display:flex;gap:12px;padding:0 16px"><div style="width:64px;height:64px;border-radius:50%;background:#1F1817"></div><div style="width:64px;height:64px;border-radius:50%;background:#1F1817"></div><div style="width:64px;height:64px;border-radius:50%;background:#1F1817"></div><div style="width:64px;height:64px;border-radius:50%;background:#1F1817"></div></div></sc-if>
   </div>
+  <sc-if value="{{ it.hasLiked }}"><div style="display:flex;flex-direction:column;gap:10px;padding-top:24px"><span style="padding:0 16px;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">People who liked this also liked</span>
+    <div style="display:flex;gap:12px;overflow:hidden;padding:0 16px"><sc-for list="{{ it.f.liked }}" as="c" hint-placeholder-count="4"><div role="button" aria-label="{{ c.t }}, {{ c.s }}" style="width:104px;flex:none;display:flex;flex-direction:column;gap:4px"><span style="aspect-ratio:2/3;border-radius:4px;background:{{ c.bg }}"></span><span style="font-size:12px;line-height:15px;font-weight:600;color:#F5EDE7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.t }}</span></div></sc-for></div>
+  </div></sc-if>
   <div style="margin:28px 16px 0;padding:16px 0 0;border-top:1px solid #2A201F;display:flex;gap:12px;align-items:flex-start"><span style="width:64px;height:28px;border-radius:4px;flex:none;background:repeating-linear-gradient(135deg,#352A28 0 2px,#241C1B 2px 7px);display:grid;place-items:center;font:600 8px 'IBM Plex Mono',monospace;color:#9A8B84">TMDB LOGO</span><span style="font-size:12px;line-height:17px;color:#9A8B84">This product uses the TMDB API but is not endorsed or certified by TMDB.</span></div>
  </div>
  <div aria-label="Back" style="position:absolute;top:4px;left:4px;width:48px;height:48px;display:grid;place-items:center"><span style="width:40px;height:40px;border-radius:50%;background:rgba(13,10,10,.72);display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></span></div>
@@ -213,6 +216,7 @@
 <script type="text/x-dc" data-dc-script>
 const pbg = h => `repeating-linear-gradient(135deg,rgba(255,255,255,.06) 0 2px,transparent 2px 9px),linear-gradient(165deg,oklch(0.64 0.13 ${h}),oklch(0.36 0.09 ${(h+20)%360}))`;
 const bdbg = h => `repeating-linear-gradient(135deg,rgba(255,255,255,.05) 0 2px,transparent 2px 10px),linear-gradient(180deg,oklch(0.52 0.1 ${h}),oklch(0.3 0.06 ${(h+20)%360}))`;
+const LIKED = [['Aftersun','2022',190],['Fallen Leaves','2023',300],['In the Mood for Love','2000',10],['Columbus','2017',140],['Before Sunset','2004',50]].map(([t,s,h]) => ({t,s,bg:pbg(h)}));
 const NOPOSTER = 'linear-gradient(160deg,#2A201F,#161110)';
 const NAV = a => [['home','Home'],['search','Search'],['forum','Rooms'],['person','Profile']].map(([icon,label]) => { const on = label===a; return {icon,label,fill:on?1:0,color:on?'#F5EDE7':'#9A8B84',bar:on?'#B3202B':'transparent',badge:label==='Rooms'?'15':''}; });
 const film = (title,year,h,o={}) => ({title,year:String(year),bg:o.noPoster?NOPOSTER:pbg(h),noPoster:!!o.noPoster,watched:!!o.watched,director:o.d||'',genres:o.g||'',role:o.role||'',hl:o.hl?'#1F1817':'transparent'});
@@ -233,11 +237,12 @@ const search = (id,title,o={}) => { const mode = o.mode||'results'; const view =
 const chipsSel = (labels,sel) => labels.map(label => { const on = sel.includes(label); return {label,on,checked:on?'true':'false',border:on?'1.5px solid #FF6A63':'1px solid #75645E',bg:on?'#3A1417':'transparent',color:on?'#F5EDE7':'#C5B7AF'}; });
 const filtersSheet = (director) => ({isFilters:true,genres:chipsSel(GENRES,['Drama']),pickers:[director?{label:'DIRECTOR',hasValue:true,noValue:false,value:'Nuri Bilge Ceylan',bg:pbg(60)}:{label:'DIRECTOR',hasValue:false,noValue:true,ph:'Any director'},{label:'ACTOR',hasValue:false,noValue:true,ph:'Any actor'}],cta:director?'Show 4 films':'Show 1,284 films'});
 const LB = {title:'Lady Bird',year:'2017',runtime:'94 MIN',hasRuntime:true,director:'Greta Gerwig',hasDirector:true,genres:['Comedy','Drama'],bg:pbg(20),backdrop:bdbg(20),overview:'In 2002, a Sacramento high-school senior spends her last year at home pushing against her mother, her Catholic school and the city she can’t wait to leave.',watchFill:0,watchColor:'#F5EDE7',watchLabel:'Watchlist',
-  cast:[{name:'Saoirse Ronan',role:'Christine',bg:pbg(30)},{name:'Laurie Metcalf',role:'Marion',bg:pbg(200)},{name:'Tracy Letts',role:'Larry',bg:pbg(120)},{name:'Lucas Hedges',role:'Danny',bg:pbg(300)}]};
-const SY = {title:'Salt Year',year:'2026',runtime:'',hasRuntime:false,director:'Lea Moreau',hasDirector:true,genres:['Comedy','Drama'],bg:pbg(90),backdrop:bdbg(90),overview:'',watchFill:1,watchColor:'#FF6A63',watchLabel:'On watchlist',cast:[]};
+  cast:[{name:'Saoirse Ronan',role:'Christine',bg:pbg(30)},{name:'Laurie Metcalf',role:'Marion',bg:pbg(200)},{name:'Tracy Letts',role:'Larry',bg:pbg(120)},{name:'Lucas Hedges',role:'Danny',bg:pbg(300)}],liked:LIKED};
+const SY = {title:'Salt Year',year:'2026',runtime:'',hasRuntime:false,director:'Lea Moreau',hasDirector:true,genres:['Comedy','Drama'],bg:pbg(90),backdrop:bdbg(90),overview:'',watchFill:1,watchColor:'#FF6A63',watchLabel:'On watchlist',cast:[],liked:[]};
 const prov = (name,sub,hl) => ({name,sub:sub||`Opens in ${name}`,aria:`Watch on ${name}, opens ${name}`,hl:hl?'#1F1817':'transparent'});
 const WHERE = [{label:'STREAM',items:[prov('MUBI',null,false),prov('Prime Video')]},{label:'RENT',items:[prov('Apple TV'),prov('Google Play')]},{label:'BUY',items:[prov('Apple TV')]}];
-const filmF = (id,title,o={}) => fr(id,title,'Film',{f:LB,scroll:'0px',loaded:true,loading:false,hasWhere:true,where:WHERE,canChange:true,isVisitor:false,country:'Turkey',changeBg:'transparent',hasRelease:false,...o});
+const filmF = (id,title,o={}) => { const v = {f:LB,scroll:'0px',loaded:true,loading:false,hasWhere:true,where:WHERE,canChange:true,isVisitor:false,country:'Turkey',changeBg:'transparent',hasRelease:false,...o};
+  v.hasLiked = !!(v.loaded && v.f.liked && v.f.liked.length); return fr(id,title,'Film',v); };
 const SOON = [
   ['27','NOV','The Lantern Keeper','Drama','27 Nov 2026 · in cinemas',false,15],['04','DEC','Northbound','Thriller','4 Dec 2026',true,230],
   ['12','DEC','Salt Year','Comedy · Drama','12 Dec 2026 · in cinemas',false,90],['19','DEC','Glass Harbour','Drama','19 Dec 2026 · in cinemas',false,280],
@@ -261,7 +266,7 @@ class Component extends DCLogic {
         ar('Tap Greta Gerwig'),
         fr('A3','M-PERSON-01 · Person page','Person',{groups:GERWIG,notes:['Bio clamped to 3 lines with Read more','Filmography grouped by role, newest year first','A check marks films I have watched; each row opens the film']}),
         ar('Tap Lady Bird'),
-        filmF('A4','M-FILM-01.film-page-extended-full-length · Film page (extended, full length)',{h:'1540px',notes:['Same layout as the app prototype film page','Director and cast names link to person pages','Where to watch: Stream, Rent and Buy, each row says where it opens','TMDB attribution in the footer; JustWatch under the section']}),
+        filmF('A4','M-FILM-01.film-page-extended-full-length · Film page (extended, full length)',{h:'1780px',notes:['Same layout as the app prototype film page','People who liked this also liked (FR-10.2): under Cast, above the TMDB note; each poster opens its film; hidden while loading, when the list is empty or the call fails','Director and cast names link to person pages','Where to watch: Stream, Rent and Buy, each row says where it opens','TMDB attribution in the footer; JustWatch under the section']}),
         ar('Tap Change'),
         fr('A5','M-SETTINGS-02 · Region picker','Region',{countries:COUNTRIES,notes:['Also reachable from Settings → Region','Turkey is marked Default; the choice applies to every film page','Flags are placeholders for the flag asset set']}),
       ]},

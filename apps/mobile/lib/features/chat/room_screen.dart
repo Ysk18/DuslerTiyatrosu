@@ -17,6 +17,9 @@ import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
 import '../catalog/parts.dart' show LoadFailed;
+import '../safety/block_sheet.dart';
+import '../safety/report_sheet.dart';
+import '../safety/safety_menu.dart';
 import '../system/not_found_screen.dart';
 import 'chat_data.dart';
 import 'composer.dart';
@@ -529,11 +532,54 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         role == RoomRole.moderator;
   }
 
+  /// Report and Block, on someone else's text message (FR-02.11; never a card or a deleted one).
+  ChatUser? _reportable(MessageView message) {
+    final author = message.author;
+    if (author == null || author.id == _me) return null;
+    return message.kind == ItemKind.text ? author : null;
+  }
+
+  /// After a block (here or "Also block" after a report): the author's messages leave at once,
+  /// and a private conversation with them is gone for both (FR-02.6).
+  void _blocked(String userId) {
+    if (!mounted) return;
+    if (_room?.kind == RoomKind.direct) {
+      context.go(Routes.rooms);
+      return;
+    }
+    setState(() => _messages.removeWhere((m) => m.author?.id == userId));
+  }
+
+  Future<void> _report(MessageView message, ChatUser author) async {
+    final room = _room;
+    final result = await showReportSheet(
+      context,
+      ReportTarget.message(
+        id: message.id,
+        subtitle: room == null || room.kind == RoomKind.direct
+            ? null
+            : 'In ${roomName(name: room.name)}',
+        author: (id: author.id, username: author.username),
+      ),
+    );
+    if (result == ReportResult.sentAndBlocked) _blocked(author.id);
+  }
+
+  Future<void> _block(ChatUser author) async {
+    final result = await showBlockSheet(
+      context,
+      userId: author.id,
+      username: author.username,
+    );
+    if (result == BlockResult.blocked) _blocked(author.id);
+  }
+
   Future<void> _actions(MessageView message) async {
     final id = _id;
     final canDelete = _canDelete(message);
+    final author = _reportable(message);
     final text = message.body;
-    if (text == null && !canDelete) return;
+    if (text == null && !canDelete && author == null) return;
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -565,6 +611,27 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
                   onTap: () => Navigator.of(context).pop('delete'),
                 ),
               ),
+            if (author != null) ...[
+              TestId(
+                '$id.report',
+                child: ListTile(
+                  leading: const Icon(Icons.flag_outlined),
+                  title: const Text('Report message'),
+                  onTap: () => Navigator.of(context).pop('report'),
+                ),
+              ),
+              TestId(
+                '$id.block',
+                child: ListTile(
+                  leading: Icon(Icons.block, color: context.palette.dangerText),
+                  title: Text(
+                    'Block @${author.username}',
+                    style: TextStyle(color: context.palette.dangerText),
+                  ),
+                  onTap: () => Navigator.of(context).pop('block'),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -574,6 +641,10 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
       await Clipboard.setData(ClipboardData(text: text));
     } else if (action == 'delete') {
       await _delete(message);
+    } else if (action == 'report' && author != null) {
+      await _report(message, author);
+    } else if (action == 'block' && author != null) {
+      await _block(author);
     }
   }
 
@@ -643,6 +714,13 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
                 tooltip: 'Room info',
                 onPressed: () => _openInfo(Routes.roomInfoOf(room.id)),
               ),
+            ),
+          // M-CHAT-09's ⋯: report or block the other person (design E2).
+          if (_other case final other? when room.kind == RoomKind.direct)
+            SafetyMenuButton(
+              id: '$id.more',
+              target: ReportTarget.user(id: other.id, username: other.username),
+              onBlocked: () => _blocked(other.id),
             ),
         ],
       ),

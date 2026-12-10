@@ -383,3 +383,65 @@ async fn the_service_runs_the_sync_once_a_day(db: PgPool) {
             .is_none()
     );
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn saves_the_list_in_id_order_so_parallel_writers_do_not_deadlock(db: PgPool) {
+    let server = MockServer::start().await;
+    // TMDB lists 102 before 101.
+    mock_turkish(&server, vec![listed(102), listed(101)], 1).await;
+    mock_world(&server, vec![], 1).await;
+    mock_details(&server, 101, details(101, None, 0)).await;
+    mock_details(&server, 102, details(102, None, 0)).await;
+
+    // Another writer (the initial import) is inserting 101 and has not committed yet.
+    let mut other = db.begin().await.unwrap();
+    let insert =
+        "INSERT INTO catalog.films (id, title, original_title) VALUES ($1, 'Other', 'Other')";
+    sqlx::query(insert)
+        .bind(101_i64)
+        .execute(&mut *other)
+        .await
+        .unwrap();
+
+    let sync = tokio::spawn({
+        let db = db.clone();
+        let tmdb = client(&server);
+        async move { upcoming_sync(&db, &tmdb, today()).await }
+    });
+
+    let mut blocked = false;
+    for _ in 0..200 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            blocked = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(blocked, "the sync waits for film 101");
+
+    // In TMDB's order the sync would hold 102 by now, and this insert would close a cycle.
+    sqlx::query(insert)
+        .bind(102_i64)
+        .execute(&mut *other)
+        .await
+        .expect("the other writer is not chosen as a deadlock victim");
+    other.commit().await.unwrap();
+
+    let report = sync
+        .await
+        .unwrap()
+        .expect("the sync is not a deadlock victim");
+    assert_eq!(report.listed, 2);
+    // The other writer added both films first, so the sync tracks them without adding them.
+    assert_eq!(
+        tracked(&db).await,
+        vec![(101, true, false), (102, true, false)]
+    );
+}
