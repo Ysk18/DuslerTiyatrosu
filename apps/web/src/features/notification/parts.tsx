@@ -17,10 +17,13 @@ function Tick() {
 export function NotificationRow({
   notification,
   onOpen,
+  testId,
 }: {
   notification: Notification;
   /** Called when the row is opened, before the target page shows. */
   onOpen: () => void;
+  /** The row's test id, when the page gives one (acceptance tests). */
+  testId?: string;
 }) {
   const href = linkOf(notification);
   const unread = !notification.read;
@@ -53,11 +56,11 @@ export function NotificationRow({
   return (
     <li>
       {href ? (
-        <Link to={href} data-row className={styles} onClick={onOpen}>
+        <Link to={href} data-row data-testid={testId} className={styles} onClick={onOpen}>
           {body}
         </Link>
       ) : (
-        <button type="button" data-row className={styles} onClick={onOpen}>
+        <button type="button" data-row data-testid={testId} className={styles} onClick={onOpen}>
           {body}
         </button>
       )}

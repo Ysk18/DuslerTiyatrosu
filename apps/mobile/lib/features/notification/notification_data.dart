@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../api/generated/solaris_api.dart';
+import '../../app/routes.dart';
 import '../../core/live/live_connection.dart';
 
 /// How long the in-app banner stays (M-NOTIF-02.banner-arrives: "auto-hides after 5 s").
@@ -18,6 +19,10 @@ String? targetOf(NotificationView notification) {
     NotificationKind.matchApproved => '/twins',
     NotificationKind.directMessage ||
     NotificationKind.roomModerator => '/rooms/$id',
+    // A decision on the user's own blue tick application (M-VERIFIED-04 shows the status).
+    NotificationKind.verificationApproved ||
+    NotificationKind.verificationRejected ||
+    NotificationKind.verificationRevoked => Routes.verified,
     // Movie Nights and Film Events have no page of their own in the app yet (#121 shows them
     // inside the room), so these rows only mark themselves read.
     _ => null,
