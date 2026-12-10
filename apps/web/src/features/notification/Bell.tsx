@@ -1,4 +1,3 @@
-import type { Schemas } from '@solaris/api-types';
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
@@ -15,7 +14,7 @@ import {
   withoutDeleted,
 } from './data.ts';
 import { NotificationRow } from './parts.tsx';
-import { markRead } from './read.ts';
+import { markRead, refreshUnread } from './read.ts';
 import { setUnread, useUnread } from './store.ts';
 
 /** How long the live arrival toast stays (W-NOTIF-02.live-arrival). */
@@ -36,15 +35,12 @@ function SignedInBell() {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<Notification[] | null>(null);
   const [toast, setToast] = useState<{ notification: Notification; key: number } | null>(null);
+  // One function for the whole life of the bell: the toast's 6 s timer restarts when it changes.
+  const closeToast = useCallback(() => setToast(null), []);
   const button = useRef<HTMLButtonElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const panelId = useId();
 
-  const loadCount = useCallback(() => {
-    api<Schemas['UnreadCount']>('/api/notifications/unread')
-      .then((answer) => setUnread(answer.unread))
-      .catch(() => {});
-  }, []);
   const loadRows = useCallback(() => {
     api<NotificationPage>('/api/notifications?page=1')
       .then((answer) => {
@@ -54,12 +50,15 @@ function SignedInBell() {
       .catch(() => setRows([]));
   }, []);
 
-  useEffect(loadCount, [loadCount]);
+  useEffect(refreshUnread, []);
   useEffect(() => {
     if (open) loadRows();
   }, [open, loadRows]);
 
-  // The tab shows the counter too: "(4) Solaris".
+  // The tab shows the counter too: "(4) Solaris". The bell owns `document.title` for now and
+  // puts it back to "Solaris" when it goes. No page sets its own title yet; the first one that
+  // does should move this into a small title helper in src/app that keeps the "(n)" prefix, so
+  // the two don't overwrite each other.
   useEffect(() => {
     document.title = unread ? `(${unread}) ${BASE_TITLE}` : BASE_TITLE;
   }, [unread]);
@@ -96,7 +95,7 @@ function SignedInBell() {
       }
     },
     resync: () => {
-      loadCount();
+      refreshUnread();
       if (open) loadRows();
     },
   });
@@ -213,7 +212,7 @@ function SignedInBell() {
         <Toast
           key={toast.key}
           notification={toast.notification}
-          onClose={() => setToast(null)}
+          onClose={closeToast}
           onOpen={() => {
             setToast(null);
             markRead(toast.notification, () =>
