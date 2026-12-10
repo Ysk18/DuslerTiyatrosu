@@ -2,6 +2,8 @@ import type { Schemas } from '@solaris/api-types';
 import { type FormEvent, useEffect, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
+import BlockDialog from '../identity/BlockDialog.tsx';
+import ReportDialog from '../identity/ReportDialog.tsx';
 import Dialog from './Dialog.tsx';
 import {
   type ChatUser,
@@ -32,10 +34,12 @@ interface Props {
   meId: string;
   onEdited: (room: RoomDetails) => void;
   onLeft: () => void;
+  /** The viewer blocked the other user of a private conversation. */
+  onBlocked: (username: string) => void;
 }
 
 /** The right pane of W-CHAT-07: the room, its members, removals and invite codes (W-CHAT-04, W-CHAT-05). */
-export default function RoomInfo({ room, name, other, meId, onEdited, onLeft }: Props) {
+export default function RoomInfo({ room, name, other, meId, onEdited, onLeft, onBlocked }: Props) {
   const direct = room.kind === 'direct';
   const moderates = room.role === 'owner' || room.role === 'moderator';
   const [members, reloadMembers] = useApiData<Member[]>(
@@ -118,6 +122,69 @@ export default function RoomInfo({ room, name, other, meId, onEdited, onLeft }: 
 
       {!direct && members.status === 'ready' && (
         <Leave room={room} roomName={name} members={members.data} meId={meId} onLeft={onLeft} />
+      )}
+      <Safety room={room} name={name} other={other} onBlocked={onBlocked} />
+    </div>
+  );
+}
+
+/**
+ * Report and Block (FR-02.11, design W-CHAT-07 info links): "Report room" for anyone but its
+ * owner; in a private conversation "Report @name" and "Block @name" for the other user. Rooms
+ * are reported, never blocked.
+ */
+function Safety({
+  room,
+  name,
+  other,
+  onBlocked,
+}: {
+  room: RoomDetails;
+  name: string;
+  other: ChatUser | null | undefined;
+  onBlocked: (username: string) => void;
+}) {
+  const [open, setOpen] = useState<'report' | 'block' | null>(null);
+  const close = () => setOpen(null);
+
+  if (room.kind === 'direct') {
+    if (!other) return null;
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <button type="button" className={buttonStyles.quiet} onClick={() => setOpen('report')}>
+          Report @{other.username}
+        </button>
+        <button type="button" className={buttonStyles.danger} onClick={() => setOpen('block')}>
+          Block @{other.username}
+        </button>
+        {open === 'report' && (
+          <ReportDialog
+            target={{ kind: 'user', id: other.id }}
+            username={other.username}
+            blockable={{ id: other.id, username: other.username }}
+            onClose={close}
+            onBlocked={onBlocked}
+          />
+        )}
+        {open === 'block' && (
+          <BlockDialog
+            user={{ id: other.id, username: other.username }}
+            onClose={close}
+            onBlocked={onBlocked}
+          />
+        )}
+      </div>
+    );
+  }
+
+  if (room.role === 'owner') return null;
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <button type="button" className={buttonStyles.quiet} onClick={() => setOpen('report')}>
+        Report room
+      </button>
+      {open === 'report' && (
+        <ReportDialog target={{ kind: 'room', id: room.id }} context={name} onClose={close} />
       )}
     </div>
   );

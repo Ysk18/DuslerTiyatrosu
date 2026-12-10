@@ -24,13 +24,23 @@ interface Props {
   onLeft: () => void;
   /** Called after the room's name or description changed, so the list shows them. */
   onChanged: () => void;
+  /** Called after the viewer blocked someone here; `direct` when it closes the conversation. */
+  onBlocked: (username: string, direct: boolean) => void;
 }
 
 /** Messages arriving close together mark the room read once. */
 const READ_AFTER_MS = 500;
 
 /** The open room: its timeline and, beside it, its info pane (W-CHAT-07). */
-export default function RoomPane({ roomId, row, meId, onRead, onLeft, onChanged }: Props) {
+export default function RoomPane({
+  roomId,
+  row,
+  meId,
+  onRead,
+  onLeft,
+  onChanged,
+  onBlocked,
+}: Props) {
   const [details, reload] = useApiData<RoomDetails>(roomPath(roomId));
   const [infoOpen, setInfoOpen] = useState(false);
   // The owner's edit answers the changed room; it replaces the loaded one.
@@ -54,6 +64,8 @@ export default function RoomPane({ roomId, row, meId, onRead, onLeft, onChanged 
   }
   const room = edited ?? details.data;
   const name = roomName({ name: room.name, other: row?.other });
+  const direct = room.kind === 'direct';
+  const blocked = (username: string) => onBlocked(username, direct);
 
   return (
     <div className="relative grid flex-1 xl:grid-cols-[1fr_18rem]">
@@ -79,7 +91,9 @@ export default function RoomPane({ roomId, row, meId, onRead, onLeft, onChanged 
           roomId={roomId}
           role={room.role}
           meId={meId}
+          reportContext={direct ? undefined : `In ${name}`}
           onIncoming={markReadSoon}
+          onBlocked={blocked}
         />
       </section>
       <aside
@@ -97,6 +111,7 @@ export default function RoomPane({ roomId, row, meId, onRead, onLeft, onChanged 
             onChanged();
           }}
           onLeft={onLeft}
+          onBlocked={blocked}
         />
       </aside>
     </div>

@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useLive } from '../../api/live.ts';
 import { useSession } from '../../api/session.ts';
+import { blockedToast } from '../identity/safety.ts';
+import Toast from '../identity/Toast.tsx';
 import RoomList, { type Tab } from './RoomList.tsx';
 import RoomPane from './RoomPane.tsx';
 import type { Schemas } from '@solaris/api-types';
@@ -33,6 +35,8 @@ function SignedInRooms() {
   // shows that room's tab again (#106).
   const [chosen, setChosen] = useState<{ room: string | undefined; tab: Tab } | null>(null);
   const meId = me.status === 'ready' ? me.data.id : undefined;
+  const [toast, setToast] = useState<string | null>(null);
+  const hideToast = useCallback(() => setToast(null), []);
 
   // The list follows live frames: unread counters, rooms that are gone, member counts. Frames
   // close together reload it once; the open room's own messages are read there (RoomPane).
@@ -89,6 +93,12 @@ function SignedInRooms() {
                 reloadRooms();
                 navigate('/rooms');
               }}
+              onBlocked={(username, direct) => {
+                setToast(blockedToast(username));
+                reloadRooms();
+                // A blocked user's conversation is hidden for both (FR-02.6).
+                if (direct) navigate('/rooms');
+              }}
             />
           )}
           {me.status === 'loading' && <Loading />}
@@ -99,6 +109,7 @@ function SignedInRooms() {
           Pick a room or a conversation.
         </div>
       )}
+      {toast && <Toast testId="W-CHAT-07.toast" message={toast} onDone={hideToast} />}
     </div>
   );
 }

@@ -83,8 +83,12 @@ W-CHAT-07) with the list, the timeline, the composer and the info pane; Discover
 preview (`/rooms/discover`, W-CHAT-02, W-CHAT-08); New room (`/rooms/new`, W-CHAT-01); Join
 with code (`/rooms/join`, W-CHAT-03). The info pane (`RoomInfo.tsx`) manages the room:
 members and room moderators, removals, invite codes, leaving and renaming (W-CHAT-04,
-W-CHAT-05). Next: live updates over `/ws`. `testing.ts` is the fake API
-the screen tests share; limits in `data.ts` mirror `domain.rs`.
+W-CHAT-05). Report and Block (FR-02.11) use the identity area's `ReportDialog` and
+`BlockDialog`: Report and Block on someone else's text message (never a card, a deleted message
+or one's own; a spoiler's text is not quoted), "Report room" in the info pane for anyone but the
+owner, and "Report @name" / "Block @name" in a private conversation. A block drops the author's
+messages at once and shows `blockedToast`; in a conversation it goes back to `/rooms`.
+`testing.ts` is the fake API the screen tests share; limits in `data.ts` mirror `domain.rs`.
 
 ## Rules for this area
 
