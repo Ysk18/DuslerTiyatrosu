@@ -306,7 +306,7 @@ test('a participant who does not manage the night reports it from the ⋯ menu',
   const calls = fakeApi({
     [NIGHT]: json({
       ...votingNight,
-      me: { participant: true, can_manage: false, can_pick: false },
+      me: { participant: true, can_manage: false, can_pick: false, can_report: true },
     }),
     'POST /api/reports': noContent(),
   });
@@ -335,4 +335,33 @@ test('whoever manages the night gets no Report entry (FR-02.11)', async () => {
 
   await screen.findByTestId('W-NIGHT-04');
   expect(screen.queryByTestId('W-NIGHT-04.more')).not.toBeInTheDocument();
+});
+
+test('the creator gets no Report entry once the night is live and can no longer be changed (FR-02.11)', async () => {
+  // #211 review: `can_manage` is false on a live night, but it is still the creator's own.
+  fakeApi({
+    [NIGHT]: json({
+      ...scheduledNight,
+      state: 'live',
+      me: { participant: true, can_manage: false, can_pick: false, can_report: false },
+    }),
+  });
+
+  renderNight();
+
+  await screen.findByTestId('W-NIGHT-05');
+  expect(screen.queryByTestId('W-NIGHT-05.more')).not.toBeInTheDocument();
+});
+
+test('another participant reports a decided night from W-NIGHT-05.more', async () => {
+  fakeApi({
+    [NIGHT]: json({
+      ...scheduledNight,
+      me: { participant: true, can_manage: false, can_pick: false, can_report: true },
+    }),
+  });
+
+  renderNight();
+
+  expect(await screen.findByTestId('W-NIGHT-05.more')).toBeInTheDocument();
 });

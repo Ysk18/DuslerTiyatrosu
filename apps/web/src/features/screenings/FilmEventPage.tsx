@@ -65,7 +65,8 @@ export default function FilmEventPage() {
         <Link to={`/rooms/${event.room}`} className="text-sm text-rose-300 hover:underline">
           Back to the room
         </Link>
-        {!event.me.can_manage && (
+        {/* Not for whoever manages it, nor for its creator once it is closed (FR-02.11). */}
+        {event.me.can_report && !event.me.can_manage && (
           <ReportMenu
             id="W-EVENT-02.more"
             target={{ kind: 'film_event', id: event.id }}

@@ -220,7 +220,8 @@ export function NeedsLogin({ what }: { what: string }) {
 
 /**
  * The ⋯ menu with "Report Movie Night" or "Report Film Event" (FR-15.5, W-SAFETY-03), for a
- * member who does not manage it: never on one's own (FR-02.11). Test ids: `id`, `<id>.report`.
+ * member who does not manage it: never on one's own (FR-02.11), so the pages show it only with
+ * `me.can_report`. Test ids: `id`, `<id>.report`.
  */
 export function ReportMenu({
   id,

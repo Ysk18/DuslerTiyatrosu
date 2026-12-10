@@ -98,8 +98,9 @@ class _FilmEventScreenState extends State<FilmEventScreen> {
         appBar: AppBar(
           title: const Text('Film Event'),
           actions: [
-            // Report only, for members who do not manage it: never on one's own (FR-02.11).
-            if (!event.me.canManage)
+            // Report only, for members who do not manage it: never on one's own, also once
+            // it is closed and nobody manages it (FR-02.11).
+            if (event.me.canReport && !event.me.canManage)
               SafetyMenuButton(
                 id: '${ScreenIds.filmEvent}.more',
                 target: ReportTarget.filmEvent(

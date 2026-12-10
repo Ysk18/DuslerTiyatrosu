@@ -3249,6 +3249,11 @@ export interface components {
        *     event that is not cancelled.
        */
       can_manage: boolean;
+      /**
+       * @description May report it (FR-15.5): anyone but its creator, also once it started or was
+       *     cancelled, since moderation refuses one's own content (FR-02.11).
+       */
+      can_report: boolean;
       going: boolean;
       has_ticket: boolean;
     };
@@ -3264,6 +3269,11 @@ export interface components {
        *     room moderator once the creator has left the room.
        */
       can_pick: boolean;
+      /**
+       * @description May report it (FR-15.5): anyone but its creator, in every state, since moderation
+       *     refuses one's own content (FR-02.11).
+       */
+      can_report: boolean;
       participant: boolean;
     };
     /** @description One of the caller's own reports. */

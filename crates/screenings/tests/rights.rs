@@ -1,6 +1,7 @@
 //! What the viewer may do with a night or an event, sent with it so the apps show only the
-//! actions that will work: `can_manage` (change and cancel, design N6, N7, E4) and `can_pick`
-//! (the pick, V5; FR-13.7 as amended on #87). The service still checks every action.
+//! actions that will work: `can_manage` (change and cancel, design N6, N7, E4), `can_pick` (the
+//! pick, V5; FR-13.7 as amended on #87) and `can_report` (anyone but the creator, FR-02.11). The
+//! service still checks every action.
 
 mod common;
 
@@ -205,4 +206,81 @@ async fn the_creator_and_room_moderators_may_manage_an_event_and_members_may_not
         !seen(&r.bob).await.me.can_manage,
         "a started event can no longer be changed"
     );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn everyone_but_the_creator_may_report_a_night_even_once_it_is_live(db: PgPool) {
+    // #211 review: `can_manage` turns false when a night goes live, so it cannot tell the apps
+    // whether the viewer may report it; moderation refuses one's own content (FR-02.11).
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    let screenings = &r.world.screenings;
+
+    assert!(!night.me.can_report, "the creator, in the answer to create");
+    assert!(r.seen_by(&r.ada, &night).await.me.can_report, "the owner");
+    assert!(r.seen_by(&r.cem, &night).await.me.can_report);
+
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+    screenings
+        .vote(&r.bob, night.id, MATRIX, true)
+        .await
+        .unwrap();
+    r.world.advance(Duration::days(2) + Duration::minutes(1));
+    screenings
+        .run_due(STARTS_AT + Duration::minutes(1))
+        .await
+        .unwrap();
+
+    let live = r.seen_by(&r.bob, &night).await;
+    assert!(!live.me.can_manage);
+    assert!(!live.me.can_report, "still the creator's own night");
+    assert!(r.seen_by(&r.cem, &night).await.me.can_report);
+    let listed = r
+        .world
+        .screenings
+        .room_nights(&r.bob, r.room, 1)
+        .await
+        .unwrap()
+        .items;
+    assert!(!listed[0].me.can_report, "the room list says the same");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn everyone_but_the_creator_may_report_an_event_even_once_it_started(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let event = screenings
+        .create_event(
+            &r.bob,
+            NewFilmEvent {
+                room: r.room,
+                film: MATRIX,
+                starts_at: NOW + Duration::days(3),
+                venue_name: "Atlas 1948".into(),
+                venue_address: "İstiklal Cd. 131".into(),
+                festival_url: None,
+                ticket_url: None,
+                note: None,
+            },
+        )
+        .await
+        .unwrap();
+    screenings.join_event(&r.cem, event.id).await.unwrap();
+    screenings.set_ticket(&r.cem, event.id, true).await.unwrap();
+    let seen = async |who: &Actor| screenings.film_event(who, event.id).await.unwrap();
+
+    assert!(!event.me.can_report, "the creator, in the answer to create");
+    assert!(seen(&r.ada).await.me.can_report);
+    assert!(seen(&r.cem).await.me.can_report);
+
+    r.world.advance(Duration::days(3) + Duration::minutes(1));
+    let started = seen(&r.bob).await;
+    assert!(!started.me.can_manage);
+    assert!(!started.me.can_report, "still the creator's own event");
+    assert!(seen(&r.cem).await.me.can_report);
+    let cards = screenings.tickets(&r.cem).await.unwrap();
+    assert!(cards[0].me.can_report, "the ticket cards say the same");
 }

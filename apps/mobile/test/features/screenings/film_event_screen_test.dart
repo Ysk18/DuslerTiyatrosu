@@ -109,7 +109,10 @@ void main() {
     'a member reports it from the ⋯ menu; who manages it has no menu (FR-02.8)',
     (tester) async {
       await open(tester, {
-        event: [ok(festivalEvent(canManage: false)), ok(festivalEvent())],
+        event: [
+          ok(festivalEvent(canManage: false, canReport: true)),
+          ok(festivalEvent()),
+        ],
       });
 
       await tester.tap(byId('M-EVENT-02.more'));
@@ -129,6 +132,17 @@ void main() {
   testWidgets('the creator or a room moderator sees no Report', (tester) async {
     await open(tester, {
       event: [ok(festivalEvent())],
+    });
+
+    expect(byId('M-EVENT-02.more'), findsNothing);
+  });
+
+  testWidgets('the creator sees no Report once the event is cancelled', (
+    tester,
+  ) async {
+    // #211 review: `can_manage` is false on a cancelled event, but it is still the creator's own.
+    await open(tester, {
+      event: [ok(festivalEvent(cancelled: 'creator', canManage: false))],
     });
 
     expect(byId('M-EVENT-02.more'), findsNothing);
