@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { useLive } from '../../api/live.ts';
 import { useSession } from '../../api/session.ts';
 import RoomList, { type Tab } from './RoomList.tsx';
 import RoomPane from './RoomPane.tsx';
 import type { Schemas } from '@solaris/api-types';
-import { type MyRoom, useApiData } from './data.ts';
+import { chatFrame, type MyRoom, useApiData, useDebounced } from './data.ts';
 import { LoadFailed, Loading } from './parts.tsx';
+
+const LIST_RELOAD_MS = 500;
 
 /**
  * W-CHAT-07, the Rooms page: the list of rooms and conversations, the open room's timeline and
@@ -29,6 +32,23 @@ function SignedInRooms() {
   // A chosen tab holds only for the room it was chosen in: opening another room from a link
   // shows that room's tab again (#106).
   const [chosen, setChosen] = useState<{ room: string | undefined; tab: Tab } | null>(null);
+  const meId = me.status === 'ready' ? me.data.id : undefined;
+
+  // The list follows live frames: unread counters, rooms that are gone, member counts. Frames
+  // close together reload it once; the open room's own messages are read there (RoomPane).
+  const reloadSoon = useDebounced(reloadRooms, LIST_RELOAD_MS);
+  useLive({
+    frame: (raw) => {
+      const frame = chatFrame(raw);
+      if (!frame) return;
+      if (frame.type === 'chat.message') {
+        if (frame.data.room !== roomId && frame.data.author?.id !== meId) reloadSoon();
+      } else if (frame.type !== 'chat.message_deleted') {
+        reloadSoon();
+      }
+    },
+    resync: reloadSoon,
+  });
 
   const list = rooms.status === 'ready' ? rooms.data : [];
   const open = list.find((room) => room.id === roomId);
