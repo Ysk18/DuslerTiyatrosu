@@ -571,3 +571,103 @@ async fn a_cancelled_event_sends_no_reminder(db: PgPool) {
     assert_eq!(report.event_reminders, 0);
     assert_eq!(notices(&mut rx), vec![]);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_deadline_moved_later_after_the_reminder_reminds_again(db: PgPool) {
+    // #208 review: the reminder belongs to the deadline it was sent for.
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    let screenings = &r.world.screenings;
+    screenings
+        .add_candidate(&r.bob, night, MATRIX)
+        .await
+        .unwrap();
+    let reminded = DEADLINE - Duration::minutes(60);
+    assert_eq!(
+        screenings.run_due(reminded).await.unwrap().vote_reminders,
+        1
+    );
+
+    r.world.advance(reminded - NOW);
+    let later = DEADLINE + Duration::hours(6);
+    screenings
+        .change_night_time(
+            &r.bob,
+            night,
+            NightTimeChange {
+                starts_at: STARTS_AT,
+                voting_deadline: Some(later),
+            },
+        )
+        .await
+        .unwrap();
+    let mut rx = r.world.listen();
+
+    let old_time = screenings
+        .run_due(DEADLINE - Duration::minutes(30))
+        .await
+        .unwrap();
+    let new_time = screenings
+        .run_due(later - Duration::minutes(60))
+        .await
+        .unwrap();
+
+    assert_eq!((old_time.vote_reminders, new_time.vote_reminders), (0, 1));
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("vote_reminder", night.0, &[&r.bob, &r.cem])]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_event_moved_later_after_the_reminder_reminds_again_and_one_moved_earlier_does_not(
+    db: PgPool,
+) {
+    // #208 review: moved later, the reminder comes again a day before the new time. Moved
+    // earlier, everyone going was reminded already and told about the change.
+    let r = Room::new(db).await;
+    let later = r.event().await;
+    let earlier = r.event().await;
+    let starts = NOW + Duration::days(3);
+    let reminded = starts - Duration::hours(24);
+    let screenings = &r.world.screenings;
+    assert_eq!(
+        screenings.run_due(reminded).await.unwrap().event_reminders,
+        2
+    );
+
+    r.world.advance(reminded - NOW);
+    let change = |starts_at| FilmEventChange {
+        starts_at,
+        venue_name: "Atlas 1948".into(),
+        venue_address: "İstiklal Cd. 131, Beyoğlu".into(),
+        festival_url: None,
+        ticket_url: None,
+        note: None,
+    };
+    let week_later = starts + Duration::days(7);
+    screenings
+        .change_event(&r.bob, later, change(week_later))
+        .await
+        .unwrap();
+    screenings
+        .change_event(&r.bob, earlier, change(starts - Duration::hours(12)))
+        .await
+        .unwrap();
+    let mut rx = r.world.listen();
+
+    let soon = screenings
+        .run_due(starts - Duration::hours(20))
+        .await
+        .unwrap();
+    let new_time = screenings
+        .run_due(week_later - Duration::hours(24))
+        .await
+        .unwrap();
+
+    assert_eq!((soon.event_reminders, new_time.event_reminders), (0, 1));
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("event_reminder", later.0, &[&r.bob, &r.cem])]
+    );
+}
