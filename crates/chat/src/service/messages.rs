@@ -65,14 +65,16 @@ impl ChatService {
             }
         }
         // Members blocked with the author, in either direction, do not get it live (FR-11.13).
-        let blocked: Vec<UserId> = self
-            .identity
-            .policy()
-            .blocked_with(actor.id)
-            .await?
-            .into_iter()
-            .collect();
-        self.push_item(item.clone(), &blocked).await;
+        // The message is stored and announced already: if the blocks cannot be read, nobody
+        // gets it live (the clients see it when they reload) and the sender still gets an answer,
+        // so a retry does not send it twice.
+        match self.identity.policy().blocked_with(actor.id).await {
+            Ok(blocked) => {
+                let blocked: Vec<UserId> = blocked.into_iter().collect();
+                self.push_item(item.clone(), &blocked).await;
+            }
+            Err(error) => tracing::error!(?error, "could not read the blocks of a live message"),
+        }
         Ok(item)
     }
 
