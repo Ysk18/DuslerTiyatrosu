@@ -175,6 +175,13 @@ keyPassword=…
 
 Create the key once with `keytool -genkey -v -keystore ~/keys/solaris-release.jks -keyalg RSA
 -keysize 2048 -validity 10000 -alias solaris`. The keystore and `key.properties` are git-ignored
-and never committed or pasted anywhere (SEC-MOB-09); keep a copy where the team can recover it,
-since an update must be signed with the same key. Without `key.properties` the script refuses to
-build, and Gradle signs `flutter run --release` with the debug key.
+and never committed or pasted anywhere (SEC-MOB-09). Keep one backup of the keystore and its
+passwords in the team's shared password manager, and nowhere else: not in Drive, chat, e-mail or
+the repository. A lost key means no update can ever be installed over the old APK; a leaked one
+lets anyone sign a forged update. Without `key.properties` the script refuses to build, and
+Gradle signs `flutter run --release` with the debug key and warns that it did. A `key.properties`
+missing an entry fails the build with the entry's name.
+
+Google sign-in on Android (after the freeze) needs this key's SHA-1 in the Android OAuth client
+(`keytool -list -v -keystore ~/keys/solaris-release.jks -alias solaris`): send it to the identity
+owner. The SHA-1 is not a secret; the keystore and passwords are.

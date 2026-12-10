@@ -16,6 +16,23 @@ val releaseKey = Properties().apply {
     if (releaseKeyFile.exists()) FileInputStream(releaseKeyFile).use { load(it) }
 }
 
+// A missing entry names itself instead of failing with a bare null (#213 review).
+fun releaseKeyValue(name: String): String =
+    requireNotNull(releaseKey.getProperty(name)) { "$name is missing in android/key.properties" }
+
+// `flutter build apk --release` without the script and without the key still works, signed with
+// the debug key: say so, since such an APK cannot update one signed with the release key.
+if (!releaseKeyFile.exists()) {
+    gradle.taskGraph.whenReady {
+        if (allTasks.any { it.name.contains("Release") }) {
+            logger.warn(
+                "Release build signed with the DEBUG key: android/key.properties is missing " +
+                    "(use scripts/mobile-release.sh, SEC-MOB-09).",
+            )
+        }
+    }
+}
+
 android {
     namespace = "app.solaris.solaris"
     compileSdk = flutter.compileSdkVersion
@@ -44,10 +61,10 @@ android {
     signingConfigs {
         if (releaseKeyFile.exists()) {
             create("release") {
-                keyAlias = releaseKey.getProperty("keyAlias")
-                keyPassword = releaseKey.getProperty("keyPassword")
-                storeFile = file(releaseKey.getProperty("storeFile"))
-                storePassword = releaseKey.getProperty("storePassword")
+                keyAlias = releaseKeyValue("keyAlias")
+                keyPassword = releaseKeyValue("keyPassword")
+                storeFile = file(releaseKeyValue("storeFile"))
+                storePassword = releaseKeyValue("storePassword")
             }
         }
     }
