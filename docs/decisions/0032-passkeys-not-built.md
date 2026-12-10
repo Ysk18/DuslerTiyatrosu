@@ -1,8 +1,8 @@
 # 0032. Passkeys are not built in this release
 
-- **Status:** Accepted (Emre decided, 2026-12-08)
+- **Status:** Accepted (Emre decided on 2026-12-08; Ysk18 confirmed as Product Owner on 2026-12-09)
 - **Date:** 2026-12-08
-- **Deciders:** @eemreyazc (identity owner)
+- **Deciders:** @eemreyazc (identity owner), @Ysk18 (Product Owner: the scope of FR-01.16)
 - **Amends:** [0013](0013-authentication-and-sessions.md) (only its "log in with … a passkey"
   and "Passkeys … are an optional extra"); the rest of 0013 stays
 - **Design:** identity auth spec, section 31; `docs/security.md` SEC-68

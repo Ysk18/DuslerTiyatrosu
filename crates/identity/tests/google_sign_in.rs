@@ -221,7 +221,7 @@ async fn sign_in_is_rate_limited_per_ip(db: PgPool) {
             ip: common::ip(last),
         })
     };
-    // 30 per minute per IP (spec §12: refresh, google, passkey login).
+    // 30 per minute per IP (spec §12: refresh and google; passkey login is not built, ADR 0032).
     for _ in 0..30 {
         assert!(matches!(attempt(7).await, Err(AppError::Unauthorized)));
     }
