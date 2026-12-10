@@ -72,6 +72,22 @@ abstract final class Routes {
   static const room = '/rooms/:id';
   static String roomOf(String id) => '/rooms/${Uri.encodeComponent(id)}';
 
+  /// A room's details, members and leaving (M-CHAT-07).
+  static const roomInfo = '/rooms/:id/info';
+  static String roomInfoOf(String id) => '${roomOf(id)}/info';
+
+  /// A room's members and their roles (M-CHAT-08).
+  static const roomMembers = '/rooms/:id/members';
+  static String roomMembersOf(String id) => '${roomOf(id)}/members';
+
+  /// The users removed from a room (M-CHAT-08.removed-users).
+  static const removedUsers = '/rooms/:id/removed';
+  static String removedUsersOf(String id) => '${roomOf(id)}/removed';
+
+  /// A private room's invite codes (M-CHAT-05).
+  static const roomInvites = '/rooms/:id/invites';
+  static String roomInvitesOf(String id) => '${roomOf(id)}/invites';
+
   /// Upcoming films by release date (M-SOON-01).
   static const comingSoon = '/coming-soon';
 

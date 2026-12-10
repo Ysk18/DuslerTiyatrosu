@@ -12,7 +12,7 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use identity::{LoginInput, mail::MemoryMailer, testing};
-use kernel::{Role, UserId};
+use kernel::{DomainEvent, Role, UserId, VerificationDecision};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -550,4 +550,37 @@ async fn a_blocked_link_does_not_use_up_the_days_applications(db: PgPool) {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
     app.apply(&club).await;
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_decision_reaches_the_shared_event_bus(db: PgPool) {
+    // `state.rs` gives verification the shared bus, so notification hears the decision.
+    let app = TestApp::new(db);
+    let (club_id, club) = app.user("kadraj", Role::User).await;
+    let (_, admin) = app.user("selin", Role::Admin).await;
+    let id = app.apply(&club).await;
+    let mut events = app.state.events.subscribe();
+
+    let (status, _) = app
+        .call(
+            "POST",
+            &format!("/api/admin/verification/applications/{id}/approve"),
+            &admin,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let decided: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter(|event| matches!(event, DomainEvent::VerificationDecided { .. }))
+        .collect();
+    assert_eq!(
+        decided,
+        vec![DomainEvent::VerificationDecided {
+            user: club_id,
+            application: id.parse().unwrap(),
+            decision: VerificationDecision::Approved,
+            reason: None,
+        }]
+    );
 }

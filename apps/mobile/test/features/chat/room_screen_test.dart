@@ -508,4 +508,68 @@ void main() {
     expect(dayLabel(DateTime(2026, 11, 9), now), 'MON 9 NOV');
     expect(dayLabel(DateTime(2025, 11, 9), now), 'SUN 9 NOV 2025');
   });
+
+  testWidgets('Room info opens from the header', (tester) async {
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          more: {
+            'GET $_room/members': [member(me, 'member')],
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(byId('$_id.info'));
+    await tester.pumpAndSettle();
+    expect(byId(ScreenIds.roomInfo), findsOneWidget);
+  });
+
+  testWidgets('a private conversation has no Room info', (tester) async {
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          room: details(kind: 'direct'),
+          more: {
+            'GET $_room/members': [
+              {'user': me, 'role': 'member'},
+              {'user': selin, 'role': 'member'},
+            ],
+          },
+        ),
+      ),
+    );
+
+    expect(byId('${ScreenIds.conversation}.info'), findsNothing);
+    expect(find.byTooltip('Room info'), findsNothing);
+  });
+
+  testWidgets(
+    'M-CHAT-04.new-room-invite-prompt: an empty private room asks its owner to invite people',
+    (tester) async {
+      await pumpChat(
+        tester,
+        '/rooms/$roomId',
+        answers(
+          _base(
+            room: details(role: 'owner'),
+            more: {'GET $_room/invites': <Object?>[]},
+          ),
+        ),
+      );
+
+      expect(find.text("It's quiet in here"), findsOneWidget);
+      expect(
+        find.text('Invite people with a code. It works for 7 days.'),
+        findsOneWidget,
+      );
+      await tester.tap(byId('$_id.empty-action'));
+      await tester.pumpAndSettle();
+      expect(byId(ScreenIds.invites), findsOneWidget);
+    },
+  );
 }
