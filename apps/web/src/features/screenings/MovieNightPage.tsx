@@ -79,7 +79,8 @@ function Header({ night, pageId }: { night: Night; pageId: string }) {
         <Link to={`/rooms/${night.room}`} className="text-sm text-rose-300 hover:underline">
           Back to the room
         </Link>
-        {!night.me.can_manage && (
+        {/* Not for whoever manages it, nor for its creator once it is closed (FR-02.11). */}
+        {night.me.can_report && !night.me.can_manage && (
           <ReportMenu
             id={`${pageId}.more`}
             target={{ kind: 'movie_night', id: night.id }}
