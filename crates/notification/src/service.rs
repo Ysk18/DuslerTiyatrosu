@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use identity::{IdentityService, VerificationService};
-use kernel::{Actor, AppError, DomainEvent, UserId};
+use kernel::{Actor, AppError, DomainEvent, UserId, VerificationDecision};
 use realtime::{Envelope, Hub, Topic};
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
@@ -95,6 +95,12 @@ impl NotificationService {
                 self.notify(notice).await
             }
             // `a` asked first; `b` accepted, or asked back (recommender `announce_match`).
+            // A pending request was withdrawn (#136): its unread notice goes, so the target is
+            // not sent to a request that no longer exists. A read one stays in the history.
+            DomainEvent::MatchRequestWithdrawn { requester, target } => {
+                store::delete_unread_match_request(&self.db, target.0, requester.0).await?;
+                Ok(())
+            }
             DomainEvent::MatchApproved { a, b } => {
                 let mut notice = Notice::new(*a, NotificationKind::MatchApproved, "user", b.0);
                 notice.actor = Some(*b);
@@ -180,6 +186,34 @@ impl NotificationService {
                     self.notify(notice).await?;
                 }
                 Ok(())
+            }
+            // From the platform, not a user: no actor (the deciding Admin is not shown), so no
+            // block or suspension check applies. The reason is what the applicant already reads
+            // on their status card (plan stage 3; FR-03.2, FR-04.6).
+            DomainEvent::VerificationDecided {
+                user,
+                application,
+                decision,
+                reason,
+            } => {
+                let (kind, name) = match decision {
+                    VerificationDecision::Approved => {
+                        (NotificationKind::VerificationApproved, "approved")
+                    }
+                    VerificationDecision::Rejected => {
+                        (NotificationKind::VerificationRejected, "rejected")
+                    }
+                    VerificationDecision::Revoked => {
+                        (NotificationKind::VerificationRevoked, "revoked")
+                    }
+                };
+                let mut notice = Notice::new(*user, kind, "verification", *application);
+                notice.event_key = format!("verification:{application}:{name}");
+                notice.detail = reason
+                    .as_deref()
+                    .map(domain::detail)
+                    .filter(|reason| !reason.is_empty());
+                self.notify(notice).await
             }
             _ => Ok(()),
         }

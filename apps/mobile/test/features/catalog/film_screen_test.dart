@@ -268,4 +268,73 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('PAST LIVES'), findsOneWidget);
   });
+
+  group('People who liked this also liked (FR-10.2)', () {
+    const alsoLiked = '/api/recommendations/films/666277/also-liked';
+    const shelf = '${ScreenIds.film}.also-liked';
+    const attribution =
+        'This product uses the TMDB API but is not endorsed or certified by TMDB.';
+
+    testWidgets('sits after the reviews, above the TMDB attribution', (
+      tester,
+    ) async {
+      await pumpFilm(
+        tester,
+        id: '666277',
+        handler: (request) => request.path == alsoLiked
+            ? json(200, {
+                'films': [
+                  {
+                    'id': 965150,
+                    'title': 'Aftersun',
+                    'release_year': 2022,
+                    'poster_path': null,
+                  },
+                ],
+              })
+            : json(200, _pastLives),
+      );
+
+      await tester.scrollUntilVisible(
+        find.text(attribution),
+        200,
+        scrollable: _page,
+      );
+      expect(byId(shelf), findsOneWidget);
+      expect(byId('$shelf.965150'), findsOneWidget);
+      // Full width like Home's shelves, and the attribution stays last (FR-05.3, NFR-28).
+      final shelfBox = tester.getRect(byId(shelf));
+      expect(shelfBox.left, 0);
+      expect(
+        tester.getRect(byId('${ScreenIds.film}.cast.1253360')).top,
+        lessThan(shelfBox.top),
+      );
+      expect(
+        tester.getTopLeft(find.text(attribution)).dy,
+        greaterThan(shelfBox.bottom),
+      );
+    });
+
+    testWidgets('the film shows without it when the call fails', (
+      tester,
+    ) async {
+      final adapter = await pumpFilm(
+        tester,
+        id: '666277',
+        handler: (request) => request.path == alsoLiked
+            ? apiError(500, 'internal')
+            : json(200, _pastLives),
+      );
+
+      expect(find.text('PAST LIVES'), findsOneWidget);
+      expect(adapter.requests.map((r) => r.path), contains(alsoLiked));
+      await tester.scrollUntilVisible(
+        find.text(attribution),
+        200,
+        scrollable: _page,
+      );
+      expect(byId(shelf), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

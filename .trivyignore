@@ -11,3 +11,11 @@ CVE-2026-78661
 # does not load libssl at all: it uses rustls, and `ldd` shows only libc, libm and libgcc_s.
 # Fixed in Debian 3.0.22-1~deb12u2; goes away when distroless rebuilds (checked 2026-11-22).
 CVE-2026-84782
+
+# libc6 in gcr.io/distroless/cc-debian12 (api image): OUTPUT_CHARSET is not sanitized for
+# AT_SECURE (setuid/setgid) programs, a local privilege escalation that needs both control of
+# the environment and a setuid program to run. The image has no setuid or setgid program and
+# no shell; the API runs as nonroot and its environment comes only from our .env and compose
+# file. Fixed in Debian 2.36-9+deb12u15 (DLA-4975-1); goes away when distroless rebuilds
+# (checked 2026-12-09: the latest cc-debian12:nonroot still has deb12u14).
+CVE-2026-136270

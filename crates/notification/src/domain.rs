@@ -13,7 +13,7 @@ pub const PAGE: i64 = 20;
 pub const MAX_PAGE: u32 = 1000;
 /// Notifications older than this are deleted (FR-12.8).
 pub const KEEP_DAYS: i64 = 90;
-/// The longest removal reason kept with a `content_removed` notice.
+/// The longest reason kept with a `content_removed` or verification notice.
 pub const DETAIL_MAX: usize = 1000;
 
 /// What a notification is about (FR-12.1). The client picks the icon from it.
@@ -36,10 +36,16 @@ pub enum NotificationKind {
     EventChanged,
     EventCancelled,
     EventReminder,
+    /// The applicant's blue tick application was approved (FR-03.2).
+    VerificationApproved,
+    /// It was not approved; the Admin's note is the detail.
+    VerificationRejected,
+    /// The blue tick was removed; the Admin's reason is the detail (FR-04.6).
+    VerificationRevoked,
 }
 
 impl NotificationKind {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 19] = [
         Self::MatchRequested,
         Self::MatchApproved,
         Self::DirectMessage,
@@ -56,6 +62,9 @@ impl NotificationKind {
         Self::EventChanged,
         Self::EventCancelled,
         Self::EventReminder,
+        Self::VerificationApproved,
+        Self::VerificationRejected,
+        Self::VerificationRevoked,
     ];
 
     /// The stored name; the same as the JSON value.
@@ -77,6 +86,9 @@ impl NotificationKind {
             Self::EventChanged => "event_changed",
             Self::EventCancelled => "event_cancelled",
             Self::EventReminder => "event_reminder",
+            Self::VerificationApproved => "verification_approved",
+            Self::VerificationRejected => "verification_rejected",
+            Self::VerificationRevoked => "verification_revoked",
         }
     }
 
@@ -161,6 +173,20 @@ pub fn text(
         NotificationKind::EventReminder => {
             "A Film Event you are going to starts in 24 hours".into()
         }
+        NotificationKind::VerificationApproved => "Your application was approved".into(),
+        NotificationKind::VerificationRejected => {
+            with_reason("Your application was not approved", detail)
+        }
+        NotificationKind::VerificationRevoked => with_reason("Your blue tick was removed", detail),
+    }
+}
+
+/// `text`, then the reason as its own sentence when there is one: the same words the applicant
+/// reads on their status card (M-VERIFIED-04, W-VERIFIED-03).
+fn with_reason(text: &str, reason: Option<&str>) -> String {
+    match reason {
+        Some(reason) if !reason.is_empty() => format!("{text}. {reason}"),
+        _ => text.to_owned(),
     }
 }
 
@@ -322,6 +348,43 @@ mod tests {
         assert_eq!(
             profile,
             "Your profile was removed because it broke the community rules."
+        );
+    }
+
+    #[test]
+    fn verification_texts_follow_the_copy_and_add_the_reason() {
+        let approved = text(
+            NotificationKind::VerificationApproved,
+            None,
+            1,
+            "verification",
+            None,
+        );
+        let rejected = text(
+            NotificationKind::VerificationRejected,
+            None,
+            1,
+            "verification",
+            Some("No link."),
+        );
+        let revoked = text(
+            NotificationKind::VerificationRevoked,
+            None,
+            1,
+            "verification",
+            None,
+        );
+        assert_eq!(approved, "Your application was approved");
+        assert_eq!(rejected, "Your application was not approved. No link.");
+        // Revocations before the reason was required have none (stage 1).
+        assert_eq!(revoked, "Your blue tick was removed");
+    }
+
+    #[test]
+    fn verification_notices_are_not_screening_notices() {
+        assert_eq!(
+            NotificationKind::of_screening("verification_approved"),
+            None
         );
     }
 

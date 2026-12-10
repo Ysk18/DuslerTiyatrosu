@@ -9,6 +9,8 @@ import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../diary/diary_format.dart';
+import '../diary/diary_widgets.dart';
 import 'parts.dart';
 import 'tmdb.dart';
 
@@ -73,7 +75,9 @@ List<_Month> _byMonth(List<UpcomingFilmDto> films) {
 
 /// M-SOON-01: films released from today on, nearest first, grouped by month (FR-06.2–FR-06.5).
 /// A film without a Turkish date shows its primary date with a WORLDWIDE DATE label (FR-06.3).
-/// Genre chips filter (FR-06.4); the next 20 load when the end comes near.
+/// Genre chips filter (FR-06.4); the next 20 load when the end comes near. Each film carries a
+/// watchlist bookmark (FR-06.6): its state is read once per film from
+/// `GET /api/profiles/me/films/{id}`, and a film whose state does not load shows none.
 class ComingSoonScreen extends StatefulWidget {
   const ComingSoonScreen({super.key});
 
@@ -93,6 +97,11 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
   bool _loadingMore = false;
   bool _moreFailed = false;
   int _request = 0;
+
+  /// Each film's watchlist state, once read (FR-06.6); `_busy` films have a change on the way.
+  final _onWatchlist = <int, bool>{};
+  final _busy = <int>{};
+  final _asked = <int>{};
 
   @override
   void didChangeDependencies() {
@@ -128,6 +137,7 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
         _hasMore = page.hasMore;
         _status = _Status.ok;
       });
+      _askStates(page.films);
     } on DioException {
       if (mounted && request == _request) {
         setState(() => _status = _Status.error);
@@ -148,11 +158,75 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
         _page = page.page;
         _hasMore = page.hasMore;
       });
+      _askStates(page.films);
     } on DioException {
       if (mounted && request == _request) setState(() => _moreFailed = true);
     } finally {
       if (mounted) setState(() => _loadingMore = false);
     }
+  }
+
+  /// Reads the watchlist state of films not asked about yet. A failure leaves that film without a
+  /// bookmark, so it never shows a wrong state.
+  void _askStates(List<UpcomingFilmDto> films) {
+    final profile = AppScope.of(context).api.profile;
+    for (final film in films) {
+      if (!_asked.add(film.id)) continue;
+      profile
+          .filmState(filmId: film.id)
+          .then((state) {
+            if (mounted) {
+              setState(() => _onWatchlist[film.id] = state.onWatchlist);
+            }
+          })
+          .catchError((Object _) => null);
+    }
+  }
+
+  /// Adds the film or takes it off at once; goes back and says why if the API refuses.
+  Future<void> _toggle(UpcomingFilmDto film) async {
+    final on = _onWatchlist[film.id];
+    if (on == null || _busy.contains(film.id)) return;
+    final profile = AppScope.of(context).api.profile;
+    final add = !on;
+    setState(() {
+      _onWatchlist[film.id] = add;
+      _busy.add(film.id);
+    });
+    try {
+      if (add) {
+        await profile.addToWatchlist(filmId: film.id);
+      } else {
+        await profile.removeFromWatchlist(filmId: film.id);
+      }
+      if (!mounted) return;
+      setState(() => _busy.remove(film.id));
+      showToast(
+        context,
+        add ? 'Added to your watchlist' : 'Removed from your watchlist',
+      );
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _onWatchlist[film.id] = on;
+        _busy.remove(film.id);
+      });
+      showToast(
+        context,
+        failureText(error, "Couldn't change your watchlist. Try again."),
+      );
+    }
+  }
+
+  Widget? _bookmark(UpcomingFilmDto film) {
+    final on = _onWatchlist[film.id];
+    if (on == null) return null;
+    return _Bookmark(
+      film: film,
+      on: on,
+      busy: _busy.contains(film.id),
+      press: () => _toggle(film),
+    );
   }
 
   void _choose(int? genre) {
@@ -214,7 +288,7 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
           ),
           itemCount: months.length + 1,
           itemBuilder: (context, index) => index < months.length
-              ? _MonthGroup(month: months[index])
+              ? _MonthGroup(month: months[index], bookmark: _bookmark)
               : _footer(),
         );
     }
@@ -376,10 +450,13 @@ class _GenreChips extends StatelessWidget {
   }
 }
 
+typedef _BookmarkOf = Widget? Function(UpcomingFilmDto film);
+
 class _MonthGroup extends StatelessWidget {
-  const _MonthGroup({required this.month});
+  const _MonthGroup({required this.month, required this.bookmark});
 
   final _Month month;
+  final _BookmarkOf bookmark;
 
   @override
   Widget build(BuildContext context) {
@@ -393,11 +470,13 @@ class _MonthGroup extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: _FilmTile(film: month.films[i])),
+              Expanded(
+                child: _FilmTile(film: month.films[i], bookmark: bookmark),
+              ),
               const SizedBox(width: SolarisSpacing.s3),
               Expanded(
                 child: i + 1 < month.films.length
-                    ? _FilmTile(film: month.films[i + 1])
+                    ? _FilmTile(film: month.films[i + 1], bookmark: bookmark)
                     : const SizedBox.shrink(),
               ),
             ],
@@ -453,9 +532,10 @@ class _MonthGroup extends StatelessWidget {
 }
 
 class _FilmTile extends StatelessWidget {
-  const _FilmTile({required this.film});
+  const _FilmTile({required this.film, required this.bookmark});
 
   final UpcomingFilmDto film;
+  final _BookmarkOf bookmark;
 
   @override
   Widget build(BuildContext context) {
@@ -469,6 +549,7 @@ class _FilmTile extends StatelessWidget {
       child: Icon(Icons.movie_outlined, color: palette.textTertiary),
     );
     final prefix = '${ScreenIds.comingSoon}.film-${film.id}';
+    final mark = bookmark(film);
     return TestId(
       prefix,
       child: InkWell(
@@ -517,19 +598,31 @@ class _FilmTile extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: SolarisSpacing.s2),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(SolarisRadius.poster),
-              child: AspectRatio(
-                aspectRatio: SolarisSize.posterRatio,
-                child: url == null
-                    ? placeholder
-                    : Image.network(
-                        url,
-                        fit: BoxFit.cover,
-                        semanticLabel: '${film.title} poster',
-                        errorBuilder: (context, error, stack) => placeholder,
-                      ),
-              ),
+            Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(SolarisRadius.poster),
+                  child: AspectRatio(
+                    aspectRatio: SolarisSize.posterRatio,
+                    child: url == null
+                        ? placeholder
+                        : Image.network(
+                            url,
+                            fit: BoxFit.cover,
+                            semanticLabel: '${film.title} poster',
+                            errorBuilder: (context, error, stack) =>
+                                placeholder,
+                          ),
+                  ),
+                ),
+                // Its own button over the poster: pressing it does not open the film.
+                if (mark != null)
+                  Positioned(
+                    top: SolarisSpacing.s1,
+                    right: SolarisSpacing.s1,
+                    child: mark,
+                  ),
+              ],
             ),
             const SizedBox(height: SolarisSpacing.s2),
             Text(film.title, style: text.titleMedium),
@@ -570,6 +663,55 @@ class _FilmTile extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The watchlist bookmark of one film (M-SOON-01, FR-06.6): 48 dp, labelled with the film, filled
+/// and velvet once the film is on the watchlist.
+class _Bookmark extends StatelessWidget {
+  const _Bookmark({
+    required this.film,
+    required this.on,
+    required this.busy,
+    required this.press,
+  });
+
+  final UpcomingFilmDto film;
+  final bool on;
+  final bool busy;
+  final VoidCallback press;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final label = on
+        ? 'Remove ${film.title} from watchlist'
+        : 'Add ${film.title} to watchlist';
+    return TestId(
+      '${ScreenIds.comingSoon}.film-${film.id}.watchlist',
+      child: Semantics(
+        label: label,
+        button: true,
+        toggled: on,
+        enabled: !busy,
+        // The IconButton's own semantics are left out, so the tap is given here.
+        onTap: busy ? null : press,
+        excludeSemantics: true,
+        child: IconButton(
+          onPressed: busy ? null : press,
+          style: IconButton.styleFrom(
+            minimumSize: const Size.square(48),
+            backgroundColor: on
+                ? palette.accentFill
+                : palette.surface0.withValues(alpha: 0.82),
+          ),
+          icon: Icon(
+            on ? Icons.bookmark : Icons.bookmark_border,
+            color: on ? palette.accentOnFill : palette.textPrimary,
+          ),
         ),
       ),
     );

@@ -8937,7 +8937,10 @@
           "night_cancelled",
           "event_changed",
           "event_cancelled",
-          "event_reminder"
+          "event_reminder",
+          "verification_approved",
+          "verification_rejected",
+          "verification_revoked"
         ]
       },
       "NotificationPage": {

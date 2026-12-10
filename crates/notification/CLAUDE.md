@@ -23,9 +23,11 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
 - Routes: `GET /api/notifications?page=` (`&unread=true`: only unread), `GET /api/notifications/unread`,
   `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
 - Jobs: `delete_older_than(now)` (90 days, FR-12.8), called hourly from `services/api/src/main.rs`.
-- Events: listens to `MatchRequested`, `MatchApproved`, `DirectMessageSent`,
-  `RoomModeratorAppointed`, `RoomMemberRemoved`, `RoomMemberLeft`, `RoomClosed`,
-  `ContentRemoved` and `ScreeningNotice` (`services/api/src/jobs.rs`, `notify_from_events`).
+- Events: listens to `MatchRequested`, `MatchRequestWithdrawn` (deletes the target's unread
+  request notice, #136), `MatchApproved`, `DirectMessageSent`, `RoomModeratorAppointed`,
+  `RoomMemberRemoved`, `RoomMemberLeft`, `RoomClosed`, `ContentRemoved`, `ScreeningNotice` and
+  `VerificationDecided` (the applicant's `verification_*` notice, no actor, target
+  `verification` = the application id) (`services/api/src/jobs.rs`, `notify_from_events`).
 - Frames to `Topic::User`: `notification.created` and `notification.updated` (a combined
   message) with `NotificationFrame { notification, unread }`; `notification.read` with
   `NotificationReadFrame { id | null, unread }`; `notification.deleted` with

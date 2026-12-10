@@ -17,7 +17,10 @@ enum NotificationKind {
   nightCancelled("night_cancelled"),
   eventChanged("event_changed"),
   eventCancelled("event_cancelled"),
-  eventReminder("event_reminder");
+  eventReminder("event_reminder"),
+  verificationApproved("verification_approved"),
+  verificationRejected("verification_rejected"),
+  verificationRevoked("verification_revoked");
 
   const NotificationKind(this.value);
 
