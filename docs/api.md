@@ -161,6 +161,10 @@ Areas add their frame types to this section when they publish them. Today's fram
 | `notification.created`     | all of the user's devices | `{ notification, unread }`                              | a new notification                                                     |
 | `notification.updated`     | all of the user's devices | `{ notification, unread }`                              | an unread message notice combined another message and moved to the top |
 | `notification.read`        | all of the user's devices | `{ id, unread }`, `id` is `null` for "Mark all as read" | read here or on another device                                         |
+| `notification.deleted`     | all of the user's devices | `NotificationDeletedFrame { ids, unread }`              | they went with a left or closed room or removed content: drop them     |
+
+`notification.read` also reaches the device that marked the row, often before the answer to its
+`POST`: set the counter from `unread` (or `GET /api/notifications/unread`), never lower it by one.
 
 Room frames reach only connections subscribed to the room: a connection is subscribed to the
 user's open rooms and conversations when it opens and follows joins and leaves after that.
