@@ -1,5 +1,6 @@
 import { Link, Outlet } from 'react-router';
 import SearchBox from '../features/catalog/SearchBox.tsx';
+import Bell from '../features/notification/Bell.tsx';
 import AccountMenu from '../features/identity/AccountMenu.tsx';
 
 /** The frame around every page: a skip link, the header with the navigation, and the page. */
@@ -47,7 +48,10 @@ export default function Layout() {
             Rooms
           </Link>
           <SearchBox />
-          <AccountMenu />
+          <div className="ml-auto flex items-center gap-4">
+            <Bell />
+            <AccountMenu />
+          </div>
         </nav>
       </header>
       {/* tabIndex -1: the skip link's target must take the focus, or the next Tab starts at the top again. */}

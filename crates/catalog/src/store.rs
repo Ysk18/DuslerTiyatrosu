@@ -91,9 +91,9 @@ pub async fn upsert_genres(db: &PgPool, genres: &[(i32, String)]) -> sqlx::Resul
 
 /// Inserts or updates films of the list. Returns the number of rows written.
 pub async fn upsert_films(db: &PgPool, films: &[FilmRow]) -> sqlx::Result<u64> {
-    // A statement may not update the same row twice: keep the first of each id.
-    let mut seen = HashSet::new();
-    let films: Vec<&FilmRow> = films.iter().filter(|f| seen.insert(f.id)).collect();
+    // A statement may not update the same row twice, and parallel writers (the upcoming sync)
+    // must lock films in one order: first row of each id, by id.
+    let films = in_id_order(films, |f| f.id);
     if films.is_empty() {
         return Ok(0);
     }
@@ -116,6 +116,7 @@ pub async fn upsert_films(db: &PgPool, films: &[FilmRow]) -> sqlx::Result<u64> {
                      $6::text[], $7::real[], $8::real[], $9::integer[])
               AS t(id, title, original_title, release_date, poster_path, genre_ids,
                    popularity, vote_average, vote_count)
+         ORDER BY id
          ON CONFLICT (id) DO UPDATE SET
              title = EXCLUDED.title,
              original_title = EXCLUDED.original_title,
@@ -302,8 +303,10 @@ pub async fn save_details(db: &PgPool, details: &DetailsRows) -> sqlx::Result<u6
 }
 
 /// The rows without repeated ids (the first one wins), sorted by id. People and providers are
-/// shared by every film, and an upsert locks its rows in array order: writing them in id order
-/// keeps two films stored at once from locking the same rows in opposite orders (deadlock).
+/// shared by every film, and films by the import and the upcoming sync; an upsert locks its rows
+/// in the order it inserts them: writing them in id order keeps two writers from locking the
+/// same rows in opposite orders (deadlock). The upserts also say `ORDER BY id`, so the order
+/// does not rest on Postgres reading `UNNEST` in array order.
 fn in_id_order<T, K: Ord + Copy>(rows: &[T], id: impl Fn(&T) -> K) -> Vec<&T> {
     let mut rows: Vec<&T> = rows.iter().collect();
     rows.sort_by_key(|row| id(row));
@@ -325,6 +328,7 @@ async fn upsert_people(
          SELECT id, name, profile_path, known_for_department, popularity, now()
          FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::text[], $5::real[])
               AS t(id, name, profile_path, known_for_department, popularity)
+         ORDER BY id
          ON CONFLICT (id) DO UPDATE SET
              name = EXCLUDED.name,
              profile_path = EXCLUDED.profile_path,
@@ -401,6 +405,8 @@ async fn upsert_providers(
     sqlx::query(
         "INSERT INTO catalog.providers (id, name, logo_path, display_priority)
          SELECT * FROM UNNEST($1::integer[], $2::text[], $3::text[], $4::integer[])
+              AS t(id, name, logo_path, display_priority)
+         ORDER BY id
          ON CONFLICT (id) DO UPDATE SET
              name = EXCLUDED.name,
              logo_path = EXCLUDED.logo_path,
@@ -474,6 +480,8 @@ pub async fn save_upcoming_list(
     films: &[FilmRow],
     today: time::Date,
 ) -> sqlx::Result<u64> {
+    // By id, like `upsert_films`: the initial import may write the same films at the same time.
+    let films = in_id_order(films, |f| f.id);
     let mut tx = db.begin().await?;
     let ids: Vec<i64> = films.iter().map(|f| f.id).collect();
     let genre_ids: Vec<String> = films
@@ -494,6 +502,7 @@ pub async fn save_upcoming_list(
                      $6::text[], $7::real[], $8::real[], $9::integer[])
               AS t(id, title, original_title, release_date, poster_path, genre_ids,
                    popularity, vote_average, vote_count)
+         ORDER BY id
          ON CONFLICT (id) DO NOTHING
          RETURNING id",
     )

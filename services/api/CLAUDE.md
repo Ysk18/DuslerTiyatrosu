@@ -67,8 +67,10 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
 - `src/openapi.rs`: merges every crate's `ApiDoc`; serves `/api/openapi.json` and `/api/docs`.
 - `src/bin/openapi.rs`: prints the document for `yarn api:generate`.
 - `src/bin/catalog_import.rs`: the one-off initial TMDB import, `yarn catalog:import` (needs
-  `TMDB_ACCESS_TOKEN`). Its pool is `catalog_import_pool()` in `lib.rs` (4 connections, so it
-  fits next to the API in Supabase's 15; `tests/catalog_import_pool.rs`).
+  `TMDB_ACCESS_TOKEN`). Its pool is `catalog_import_pool()` in `lib.rs`: the pool sizes are
+  named constants there (`API_MAX_CONNECTIONS` 10, `CATALOG_IMPORT_MAX_CONNECTIONS` 4), and
+  `tests/catalog_import_pool.rs` checks that both fit in Supabase's 15
+  (`SESSION_POOLER_MAX_CONNECTIONS`). Change a pool's size only through them.
 - `src/routes/`: system routes only (`/api/health`).
 - `tests/`: HTTP tests with `tower::ServiceExt::oneshot` and `#[sqlx::test(migrator = "api::MIGRATOR")]`.
 

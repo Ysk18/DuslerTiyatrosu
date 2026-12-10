@@ -520,3 +520,78 @@ async fn stores_shared_providers_in_id_order_so_parallel_writers_do_not_deadlock
     .unwrap();
     assert_eq!(providers, vec![2, 8]);
 }
+
+/// Waits until a query of this test database waits for a lock held by another transaction.
+async fn wait_for_a_lock(db: &PgPool) -> bool {
+    for _ in 0..200 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    false
+}
+
+/// Inserts a film in `tx` without committing it, as the upcoming sync does in its transaction.
+async fn insert_uncommitted_film(tx: &mut sqlx::PgConnection, id: i64) {
+    sqlx::query(
+        "INSERT INTO catalog.films (id, title, original_title)
+         VALUES ($1, 'Other', 'Other')",
+    )
+    .bind(id)
+    .execute(tx)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn stores_the_film_list_in_id_order_so_parallel_writers_do_not_deadlock(db: PgPool) {
+    let server = MockServer::start().await;
+    mock_genres(&server).await;
+    mock_turkish_list(&server, json!([])).await;
+    // TMDB lists 102 before 101.
+    Mock::given(method("GET"))
+        .and(path("/discover/movie"))
+        .respond_with(page(
+            json!([
+                film(102, "İkinci", 90.0, "en"),
+                film(101, "Birinci", 80.0, "en")
+            ]),
+            1,
+        ))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+
+    let mut other = db.begin().await.unwrap();
+    insert_uncommitted_film(&mut other, 101).await;
+
+    let import = tokio::spawn({
+        let db = db.clone();
+        let tmdb = client(&server);
+        async move { initial_import(&db, &tmdb, &options()).await }
+    });
+    assert!(wait_for_a_lock(&db).await, "the import waits for film 101");
+
+    // In TMDB's order the import would hold 102 by now, and this insert would close a cycle.
+    insert_uncommitted_film(&mut other, 102).await;
+    other.commit().await.unwrap();
+
+    let report = import
+        .await
+        .unwrap()
+        .expect("the import is not a deadlock victim");
+    assert_eq!(report.films, 2);
+    let titles: Vec<String> = sqlx::query_scalar("SELECT title FROM catalog.films ORDER BY id")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(titles, vec!["Birinci", "İkinci"]);
+}
