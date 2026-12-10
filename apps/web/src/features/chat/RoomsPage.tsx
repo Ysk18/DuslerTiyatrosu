@@ -35,7 +35,7 @@ function SignedInRooms() {
     chosen && chosen.room === roomId ? chosen.tab : open?.kind === 'direct' ? 'messages' : 'rooms';
 
   return (
-    <div className="grid flex-1 md:grid-cols-[18rem_1fr]">
+    <div className="grid flex-1 md:grid-cols-[18rem_1fr]" data-testid="W-CHAT-07">
       <section
         aria-label="Rooms and conversations"
         className={`${roomId ? 'hidden md:flex' : 'flex'} flex-col border-neutral-800 md:border-r`}
