@@ -125,6 +125,23 @@ void main() {
       expect((all! as NotificationsRead).id, isNull);
     });
 
+    test('deleted carries the ids that went', () {
+      final update = NotificationUpdate.of(
+        const LiveFrame('notification.deleted', {
+          'ids': ['a', 'b'],
+          'unread': 1,
+        }),
+      );
+      expect((update! as NotificationsDeleted).ids, ['a', 'b']);
+      expect(update.unread, 1);
+      expect(
+        NotificationUpdate.of(
+          const LiveFrame('notification.deleted', {'unread': 1}),
+        ),
+        isNull,
+      );
+    });
+
     test(
       'other areas\' frames and shapes this build does not know are ignored',
       () {

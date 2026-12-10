@@ -316,6 +316,29 @@ void main() {
       },
     );
 
+    testWidgets('live: a notice deleted on the server leaves the list', (
+      tester,
+    ) async {
+      final rig = await pumpNotifications(tester, {
+        'GET /api/notifications': [
+          ok(page([notice('a'), notice('b'), notice('c')], unread: 3)),
+        ],
+      }, location: Routes.notifications);
+      await tester.pumpAndSettle();
+
+      await rig.say(tester, 'notification.deleted', {
+        'ids': ['a', 'c'],
+        'unread': 1,
+      });
+      await tester.pumpAndSettle();
+
+      expect(row('a'), findsNothing);
+      expect(row('c'), findsNothing);
+      expect(row('b'), findsOneWidget);
+      expect(rig.center.unread, 1);
+      await finish(tester, rig);
+    });
+
     testWidgets(
       'after a reconnect the newest rows are read again and the rest stay',
       (tester) async {
