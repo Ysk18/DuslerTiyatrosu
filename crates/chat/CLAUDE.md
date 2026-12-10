@@ -137,6 +137,9 @@ M-CHAT-04), Join with code (`/rooms/join`, M-CHAT-06) and the room or private co
 (`/rooms/:id`, M-CHAT-10, M-CHAT-09), Room info with editing and leaving
 (`/rooms/:id/info`, M-CHAT-07), Members (`/rooms/:id/members`, M-CHAT-08), Removed users
 (`/rooms/:id/removed`, M-CHAT-08.removed-users) and Invite codes with the system share sheet
-(`/rooms/:id/invites`, M-CHAT-05, `share_plus`). Next: live updates over `/ws`. Limits in
+(`/rooms/:id/invites`, M-CHAT-05, `share_plus`). Live (`LiveUpdates`): the room applies the
+five frames, shows "Reconnecting…" and "Back online, {n} new messages" and catches up over
+REST; frames that deleted or removed a message also correct every page read later; the Rooms
+list reloads at most every 0.5 s. Limits in
 `chat_data.dart` mirror `domain.rs`, and `leaveText` mirrors `next_owner`; the tests share the
 fake API in `test/features/chat/chat_kit.dart`.

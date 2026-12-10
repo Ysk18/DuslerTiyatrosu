@@ -1,15 +1,18 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/live_updates.dart';
 import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
+import '../../core/live/live_connection.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
@@ -22,6 +25,18 @@ import 'parts.dart';
 enum _Status { loading, ok, notFound, error }
 
 /// A message the server has not accepted yet: Sending, or Not sent with Retry.
+/// Why the composer is gone (texts as on the web, copy.md M-CHAT-10).
+enum _Ended {
+  /// A send answered 404 (M-CHAT-10.removed-while-inside).
+  removed,
+
+  /// `chat.member_left` named the viewer: they left on another device or were removed.
+  left,
+
+  /// `chat.room_closed`.
+  closed,
+}
+
 class _Pending {
   _Pending(this.draft);
 
@@ -42,7 +57,7 @@ class RoomScreen extends StatefulWidget {
   State<RoomScreen> createState() => _RoomScreenState();
 }
 
-class _RoomScreenState extends State<RoomScreen> {
+class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
   final _composer = GlobalKey<ComposerState>();
 
   _Status _status = _Status.loading;
@@ -60,8 +75,29 @@ class _RoomScreenState extends State<RoomScreen> {
   bool _more = false;
   bool _loadingOlder = false;
   bool _olderFailed = false;
-  bool _removed = false;
+  _Ended? _ended;
   String? _refusal;
+
+  /// Frames that came while the history was loading; they are applied after it.
+  final _early = <LiveFrame>[];
+
+  /// Messages the live frames deleted or removed. Every page read later is corrected with them,
+  /// so a slower answer cannot bring one back.
+  final _deleted = <String>{};
+  final _gone = <String>{};
+
+  /// The connection was open once: losing it now shows "Reconnecting…".
+  bool _wasLive = false;
+  ValueListenable<LiveState>? _liveState;
+
+  /// "Back online, 12 new messages", for 3 s after a reconnect.
+  String? _backOnline;
+  Timer? _backOnlineTimer;
+
+  /// New messages from others while the reader is scrolled up (the Jump button).
+  int _unseen = 0;
+  final _scroll = ScrollController();
+  Timer? _readSoon;
 
   /// The titles of spoiler films, fetched once per film.
   final _titles = <int, String?>{};
@@ -70,9 +106,59 @@ class _RoomScreenState extends State<RoomScreen> {
       _room?.kind == RoomKind.direct ? ScreenIds.conversation : ScreenIds.room;
 
   @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_scrolled);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_status == _Status.loading && _room == null) _load();
+    final state = AppScope.of(context).live?.state;
+    if (state != _liveState) {
+      _liveState?.removeListener(_liveChanged);
+      _liveState = state?..addListener(_liveChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _liveState?.removeListener(_liveChanged);
+    _backOnlineTimer?.cancel();
+    _readSoon?.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _liveChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// "Reconnecting…" while a connection that was open is trying again; not in the background
+  /// (`idle`) and not after a newer connection replaced it.
+  bool get _reconnecting {
+    final state = _liveState?.value;
+    return _wasLive &&
+        (state == LiveState.waiting || state == LiveState.connecting);
+  }
+
+  bool get _atBottom => !_scroll.hasClients || _scroll.offset <= _nearBottom;
+  static const _nearBottom = 80.0;
+
+  void _scrolled() {
+    if (_unseen > 0 && _atBottom) setState(() => _unseen = 0);
+  }
+
+  void _jump() {
+    setState(() => _unseen = 0);
+    unawaited(
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      ),
+    );
   }
 
   SolarisApi get _api => AppScope.of(context).api;
@@ -106,6 +192,9 @@ class _RoomScreenState extends State<RoomScreen> {
       });
       _fetchTitles(page);
       unawaited(_markRead());
+      final early = [..._early];
+      _early.clear();
+      early.forEach(_apply);
     } on DioException catch (error) {
       if (!mounted) return;
       setState(
@@ -126,6 +215,188 @@ class _RoomScreenState extends State<RoomScreen> {
       );
       setState(() => _status = notFound ? _Status.notFound : _Status.error);
     }
+  }
+
+  @override
+  void onLiveFrame(LiveFrame frame) {
+    switch (_status) {
+      case _Status.ok:
+        _apply(frame);
+      case _Status.loading:
+        _early.add(frame);
+      case _Status.error || _Status.notFound:
+        break;
+    }
+  }
+
+  @override
+  void onLiveResync() {
+    final first = !_wasLive;
+    _wasLive = true;
+    switch (_status) {
+      case _Status.ok:
+        // The first opening comes with the page just read; later ones fetch what was missed.
+        if (!first) unawaited(_catchUp());
+      case _Status.error:
+        unawaited(_load());
+      case _Status.loading || _Status.notFound:
+        break;
+    }
+  }
+
+  /// One frame for the open room (`crates/chat/src/service/frames.rs`).
+  void _apply(LiveFrame frame) {
+    final data = frame.object;
+    if (data == null || data['room'] != widget.id || _ended != null) return;
+    switch (frame.type) {
+      case 'chat.message':
+        final MessageView message;
+        try {
+          message = MessageView.fromJson(data);
+        } on Object {
+          return;
+        }
+        _received(message);
+      case 'chat.message_deleted':
+        final id = data['id'];
+        if (id is! String) return;
+        _deleted.add(id);
+        setState(() => _correct(_messages));
+      case 'chat.message_removed':
+        final id = data['id'];
+        if (id is! String) return;
+        _gone.add(id);
+        setState(() => _correct(_messages));
+      case 'chat.member_left':
+        if (data['user'] == _me) {
+          setState(() {
+            _ended = _Ended.left;
+            _pending.clear();
+          });
+        } else {
+          unawaited(_refreshRoom());
+        }
+      case 'chat.room_closed':
+        setState(() {
+          _ended = _Ended.closed;
+          _pending.clear();
+        });
+    }
+  }
+
+  void _received(MessageView message) {
+    if (_messages.any((m) => m.id == message.id) ||
+        _gone.contains(message.id)) {
+      return;
+    }
+    final mine = message.author?.id == _me;
+    setState(() {
+      if (mine) {
+        // Sent from this screen: the frame can come before the send's answer. The bubble that
+        // waits for it gives way, so the message shows once.
+        // The oldest matching one: newest come first in the list.
+        final waiting = _pending.lastIndexWhere(
+          (p) => !p.failed && p.draft.text == message.body,
+        );
+        if (waiting >= 0) _pending.removeAt(waiting);
+      } else if (!_atBottom) {
+        _unseen += 1;
+      }
+      _messages.insert(0, message);
+      _correct(_messages);
+      _sortNewestFirst();
+    });
+    _fetchTitles([message]);
+    if (!mine) _markReadSoon();
+  }
+
+  /// Applies the deletions and removals the frames announced to [messages].
+  void _correct(List<MessageView> messages) {
+    messages.removeWhere((m) => _gone.contains(m.id));
+    for (var i = 0; i < messages.length; i++) {
+      final m = messages[i];
+      if (_deleted.contains(m.id) && m.kind != ItemKind.deleted) {
+        messages[i] = _asDeleted(m);
+      }
+    }
+  }
+
+  static MessageView _asDeleted(MessageView message) => MessageView(
+    id: message.id,
+    room: message.room,
+    kind: ItemKind.deleted,
+    createdAt: message.createdAt,
+    author: message.author,
+  );
+
+  void _sortNewestFirst() => _messages.sort((a, b) {
+    final at = b.createdAt.compareTo(a.createdAt);
+    return at != 0 ? at : b.id.compareTo(a.id);
+  });
+
+  /// After a reconnect: the newest page, merged in. Without any message in common the gap is
+  /// too big to fill, so the page replaces the timeline.
+  Future<void> _catchUp() async {
+    final List<MessageView> page;
+    try {
+      page = await _api.chat.roomHistory(room: widget.id);
+    } on DioException {
+      return;
+    }
+    if (!mounted || _status != _Status.ok) return;
+    final known = {for (final m in _messages) m.id};
+    final fresh = page.where((m) => !known.contains(m.id)).toList();
+    final count = fresh.where((m) => m.author?.id != _me).length;
+    setState(() {
+      if (page.length == ChatLimits.historyPage &&
+          fresh.length == page.length) {
+        _messages
+          ..clear()
+          ..addAll(page);
+        _more = true;
+      } else {
+        final byId = {for (final m in page) m.id: m};
+        for (var i = 0; i < _messages.length; i++) {
+          final newer = byId[_messages[i].id];
+          if (newer != null) _messages[i] = newer;
+        }
+        _messages.addAll(fresh);
+        _sortNewestFirst();
+      }
+      _correct(_messages);
+      _backOnline = switch (count) {
+        0 => 'Back online',
+        1 => 'Back online, 1 new message',
+        _ => 'Back online, $count new messages',
+      };
+    });
+    _backOnlineTimer?.cancel();
+    _backOnlineTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _backOnline = null);
+    });
+    _fetchTitles(fresh);
+    if (count > 0) _markReadSoon();
+    unawaited(_refreshRoom());
+  }
+
+  /// The header's member count after someone left, and the viewer's role after a change.
+  Future<void> _refreshRoom() async {
+    try {
+      final room = await _api.chat.room(room: widget.id);
+      if (mounted) setState(() => _room = room);
+    } on DioException {
+      // The header as it was stays.
+    }
+  }
+
+  /// Messages arriving while the room is open are read: the counter does not grow while the
+  /// user watches. At most one call every half second.
+  void _markReadSoon() {
+    if (_readSoon != null) return;
+    _readSoon = Timer(const Duration(milliseconds: 500), () {
+      _readSoon = null;
+      if (mounted) unawaited(_markRead());
+    });
   }
 
   Future<void> _markRead() async {
@@ -165,6 +436,7 @@ class _RoomScreenState extends State<RoomScreen> {
       setState(() {
         final known = {for (final m in _messages) m.id};
         _messages.addAll(page.where((m) => !known.contains(m.id)));
+        _correct(_messages);
         _more = page.length == ChatLimits.historyPage;
       });
       _fetchTitles(page);
@@ -224,7 +496,7 @@ class _RoomScreenState extends State<RoomScreen> {
         // Removed while inside (M-CHAT-10.removed-while-inside).
         setState(() {
           _pending.remove(pending);
-          _removed = true;
+          _ended ??= _Ended.removed;
         });
       } else if (failure.isNetwork || (failure.status ?? 0) >= 500) {
         setState(() => pending.failed = true);
@@ -376,9 +648,34 @@ class _RoomScreenState extends State<RoomScreen> {
       ),
       body: Column(
         children: [
-          Expanded(child: _timeline(id)),
-          if (_removed)
-            _Locked(id: id)
+          if (_reconnecting)
+            _Connection(id: id, text: 'Reconnecting…', busy: true)
+          else if (_backOnline case final text?)
+            _Connection(id: id, text: text, online: true),
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned.fill(child: _timeline(id)),
+                if (_unseen > 0)
+                  Positioned(
+                    right: SolarisSpacing.s3,
+                    bottom: SolarisSpacing.s3,
+                    child: TestId(
+                      '$id.jump',
+                      child: FloatingActionButton.extended(
+                        heroTag: null,
+                        onPressed: _jump,
+                        icon: const Icon(Icons.arrow_downward),
+                        label: Text('$_unseen new'),
+                        tooltip: 'Jump to latest, $_unseen new',
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (_ended case final ended?)
+            _Locked(id: id, ended: ended)
           else
             Composer(
               key: _composer,
@@ -428,6 +725,7 @@ class _RoomScreenState extends State<RoomScreen> {
     }
     final rows = _rows(id);
     return ListView.builder(
+      controller: _scroll,
       reverse: true,
       padding: const EdgeInsets.symmetric(
         horizontal: SolarisSpacing.s3,
@@ -879,15 +1177,29 @@ class _PendingBubble extends StatelessWidget {
 
 /// The composer's place after a removal (M-CHAT-10.removed-while-inside).
 class _Locked extends StatelessWidget {
-  const _Locked({required this.id});
+  const _Locked({required this.id, required this.ended});
 
   final String id;
+  final _Ended ended;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final (element, icon, text) = switch (ended) {
+      _Ended.removed => (
+        'removed',
+        Icons.person_off_outlined,
+        "You were removed from this room. You can't send messages here any more.",
+      ),
+      _Ended.left => (
+        'left',
+        Icons.logout,
+        "You're no longer a member of this room.",
+      ),
+      _Ended.closed => ('closed', Icons.lock_outline, 'This room was closed.'),
+    };
     return TestId(
-      '$id.removed',
+      '$id.$element',
       child: Material(
         color: palette.surface1,
         child: SafeArea(
@@ -896,13 +1208,76 @@ class _Locked extends StatelessWidget {
             padding: const EdgeInsets.all(SolarisSpacing.s4),
             child: Row(
               children: [
-                Icon(Icons.person_off_outlined, color: palette.textSecondary),
+                Icon(icon, color: palette.textSecondary),
                 const SizedBox(width: SolarisSpacing.s3),
                 Expanded(
                   child: Text(
-                    "You were removed from this room. You can't send messages here any more.",
+                    text,
                     style: Theme.of(context).textTheme.bodyMedium
                         ?.copyWith(color: palette.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The connection line above the timeline (M-CHAT-10.reconnecting, .back-online-12-new):
+/// screen readers hear it as it changes.
+class _Connection extends StatelessWidget {
+  const _Connection({
+    required this.id,
+    required this.text,
+    this.busy = false,
+    this.online = false,
+  });
+
+  final String id;
+  final String text;
+  final bool busy;
+  final bool online;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final theme = Theme.of(context).textTheme;
+    final color = online ? palette.successText : palette.textSecondary;
+    return TestId(
+      '$id.connection',
+      child: Semantics(
+        liveRegion: true,
+        child: Material(
+          color: online ? palette.successContainer : palette.surface2,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: SolarisSpacing.s4,
+              vertical: SolarisSpacing.s2,
+            ),
+            child: Row(
+              children: [
+                if (busy)
+                  SizedBox.square(
+                    dimension: SolarisSpacing.s4,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: color,
+                    ),
+                  )
+                else
+                  Icon(
+                    Icons.check_circle_outline,
+                    size: SolarisSpacing.s4,
+                    color: color,
+                  ),
+                const SizedBox(width: SolarisSpacing.s2),
+                Expanded(
+                  child: Text(
+                    text,
+                    style: theme.bodySmall?.copyWith(color: color),
                   ),
                 ),
               ],
