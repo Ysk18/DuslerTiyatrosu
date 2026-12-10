@@ -29,4 +29,4 @@ groups above stay as they are) is suspended by the Admin until lifted, for the s
 
 `091_chat_demo_acceptance.sql` is written by hand for the chat acceptance scenarios
 (`tests/acceptance`, `features/chat`): a public room owned by `deniz` with one message, and a
-private room owned by `demo07` with the invite code `CHATRM27`. `demo_seed.rs` checks both.
+private room, also owned by `deniz`, with the invite code `CHATRM27`. `demo_seed.rs` checks both.
