@@ -3386,6 +3386,16 @@ export interface components {
       voting_deadline?: string | null;
     };
     /**
+     * @description The data of `notification.deleted`: these notifications went (the user left or lost the
+     *     room, the room closed, or moderation removed what they link to); sent to all the user's
+     *     connections so the open lists drop them and every bell follows (FR-12.9).
+     */
+    NotificationDeletedFrame: {
+      ids: string[];
+      /** Format: int64 */
+      unread: number;
+    };
+    /**
      * @description The data of `notification.created` (a new notification) and `notification.updated` (a
      *     private message combined into an unread one), sent to `Topic::User` (FR-12.3).
      */

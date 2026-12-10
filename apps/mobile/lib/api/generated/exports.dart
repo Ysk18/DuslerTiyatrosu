@@ -90,6 +90,7 @@ export 'matches/models/twin_list_status.dart';
 export 'matches/models/user_card.dart';
 export 'models/member_left_frame.dart';
 export 'models/message_gone_frame.dart';
+export 'models/notification_deleted_frame.dart';
 export 'models/notification_frame.dart';
 export 'models/notification_read_frame.dart';
 export 'models/room_closed_frame.dart';

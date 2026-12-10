@@ -8886,6 +8886,24 @@
           }
         }
       },
+      "NotificationDeletedFrame": {
+        "type": "object",
+        "description": "The data of `notification.deleted`: these notifications went (the user left or lost the\nroom, the room closed, or moderation removed what they link to); sent to all the user's\nconnections so the open lists drop them and every bell follows (FR-12.9).",
+        "required": ["ids", "unread"],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "NotificationFrame": {
         "type": "object",
         "description": "The data of `notification.created` (a new notification) and `notification.updated` (a\nprivate message combined into an unread one), sent to `Topic::User` (FR-12.3).",

@@ -28,7 +28,9 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
   `ContentRemoved` and `ScreeningNotice` (`services/api/src/jobs.rs`, `notify_from_events`).
 - Frames to `Topic::User`: `notification.created` and `notification.updated` (a combined
   message) with `NotificationFrame { notification, unread }`; `notification.read` with
-  `NotificationReadFrame { id | null, unread }`. Both are schemas in the contract.
+  `NotificationReadFrame { id | null, unread }`; `notification.deleted` with
+  `NotificationDeletedFrame { ids, unread }` when notices are deleted (below). All are schemas
+  in the contract.
 - Web: the bell and `/notifications` in `apps/web/src/features/notification/` (design,
   section 8).
 
@@ -39,7 +41,7 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
 - `list(actor, page)`, `list_unread(actor, page)`, `unread(actor)`, `mark_read(actor, id)`,
   `mark_all_read(actor)`, `delete_older_than(now)`.
 - Types: `NotificationKind`, `NotificationView`, `NotificationUser`, `NotificationPage`,
-  `UnreadCount`, `NotificationFrame`, `NotificationReadFrame`.
+  `UnreadCount`, `NotificationFrame`, `NotificationReadFrame`, `NotificationDeletedFrame`.
 
 ## Adding a notification
 
@@ -58,7 +60,10 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
   recipient and `event_key` (partial unique index); only `direct_message` combines.
 - Blocks and current suspensions are filtered on every read (`policy.blocked_with`,
   `policy.suspended_now`); leaving or closing a room and removed content delete the notices
-  they hide (design B2). Tests: `tests/blocks.rs`.
+  they hide (design B2). Tests: `tests/blocks.rs`. Every delete that a user can see goes out
+  as `notification.deleted` to that user's connections (`announce_deleted`), so open lists
+  and bells follow without a reload (`tests/notifications.rs`, "Live deletes"); the 90-day
+  cleanup sends nothing.
 - The text is written when read (`domain::text`) from the current username; nothing but ids
   and the removal reason is stored.
 

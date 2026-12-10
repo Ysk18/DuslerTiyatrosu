@@ -11,8 +11,8 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::domain::{
-    self, CONTENT_KINDS, KEEP_DAYS, NotificationFrame, NotificationKind, NotificationPage,
-    NotificationReadFrame, NotificationUser, NotificationView, PAGE, UnreadCount,
+    self, CONTENT_KINDS, KEEP_DAYS, NotificationDeletedFrame, NotificationFrame, NotificationKind,
+    NotificationPage, NotificationReadFrame, NotificationUser, NotificationView, PAGE, UnreadCount,
 };
 use crate::store::{self, NewRow, Row};
 
@@ -124,17 +124,20 @@ impl NotificationService {
                 self.notify(notice).await
             }
             DomainEvent::RoomMemberRemoved { room, user } => {
-                store::delete_of_member(&self.db, user.0, room.0).await?;
+                let deleted = store::delete_of_member(&self.db, user.0, room.0).await?;
+                self.announce_deleted(deleted).await;
                 // No `room`: the notice stays after the room's other notices went.
                 let notice = Notice::new(*user, NotificationKind::RemovedFromRoom, "room", room.0);
                 self.notify(notice).await
             }
             DomainEvent::RoomMemberLeft { room, user } => {
-                store::delete_of_member(&self.db, user.0, room.0).await?;
+                let deleted = store::delete_of_member(&self.db, user.0, room.0).await?;
+                self.announce_deleted(deleted).await;
                 Ok(())
             }
             DomainEvent::RoomClosed { room } => {
-                store::delete_of_room(&self.db, room.0).await?;
+                let deleted = store::delete_of_room(&self.db, room.0).await?;
+                self.announce_deleted(deleted).await;
                 Ok(())
             }
             DomainEvent::ContentRemoved {
@@ -150,10 +153,11 @@ impl NotificationService {
                     );
                     return Ok(());
                 };
-                store::delete_of_target(&self.db, target_kind, *id).await?;
+                let mut deleted = store::delete_of_target(&self.db, target_kind, *id).await?;
                 if target_kind == "room" {
-                    store::delete_of_room(&self.db, *id).await?;
+                    deleted.extend(store::delete_of_room(&self.db, *id).await?);
                 }
+                self.announce_deleted(deleted).await;
                 let mut notice =
                     Notice::new(*author, NotificationKind::ContentRemoved, target_kind, *id);
                 notice.event_key = format!("content_removed:{target_kind}:{id}");
@@ -323,6 +327,39 @@ impl NotificationService {
             },
         );
         Ok(())
+    }
+
+    /// Tells the open clients of each recipient in `deleted` which of their notifications went,
+    /// with their new counter (`notification.deleted`). The rows are gone already: a recipient
+    /// whose counter cannot be read is logged and skipped, and their clients catch up on reload.
+    async fn announce_deleted(&self, deleted: Vec<store::Deleted>) {
+        let mut by_recipient: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for row in deleted {
+            by_recipient
+                .entry(row.recipient_id)
+                .or_default()
+                .push(row.id);
+        }
+        for (recipient, ids) in by_recipient {
+            let recipient = UserId(recipient);
+            let unread = match self.hidden(recipient).await {
+                Ok(hidden) => store::unread(&self.db, recipient.0, &hidden).await,
+                Err(error) => {
+                    tracing::error!(?error, "could not read the hidden users of a recipient");
+                    continue;
+                }
+            };
+            match unread {
+                Ok(unread) => self.push(
+                    recipient,
+                    "notification.deleted",
+                    &NotificationDeletedFrame { ids, unread },
+                ),
+                Err(error) => {
+                    tracing::error!(?error, "could not count a recipient's notifications")
+                }
+            }
+        }
     }
 
     /// The users whose notifications `user` does not see: blocked in either direction (FR-12.5)
