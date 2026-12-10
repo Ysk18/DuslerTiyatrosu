@@ -191,6 +191,25 @@ pub async fn delete_of_target(
     .await
 }
 
+/// `requester` withdrew their pending match request to `target` (#136): `target`'s unread
+/// "Match request from …" notice goes. A read one stays.
+pub async fn delete_unread_match_request(
+    db: &PgPool,
+    target: Uuid,
+    requester: Uuid,
+) -> sqlx::Result<u64> {
+    let deleted = sqlx::query(
+        "DELETE FROM notification.notifications
+          WHERE recipient_id = $1 AND kind = 'match_requested' AND actor_id = $2
+            AND read_at IS NULL",
+    )
+    .bind(target)
+    .bind(requester)
+    .execute(db)
+    .await?;
+    Ok(deleted.rows_affected())
+}
+
 /// Deletes the notifications last updated before `before` (FR-12.8).
 pub async fn delete_updated_before(db: &PgPool, before: OffsetDateTime) -> sqlx::Result<u64> {
     let deleted = sqlx::query("DELETE FROM notification.notifications WHERE updated_at < $1")

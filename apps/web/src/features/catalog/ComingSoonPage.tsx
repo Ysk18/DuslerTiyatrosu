@@ -1,7 +1,10 @@
 import type { Schemas } from '@solaris/api-types';
-import { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
+import { useSession } from '../../api/session.ts';
+import { failureText, paths, useToast } from '../profile/data.ts';
+import { Toast } from '../profile/parts.tsx';
 import { calendarDate, parseId, tmdbImage } from './data.ts';
 import { LoadFailed, Loading, TmdbAttribution } from './parts.tsx';
 
@@ -42,7 +45,8 @@ function byMonth(films: Film[]): Month[] {
 /**
  * W-SOON-01: films released from today on, nearest first, grouped by month (FR-06.2–FR-06.5).
  * A film without a Turkish date shows its primary date with a "Worldwide date" label (FR-06.3).
- * The genre filter lives in the address (`/coming-soon?genre=27`). Public.
+ * The genre filter lives in the address (`/coming-soon?genre=27`). Public; each film carries a
+ * watchlist bookmark (FR-06.6, below).
  */
 export default function ComingSoonPage() {
   const [params, setParams] = useSearchParams();
@@ -117,6 +121,8 @@ export default function ComingSoonPage() {
   }
 
   const genreName = genres.find((g) => g.id === genre)?.name;
+  const films = wall.status === 'ok' ? wall.films : [];
+  const [bookmark, toast] = useBookmarks(films);
 
   return (
     <div data-testid="W-SOON-01" className="space-y-6 py-8">
@@ -137,15 +143,160 @@ export default function ComingSoonPage() {
         ) : (
           <>
             {byMonth(wall.films).map((month) => (
-              <MonthGroup key={month.title} month={month} view={view} />
+              <MonthGroup key={month.title} month={month} view={view} bookmark={bookmark} />
             ))}
             <Footer wall={wall} loadMore={loadMore} />
           </>
         ))}
       <TmdbAttribution screenId="W-SOON-01" />
+      {toast}
     </div>
   );
 }
+
+/** What the bookmark of one film shows; `null` while unknown (or failed): no bookmark then. */
+type Mark = { guest: true } | { guest: false; on: boolean; busy: boolean } | null;
+
+/**
+ * The watchlist bookmarks of the films on the wall (FR-06.6). A guest's bookmark goes to Log in
+ * and back; while the session is still starting there is none, so a signed-in user is never sent
+ * to Log in. For a signed-in user each film's state comes from `GET /api/profiles/me/films/{id}`
+ * (once per film, as films load); a film whose state does not load shows no bookmark, so it never
+ * claims a wrong state. A press adds or removes the film at once and goes back if the API refuses.
+ */
+function useBookmarks(films: Film[]): [BookmarkOf, ReactNode] {
+  const session = useSession();
+  const signedIn = session.status === 'authenticated';
+  // Whose states are held: another account (or none) starts over, so one user's states never
+  // show for the next.
+  const owner = session.status === 'authenticated' ? (session.user?.username ?? '') : null;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [held, setMarks] = useState<{
+    owner: string | null;
+    marks: Record<number, { on: boolean; busy: boolean }>;
+  }>({ owner: null, marks: {} });
+  const marks = held.owner === owner ? held.marks : {};
+  const asked = useRef({ owner: null as string | null, films: new Set<number>() });
+  const [toast, showToast] = useToast();
+
+  useEffect(() => {
+    if (owner === null) return;
+    if (asked.current.owner !== owner) asked.current = { owner, films: new Set() };
+    const ask = asked.current.films;
+    for (const film of films) {
+      if (ask.has(film.id)) continue;
+      ask.add(film.id);
+      api<Schemas['FilmStateDto']>(paths.filmState(film.id))
+        .then((state) => set(owner, film.id, { on: state.on_watchlist, busy: false }))
+        .catch(() => {
+          // No bookmark for this film; the rest of the wall works.
+        });
+    }
+  }, [owner, films]);
+
+  /** Sets one film's mark, for `owner` only (an answer for an earlier account is dropped). */
+  function set(forOwner: string, film: number, mark: { on: boolean; busy: boolean }) {
+    setMarks((current) => ({
+      owner: forOwner,
+      marks: { ...(current.owner === forOwner ? current.marks : {}), [film]: mark },
+    }));
+  }
+
+  const toggle = useCallback(
+    async (forOwner: string, film: Film, on: boolean) => {
+      const adding = !on;
+      set(forOwner, film.id, { on: adding, busy: true });
+      try {
+        await api(paths.watchlistFilm(film.id), { method: adding ? 'PUT' : 'DELETE' });
+        set(forOwner, film.id, { on: adding, busy: false });
+        showToast(adding ? 'Added to your watchlist' : 'Removed from your watchlist');
+      } catch (failure) {
+        set(forOwner, film.id, { on, busy: false });
+        showToast(failureText(failure, "Couldn't change your watchlist. Try again."));
+      }
+    },
+    [showToast],
+  );
+
+  const bookmark: BookmarkOf = (film, placement) => {
+    const state = marks[film.id];
+    // A session still starting (or a suspended one) shows nothing: the visitor may be signed in.
+    const mark: Mark =
+      session.status === 'anonymous'
+        ? { guest: true }
+        : signedIn && state
+          ? { guest: false, ...state }
+          : null;
+    if (mark === null) return null;
+    const press = mark.guest
+      ? () => {
+          const next = `${location.pathname}${location.search}`;
+          void navigate(`/login?next=${encodeURIComponent(next)}`);
+        }
+      : () => void toggle(owner ?? '', film, mark.on);
+    return <Bookmark film={film} mark={mark} press={press} placement={placement} />;
+  };
+  return [bookmark, <Toast toast={toast} />];
+}
+
+function Bookmark({
+  film,
+  mark,
+  press,
+  placement,
+}: {
+  film: Film;
+  mark: NonNullable<Mark>;
+  press: () => void;
+  placement: Placement;
+}) {
+  const on = !mark.guest && mark.on;
+  const label = mark.guest
+    ? `Log in to add ${film.title} to your watchlist`
+    : on
+      ? `Remove ${film.title} from watchlist`
+      : `Add ${film.title} to watchlist`;
+  return (
+    <button
+      type="button"
+      data-testid={`W-SOON-01.film-${film.id}.watchlist`}
+      aria-label={label}
+      aria-pressed={mark.guest ? undefined : on}
+      disabled={!mark.guest && mark.busy}
+      onClick={press}
+      className={`flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-rose-400 ${
+        on
+          ? 'bg-rose-700 text-neutral-50'
+          : 'bg-neutral-950/85 text-neutral-100 hover:bg-neutral-800'
+      } ${
+        placement === 'poster'
+          ? `absolute top-2 right-2 ${
+              on
+                ? ''
+                : 'opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
+            }`
+          : ''
+      }`}
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        className="size-5"
+        fill={on ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      >
+        <path d="M6 3h12v18l-6-4-6 4z" />
+      </svg>
+    </button>
+  );
+}
+
+/** `poster`: over a wall card's poster; `row`: at the end of a list row, always shown. */
+type Placement = 'poster' | 'row';
+type BookmarkOf = (film: Film, placement: Placement) => ReactNode;
 
 function ViewSwitch({
   view,
@@ -160,6 +311,7 @@ function ViewSwitch({
       {(['wall', 'list'] as const).map((option) => (
         <label
           key={option}
+          data-testid={`W-SOON-01.view-${option}`}
           className={`cursor-pointer rounded px-3 py-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-rose-400 ${
             view === option ? 'bg-rose-950 text-neutral-100' : 'text-neutral-300'
           }`}
@@ -214,7 +366,15 @@ function GenreChips({
   );
 }
 
-function MonthGroup({ month, view }: { month: Month; view: 'wall' | 'list' }) {
+function MonthGroup({
+  month,
+  view,
+  bookmark,
+}: {
+  month: Month;
+  view: 'wall' | 'list';
+  bookmark: BookmarkOf;
+}) {
   const id = `month-${month.title.replace(/\s+/g, '-').toLowerCase()}`;
   const count = month.films.length === 1 ? '1 film' : `${month.films.length} films`;
   return (
@@ -231,7 +391,7 @@ function MonthGroup({ month, view }: { month: Month; view: 'wall' | 'list' }) {
         <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
           {month.films.map((film) => (
             <li key={film.id} data-testid={`W-SOON-01.film-${film.id}`}>
-              <WallCard film={film} />
+              <WallCard film={film} bookmark={bookmark} />
             </li>
           ))}
         </ul>
@@ -239,7 +399,7 @@ function MonthGroup({ month, view }: { month: Month; view: 'wall' | 'list' }) {
         <ul className="divide-y divide-neutral-800">
           {month.films.map((film) => (
             <li key={film.id} data-testid={`W-SOON-01.film-${film.id}`}>
-              <ListRow film={film} />
+              <ListRow film={film} bookmark={bookmark} />
             </li>
           ))}
         </ul>
@@ -283,50 +443,59 @@ function DateLine({ film }: { film: Film }) {
   );
 }
 
-function WallCard({ film }: { film: Film }) {
+function WallCard({ film, bookmark }: { film: Film; bookmark: BookmarkOf }) {
   const poster = tmdbImage(film.poster_path, 'w342');
+  // The bookmark sits over the poster but outside the link, so pressing it stays on this page.
+  // With a mouse it shows on hover or focus, and always once the film is on the watchlist; on
+  // touch screens it is always there (design: W-SOON-01.wall-desktop, .phone-always-visible).
   return (
-    <Link to={`/film/${film.id}`} className="group block space-y-1">
-      <span className="relative block">
-        {poster ? (
-          <img
-            src={poster}
-            alt=""
-            className="aspect-[2/3] w-full rounded-md object-cover group-hover:opacity-80"
-          />
-        ) : (
-          <span className="flex aspect-[2/3] w-full items-center justify-center rounded-md border border-neutral-700 bg-neutral-900 p-2 text-center text-sm font-bold text-neutral-300">
-            {film.title}
-          </span>
-        )}
-        <DateTile film={film} />
-      </span>
-      <span className="line-clamp-2 block font-semibold group-hover:underline">{film.title}</span>
-      {film.genres.length > 0 && (
-        <span className="block text-sm text-neutral-400">{film.genres.join(', ')}</span>
-      )}
-      <DateLine film={film} />
-    </Link>
-  );
-}
-
-function ListRow({ film }: { film: Film }) {
-  const poster = tmdbImage(film.poster_path, 'w185');
-  return (
-    <Link to={`/film/${film.id}`} className="group flex items-center gap-4 py-3">
-      {poster ? (
-        <img src={poster} alt="" className="aspect-[2/3] w-14 shrink-0 rounded object-cover" />
-      ) : (
-        <span className="aspect-[2/3] w-14 shrink-0 rounded border border-neutral-700 bg-neutral-900" />
-      )}
-      <span className="min-w-0 space-y-1">
-        <span className="block font-semibold group-hover:underline">{film.title}</span>
+    <div className="group/card relative">
+      <Link to={`/film/${film.id}`} className="group block space-y-1">
+        <span className="relative block">
+          {poster ? (
+            <img
+              src={poster}
+              alt=""
+              className="aspect-[2/3] w-full rounded-md object-cover group-hover:opacity-80"
+            />
+          ) : (
+            <span className="flex aspect-[2/3] w-full items-center justify-center rounded-md border border-neutral-700 bg-neutral-900 p-2 text-center text-sm font-bold text-neutral-300">
+              {film.title}
+            </span>
+          )}
+          <DateTile film={film} />
+        </span>
+        <span className="line-clamp-2 block font-semibold group-hover:underline">{film.title}</span>
         {film.genres.length > 0 && (
           <span className="block text-sm text-neutral-400">{film.genres.join(', ')}</span>
         )}
         <DateLine film={film} />
-      </span>
-    </Link>
+      </Link>
+      {bookmark(film, 'poster')}
+    </div>
+  );
+}
+
+function ListRow({ film, bookmark }: { film: Film; bookmark: BookmarkOf }) {
+  const poster = tmdbImage(film.poster_path, 'w185');
+  return (
+    <div className="flex items-center gap-4">
+      <Link to={`/film/${film.id}`} className="group flex min-w-0 flex-1 items-center gap-4 py-3">
+        {poster ? (
+          <img src={poster} alt="" className="aspect-[2/3] w-14 shrink-0 rounded object-cover" />
+        ) : (
+          <span className="aspect-[2/3] w-14 shrink-0 rounded border border-neutral-700 bg-neutral-900" />
+        )}
+        <span className="min-w-0 space-y-1">
+          <span className="block font-semibold group-hover:underline">{film.title}</span>
+          {film.genres.length > 0 && (
+            <span className="block text-sm text-neutral-400">{film.genres.join(', ')}</span>
+          )}
+          <DateLine film={film} />
+        </span>
+      </Link>
+      {bookmark(film, 'row')}
+    </div>
   );
 }
 

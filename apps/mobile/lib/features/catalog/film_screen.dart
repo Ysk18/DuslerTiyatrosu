@@ -12,6 +12,7 @@ import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
 import '../diary/film_diary.dart';
+import '../home/film_also_liked_shelf.dart';
 import '../system/not_found_screen.dart';
 import 'parts.dart';
 import 'tmdb.dart';
@@ -25,7 +26,7 @@ Future<bool> openExternally(Uri uri) =>
 
 /// M-FILM-01: the film page (FR-05.3, FR-05.7, FR-05.9, FR-05.11, FR-05.14, UC-05.1). The film,
 /// its facts, director, genres, overview and cast, "Where to watch" in Turkey with one row per
-/// platform, and the TMDB attribution.
+/// platform, "People who liked this also liked" (FR-10.2) and the TMDB attribution.
 class FilmScreen extends StatefulWidget {
   const FilmScreen({
     super.key,
@@ -265,10 +266,23 @@ class _Film extends StatelessWidget {
                 // The Solaris average and the reviews (diary, FR-08.7).
                 const SizedBox(height: SolarisSpacing.s6),
                 FilmDiaryReviews(filmId: film.id),
-                const SizedBox(height: SolarisSpacing.s8),
-                const TmdbAttribution(screenId: ScreenIds.film),
-                const SizedBox(height: SolarisSpacing.s8),
               ],
+            ),
+          ),
+          // "People who liked this also liked" (FR-10.2): full width, so its row scrolls to the
+          // screen's edges as on Home. It loads on its own and takes no space while loading,
+          // empty or failed.
+          SliverToBoxAdapter(child: FilmAlsoLikedShelf(filmId: film.id)),
+          // Last on the page: the shelf's posters and titles come from TMDB too (FR-05.3).
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              SolarisSpacing.s4,
+              SolarisSpacing.s4,
+              SolarisSpacing.s4,
+              SolarisSpacing.s4 + SolarisSpacing.s8,
+            ),
+            sliver: const SliverToBoxAdapter(
+              child: TmdbAttribution(screenId: ScreenIds.film),
             ),
           ),
         ],

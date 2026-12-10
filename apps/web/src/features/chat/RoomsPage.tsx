@@ -1,11 +1,16 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useCallback, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { useLive } from '../../api/live.ts';
 import { useSession } from '../../api/session.ts';
+import { blockedToast } from '../identity/safety.ts';
+import Toast from '../identity/Toast.tsx';
 import RoomList, { type Tab } from './RoomList.tsx';
 import RoomPane from './RoomPane.tsx';
 import type { Schemas } from '@solaris/api-types';
-import { type MyRoom, useApiData } from './data.ts';
+import { chatFrame, type MyRoom, useApiData, useDebounced } from './data.ts';
 import { LoadFailed, Loading } from './parts.tsx';
+
+const LIST_RELOAD_MS = 500;
 
 /**
  * W-CHAT-07, the Rooms page: the list of rooms and conversations, the open room's timeline and
@@ -22,12 +27,32 @@ export default function RoomsPage() {
 
 function SignedInRooms() {
   const { roomId } = useParams();
+  const navigate = useNavigate();
   const [rooms, reloadRooms] = useApiData<MyRoom[]>('/api/rooms/mine');
   // Who "You" is in the timeline.
   const [me, reloadMe] = useApiData<Schemas['Me']>('/api/auth/me');
   // A chosen tab holds only for the room it was chosen in: opening another room from a link
   // shows that room's tab again (#106).
   const [chosen, setChosen] = useState<{ room: string | undefined; tab: Tab } | null>(null);
+  const meId = me.status === 'ready' ? me.data.id : undefined;
+  const [toast, setToast] = useState<string | null>(null);
+  const hideToast = useCallback(() => setToast(null), []);
+
+  // The list follows live frames: unread counters, rooms that are gone, member counts. Frames
+  // close together reload it once; the open room's own messages are read there (RoomPane).
+  const reloadSoon = useDebounced(reloadRooms, LIST_RELOAD_MS);
+  useLive({
+    frame: (raw) => {
+      const frame = chatFrame(raw);
+      if (!frame) return;
+      if (frame.type === 'chat.message') {
+        if (frame.data.room !== roomId && frame.data.author?.id !== meId) reloadSoon();
+      } else if (frame.type !== 'chat.message_deleted') {
+        reloadSoon();
+      }
+    },
+    resync: reloadSoon,
+  });
 
   const list = rooms.status === 'ready' ? rooms.data : [];
   const open = list.find((room) => room.id === roomId);
@@ -63,6 +88,17 @@ function SignedInRooms() {
               row={open}
               meId={me.data.id}
               onRead={reloadRooms}
+              onChanged={reloadRooms}
+              onLeft={() => {
+                reloadRooms();
+                navigate('/rooms');
+              }}
+              onBlocked={(username, direct) => {
+                setToast(blockedToast(username));
+                reloadRooms();
+                // A blocked user's conversation is hidden for both (FR-02.6).
+                if (direct) navigate('/rooms');
+              }}
             />
           )}
           {me.status === 'loading' && <Loading />}
@@ -73,6 +109,7 @@ function SignedInRooms() {
           Pick a room or a conversation.
         </div>
       )}
+      {toast && <Toast testId="W-CHAT-07.toast" message={toast} onDone={hideToast} />}
     </div>
   );
 }

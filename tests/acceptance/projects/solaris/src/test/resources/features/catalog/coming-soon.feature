@@ -4,7 +4,9 @@ Feature: Coming Soon
   genre (FR-06.2–FR-06.4). Needs yarn dev and the seed (yarn db:reset), whose upcoming films are
   dated from the day of the reset: run yarn db:reset again if it was more than a week ago. With a
   TMDB token, the daily sync replaces them with TMDB's list and these scenarios no longer apply.
-  Adding a film to the watchlist from here (FR-06.6) is not built yet.
+  Each film's bookmark adds it to the watchlist (FR-06.6): the scenario uses demo06, whose
+  watchlist no other scenario checks, and takes the film off again, so it can run again. On a
+  desktop wall the bookmark shows only on hover, so the scenarios use the list view.
 
   @web @smoke @FR-06.2
   Scenario: A guest sees the upcoming films
@@ -48,6 +50,32 @@ Feature: Coming Soon
     Then I should be on "ComingSoonPage" page
     And I verify page for following items
       | FILM_LANTERN_KEEPER |
+
+  @web @FR-06.6
+  Scenario: A guest's bookmark asks them to log in
+    Given I open "/coming-soon"
+    Then I should be on "ComingSoonPage" page
+    When I tap on "VIEW_LIST"
+    And I tap on "HARBOUR_BOOKMARK"
+    Then I should be on "LogInPage" page
+
+  @web @FR-06.6
+  Scenario: A signed-in user adds an upcoming film to the watchlist and takes it off again
+    Given I open "/login"
+    Then I should be on "LogInPage" page
+    When I send "${soon.email}" to "EMAIL"
+    And I send "${login.password}" to "PASSWORD"
+    And I tap on "LOG_IN"
+    Then I should be on "HomePage" page
+    When I open "/coming-soon"
+    Then I should be on "ComingSoonPage" page
+    When I tap on "VIEW_LIST"
+    And I tap on "HARBOUR_BOOKMARK"
+    Then I verify page for following items
+      | HARBOUR_ON_WATCHLIST |
+    When I tap on "HARBOUR_BOOKMARK"
+    Then I verify page for following items
+      | HARBOUR_NOT_ON_WATCHLIST |
 
   @android @ios @FR-06.2
   Scenario: In the app, Coming Soon opens from Search and lists the nearest film
