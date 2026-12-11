@@ -4,6 +4,7 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
+import { when } from './format.ts';
 import { screeningsRoutes } from './routes.tsx';
 import {
   awaitingPickNight,
@@ -326,6 +327,27 @@ test('a participant who does not manage the night reports it from the ⋯ menu',
     reason: 'spam',
     comment: null,
   });
+});
+
+test('the report of an untitled night says which night it is by its start', async () => {
+  // #211 review: "Movie Night" alone does not tell the moderators which one.
+  fakeApi({
+    [NIGHT]: json({
+      ...votingNight,
+      title: null,
+      me: { participant: true, can_manage: false, can_pick: false, can_report: true },
+    }),
+  });
+  const user = userEvent.setup();
+
+  renderNight();
+  await user.click(await screen.findByTestId('W-NIGHT-04.more'));
+  await user.click(screen.getByTestId('W-NIGHT-04.more.report'));
+
+  const dialog = screen.getByRole('dialog', { name: 'Report Movie Night' });
+  expect(
+    within(dialog).getByText(`Movie Night, ${when(votingNight.starts_at)}`),
+  ).toBeInTheDocument();
 });
 
 test('whoever manages the night gets no Report entry (FR-02.11)', async () => {

@@ -8,7 +8,8 @@ class MyAttendance {
     required this.canManage,
 
     /// May report it (FR-15.5): anyone but its creator, also once it started or was
-    /// cancelled, since moderation refuses one's own content (FR-02.11).
+    /// cancelled, since moderation refuses one's own content (FR-02.11); nobody once the
+    /// creator deleted their account.
     required this.canReport,
     required this.going,
     required this.hasTicket,
@@ -31,7 +32,8 @@ class MyAttendance {
   final bool canManage;
 
   /// May report it (FR-15.5): anyone but its creator, also once it started or was
-  /// cancelled, since moderation refuses one's own content (FR-02.11).
+  /// cancelled, since moderation refuses one's own content (FR-02.11); nobody once the
+  /// creator deleted their account.
   final bool canReport;
 
   final bool going;

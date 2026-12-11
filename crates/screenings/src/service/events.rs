@@ -88,7 +88,8 @@ pub struct MyAttendance {
     /// event that is not cancelled.
     pub can_manage: bool,
     /// May report it (FR-15.5): anyone but its creator, also once it started or was
-    /// cancelled, since moderation refuses one's own content (FR-02.11).
+    /// cancelled, since moderation refuses one's own content (FR-02.11); nobody once the
+    /// creator deleted their account.
     pub can_report: bool,
 }
 
@@ -440,7 +441,7 @@ impl ScreeningsService {
                         .get(&RoomId(row.room_id))
                         .and_then(Option::as_ref)
                         .is_some_and(|m| may_manage(actor, row.created_by, m)),
-                can_report: row.created_by != Some(actor.id.0),
+                can_report: row.created_by.is_some_and(|creator| creator != actor.id.0),
             };
             let going_count = i64::try_from(entries.len()).unwrap_or(i64::MAX);
             let shown = entries

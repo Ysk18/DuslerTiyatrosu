@@ -12,7 +12,7 @@ class MyNightPart {
     required this.canPick,
 
     /// May report it (FR-15.5): anyone but its creator, in every state, since moderation
-    /// refuses one's own content (FR-02.11).
+    /// refuses one's own content (FR-02.11); nobody once the creator deleted their account.
     required this.canReport,
     required this.participant,
     this.additionalProperties = const {},
@@ -37,7 +37,7 @@ class MyNightPart {
   final bool canPick;
 
   /// May report it (FR-15.5): anyone but its creator, in every state, since moderation
-  /// refuses one's own content (FR-02.11).
+  /// refuses one's own content (FR-02.11); nobody once the creator deleted their account.
   final bool canReport;
 
   final bool participant;
