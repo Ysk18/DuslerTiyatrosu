@@ -9004,7 +9004,8 @@
           "event_reminder",
           "verification_approved",
           "verification_rejected",
-          "verification_revoked"
+          "verification_revoked",
+          "release_reminder"
         ]
       },
       "NotificationPage": {
@@ -9087,6 +9088,11 @@
             "format": "int32",
             "description": "How many private messages it combines (FR-12.7); 1 for every other kind."
           },
+          "film": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The film of a release reminder (`target_kind` `film`): it opens the film's page."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -9104,11 +9110,12 @@
           },
           "target_id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "The target's id. A `film` target is a TMDB id, which is in `film` instead."
           },
           "target_kind": {
             "type": "string",
-            "description": "What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`, or\nfor `content_removed` the content kind (`review`, `list`, `message`, ...)."
+            "description": "What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`,\n`verification`, `film`, or for `content_removed` the content kind (`review`, `list`,\n`message`, ...)."
           },
           "text": {
             "type": "string"

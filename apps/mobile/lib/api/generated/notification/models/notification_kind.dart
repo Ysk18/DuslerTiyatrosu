@@ -20,7 +20,8 @@ enum NotificationKind {
   eventReminder("event_reminder"),
   verificationApproved("verification_approved"),
   verificationRejected("verification_rejected"),
-  verificationRevoked("verification_revoked");
+  verificationRevoked("verification_revoked"),
+  releaseReminder("release_reminder");
 
   const NotificationKind(this.value);
 

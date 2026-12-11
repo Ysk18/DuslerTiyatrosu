@@ -2,18 +2,20 @@
 //! `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use identity::{IdentityService, VerificationService};
-use kernel::{Actor, AppError, DomainEvent, UserId, VerificationDecision};
+use kernel::{Actor, AppError, DomainEvent, FilmId, UserId, VerificationDecision};
 use realtime::{Envelope, Hub, Topic};
 use sqlx::PgPool;
-use time::{Duration, OffsetDateTime};
+use time::{Date, Duration, OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
 use crate::domain::{
     self, CONTENT_KINDS, KEEP_DAYS, NotificationDeletedFrame, NotificationFrame, NotificationKind,
     NotificationPage, NotificationReadFrame, NotificationUser, NotificationView, PAGE, UnreadCount,
 };
+use crate::release::{self, ReleaseWatchers};
 use crate::store::{self, NewRow, Row};
 
 /// The answer to a page outside 1 to [`domain::MAX_PAGE`].
@@ -27,6 +29,8 @@ pub struct NotificationService {
     identity: IdentityService,
     verification: VerificationService,
     hub: Hub,
+    /// Who waits for a film released today (FR-06.7); set by `services/api`.
+    release_watchers: Option<Arc<dyn ReleaseWatchers>>,
 }
 
 /// A notification for one recipient, before the checks.
@@ -76,7 +80,15 @@ impl NotificationService {
             identity,
             verification,
             hub,
+            release_watchers: None,
         }
+    }
+
+    /// Lets `ReleaseUpcoming` remind the film's watchers (FR-06.7). Without it the event is
+    /// logged and dropped.
+    pub fn with_release_watchers(mut self, watchers: Arc<dyn ReleaseWatchers>) -> Self {
+        self.release_watchers = Some(watchers);
+        self
     }
 
     /// Turns a domain event into the notifications it causes, or hides the ones it makes
@@ -218,8 +230,58 @@ impl NotificationService {
                     .filter(|reason| !reason.is_empty());
                 self.notify(notice).await
             }
+            DomainEvent::ReleaseUpcoming { film } => self.remind_release(*film).await,
             _ => Ok(()),
         }
+    }
+
+    /// FR-06.7: everyone with `film` on their watchlist hears on its release day, with a link
+    /// to the film. The key holds the day in Istanbul, so the same event again (a retry, a
+    /// second run of the hourly job) changes nothing, even after the notice was read.
+    async fn remind_release(&self, film: FilmId) -> Result<(), AppError> {
+        let Some(source) = &self.release_watchers else {
+            tracing::warn!(
+                film = film.0,
+                "no watchlist source; release reminder dropped"
+            );
+            return Ok(());
+        };
+        let Some(released) = source.released(film).await? else {
+            tracing::warn!(
+                film = film.0,
+                "a released film is not in the catalogue; no reminder"
+            );
+            return Ok(());
+        };
+        let key = format!(
+            "release:{}:{}",
+            film.0,
+            release_day(OffsetDateTime::now_utc())
+        );
+        let watchers: Vec<Uuid> = released
+            .watchers
+            .iter()
+            .map(|user| user.0)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let told = store::recipients_with_key(&self.db, &watchers, &key).await?;
+        let title = domain::detail(&released.title);
+        for user in watchers.into_iter().filter(|user| !told.contains(user)) {
+            let mut notice = Notice::new(
+                UserId(user),
+                NotificationKind::ReleaseReminder,
+                "film",
+                release::film_target(film),
+            );
+            notice.event_key = key.clone();
+            notice.detail = Some(title.clone()).filter(|title| !title.is_empty());
+            // One watcher's failure does not hold up the others.
+            if let Err(error) = self.notify(notice).await {
+                tracing::error!(%error, film = film.0, "a release reminder failed");
+            }
+        }
+        Ok(())
     }
 
     /// Page `page` (from 1) of `actor`'s notifications, newest first, with the unread counter
@@ -449,6 +511,7 @@ impl NotificationService {
                         row.detail.as_deref(),
                     ),
                     actor,
+                    film: (row.target_kind == "film").then(|| release::film_of(row.target_id)),
                     target_kind: row.target_kind,
                     target_id: row.target_id,
                     room: row.room_id,
@@ -474,4 +537,11 @@ impl NotificationService {
             Err(error) => tracing::error!(%error, kind, "could not serialize a notification frame"),
         }
     }
+}
+
+/// The release day in Istanbul, as catalog's job counts it (`catalog::today_in_istanbul`;
+/// Turkey keeps UTC+3 all year).
+fn release_day(now: OffsetDateTime) -> Date {
+    now.to_offset(UtcOffset::from_hms(3, 0, 0).unwrap_or(UtcOffset::UTC))
+        .date()
 }
