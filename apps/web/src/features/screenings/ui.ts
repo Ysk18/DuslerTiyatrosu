@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
+import { useLive } from '../../api/live.ts';
 
 /** Tailwind classes shared by the screenings screens, until the design tokens are generated. */
 const button =
@@ -62,4 +63,25 @@ export function useNow(everyMs = 30_000): number {
     return () => clearInterval(timer);
   }, [everyMs]);
   return now;
+}
+
+/**
+ * J3: reloads the night or event `id` when its room says it changed (`type` with `{ id }`), and
+ * when the live connection (re)opens, since a frame may have been missed while it was closed.
+ */
+export function useLiveReload(
+  type: 'screenings.night_updated' | 'screenings.event_updated',
+  id: string,
+  reload: () => void,
+) {
+  useLive({
+    frame: (frame) => {
+      if (frame.type === type && idOf(frame.data) === id) reload();
+    },
+    resync: reload,
+  });
+}
+
+function idOf(data: unknown): unknown {
+  return typeof data === 'object' && data !== null && 'id' in data ? data.id : undefined;
 }

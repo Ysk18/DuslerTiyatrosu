@@ -1,9 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
+import { fakeSockets } from '../../test/fakeSocket.ts';
 import { screeningsRoutes } from './routes.tsx';
 import {
   awaitingPickNight,
@@ -12,10 +13,13 @@ import {
   fakeApi,
   fallenLeavesPage,
   filmSearch,
+  inTurn,
   json,
   noContent,
   scheduledNight,
   sequence,
+  ticket,
+  TICKET,
   votingNight,
 } from './testing.ts';
 
@@ -300,4 +304,26 @@ test('names hidden from the viewer are left out, the counts stay', async () => {
   const people = await screen.findByRole('list', { name: 'Participants' });
   expect(within(people).getAllByRole('listitem')).toHaveLength(1);
   expect(screen.getByText('3 participants')).toBeInTheDocument();
+});
+
+test('reloads when the room says this night changed (J3), not for another night', async () => {
+  const sockets = fakeSockets();
+  const night = inTurn(votingNight, votingNight, scheduledNight);
+  fakeApi({ [NIGHT]: night, [TICKET]: ticket() });
+
+  renderNight();
+  await screen.findByTestId('W-NIGHT-04');
+  await waitFor(() => expect(sockets.all()).toHaveLength(1));
+  // A connection that opens reloads what may have been missed while it was closed.
+  act(() => sockets.last().open());
+  await waitFor(() => expect(night.served()).toBe(2));
+
+  act(() => {
+    sockets.last().receive({ type: 'screenings.night_updated', data: { id: 'n-other' } });
+    sockets.last().receive({ type: 'screenings.event_updated', data: { id: 'n-friday' } });
+  });
+  expect(night.served()).toBe(2);
+
+  act(() => sockets.last().receive({ type: 'screenings.night_updated', data: { id: 'n-friday' } }));
+  expect(await screen.findByTestId('W-NIGHT-05')).toBeInTheDocument();
 });
