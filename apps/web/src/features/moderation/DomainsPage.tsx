@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
 import {
   addedBy,
@@ -16,10 +17,15 @@ const id = 'W-MOD-07';
 
 const NOT_A_DOMAIN = 'Enter a domain like example.com, without https:// or a path.';
 
+/** While a scan runs, the page looks again this often (W-MOD-07.scanning-existing-content). */
+const SCAN_POLL_MS = 15_000;
+
 /**
  * W-MOD-07: blocked domains (FR-15.3, FR-15.9). A link to a blocked domain or one of its
  * subdomains is refused in new content. Moderators and Admins add and remove them; the server
- * checks the role and the domain on every call.
+ * checks the role and the domain on every call. A newly blocked domain is also searched for in
+ * stored content (FR-15.4): while that scan runs the page says so and looks again every 15
+ * seconds, then tells how many items the scan added to the queue.
  */
 export default function DomainsPage() {
   const [state, reload] = useLoad<{ entries: BlockedDomain[] }>(paths.domains);
@@ -35,6 +41,32 @@ export default function DomainsPage() {
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<BlockedDomain | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  // The scans this page saw finish: the domain and how many items it queued.
+  const [finished, setFinished] = useState<BlockedDomain | null>(null);
+  const scanning = entries?.find((entry) => entry.scanning) ?? null;
+
+  useEffect(() => {
+    if (!scanning) return;
+    const timer = setInterval(() => {
+      api<{ entries: BlockedDomain[] }>(paths.domains)
+        .then((fresh) => {
+          setEntries((all) => {
+            const done = fresh.entries.find(
+              (entry) =>
+                !entry.scanning && all.some((e) => e.domain === entry.domain && e.scanning),
+            );
+            if (done) setFinished(done);
+            return fresh.entries;
+          });
+        })
+        .catch(() => {
+          // The next look tries again; the list stays as it is.
+        });
+    }, SCAN_POLL_MS);
+    return () => clearInterval(timer);
+    // Only whether a scan runs matters: one timer for as long as it does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanning?.domain]);
 
   async function add(event: FormEvent) {
     event.preventDefault();
@@ -86,6 +118,39 @@ export default function DomainsPage() {
       </header>
 
       <LoadProblem state={state} missing="The list is not available." retry={reload} />
+
+      {scanning ? (
+        <div
+          role="status"
+          data-testid={`${id}.scanning`}
+          className="rounded-lg border border-amber-800 bg-amber-950/60 p-4 text-sm"
+        >
+          <p className="font-semibold text-amber-200">
+            Scanning existing content for {scanning.domain}…
+          </p>
+          <p className="text-amber-100/80">
+            New content is refused already. Stored reviews, messages, profiles and events that link
+            to it are added to the queue as they are found. This can take a few minutes; you can
+            leave this page.
+          </p>
+        </div>
+      ) : (
+        finished && (
+          <div
+            role="status"
+            data-testid={`${id}.scan-finished`}
+            className="flex items-center justify-between gap-3 rounded-lg border border-emerald-800 bg-emerald-950/60 p-4 text-sm"
+          >
+            <p className="text-emerald-200">
+              Scan finished: {finished.scan_queued} {finished.scan_queued === 1 ? 'item' : 'items'}{' '}
+              added to the queue
+            </p>
+            <Link to="/moderation" className={buttonStyles.secondary}>
+              Open queue
+            </Link>
+          </div>
+        )
+      )}
 
       {entries && (
         <>

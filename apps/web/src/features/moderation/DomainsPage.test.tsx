@@ -175,7 +175,7 @@ test('W-MOD-07.scanning-existing-content: a new domain is searched for in stored
 });
 
 test('the page looks again while a scan runs and says how many items it queued', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval'] });
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   signInAs('moderator');
   const answers: Record<string, unknown> = {
     [DOMAINS]: { entries: [blockedDomain('betking.example', { scanning: true })] },

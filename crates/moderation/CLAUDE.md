@@ -84,11 +84,12 @@ mode at `/moderation/settings` (W-MOD-08, Admins change it). Every page sits in
 `ModerationLayout`: the staff navigation (shown only after `GET /api/moderation/settings`
 answers, so only to staff) and the flag-only banner (C-BANNER, Admins get Turn off);
 `useModerationSettings()` and `useFlagOnly()` (`settings.ts`) read and change the mode.
-Offensive text and spoilers are veiled until revealed. Not built yet: the keyboard shortcuts,
-the author's role badge (the queue item has no role, so a staff author is refused by the server
-instead of a disabled button), masking offensive list entries (W-MOD-06 note: an entry has no
-"offensive" mark), and the scan of stored content for a new domain (W-MOD-07
-`.scanning-existing-content`, waits for the FR-15.4 backend).
+Offensive text and spoilers are veiled until revealed. W-MOD-07 shows the scan of stored
+content for a newly blocked domain (`.scanning-existing-content`, FR-15.4): it looks again every
+15 seconds while a scan runs, then says how many items it queued, with Open queue. Not built
+yet: the keyboard shortcuts, the author's role badge (the queue item has no role, so a staff
+author is refused by the server instead of a disabled button), and masking offensive list
+entries (W-MOD-06 note: an entry has no "offensive" mark).
 
 ## Rules for this area
 
