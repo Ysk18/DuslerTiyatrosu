@@ -26,16 +26,16 @@ jobs, routes).
 - Routes: `/api/movie-nights/*`, `/api/film-events/*`, `/api/rooms/{room}/movie-nights`,
   `/api/rooms/{room}/film-events` (both `?page=`, 20 a page: `MovieNightPage`, `FilmEventPage`)
 - Jobs (run by `services/api`): `jobs::hourly` (forget idle write-limit keys, SEC-SCR-01);
-  `jobs::every_minute` (`run_due(now)`: closing the vote and the winner, cancelling an unpicked
-  night, live, end; design J1 steps 2–4). Planned with the notifications: the voting and event
-  reminders (J1 steps 1 and 5).
-- Events: publishes `ScreeningNotice` with its recipients (spec J2); listens to
-  `RoomMemberLeft`, `RoomMemberRemoved`, `RoomClosed`
+  `jobs::every_minute` (`run_due(now)`: the voting reminder, closing the vote and the winner,
+  cancelling an unpicked night, live, end, the Film Event reminder; design J1 steps 1–5).
+- Events: publishes `ScreeningNotice` with its recipients (spec J2, `service/notices.rs`);
+  listens to `RoomMemberLeft`, `RoomMemberRemoved`, `RoomClosed`
 
 ## Public API
 
 - `ScreeningsService::new(db, identity, verification, catalog, chat, moderation, films)`,
-  `.with_clock(clock)`
+  `.with_clock(clock)`, `.with_events(bus)` (the notices; `services/api` passes the shared bus,
+  tests read them with `World::listen` and `notices`)
   (tests: `identity::testing::FixedClock`). `films: Arc<dyn GroupFilms>` gives the group
   suggestions: `RecommendedFilms` (recommender's `group_suggestions`, which falls back to
   popular films itself); tests use `FakeFilms` from `tests/common`. Every film in an answer
@@ -50,7 +50,9 @@ jobs, routes).
   each card's room, A1); DTOs
   `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
 - HTTP (`http.rs`): every route of design section 12; tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
-- Minute job (`service/due.rs`): `run_due(now) -> DueReport`. A tie asks
+- Minute job (`service/due.rs`): `run_due(now) -> DueReport` (also `vote_reminders`,
+  `event_reminders`: each claimed once with a conditional update, NFR-33, and claimed again
+  when the deadline or event moves later). A tie asks
   `GroupFilms::scores` (`TieScore`); a failing engine counts as no engine (V4). Closing the
   vote is prepared before the row lock (the tie, the winner's runtime) and applied only if the
   count is unchanged; `pick_film` asks the runtime first too. Never ask another area while
@@ -70,7 +72,15 @@ jobs, routes).
 - Live updates (design J3): after every change, `chat.broadcast` sends
   `screenings.night_updated` / `screenings.event_updated` with `{ id }` to the room; tests watch
   them on the `World`'s hub (`world.watch`, `frames`).
-- Planned: the notices (`ScreeningNotice`, design J2) and the reminders (J1 steps 1 and 5).
+- Notices (design J2, `service/notices.rs`, SEC-SCR-06): published after the commit; a failure
+  is logged and never undoes the change. `night_created` to the other room members;
+  `night_changed`, `night_cancelled`, `night_decided` (a pick) to the other participants and
+  `event_changed`, `event_cancelled` to the others going, leaving out the user who made the
+  change and everyone blocked with them; from the job, without an actor: `night_decided`,
+  `night_live`, `night_cancelled` (no film) to the participants, `night_pick_needed` to the
+  creator (or the room moderators once the creator is gone), `vote_reminder` to the
+  participants who have not voted on every candidate, `event_reminder` to everyone going.
+  Not sent: a removal by moderation (the sources hold no bus) and a closed room.
 - `ScreeningsCounts::new(db)`: Movie Nights and Film Events not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Rules for this area

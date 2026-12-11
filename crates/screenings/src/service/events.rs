@@ -11,6 +11,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::films::{FilmCards, ScreeningFilm};
+use super::notices::kind;
 use super::people::ScreeningUser;
 use super::{ScreeningsService, acts_as_creator, may_manage};
 use crate::domain::{self, EventTexts, ROOM_LIST_PAGE};
@@ -231,6 +232,8 @@ impl ScreeningsService {
         store::events::update(&mut tx, id.0, &fields.as_fields(), self.now()).await?;
         tx.commit().await?;
         self.event_updated(RoomId(row.room_id), id);
+        self.notify_event(kind::EVENT_CHANGED, RoomId(row.room_id), id, Some(actor))
+            .await;
         self.film_event(actor, id).await
     }
 
@@ -256,6 +259,8 @@ impl ScreeningsService {
         store::events::cancel(&mut tx, id.0, reason.as_str(), self.now()).await?;
         tx.commit().await?;
         self.event_updated(RoomId(row.room_id), id);
+        self.notify_event(kind::EVENT_CANCELLED, RoomId(row.room_id), id, Some(actor))
+            .await;
         self.film_event(actor, id).await
     }
 

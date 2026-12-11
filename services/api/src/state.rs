@@ -167,7 +167,9 @@ impl AppState {
                 moderation.clone(),
                 // The Movie Night candidates (screenings C3, FR-10.3).
                 Arc::new(screenings::RecommendedFilms::new(recommender.clone())),
-            ),
+            )
+            // The Movie Night and Film Event notices (screenings J2) for notification.
+            .with_events(events.clone()),
             notification: NotificationService::new(
                 db.clone(),
                 identity.clone(),
