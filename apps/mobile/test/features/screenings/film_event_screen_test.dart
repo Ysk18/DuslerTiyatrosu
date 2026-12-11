@@ -147,4 +147,36 @@ void main() {
 
     expect(byId('M-EVENT-02.more'), findsNothing);
   });
+
+  testWidgets(
+    'reloads when the room says this event changed (J3), not for another event',
+    (tester) async {
+      final live = await FakeLive.start();
+      final moved = {...festivalEvent(), 'venue_name': 'Kadıköy Sineması'};
+      final api = FakeApi({
+        event: [ok(festivalEvent()), ok(festivalEvent()), ok(moved)],
+      });
+      int loads() => api.calls.where((call) => call == event).length;
+
+      await pumpAt(
+        tester,
+        '/film-events/e-atlas',
+        api,
+        now: eventNow,
+        live: live.connection,
+      );
+      await settle(tester);
+      expect(loads(), 2);
+
+      live.say('screenings.event_updated', 'e-other');
+      live.say('screenings.night_updated', 'e-atlas');
+      await settle(tester);
+      expect(loads(), 2);
+
+      live.say('screenings.event_updated', 'e-atlas');
+      await settle(tester);
+      expect(find.text('Kadıköy Sineması'), findsOneWidget);
+      await live.close(tester);
+    },
+  );
 }

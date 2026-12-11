@@ -11,7 +11,9 @@ import '../../api/generated/screenings/models/night_state.dart';
 import '../../api/generated/screenings/models/night_time_change.dart';
 import '../../api/generated/screenings/models/screening_film.dart';
 import '../../app/app_scope.dart';
+import '../../app/live_updates.dart';
 import '../../app/screen_ids.dart';
+import '../../core/live/live_connection.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
@@ -41,7 +43,7 @@ class MovieNightScreen extends StatefulWidget {
   State<MovieNightScreen> createState() => _MovieNightScreenState();
 }
 
-class _MovieNightScreenState extends State<MovieNightScreen> {
+class _MovieNightScreenState extends State<MovieNightScreen> with LiveUpdates {
   MovieNight? _night;
   bool _missing = false;
   String? _error;
@@ -52,6 +54,19 @@ class _MovieNightScreenState extends State<MovieNightScreen> {
     super.didChangeDependencies();
     if (_night == null && !_missing) _load();
   }
+
+  /// J3: the room says this night changed; reload it.
+  @override
+  void onLiveFrame(LiveFrame frame) {
+    if (frame.type == 'screenings.night_updated' &&
+        frame.object?['id'] == widget.id) {
+      _load();
+    }
+  }
+
+  /// The connection opened again: a frame may have been missed.
+  @override
+  void onLiveResync() => _load();
 
   Future<void> _load() async {
     try {
