@@ -88,7 +88,7 @@ export default function RoomPane({
           {!ended && (
             <Link
               to={`/rooms/${encodeURIComponent(roomId)}/plans`}
-              data-testid="W-NIGHT-02.open"
+              data-testid="W-CHAT-07.plans"
               className={buttonStyles.quiet}
             >
               Nights and events

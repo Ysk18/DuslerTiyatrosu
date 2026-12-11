@@ -699,38 +699,67 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     _Status.ok => TestId(_id, child: _screen(_room!)),
   };
 
-  /// M-NIGHT-01: the New… menu; each entry opens its create screen for this room. A private
-  /// conversation offers only a Movie Night: screenings refuses a Film Event there.
+  /// M-NIGHT-01: the New… sheet (`.room-menu`); each entry opens its create screen for this
+  /// room. A private conversation offers only a Movie Night (`.private-conversation-menu`):
+  /// screenings refuses a Film Event there.
   Future<void> _newPlan() async {
     final direct = _room?.kind == RoomKind.direct;
-    const id = 'M-NIGHT-01';
+    const id = ScreenIds.newPlan;
+    final text = Theme.of(context).textTheme;
     final path = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TestId(
-              '$id.movie-night',
-              child: ListTile(
-                leading: const Icon(Icons.live_tv_outlined),
-                title: const Text('Movie Night'),
-                subtitle: const Text('Vote on a film to watch together online'),
-                onTap: () => Navigator.of(context).pop('movie-nights'),
+      builder: (context) => TestId(
+        id,
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SolarisSpacing.s4,
+                ),
+                child: Text('New…', style: text.titleLarge),
               ),
-            ),
-            if (!direct)
               TestId(
-                '$id.film-event',
+                '$id.movie-night',
                 child: ListTile(
-                  leading: const Icon(Icons.event_outlined),
-                  title: const Text('Film Event'),
-                  subtitle: const Text('Meet at a screening in person'),
-                  onTap: () => Navigator.of(context).pop('film-events'),
+                  leading: const Icon(Icons.live_tv_outlined),
+                  title: const Text('New Movie Night'),
+                  subtitle: Text(
+                    direct
+                        ? 'Just you and ${_other?.username ?? 'them'}'
+                        : 'Vote on a film, then watch together online',
+                  ),
+                  onTap: () => Navigator.of(context).pop('movie-nights'),
                 ),
               ),
-          ],
+              if (direct)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    SolarisSpacing.s4,
+                    0,
+                    SolarisSpacing.s4,
+                    SolarisSpacing.s4,
+                  ),
+                  child: Text(
+                    'Film Events can be created in rooms.',
+                    style: text.bodyMedium,
+                  ),
+                )
+              else
+                TestId(
+                  '$id.film-event',
+                  child: ListTile(
+                    leading: const Icon(Icons.confirmation_number_outlined),
+                    title: const Text('New Film Event'),
+                    subtitle: const Text('Meet at a real screening'),
+                    onTap: () => Navigator.of(context).pop('film-events'),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -747,10 +776,11 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         titleSpacing: 0,
         title: _Header(room: room, other: _other),
         actions: [
-          // M-NIGHT-01: plan a Movie Night or a Film Event in this room.
+          // New… opens M-NIGHT-01 to plan a Movie Night or a Film Event here; not once the
+          // room has ended for the viewer.
           if (_ended == null)
             TestId(
-              'M-NIGHT-01',
+              '$id.new',
               child: IconButton(
                 icon: const Icon(Icons.add_circle_outline),
                 tooltip: 'New…',
