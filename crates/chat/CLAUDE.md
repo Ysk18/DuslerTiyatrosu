@@ -73,9 +73,10 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
 - `chat::testing::service(db)` builds a service for other crates' tests.
 - `ChatCounts::new(db)`: open public and private rooms (not closed by their last member or by moderation) for the admin statistics (conversations are not rooms); implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 - `open_conversation(actor, other)` (FR-11.12, design D16): `POST /api/conversations`; the
-  pair's private conversation, created on first use, only between matches.
+  pair's private conversation, created on first use, only between matches. The apps call it
+  from "Message" on `C-RELATION-BUTTON` and in the matched moment (W-/M-TWINS-02).
 
-Planned: the spoiler mark (FR-11.17, moderation contract K6), `/ws`.
+Planned: the spoiler mark (FR-11.17, moderation contract K6).
 
 ## Web screens (`apps/web/src/features/chat/`)
 
