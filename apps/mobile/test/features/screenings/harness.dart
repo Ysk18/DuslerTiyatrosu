@@ -136,6 +136,7 @@ Map<String, Object?> votingNight({
   bool canManage = true,
   bool canPick = false,
   bool canReport = false,
+  String? title = 'Friday sci-fi',
   String state = 'voting',
   int participants = 3,
   Object? winner,
@@ -143,7 +144,7 @@ Map<String, Object?> votingNight({
 }) => {
   'id': 'n-friday',
   'room': 'r-club',
-  'title': 'Friday sci-fi',
+  'title': title,
   'created_by': ada,
   'created_by_name': 'ada',
   'starts_at': '2026-12-04T18:00:00Z',

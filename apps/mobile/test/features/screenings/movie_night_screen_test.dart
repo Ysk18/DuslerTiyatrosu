@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart' show Icons, Offset;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:solaris/features/screenings/screenings_parts.dart' show when;
+
 import 'harness.dart';
 
 const night = 'GET /api/movie-nights/n-friday';
@@ -234,6 +236,26 @@ void main() {
 
       expect(byId('M-NIGHT-05'), findsOneWidget);
       expect(byId('M-NIGHT-03.more'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the report of an untitled night says which night it is by its start',
+    (tester) async {
+      // #211 review: "Movie Night" alone does not tell the moderators which one.
+      await open(tester, {
+        night: [
+          ok(votingNight(title: null, canManage: false, canReport: true)),
+        ],
+      });
+
+      await tester.tap(byId('M-NIGHT-03.more'));
+      await tester.pumpAndSettle();
+      await tester.tap(byId('M-NIGHT-03.more.report'));
+      await tester.pumpAndSettle();
+
+      final start = when(DateTime.parse('2026-12-04T18:00:00Z'));
+      expect(find.text('Movie Night, $start'), findsOneWidget);
     },
   );
 }

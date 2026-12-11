@@ -146,6 +146,41 @@ async fn a_room_moderator_may_pick_once_the_creator_deleted_their_account(db: Pg
         .items;
     assert!(listed[0].me.can_pick, "the room list says the same");
     assert!(!r.seen_by(&r.cem, &night).await.me.can_pick);
+    // #211 review: moderation answers NotFound for a report with no author, so nobody gets it.
+    assert!(!seen.me.can_report, "no creator to report");
+    assert!(!listed[0].me.can_report);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn nobody_may_report_an_event_whose_creator_deleted_their_account(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let event = screenings
+        .create_event(
+            &r.bob,
+            NewFilmEvent {
+                room: r.room,
+                film: MATRIX,
+                starts_at: NOW + Duration::days(3),
+                venue_name: "Atlas 1948".into(),
+                venue_address: "İstiklal Cd. 131".into(),
+                festival_url: None,
+                ticket_url: None,
+                note: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(r.bob.id)
+        .execute(&r.world.db)
+        .await
+        .unwrap();
+
+    let seen = screenings.film_event(&r.cem, event.id).await.unwrap();
+    assert_eq!(seen.created_by, None);
+    assert!(!seen.me.can_report, "no creator to report");
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
