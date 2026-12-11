@@ -167,11 +167,14 @@ void main() {
       final live = LiveRig();
       await pumpChat(tester, '/rooms/$roomId', answers(_base()), live: live);
 
+      expect(byId('$_id.new'), findsOneWidget);
       live.send('chat.member_left', {'room': roomId, 'user': meId});
       await tester.pump();
       await tester.pump();
 
       expect(byId('$_id.left'), findsOneWidget);
+      // Nothing can be planned here any more (#209 review).
+      expect(byId('$_id.new'), findsNothing);
       expect(
         find.text("You're no longer a member of this room."),
         findsOneWidget,
@@ -217,6 +220,7 @@ void main() {
 
       expect(byId('$_id.closed'), findsOneWidget);
       expect(find.text('This room was closed.'), findsOneWidget);
+      expect(byId('$_id.new'), findsNothing);
     });
 
     _testLive(
