@@ -699,8 +699,8 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     _Status.ok => TestId(_id, child: _screen(_room!)),
   };
 
-  /// M-NIGHT-01: the New… sheet (`.room-menu`); each entry opens its create screen for this
-  /// room. A private conversation offers only a Movie Night (`.private-conversation-menu`):
+  /// M-NIGHT-01: the New… sheet; each entry opens its create screen for this room. A private
+  /// conversation offers only a Movie Night (the frame's private conversation state):
   /// screenings refuses a Film Event there.
   Future<void> _newPlan() async {
     final direct = _room?.kind == RoomKind.direct;
