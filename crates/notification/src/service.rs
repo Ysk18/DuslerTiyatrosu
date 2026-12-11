@@ -231,6 +231,22 @@ impl NotificationService {
                 self.notify(notice).await
             }
             DomainEvent::ReleaseUpcoming { film } => self.remind_release(*film).await,
+            // FR-15.8 (moderation decisions design, section 5): each reporter learns only that
+            // the item was reviewed. The target is the queue item, never the reported content,
+            // so the notice tells nothing about the decision (D7) and a removal leaves it alone.
+            DomainEvent::ReportsReviewed { item, reporters } => {
+                let reporters: HashSet<UserId> = reporters.iter().copied().collect();
+                for reporter in reporters {
+                    let mut notice =
+                        Notice::new(reporter, NotificationKind::ReportReviewed, "report", *item);
+                    notice.event_key = format!("report_reviewed:{item}");
+                    // One reporter's failure does not hold up the others.
+                    if let Err(error) = self.notify(notice).await {
+                        tracing::error!(%error, %item, "a report reviewed notice failed");
+                    }
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
