@@ -24,19 +24,24 @@ pub struct DueReport {
     pub cancelled: u32,
     pub live: u32,
     pub ended: u32,
-    /// Nights whose voting reminder went out (J1 step 1, FR-13.12).
+    /// Nights whose voting reminder was claimed (J1 step 1, FR-13.12); one whose participants
+    /// had all voted counts too, with nobody to tell.
     pub vote_reminders: u32,
-    /// Film Events whose 24-hour reminder went out (J1 step 5, FR-14.5).
+    /// Film Events whose 24-hour reminder was claimed (J1 step 5, FR-14.5).
     pub event_reminders: u32,
 }
 
 impl ScreeningsService {
-    /// J1 steps 2–4 for every night with a step due at `now`. A night that is behind (the job
-    /// was down) takes every due step in this run. A failing night is logged and skipped, so it
-    /// does not hold up the others; the next run tries it again.
+    /// J1 steps 1–5 at `now`. A night that is behind (the job was down) takes every due step in
+    /// this run. A failing night is logged and skipped, so it does not hold up the others; the
+    /// next run tries it again. A failing reminder claim is logged too and holds up nothing
+    /// (#208 review): its reminders wait for the next run.
     pub async fn run_due(&self, now: OffsetDateTime) -> Result<DueReport, AppError> {
         let mut report = DueReport {
-            vote_reminders: self.vote_reminders(now).await?,
+            vote_reminders: self.vote_reminders(now).await.unwrap_or_else(|error| {
+                tracing::error!(%error, "voting reminders not claimed");
+                0
+            }),
             ..DueReport::default()
         };
         for id in store::nights::due(&self.db, now, NIGHTS_PER_RUN).await? {
@@ -56,7 +61,10 @@ impl ScreeningsService {
                 }
             }
         }
-        report.event_reminders = self.event_reminders(now).await?;
+        report.event_reminders = self.event_reminders(now).await.unwrap_or_else(|error| {
+            tracing::error!(%error, "event reminders not claimed");
+            0
+        });
         Ok(report)
     }
 

@@ -671,3 +671,56 @@ async fn an_event_moved_later_after_the_reminder_reminds_again_and_one_moved_ear
         vec![notice("event_reminder", later.0, &[&r.bob, &r.cem])]
     );
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failing_reminder_claim_does_not_stop_the_other_steps(db: PgPool) {
+    // #208 review: the reminders were behind `?`, so a failing claim stopped every night step of
+    // that minute, and a failing event claim threw away the report of what was done.
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let decided = r.night().await;
+    screenings
+        .add_candidate(&r.bob, decided, MATRIX)
+        .await
+        .unwrap();
+    screenings
+        .vote(&r.bob, decided, MATRIX, true)
+        .await
+        .unwrap();
+    // A second night whose voting reminder is due, and an event whose reminder is due.
+    screenings
+        .create_night(
+            &r.bob,
+            NewMovieNight {
+                room: r.room,
+                title: None,
+                starts_at: STARTS_AT,
+                voting_deadline: DEADLINE + Duration::minutes(30),
+            },
+        )
+        .await
+        .unwrap();
+    let mut soon = new_event(r.room);
+    soon.starts_at = DEADLINE + Duration::hours(2);
+    screenings.create_event(&r.bob, soon).await.unwrap();
+    // Both claims fail; nothing else writes these columns.
+    sqlx::raw_sql(
+        "CREATE FUNCTION public.refuse_claim() RETURNS trigger LANGUAGE plpgsql
+             AS $$ BEGIN RAISE EXCEPTION 'claim refused'; END $$;
+         CREATE TRIGGER refuse_vote_claim BEFORE UPDATE OF vote_reminder_at
+             ON screenings.movie_nights FOR EACH ROW EXECUTE FUNCTION public.refuse_claim();
+         CREATE TRIGGER refuse_event_claim BEFORE UPDATE OF reminder_at
+             ON screenings.film_events FOR EACH ROW EXECUTE FUNCTION public.refuse_claim();",
+    )
+    .execute(&r.world.db)
+    .await
+    .unwrap();
+    r.world.advance(DEADLINE - NOW);
+
+    let report = screenings.run_due(DEADLINE).await.unwrap();
+
+    assert_eq!(report.decided, 1, "the vote still closes");
+    assert_eq!((report.vote_reminders, report.event_reminders), (0, 0));
+    let night = screenings.movie_night(&r.bob, decided).await.unwrap();
+    assert_eq!(night.winner.map(|film| film.id), Some(MATRIX));
+}
