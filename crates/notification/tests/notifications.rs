@@ -357,6 +357,7 @@ async fn a_read_match_request_notice_stays_after_the_withdrawal(db: PgPool) {
     .await;
     let id = h.list(&bob).await[0].id;
     h.notifications.mark_read(&bob, id).await.unwrap();
+    let mut phone = h.connect(&bob);
 
     h.handle(DomainEvent::MatchRequestWithdrawn {
         requester: ada.id,
@@ -367,6 +368,10 @@ async fn a_read_match_request_notice_stays_after_the_withdrawal(db: PgPool) {
     // Already seen: it stays in the history, as read notices of other kinds do.
     assert_eq!(h.list(&bob).await.len(), 1);
     assert_eq!(h.unread(&bob).await, 0);
+    assert!(
+        frames(&mut phone).is_empty(),
+        "nothing went, so nothing is sent"
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -694,6 +699,44 @@ async fn removed_content_takes_its_notifications_off_the_open_lists(db: PgPool) 
     assert_eq!(received.len(), 1);
     assert_eq!(received[0].kind, "notification.deleted");
     assert_eq!(received[0].data, json!({ "ids": [gone], "unread": 1 }));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_withdrawn_match_request_leaves_the_targets_open_lists(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+    for requester in [&ada, &cem] {
+        h.handle(DomainEvent::MatchRequested {
+            requester: requester.id,
+            target: bob.id,
+        })
+        .await;
+    }
+    let gone = h
+        .list(&bob)
+        .await
+        .into_iter()
+        .find(|item| item.actor.as_ref().unwrap().id == ada.id)
+        .unwrap()
+        .id;
+    let (mut phone, mut laptop) = (h.connect(&bob), h.connect(&ada));
+
+    h.handle(DomainEvent::MatchRequestWithdrawn {
+        requester: ada.id,
+        target: bob.id,
+    })
+    .await;
+
+    // bob's bell drops ada's request at once; cem's request is still unread.
+    let received = frames(&mut phone);
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].kind, "notification.deleted");
+    assert_eq!(received[0].data, json!({ "ids": [gone], "unread": 1 }));
+    assert!(frames(&mut laptop).is_empty(), "ada had no notice to lose");
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
