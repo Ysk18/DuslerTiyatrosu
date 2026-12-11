@@ -3459,7 +3459,8 @@ export interface components {
       | 'event_reminder'
       | 'verification_approved'
       | 'verification_rejected'
-      | 'verification_revoked';
+      | 'verification_revoked'
+      | 'release_reminder';
     /** @description One page of the list with the unread counter (FR-12.4). */
     NotificationPage: {
       /** @description Whether a later page has more notifications. */
@@ -3498,6 +3499,11 @@ export interface components {
        * @description How many private messages it combines (FR-12.7); 1 for every other kind.
        */
       count: number;
+      /**
+       * Format: int64
+       * @description The film of a release reminder (`target_kind` `film`): it opens the film's page.
+       */
+      film?: number;
       /** Format: uuid */
       id: string;
       kind: components['schemas']['NotificationKind'];
@@ -3507,11 +3513,15 @@ export interface components {
        * @description The room it belongs to, if any.
        */
       room?: string | null;
-      /** Format: uuid */
+      /**
+       * Format: uuid
+       * @description The target's id. A `film` target is a TMDB id, which is in `film` instead.
+       */
       target_id: string;
       /**
-       * @description What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`, or
-       *     for `content_removed` the content kind (`review`, `list`, `message`, ...).
+       * @description What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`,
+       *     `verification`, `film`, or for `content_removed` the content kind (`review`, `list`,
+       *     `message`, ...).
        */
       target_kind: string;
       text: string;

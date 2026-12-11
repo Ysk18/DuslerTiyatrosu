@@ -1695,6 +1695,7 @@ dependencies = [
 name = "notification"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "identity",
  "kernel",

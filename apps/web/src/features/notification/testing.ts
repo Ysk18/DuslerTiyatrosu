@@ -118,6 +118,20 @@ export const blueTickRemoved: Notification = {
   time: ago(DAY),
 };
 
+export const releasedToday: Notification = {
+  id: 'n-release',
+  kind: 'release_reminder',
+  text: 'Today in cinemas: Inception',
+  actor: null,
+  target_kind: 'film',
+  target_id: '00000000-0000-0000-0000-000000006a45',
+  film: 27205,
+  room: null,
+  count: 1,
+  read: false,
+  time: ago(DAY),
+};
+
 /** A page answer of `GET /api/notifications`. */
 /** A page of `GET /api/notifications`: page 1 without more, unless `more` says otherwise. */
 export const page = (

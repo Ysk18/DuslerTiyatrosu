@@ -27,7 +27,13 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
   request notice, #136), `MatchApproved`, `DirectMessageSent`, `RoomModeratorAppointed`,
   `RoomMemberRemoved`, `RoomMemberLeft`, `RoomClosed`, `ContentRemoved`, `ScreeningNotice` and
   `VerificationDecided` (the applicant's `verification_*` notice, no actor, target
-  `verification` = the application id) (`services/api/src/jobs.rs`, `notify_from_events`).
+  `verification` = the application id) and `ReleaseUpcoming` (a `release_reminder` to each
+  watcher, target `film`; the TMDB id is in `target_id`'s low 64 bits and in the view's `film`;
+  key `release:{film}:{day in Istanbul}`, once even after it was read; FR-06.7, #220)
+  (`services/api/src/jobs.rs`, `notify_from_events`).
+- Port: `ReleaseWatchers` (`src/release.rs`): who has a film on their watchlist and its title.
+  `services/api` implements it with profile and catalog (`adapters.rs`,
+  `WatchlistReleaseWatchers`).
 - Frames to `Topic::User`: `notification.created` and `notification.updated` (a combined
   message) with `NotificationFrame { notification, unread }`; `notification.read` with
   `NotificationReadFrame { id | null, unread }`; `notification.deleted` with
@@ -40,12 +46,14 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
 
 ## Public API
 
-- `NotificationService::new(db, identity, verification, hub)`.
+- `NotificationService::new(db, identity, verification, hub)`, then
+  `with_release_watchers(port)` (without it `ReleaseUpcoming` is logged and dropped).
 - `handle_event(&DomainEvent)`: the only way notifications are created; other events are ignored.
 - `list(actor, page)`, `list_unread(actor, page)`, `unread(actor)`, `mark_read(actor, id)`,
   `mark_all_read(actor)`, `delete_older_than(now)`.
 - Types: `NotificationKind`, `NotificationView`, `NotificationUser`, `NotificationPage`,
-  `UnreadCount`, `NotificationFrame`, `NotificationReadFrame`, `NotificationDeletedFrame`.
+  `UnreadCount`, `NotificationFrame`, `NotificationReadFrame`, `NotificationDeletedFrame`,
+  `ReleaseWatchers`, `ReleasedFilm`.
 
 ## Adding a notification
 

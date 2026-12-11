@@ -1,6 +1,8 @@
 //! SQL of the notification area. Every query targets the `notification` schema only
 //! (`scripts/check-schema-boundaries.sh` enforces this in CI).
 
+use std::collections::HashSet;
+
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -189,6 +191,24 @@ pub async fn delete_of_target(
     .bind(id)
     .fetch_all(db)
     .await
+}
+
+/// Which of `recipients` already have a notice with `key`, read or not: a release reminder goes
+/// once per film and day (FR-06.7).
+pub async fn recipients_with_key(
+    db: &PgPool,
+    recipients: &[Uuid],
+    key: &str,
+) -> sqlx::Result<HashSet<Uuid>> {
+    let rows: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT recipient_id FROM notification.notifications
+          WHERE recipient_id = ANY($1) AND event_key = $2",
+    )
+    .bind(recipients)
+    .bind(key)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// `requester` withdrew their pending match request to `target` (#136): `target`'s unread

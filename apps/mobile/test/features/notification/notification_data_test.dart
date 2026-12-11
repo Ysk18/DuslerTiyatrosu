@@ -68,6 +68,19 @@ void main() {
         Icons.gpp_bad_outlined,
       );
     });
+
+    test('a release reminder opens the film, and only with a film', () {
+      final json = notice('a', kind: 'release_reminder', targetId: 'f');
+      expect(
+        targetOf(NotificationView.fromJson({...json, 'film': 27205})),
+        '/film/27205',
+      );
+      expect(targetOf(NotificationView.fromJson(json)), isNull);
+      expect(
+        iconOf(NotificationKind.releaseReminder),
+        Icons.local_movies_outlined,
+      );
+    });
   });
 
   group('groups and times', () {

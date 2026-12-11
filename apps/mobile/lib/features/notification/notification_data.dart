@@ -23,6 +23,11 @@ String? targetOf(NotificationView notification) {
     NotificationKind.verificationApproved ||
     NotificationKind.verificationRejected ||
     NotificationKind.verificationRevoked => Routes.verified,
+    // A film on the watchlist is out today (FR-06.7): its page.
+    NotificationKind.releaseReminder => switch (notification.film) {
+      final film? => Routes.filmOf(film),
+      null => null,
+    },
     // Movie Nights and Film Events have no page of their own in the app yet (#121 shows them
     // inside the room), so these rows only mark themselves read.
     _ => null,
@@ -203,6 +208,7 @@ IconData iconOf(NotificationKind kind) => switch (kind) {
   NotificationKind.verificationApproved => Icons.verified_outlined,
   NotificationKind.verificationRejected ||
   NotificationKind.verificationRevoked => Icons.gpp_bad_outlined,
+  NotificationKind.releaseReminder => Icons.local_movies_outlined,
 };
 
 /// What a screen reader hears for a row: the text, the tick, unread and the time.

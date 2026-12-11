@@ -9,6 +9,7 @@ import { appRoutes } from '../../app/router.tsx';
 import { type FakeSocket, fakeSockets } from '../../test/fakeSocket.ts';
 import {
   blueTickRemoved,
+  releasedToday,
   fakeApi,
   type Handler,
   json,
@@ -194,6 +195,20 @@ test('a decision on the blue tick application opens the verified account page', 
   await user.click(row);
   expect(api.keys()).toContain('POST /api/notifications/n-revoked/read');
   expect(router.state.location.pathname).toBe('/settings/verified');
+});
+
+test('a release reminder opens the film page', async () => {
+  const { api, router } = renderAt('/notifications', {
+    'POST /api/notifications/n-release/read': noContent(),
+    'GET /api/notifications?page=1': json(page([releasedToday], 1)),
+  });
+  const user = userEvent.setup();
+
+  const row = await within(main()).findByRole('link', { name: /Today in cinemas: Inception/ });
+  expect(row).toHaveAttribute('data-testid', 'W-NOTIF-02.row.release-reminder');
+  await user.click(row);
+  expect(api.keys()).toContain('POST /api/notifications/n-release/read');
+  expect(router.state.location.pathname).toBe('/film/27205');
 });
 
 test('"Mark all as read" marks every row read', async () => {
