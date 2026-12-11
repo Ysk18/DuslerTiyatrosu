@@ -96,9 +96,12 @@ impl NotificationService {
             }
             // `a` asked first; `b` accepted, or asked back (recommender `announce_match`).
             // A pending request was withdrawn (#136): its unread notice goes, so the target is
-            // not sent to a request that no longer exists. A read one stays in the history.
+            // not sent to a request that no longer exists, and their open lists and bells drop
+            // it at once (FR-12.9). A read one stays in the history.
             DomainEvent::MatchRequestWithdrawn { requester, target } => {
-                store::delete_unread_match_request(&self.db, target.0, requester.0).await?;
+                let deleted =
+                    store::delete_unread_match_request(&self.db, target.0, requester.0).await?;
+                self.announce_deleted(deleted).await;
                 Ok(())
             }
             DomainEvent::MatchApproved { a, b } => {
