@@ -9,14 +9,15 @@ import { appRoutes } from '../../app/router.tsx';
 import { type FakeSocket, fakeSockets } from '../../test/fakeSocket.ts';
 import {
   blueTickRemoved,
-  releasedToday,
   fakeApi,
   type Handler,
   json,
   matchRequest,
   messages,
   noContent,
+  NOW,
   page,
+  releasedToday,
   removedReview,
   settle,
   voteReminder,
@@ -64,8 +65,15 @@ const unreadMarks = () =>
     .queryAllByRole('listitem')
     .filter((row) => within(row).queryByText('Unread'));
 
-beforeEach(() => signIn('token'));
+beforeEach(() => {
+  // Only the date: the groups (Today, This week) are counted from it; timers stay real. Set
+  // before signing in, so the session's expiry is counted from it too.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  signIn('token');
+});
 afterEach(() => {
+  vi.useRealTimers();
   signOutLocally();
   vi.unstubAllGlobals();
   document.title = 'Solaris';

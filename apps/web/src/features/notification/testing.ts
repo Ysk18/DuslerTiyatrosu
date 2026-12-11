@@ -42,8 +42,15 @@ export const settle = () => act(() => new Promise<void>((resolve) => setTimeout(
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
-/** A time `ms` before now, as the API writes it. */
-export const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+/**
+ * The tests' "now": noon today, so "30 minutes ago" is today at any hour the tests run. Taken
+ * from the real time, it moved to yesterday just after midnight and the groups failed. Tests
+ * that check the groups set the clock to it (`vi.setSystemTime(NOW)`).
+ */
+export const NOW = new Date(new Date().setHours(12, 0, 0, 0));
+
+/** A time `ms` before [`NOW`], as the API writes it. */
+export const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
 export { DAY, MINUTE };
 
 export const mert: Schemas['NotificationUser'] = { id: 'u-mert', username: 'mert', verified: true };
