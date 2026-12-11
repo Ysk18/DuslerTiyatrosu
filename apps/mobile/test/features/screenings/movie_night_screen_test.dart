@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart' show Icons, Offset;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:solaris/features/screenings/screenings_parts.dart' show when;
+
 import 'harness.dart';
 
 const night = 'GET /api/movie-nights/n-friday';
@@ -192,7 +194,10 @@ void main() {
     'a member reports it from the ⋯ menu; who manages it has no menu (FR-02.8)',
     (tester) async {
       await open(tester, {
-        night: [ok(votingNight(canManage: false)), ok(votingNight())],
+        night: [
+          ok(votingNight(canManage: false, canReport: true)),
+          ok(votingNight()),
+        ],
       });
 
       await tester.tap(byId('M-NIGHT-03.more'));
@@ -216,4 +221,77 @@ void main() {
 
     expect(byId('M-NIGHT-03.more'), findsNothing);
   });
+
+  testWidgets(
+    'the creator sees no Report once the night is live and can no longer be changed',
+    (tester) async {
+      // #211 review: `can_manage` is false on a live night, but it is still the creator's own.
+      await open(tester, {
+        night: [
+          ok(
+            votingNight(state: 'live', winner: fallenLeaves, canManage: false),
+          ),
+        ],
+      });
+
+      expect(byId('M-NIGHT-05'), findsOneWidget);
+      expect(byId('M-NIGHT-03.more'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the report of an untitled night says which night it is by its start',
+    (tester) async {
+      // #211 review: "Movie Night" alone does not tell the moderators which one.
+      await open(tester, {
+        night: [
+          ok(votingNight(title: null, canManage: false, canReport: true)),
+        ],
+      });
+
+      await tester.tap(byId('M-NIGHT-03.more'));
+      await tester.pumpAndSettle();
+      await tester.tap(byId('M-NIGHT-03.more.report'));
+      await tester.pumpAndSettle();
+
+      final start = when(DateTime.parse('2026-12-04T18:00:00Z'));
+      expect(find.text('Movie Night, $start'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'reloads when the room says this night changed (J3), not for another night',
+    (tester) async {
+      final live = await FakeLive.start();
+      final api = FakeApi({
+        night: [
+          ok(votingNight()),
+          ok(votingNight()),
+          ok(votingNight(state: 'scheduled', winner: fallenLeaves)),
+        ],
+      });
+      int loads() => api.calls.where((call) => call == night).length;
+
+      await pumpAt(
+        tester,
+        '/movie-nights/n-friday',
+        api,
+        now: nightNow,
+        live: live.connection,
+      );
+      // A connection that opens reloads what may have been missed while it was closed.
+      await settle(tester);
+      expect(loads(), 2);
+
+      live.say('screenings.night_updated', 'n-other');
+      live.say('screenings.event_updated', 'n-friday');
+      await settle(tester);
+      expect(loads(), 2);
+
+      live.say('screenings.night_updated', 'n-friday');
+      await settle(tester);
+      expect(byId('M-NIGHT-05'), findsOneWidget);
+      await live.close(tester);
+    },
+  );
 }

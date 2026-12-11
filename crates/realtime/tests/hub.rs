@@ -87,6 +87,29 @@ fn a_room_topic_reaches_only_the_connections_that_joined_it() {
 }
 
 #[test]
+fn a_room_topic_can_leave_some_users_out() {
+    // A chat message is not delivered to a member blocked with its author (FR-11.13).
+    let hub = Hub::new();
+    let (ada, bob, cem) = (user(), user(), user());
+    let film_club = room();
+    let mut ada_phone = hub.connect(ada, session());
+    let mut bob_phone = hub.connect(bob, session());
+    let mut bob_laptop = hub.connect(bob, session());
+    let mut cem_phone = hub.connect(cem, session());
+    for member in [ada, bob, cem] {
+        hub.join_room(member, film_club);
+    }
+
+    let delivered = hub.publish_except(Topic::Room(film_club), frame(1), &[bob]);
+
+    assert_eq!(delivered, 2);
+    assert_eq!(frames(&mut ada_phone), vec![frame(1)]);
+    assert_eq!(frames(&mut cem_phone), vec![frame(1)]);
+    assert_eq!(frames(&mut bob_phone), vec![]);
+    assert_eq!(frames(&mut bob_laptop), vec![]);
+}
+
+#[test]
 fn joining_a_room_subscribes_every_open_connection_of_the_user() {
     let hub = Hub::new();
     let ada = user();

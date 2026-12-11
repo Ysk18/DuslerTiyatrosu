@@ -3,8 +3,9 @@ Feature: The film page
   attribution (FR-05.3). Names lead to person pages (FR-05.4). Needs the app running (yarn dev in
   the dev container, http://localhost:8080) and the seeded catalogue (yarn db:reset): Inception
   (27205), directed by Christopher Nolan, with Leonardo DiCaprio. The seed's ratings put Interstellar
-  on Inception's "also liked" and Inception on Interstellar's (FR-10.2). The seed has no platforms, so
-  "Where to watch" is not checked here. The app has no guest browsing, so its scenarios log in.
+  on Inception's "also liked" and Inception on Interstellar's (FR-10.2). The seed's one platform
+  (Netflix in Turkey, for the Movie Night result) is not checked here. The app has no guest
+  browsing, so its scenarios log in.
 
   @web @smoke @FR-05.3
   Scenario: A guest sees a film with its facts, people and the TMDB attribution

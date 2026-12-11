@@ -1,15 +1,18 @@
-//! The minute job of Movie Nights (design J1 steps 2–4): closing the vote and the winner
-//! (V3–V6), cancelling a night nobody picked a film for (V5), going live and ending (FR-13.9).
-//! The voting and event reminders (J1 steps 1 and 5) come with the notifications.
+//! The minute job (design J1): the voting reminder (step 1), closing the vote and the winner
+//! (V3–V6), cancelling a night nobody picked a film for (V5), going live and ending (FR-13.9),
+//! and the Film Event reminder (step 5, E5). Every step that changes something sends its
+//! notice (J2) after its commit.
 
-use kernel::{AppError, FilmId, MovieNightId, RoomId};
+use kernel::{AppError, FilmEventId, FilmId, MovieNightId, RoomId, UserId};
 use time::OffsetDateTime;
 
 use super::ScreeningsService;
+use super::notices::kind;
 use crate::domain::{self, Leaders, NightState, Step, Tallied};
 use crate::store;
 
-/// Nights one run looks at; the rest wait for the next minute.
+/// Nights (and, for each reminder, nights or events) one run looks at; the rest wait for the
+/// next minute.
 const NIGHTS_PER_RUN: i64 = 500;
 
 /// What one run did: one count per step (J1).
@@ -21,14 +24,26 @@ pub struct DueReport {
     pub cancelled: u32,
     pub live: u32,
     pub ended: u32,
+    /// Nights whose voting reminder was claimed (J1 step 1, FR-13.12); one whose participants
+    /// had all voted counts too, with nobody to tell.
+    pub vote_reminders: u32,
+    /// Film Events whose 24-hour reminder was claimed (J1 step 5, FR-14.5).
+    pub event_reminders: u32,
 }
 
 impl ScreeningsService {
-    /// J1 steps 2–4 for every night with a step due at `now`. A night that is behind (the job
-    /// was down) takes every due step in this run. A failing night is logged and skipped, so it
-    /// does not hold up the others; the next run tries it again.
+    /// J1 steps 1–5 at `now`. A night that is behind (the job was down) takes every due step in
+    /// this run. A failing night is logged and skipped, so it does not hold up the others; the
+    /// next run tries it again. A failing reminder claim is logged too and holds up nothing
+    /// (#208 review): its reminders wait for the next run.
     pub async fn run_due(&self, now: OffsetDateTime) -> Result<DueReport, AppError> {
-        let mut report = DueReport::default();
+        let mut report = DueReport {
+            vote_reminders: self.vote_reminders(now).await.unwrap_or_else(|error| {
+                tracing::error!(%error, "voting reminders not claimed");
+                0
+            }),
+            ..DueReport::default()
+        };
         for id in store::nights::due(&self.db, now, NIGHTS_PER_RUN).await? {
             // At most one step per state: voting → scheduled → live → ended.
             for _ in 0..4 {
@@ -36,6 +51,7 @@ impl ScreeningsService {
                     Ok(Some((step, room))) => {
                         report.count(step);
                         self.night_updated(room, MovieNightId(id));
+                        self.notify_step(step, room, MovieNightId(id)).await;
                     }
                     Ok(None) => break,
                     Err(error) => {
@@ -45,7 +61,85 @@ impl ScreeningsService {
                 }
             }
         }
+        report.event_reminders = self.event_reminders(now).await.unwrap_or_else(|error| {
+            tracing::error!(%error, "event reminders not claimed");
+            0
+        });
         Ok(report)
+    }
+
+    /// J1 step 1 (FR-13.12): an hour before the deadline, the participants who have not voted
+    /// on every candidate are reminded, once per night.
+    async fn vote_reminders(&self, now: OffsetDateTime) -> Result<u32, AppError> {
+        let claimed = store::nights::claim_vote_reminders(&self.db, now, NIGHTS_PER_RUN).await?;
+        for (id, room) in &claimed {
+            match store::nights::not_fully_voted(&self.db, *id).await {
+                Ok(users) => {
+                    let users = users.into_iter().map(UserId).collect();
+                    self.notify(kind::VOTE_REMINDER, RoomId(*room), *id, users, None)
+                        .await;
+                }
+                Err(error) => tracing::error!(%error, night = %id, "vote reminder not sent"),
+            }
+        }
+        Ok(u32::try_from(claimed.len()).unwrap_or(u32::MAX))
+    }
+
+    /// J1 step 5 (E5, FR-14.5): a day before an event, everyone going is reminded, once.
+    async fn event_reminders(&self, now: OffsetDateTime) -> Result<u32, AppError> {
+        let claimed = store::events::claim_reminders(&self.db, now, NIGHTS_PER_RUN).await?;
+        for (id, room) in &claimed {
+            self.notify_event(kind::EVENT_REMINDER, RoomId(*room), FilmEventId(*id), None)
+                .await;
+        }
+        Ok(u32::try_from(claimed.len()).unwrap_or(u32::MAX))
+    }
+
+    /// The notice of a step the job did (J2).
+    async fn notify_step(&self, step: Done, room: RoomId, id: MovieNightId) {
+        let kind = match step {
+            Done::Decided => kind::NIGHT_DECIDED,
+            Done::Cancelled => kind::NIGHT_CANCELLED,
+            Done::Live => kind::NIGHT_LIVE,
+            Done::Ended => return,
+            Done::AwaitingPick => {
+                match self.pickers(room, id).await {
+                    Ok(users) => {
+                        self.notify(kind::NIGHT_PICK_NEEDED, room, id.0, users, None)
+                            .await
+                    }
+                    Err(error) => tracing::error!(%error, night = %id, "pick notice not sent"),
+                }
+                return;
+            }
+        };
+        self.notify_night(kind, room, id, None).await;
+    }
+
+    /// Who may pick the film of a night nobody said yes to (V5): its creator while they are in
+    /// the room, otherwise the room's owner and moderators.
+    async fn pickers(&self, room: RoomId, id: MovieNightId) -> Result<Vec<UserId>, AppError> {
+        let creator = store::nights::find(&self.db, id.0)
+            .await?
+            .and_then(|row| row.created_by)
+            .map(UserId);
+        let members = match self.chat.members(room).await {
+            Ok(members) => members,
+            Err(AppError::NotFound) => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        if let Some(creator) = creator.filter(|creator| members.contains(creator)) {
+            return Ok(vec![creator]);
+        }
+        let mut pickers = Vec::new();
+        for member in members {
+            match self.chat.ensure_member(member, room).await {
+                Ok(membership) if membership.role.can_moderate() => pickers.push(member),
+                Ok(_) | Err(AppError::NotFound) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(pickers)
     }
 
     /// The step due for the night at `now`, done under its row lock; `None` when nothing is due
@@ -77,10 +171,8 @@ impl ScreeningsService {
                 let Some(prepared) = prepared else {
                     return Ok(None);
                 };
-                let decided = self
-                    .close_voting(&mut tx, id, row.starts_at, prepared)
-                    .await?;
-                decided.then_some(Done::Decided)
+                self.close_voting(&mut tx, id, row.starts_at, prepared)
+                    .await?
             }
             Step::CancelWithoutFilm => store::nights::cancel_unpicked(&mut tx, id.0)
                 .await?
@@ -128,7 +220,7 @@ impl ScreeningsService {
     }
 
     /// Closes the vote under the night's row lock with what [`Self::prepare_close`] decided.
-    /// `false` when the count changed since (the next run prepares it again) or another run
+    /// `None` when the count changed since (the next run prepares it again) or another run
     /// closed it first.
     async fn close_voting(
         &self,
@@ -136,17 +228,19 @@ impl ScreeningsService {
         id: MovieNightId,
         starts_at: OffsetDateTime,
         prepared: Closing,
-    ) -> Result<bool, AppError> {
+    ) -> Result<Option<Done>, AppError> {
         if tally(tx, id).await? != prepared.tally {
-            return Ok(false);
+            return Ok(None);
         }
         Ok(match prepared.outcome {
-            Outcome::AwaitPick => {
-                store::nights::advance(tx, id.0, "voting", "awaiting_pick").await?
-            }
+            Outcome::AwaitPick => store::nights::advance(tx, id.0, "voting", "awaiting_pick")
+                .await?
+                .then_some(Done::AwaitingPick),
             Outcome::Winner { film, runtime } => {
                 let ends_at = domain::ends_at(starts_at, runtime);
-                store::nights::decide(tx, id.0, "voting", film.0, ends_at).await?
+                store::nights::decide(tx, id.0, "voting", film.0, ends_at)
+                    .await?
+                    .then_some(Done::Decided)
             }
         })
     }
@@ -206,7 +300,10 @@ enum Outcome {
 /// A step that was done, for the report.
 #[derive(Debug, Clone, Copy)]
 enum Done {
+    /// A winner (V3, V4).
     Decided,
+    /// No "yes" vote: waiting for a pick (V5).
+    AwaitingPick,
     Cancelled,
     Live,
     Ended,
@@ -215,7 +312,7 @@ enum Done {
 impl DueReport {
     fn count(&mut self, done: Done) {
         match done {
-            Done::Decided => self.decided += 1,
+            Done::Decided | Done::AwaitingPick => self.decided += 1,
             Done::Cancelled => self.cancelled += 1,
             Done::Live => self.live += 1,
             Done::Ended => self.ended += 1,

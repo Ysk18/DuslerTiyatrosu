@@ -11,6 +11,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::films::{FilmCards, ScreeningFilm};
+use super::notices::kind;
 use super::people::ScreeningUser;
 use super::{ScreeningsService, acts_as_creator, may_manage};
 use crate::domain::{self, EventTexts, ROOM_LIST_PAGE};
@@ -87,6 +88,10 @@ pub struct MyAttendance {
     /// May change or cancel (E4): the creator or a room moderator, before the start of an
     /// event that is not cancelled.
     pub can_manage: bool,
+    /// May report it (FR-15.5): anyone but its creator, also once it started or was
+    /// cancelled, since moderation refuses one's own content (FR-02.11); nobody once the
+    /// creator deleted their account.
+    pub can_report: bool,
 }
 
 /// One page of a room's Film Events, latest date first (FR-14.2).
@@ -231,6 +236,8 @@ impl ScreeningsService {
         store::events::update(&mut tx, id.0, &fields.as_fields(), self.now()).await?;
         tx.commit().await?;
         self.event_updated(RoomId(row.room_id), id);
+        self.notify_event(kind::EVENT_CHANGED, RoomId(row.room_id), id, Some(actor))
+            .await;
         self.film_event(actor, id).await
     }
 
@@ -256,6 +263,8 @@ impl ScreeningsService {
         store::events::cancel(&mut tx, id.0, reason.as_str(), self.now()).await?;
         tx.commit().await?;
         self.event_updated(RoomId(row.room_id), id);
+        self.notify_event(kind::EVENT_CANCELLED, RoomId(row.room_id), id, Some(actor))
+            .await;
         self.film_event(actor, id).await
     }
 
@@ -437,6 +446,7 @@ impl ScreeningsService {
                         .get(&RoomId(row.room_id))
                         .and_then(Option::as_ref)
                         .is_some_and(|m| may_manage(actor, row.created_by, m)),
+                can_report: row.created_by.is_some_and(|creator| creator != actor.id.0),
             };
             let going_count = i64::try_from(entries.len()).unwrap_or(i64::MAX);
             let shown = entries

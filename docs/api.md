@@ -149,19 +149,19 @@ its screens (the web's comes with #139, the app's with #156).
 
 Areas add their frame types to this section when they publish them. Today's frames:
 
-| `type`                     | Goes to                   | `data`                                                  | When                                                                   |
-| -------------------------- | ------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `chat.message`             | the room's members        | `MessageView`, the same JSON as the history             | a message or a Movie Night / Film Event card arrives                   |
-| `chat.message_deleted`     | the room's members        | `MessageGoneFrame { room, id }`                         | its author or a room moderator deleted it: show "Message deleted"      |
-| `chat.message_removed`     | the room's members        | `MessageGoneFrame { room, id }`                         | a Moderator removed it: drop it                                        |
-| `chat.member_left`         | the room's members        | `MemberLeftFrame { room, user }`                        | `user` left or was removed (their own devices hear it too)             |
-| `chat.room_closed`         | the room's members        | `RoomClosedFrame { room }`                              | the last member left, or a Moderator removed the room                  |
-| `screenings.night_updated` | the room's members        | `{ id }`                                                | a Movie Night changed: reload it                                       |
-| `screenings.event_updated` | the room's members        | `{ id }`                                                | a Film Event changed: reload it                                        |
-| `notification.created`     | all of the user's devices | `{ notification, unread }`                              | a new notification                                                     |
-| `notification.updated`     | all of the user's devices | `{ notification, unread }`                              | an unread message notice combined another message and moved to the top |
-| `notification.read`        | all of the user's devices | `{ id, unread }`, `id` is `null` for "Mark all as read" | read here or on another device                                         |
-| `notification.deleted`     | all of the user's devices | `NotificationDeletedFrame { ids, unread }`              | they went with a left or closed room or removed content: drop them     |
+| `type`                     | Goes to                   | `data`                                                  | When                                                                                          |
+| -------------------------- | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `chat.message`             | the room's members        | `MessageView`, the same JSON as the history             | a message or a Movie Night / Film Event card arrives                                          |
+| `chat.message_deleted`     | the room's members        | `MessageGoneFrame { room, id }`                         | its author or a room moderator deleted it: show "Message deleted"                             |
+| `chat.message_removed`     | the room's members        | `MessageGoneFrame { room, id }`                         | a Moderator removed it: drop it                                                               |
+| `chat.member_left`         | the room's members        | `MemberLeftFrame { room, user }`                        | `user` left or was removed (their own devices hear it too)                                    |
+| `chat.room_closed`         | the room's members        | `RoomClosedFrame { room }`                              | the last member left, or a Moderator removed the room                                         |
+| `screenings.night_updated` | the room's members        | `{ id }`                                                | a Movie Night changed: reload it                                                              |
+| `screenings.event_updated` | the room's members        | `{ id }`                                                | a Film Event changed: reload it                                                               |
+| `notification.created`     | all of the user's devices | `{ notification, unread }`                              | a new notification                                                                            |
+| `notification.updated`     | all of the user's devices | `{ notification, unread }`                              | an unread message notice combined another message and moved to the top                        |
+| `notification.read`        | all of the user's devices | `{ id, unread }`, `id` is `null` for "Mark all as read" | read here or on another device                                                                |
+| `notification.deleted`     | all of the user's devices | `NotificationDeletedFrame { ids, unread }`              | they went with a left or closed room, removed content or a withdrawn match request: drop them |
 
 `notification.read` also reaches the device that marked the row, often before the answer to its
 `POST`: set the counter from `unread` (or `GET /api/notifications/unread`), never lower it by one.

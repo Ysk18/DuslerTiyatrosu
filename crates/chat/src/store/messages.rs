@@ -105,6 +105,7 @@ pub async fn history(
     room: Uuid,
     before: Option<Uuid>,
     include_removed: bool,
+    hidden_authors: &[Uuid],
     limit: i64,
 ) -> sqlx::Result<Vec<ItemRow>> {
     sqlx::query_as(concat!(
@@ -113,6 +114,7 @@ pub async fn history(
         " FROM chat.messages
           WHERE room_id = $1
             AND ($3 OR removed_at IS NULL)
+            AND (author_id IS NULL OR author_id <> ALL($5))
             AND ($2::uuid IS NULL
                  OR (created_at, id) < (SELECT c.created_at, c.id FROM chat.messages c
                                          WHERE c.id = $2 AND c.room_id = $1))
@@ -123,6 +125,7 @@ pub async fn history(
     .bind(before)
     .bind(include_removed)
     .bind(limit)
+    .bind(hidden_authors)
     .fetch_all(db)
     .await
 }

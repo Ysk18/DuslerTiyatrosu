@@ -197,17 +197,17 @@ pub async fn delete_unread_match_request(
     db: &PgPool,
     target: Uuid,
     requester: Uuid,
-) -> sqlx::Result<u64> {
-    let deleted = sqlx::query(
+) -> sqlx::Result<Vec<Deleted>> {
+    sqlx::query_as(
         "DELETE FROM notification.notifications
           WHERE recipient_id = $1 AND kind = 'match_requested' AND actor_id = $2
-            AND read_at IS NULL",
+            AND read_at IS NULL
+         RETURNING id, recipient_id",
     )
     .bind(target)
     .bind(requester)
-    .execute(db)
-    .await?;
-    Ok(deleted.rows_affected())
+    .fetch_all(db)
+    .await
 }
 
 /// Deletes the notifications last updated before `before` (FR-12.8).

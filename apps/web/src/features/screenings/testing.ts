@@ -1,6 +1,12 @@
 import type { Schemas } from '@solaris/api-types';
 import { vi } from 'vitest';
 
+/** The ticket request of the live connection (`api/live.ts`), which the pages open (J3). */
+export const TICKET = 'POST /api/auth/ws-ticket';
+
+/** A ticket for the live connection, for tests that play the server with `fakeSockets()`. */
+export const ticket = () => () => Response.json({ ticket: 't-live', expires_in: 30 });
+
 /** One answer of the fake API; it may read the request body. */
 type Handler = (body: unknown) => Response | Promise<Response>;
 
@@ -22,8 +28,8 @@ export function fakeApi(routes: Record<string, Handler>) {
   );
   return {
     calls,
-    /** The keys of the calls, in order. */
-    keys: () => calls.map((call) => call.key),
+    /** The keys of the calls, in order, without the live connection's ticket requests. */
+    keys: () => calls.map((call) => call.key).filter((key) => key !== TICKET),
     /** The JSON body of the last call to `key`. */
     bodyOf: (key: string) => calls.filter((call) => call.key === key).at(-1)?.body,
   };
@@ -49,6 +55,13 @@ export function sequence(first: Handler, then: Handler): Handler {
     used = true;
     return first(body);
   };
+}
+
+/** Answers `bodies` in turn, then the last one again; `served()` says how often it was called. */
+export function inTurn(...bodies: unknown[]) {
+  let served = 0;
+  const handler: Handler = () => Response.json(bodies[Math.min(served++, bodies.length - 1)]);
+  return Object.assign(handler, { served: () => served });
 }
 
 export const me: Schemas['Me'] = {
@@ -111,7 +124,7 @@ export const votingNight: Schemas['MovieNight'] = {
   participant_count: 3,
   participants: [ada, deniz],
   finished_voters: 1,
-  me: { participant: true, can_manage: true, can_pick: false },
+  me: { participant: true, can_manage: true, can_pick: false, can_report: false },
   candidates: [
     {
       film: winterSleep,
@@ -141,7 +154,7 @@ export const scheduledNight: Schemas['MovieNight'] = {
 export const awaitingPickNight: Schemas['MovieNight'] = {
   ...votingNight,
   state: 'awaiting_pick',
-  me: { participant: true, can_manage: true, can_pick: true },
+  me: { participant: true, can_manage: true, can_pick: true, can_report: false },
   candidates: votingNight.candidates.map((candidate) => ({ ...candidate, my_vote: false })),
 };
 
@@ -183,7 +196,7 @@ export const festivalEvent: Schemas['FilmEvent'] = {
   cancelled: null,
   going_count: 3,
   going: [ada, deniz],
-  me: { going: true, has_ticket: true, can_manage: true },
+  me: { going: true, has_ticket: true, can_manage: true, can_report: false },
 };
 
 export const filmSearch: Schemas['FilmCardsDto'] = {

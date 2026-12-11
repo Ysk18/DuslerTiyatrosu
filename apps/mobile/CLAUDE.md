@@ -167,3 +167,33 @@ assets/fonts/          bundled fonts with their OFL licenses
 plain HTTP is allowed only there (SEC-MOB-02). A release build without it does not start.
 `--dart-define=WEB_BASE_URL=https://…` is the web app's address for pages opened in the browser
 (the statistics hand-off); without it the app uses the API address, since Caddy serves both.
+
+## Release builds (WBS-16.8)
+
+`scripts/mobile-release.sh android https://<production address>` builds the signed APK
+(`build/app/outputs/flutter-apk/app-release.apk`); `scripts/mobile-release.sh ios https://…`
+builds the iOS archive on a Mac, which Xcode installs on the test devices. Both refuse an
+address that is not `https://` (SEC-MOB-02); `WEB_BASE_URL=https://…` is passed on when set.
+They need the Android SDK or Xcode, so they run on the host, not in the dev container.
+
+The APK is signed with the release key named in `android/key.properties`:
+
+```properties
+storeFile=/Users/<you>/keys/solaris-release.jks
+storePassword=…
+keyAlias=solaris
+keyPassword=…
+```
+
+Create the key once with `keytool -genkey -v -keystore ~/keys/solaris-release.jks -keyalg RSA
+-keysize 2048 -validity 10000 -alias solaris`. The keystore and `key.properties` are git-ignored
+and never committed or pasted anywhere (SEC-MOB-09). Keep one backup of the keystore and its
+passwords in the team's shared password manager, and nowhere else: not in Drive, chat, e-mail or
+the repository. A lost key means no update can ever be installed over the old APK; a leaked one
+lets anyone sign a forged update. Without `key.properties` the script refuses to build, and
+Gradle signs `flutter run --release` with the debug key and warns that it did. A `key.properties`
+missing an entry fails the build with the entry's name.
+
+Google sign-in on Android (after the freeze) needs this key's SHA-1 in the Android OAuth client
+(`keytool -list -v -keystore ~/keys/solaris-release.jks -alias solaris`): send it to the identity
+owner. The SHA-1 is not a secret; the keystore and passwords are.

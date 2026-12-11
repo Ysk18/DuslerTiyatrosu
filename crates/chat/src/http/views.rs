@@ -87,6 +87,12 @@ pub(crate) struct JoinWithCodeRequest {
     pub(super) code: String,
 }
 
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct OpenConversationRequest {
+    /// The match to talk to.
+    pub(super) user_id: uuid::Uuid,
+}
+
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PublicRoomsQuery {

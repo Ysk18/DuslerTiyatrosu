@@ -1291,6 +1291,62 @@
         ]
       }
     },
+    "/api/conversations": {
+      "post": {
+        "tags": ["chat"],
+        "summary": "Opens the private conversation with a match (\"Message\"): the existing one (`200`), or a new\none with both users as members (`201`). The same room from either side.",
+        "operationId": "open_conversation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenConversationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The existing conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Membership"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Membership"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no match with this user, or the user is hidden"
+          },
+          "409": {
+            "description": "`conflict`: either user is in 100 rooms"
+          },
+          "422": {
+            "description": "`validation`: the caller's own id, or a malformed body"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/diary": {
       "post": {
         "tags": ["profile"],
@@ -8572,11 +8628,15 @@
       "MyAttendance": {
         "type": "object",
         "description": "The caller's own part in an event, and what they may do with it.",
-        "required": ["going", "has_ticket", "can_manage"],
+        "required": ["going", "has_ticket", "can_manage", "can_report"],
         "properties": {
           "can_manage": {
             "type": "boolean",
             "description": "May change or cancel (E4): the creator or a room moderator, before the start of an\nevent that is not cancelled."
+          },
+          "can_report": {
+            "type": "boolean",
+            "description": "May report it (FR-15.5): anyone but its creator, also once it started or was\ncancelled, since moderation refuses one's own content (FR-02.11); nobody once the\ncreator deleted their account."
           },
           "going": {
             "type": "boolean"
@@ -8589,7 +8649,7 @@
       "MyNightPart": {
         "type": "object",
         "description": "The caller's own part in a night, and what they may do with it. The apps show only the\nactions that will work; the service checks every action again.",
-        "required": ["participant", "can_manage", "can_pick"],
+        "required": ["participant", "can_manage", "can_pick", "can_report"],
         "properties": {
           "can_manage": {
             "type": "boolean",
@@ -8598,6 +8658,10 @@
           "can_pick": {
             "type": "boolean",
             "description": "May pick the film (V5): the night waits for a pick and the caller is the creator, or a\nroom moderator once the creator has left the room."
+          },
+          "can_report": {
+            "type": "boolean",
+            "description": "May report it (FR-15.5): anyone but its creator, in every state, since moderation\nrefuses one's own content (FR-02.11); nobody once the creator deleted their account."
           },
           "participant": {
             "type": "boolean"
@@ -8888,7 +8952,7 @@
       },
       "NotificationDeletedFrame": {
         "type": "object",
-        "description": "The data of `notification.deleted`: these notifications went (the user left or lost the\nroom, the room closed, or moderation removed what they link to); sent to all the user's\nconnections so the open lists drop them and every bell follows (FR-12.9).",
+        "description": "The data of `notification.deleted`: these notifications went (the user left or lost the\nroom, the room closed, moderation removed what they link to, or a match request was\nwithdrawn before it was read); sent to all the user's connections so the open lists drop\nthem and every bell follows (FR-12.9).",
         "required": ["ids", "unread"],
         "properties": {
           "ids": {
@@ -9053,6 +9117,17 @@
             "type": "string",
             "format": "date-time",
             "description": "When it was created, or when the last message was combined into it."
+          }
+        }
+      },
+      "OpenConversationRequest": {
+        "type": "object",
+        "required": ["user_id"],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The match to talk to."
           }
         }
       },
@@ -10549,7 +10624,7 @@
     },
     {
       "name": "chat",
-      "description": "Rooms, members, invite codes and messages (T-11)"
+      "description": "Rooms, members, invite codes, messages and private conversations (T-11)"
     }
   ]
 }

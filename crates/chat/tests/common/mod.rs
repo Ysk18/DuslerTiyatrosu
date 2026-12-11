@@ -13,6 +13,7 @@ use chat::{ChatService, NewMessage, NewRoom, RoomKind, testing};
 use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, Role, RoomId, SessionId, UserId};
 use moderation::ModerationService;
 use realtime::{Connection, Envelope, Hub, Outgoing};
+use recommender::RecommenderService;
 use sqlx::PgPool;
 use tokio::sync::broadcast;
 use uuid::Uuid;
@@ -26,7 +27,9 @@ pub struct Harness {
     pub hub: Hub,
     pub events: broadcast::Receiver<DomainEvent>,
     pub moderation: ModerationService,
-    identity: identity::IdentityService,
+    /// Where matches come from: private conversations open only between matched users.
+    pub recommender: RecommenderService,
+    pub identity: identity::IdentityService,
     mailer: std::sync::Arc<identity::mail::MemoryMailer>,
 }
 
@@ -36,6 +39,11 @@ pub fn harness(db: &PgPool) -> Harness {
     let hub = Hub::new();
     let (identity, mailer) = identity::testing::test_service(db.clone());
     let moderation = ModerationService::new(db.clone(), identity.clone());
+    let recommender = RecommenderService::new(
+        db.clone(),
+        EventBus::default(),
+        std::sync::Arc::new(std::collections::HashMap::<UserId, recommender::Ratings>::new()),
+    );
     let chat = ChatService::new(
         db.clone(),
         bus,
@@ -43,12 +51,14 @@ pub fn harness(db: &PgPool) -> Harness {
         hub.clone(),
         identity.clone(),
         VerificationService::new(db.clone()),
+        recommender.clone(),
     );
     Harness {
         chat,
         hub,
         events,
         moderation,
+        recommender,
         identity,
         mailer,
     }
@@ -71,6 +81,18 @@ impl Harness {
             role: Role::User,
             session: SessionId(Uuid::now_v7()),
         }
+    }
+
+    /// Makes `a` and `b` a match: `a` asks and `b` approves (FR-09.4).
+    pub async fn matched(&self, a: &Actor, b: &Actor) {
+        self.recommender
+            .request_match(a, b.id)
+            .await
+            .expect("send the match request");
+        self.recommender
+            .approve(b, a.id)
+            .await
+            .expect("approve the match request");
     }
 
     /// A WebSocket connection of `actor`, as `/ws` will open it.

@@ -197,9 +197,20 @@ impl ChatService {
     }
 
     /// The open rooms and private conversations of `actor`, the most recently active first,
-    /// with their unread counters (FR-11.14, FR-11.16).
+    /// with their unread counters (FR-11.14, FR-11.16). A conversation with a user blocked with
+    /// `actor` is left out (FR-11.12), and hidden authors' messages are not unread
+    /// ([`ChatService::hidden_authors`]).
     pub async fn my_rooms(&self, actor: &Actor) -> Result<Vec<MyRoom>, AppError> {
-        store::my_rooms(&self.db, actor.id.0)
+        let blocked: Vec<Uuid> = self
+            .identity
+            .policy()
+            .blocked_with(actor.id)
+            .await?
+            .into_iter()
+            .map(|user| user.0)
+            .collect();
+        let hidden = self.hidden_authors(actor).await?;
+        store::my_rooms(&self.db, actor.id.0, &hidden, &blocked)
             .await?
             .into_iter()
             .map(|row| {

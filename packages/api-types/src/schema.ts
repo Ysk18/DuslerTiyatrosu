@@ -538,6 +538,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/conversations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Opens the private conversation with a match ("Message"): the existing one (`200`), or a new
+     *     one with both users as members (`201`). The same room from either side.
+     */
+    post: operations['open_conversation'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/diary': {
     parameters: {
       query?: never;
@@ -3252,6 +3272,12 @@ export interface components {
        *     event that is not cancelled.
        */
       can_manage: boolean;
+      /**
+       * @description May report it (FR-15.5): anyone but its creator, also once it started or was
+       *     cancelled, since moderation refuses one's own content (FR-02.11); nobody once the
+       *     creator deleted their account.
+       */
+      can_report: boolean;
       going: boolean;
       has_ticket: boolean;
     };
@@ -3267,6 +3293,11 @@ export interface components {
        *     room moderator once the creator has left the room.
        */
       can_pick: boolean;
+      /**
+       * @description May report it (FR-15.5): anyone but its creator, in every state, since moderation
+       *     refuses one's own content (FR-02.11); nobody once the creator deleted their account.
+       */
+      can_report: boolean;
       participant: boolean;
     };
     /** @description One of the caller's own reports. */
@@ -3387,8 +3418,9 @@ export interface components {
     };
     /**
      * @description The data of `notification.deleted`: these notifications went (the user left or lost the
-     *     room, the room closed, or moderation removed what they link to); sent to all the user's
-     *     connections so the open lists drop them and every bell follows (FR-12.9).
+     *     room, the room closed, moderation removed what they link to, or a match request was
+     *     withdrawn before it was read); sent to all the user's connections so the open lists drop
+     *     them and every bell follows (FR-12.9).
      */
     NotificationDeletedFrame: {
       ids: string[];
@@ -3488,6 +3520,13 @@ export interface components {
        * @description When it was created, or when the last message was combined into it.
        */
       time: string;
+    };
+    OpenConversationRequest: {
+      /**
+       * Format: uuid
+       * @description The match to talk to.
+       */
+      user_id: string;
     };
     /** @description One page of pending applications, oldest first. */
     PendingApplications: {
@@ -5614,6 +5653,67 @@ export interface operations {
       };
       /** @description `rate_limited`, with `Retry-After` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  open_conversation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OpenConversationRequest'];
+      };
+    };
+    responses: {
+      /** @description The existing conversation */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Membership'];
+        };
+      };
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Membership'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no match with this user, or the user is hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: either user is in 100 rooms */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the caller's own id, or a malformed body */
+      422: {
         headers: {
           [name: string]: unknown;
         };

@@ -5,6 +5,7 @@ use axum::Router;
 
 use crate::ChatService;
 
+pub(crate) mod conversations;
 pub(crate) mod members;
 pub(crate) mod messages;
 mod params;
@@ -36,6 +37,7 @@ pub(crate) mod views;
         messages::history,
         messages::send,
         messages::delete_message,
+        conversations::open_conversation,
     ),
     components(schemas(
         crate::NewRoom,
@@ -60,8 +62,9 @@ pub(crate) mod views;
         views::EditRoomRequest,
         views::SetRoleRequest,
         views::JoinWithCodeRequest,
+        views::OpenConversationRequest,
     )),
-    tags((name = "chat", description = "Rooms, members, invite codes and messages (T-11)"))
+    tags((name = "chat", description = "Rooms, members, invite codes, messages and private conversations (T-11)"))
 )]
 pub struct ApiDoc;
 
@@ -71,5 +74,6 @@ pub fn router(service: ChatService) -> Router {
         .merge(rooms::router())
         .merge(members::router())
         .merge(messages::router())
+        .merge(conversations::router())
         .with_state(service)
 }

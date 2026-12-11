@@ -211,6 +211,12 @@ impl Hub {
     /// Sends `envelope` to every connection subscribed to `topic` and returns how many got
     /// it. Never waits; connections that cannot keep up are dropped.
     pub fn publish(&self, topic: Topic, envelope: Envelope) -> usize {
+        self.publish_except(topic, envelope, &[])
+    }
+
+    /// Like [`Hub::publish`], but no connection of the users in `skip` gets it: a chat message
+    /// skips the members blocked with its author (FR-11.13).
+    pub fn publish_except(&self, topic: Topic, envelope: Envelope, skip: &[UserId]) -> usize {
         let mut state = self.lock();
         let targets: Vec<ConnectionId> = match topic {
             Topic::User(user) => state.of_user(user),
@@ -225,6 +231,9 @@ impl Hub {
             let Some(entry) = state.connections.get(&id) else {
                 continue;
             };
+            if skip.contains(&entry.user) {
+                continue;
+            }
             match entry.sender.try_send(Outgoing::Frame(envelope.clone())) {
                 Ok(()) => delivered += 1,
                 Err(TrySendError::Full(_)) => {

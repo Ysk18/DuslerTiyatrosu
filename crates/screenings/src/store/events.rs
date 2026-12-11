@@ -135,6 +135,8 @@ pub async fn with_ticket(
     .await
 }
 
+/// E4: the new details. An event moved later gets its 24-hour reminder again (#208 review);
+/// moved earlier, everyone going was reminded already and is told about the change.
 pub async fn update(
     conn: &mut PgConnection,
     id: Uuid,
@@ -144,7 +146,8 @@ pub async fn update(
     sqlx::query(
         "UPDATE screenings.film_events
             SET starts_at = $2, venue_name = $3, venue_address = $4, festival_url = $5,
-                ticket_url = $6, note = $7, changed_at = $8
+                ticket_url = $6, note = $7, changed_at = $8,
+                reminder_at = CASE WHEN $2 > starts_at THEN NULL ELSE reminder_at END
           WHERE id = $1",
     )
     .bind(id)
@@ -299,5 +302,32 @@ pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
     )
     .bind(id)
     .fetch_optional(db)
+    .await
+}
+
+/// J1 step 5 (E5): marks the reminder of up to `limit` open events that start within 24 hours,
+/// and returns them as `(id, room_id)`. A conditional update, so each event is reminded once
+/// (NFR-33).
+pub async fn claim_reminders(
+    db: &PgPool,
+    now: OffsetDateTime,
+    limit: i64,
+) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
+    sqlx::query_as(
+        "UPDATE screenings.film_events SET reminder_at = $1
+          WHERE id IN (SELECT id FROM screenings.film_events
+                        WHERE cancelled_at IS NULL AND removed_at IS NULL
+                          AND reminder_at IS NULL
+                          AND starts_at > $1
+                          AND starts_at <= $1 + interval '24 hours'
+                        ORDER BY starts_at, id
+                        LIMIT $2
+                        FOR UPDATE SKIP LOCKED)
+            AND reminder_at IS NULL
+        RETURNING id, room_id",
+    )
+    .bind(now)
+    .bind(limit)
+    .fetch_all(db)
     .await
 }

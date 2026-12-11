@@ -1,9 +1,11 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
+import { fakeSockets } from '../../test/fakeSocket.ts';
+import { when } from './format.ts';
 import { screeningsRoutes } from './routes.tsx';
 import {
   awaitingPickNight,
@@ -12,10 +14,13 @@ import {
   fakeApi,
   fallenLeavesPage,
   filmSearch,
+  inTurn,
   json,
   noContent,
   scheduledNight,
   sequence,
+  ticket,
+  TICKET,
   votingNight,
 } from './testing.ts';
 
@@ -300,4 +305,111 @@ test('names hidden from the viewer are left out, the counts stay', async () => {
   const people = await screen.findByRole('list', { name: 'Participants' });
   expect(within(people).getAllByRole('listitem')).toHaveLength(1);
   expect(screen.getByText('3 participants')).toBeInTheDocument();
+});
+
+test('a participant who does not manage the night reports it from the ⋯ menu', async () => {
+  const calls = fakeApi({
+    [NIGHT]: json({
+      ...votingNight,
+      me: { participant: true, can_manage: false, can_pick: false, can_report: true },
+    }),
+    'POST /api/reports': noContent(),
+  });
+  const user = userEvent.setup();
+
+  renderNight();
+  await user.click(await screen.findByTestId('W-NIGHT-04.more'));
+  await user.click(screen.getByTestId('W-NIGHT-04.more.report'));
+  const dialog = screen.getByRole('dialog', { name: 'Report Movie Night' });
+  expect(within(dialog).getByText('Friday sci-fi')).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('radio', { name: 'Spam' }));
+  await user.click(within(dialog).getByTestId('W-SAFETY-03.send'));
+
+  expect(await screen.findByRole('dialog', { name: 'Thanks for reporting' })).toBeInTheDocument();
+  expect(calls.bodyOf('POST /api/reports')).toEqual({
+    target: { kind: 'movie_night', id: 'n-friday' },
+    reason: 'spam',
+    comment: null,
+  });
+});
+
+test('the report of an untitled night says which night it is by its start', async () => {
+  // #211 review: "Movie Night" alone does not tell the moderators which one.
+  fakeApi({
+    [NIGHT]: json({
+      ...votingNight,
+      title: null,
+      me: { participant: true, can_manage: false, can_pick: false, can_report: true },
+    }),
+  });
+  const user = userEvent.setup();
+
+  renderNight();
+  await user.click(await screen.findByTestId('W-NIGHT-04.more'));
+  await user.click(screen.getByTestId('W-NIGHT-04.more.report'));
+
+  const dialog = screen.getByRole('dialog', { name: 'Report Movie Night' });
+  expect(
+    within(dialog).getByText(`Movie Night, ${when(votingNight.starts_at)}`),
+  ).toBeInTheDocument();
+});
+
+test('whoever manages the night gets no Report entry (FR-02.11)', async () => {
+  fakeApi({ [NIGHT]: json(votingNight) });
+
+  renderNight();
+
+  await screen.findByTestId('W-NIGHT-04');
+  expect(screen.queryByTestId('W-NIGHT-04.more')).not.toBeInTheDocument();
+});
+
+test('the creator gets no Report entry once the night is live and can no longer be changed (FR-02.11)', async () => {
+  // #211 review: `can_manage` is false on a live night, but it is still the creator's own.
+  fakeApi({
+    [NIGHT]: json({
+      ...scheduledNight,
+      state: 'live',
+      me: { participant: true, can_manage: false, can_pick: false, can_report: false },
+    }),
+  });
+
+  renderNight();
+
+  await screen.findByTestId('W-NIGHT-05');
+  expect(screen.queryByTestId('W-NIGHT-05.more')).not.toBeInTheDocument();
+});
+
+test('another participant reports a decided night from W-NIGHT-05.more', async () => {
+  fakeApi({
+    [NIGHT]: json({
+      ...scheduledNight,
+      me: { participant: true, can_manage: false, can_pick: false, can_report: true },
+    }),
+  });
+
+  renderNight();
+
+  expect(await screen.findByTestId('W-NIGHT-05.more')).toBeInTheDocument();
+});
+
+test('reloads when the room says this night changed (J3), not for another night', async () => {
+  const sockets = fakeSockets();
+  const night = inTurn(votingNight, votingNight, scheduledNight);
+  fakeApi({ [NIGHT]: night, [TICKET]: ticket() });
+
+  renderNight();
+  await screen.findByTestId('W-NIGHT-04');
+  await waitFor(() => expect(sockets.all()).toHaveLength(1));
+  // A connection that opens reloads what may have been missed while it was closed.
+  act(() => sockets.last().open());
+  await waitFor(() => expect(night.served()).toBe(2));
+
+  act(() => {
+    sockets.last().receive({ type: 'screenings.night_updated', data: { id: 'n-other' } });
+    sockets.last().receive({ type: 'screenings.event_updated', data: { id: 'n-friday' } });
+  });
+  expect(night.served()).toBe(2);
+
+  act(() => sockets.last().receive({ type: 'screenings.night_updated', data: { id: 'n-friday' } }));
+  expect(await screen.findByTestId('W-NIGHT-05')).toBeInTheDocument();
 });

@@ -6,8 +6,16 @@ import { useSession } from '../../api/session.ts';
 import { EventFields } from './EventFields.tsx';
 import { type EventDraft, draftProblem, optional } from './eventDraft.ts';
 import { filmFacts, fromLocalInput, isSecureLink, toLocalInput, when } from './format.ts';
-import { ConfirmDialog, ErrorLine, NeedsLogin, PageFrame, Poster, UserName } from './parts.tsx';
-import { buttonStyles, messageOf, useLoad, useNow } from './ui.ts';
+import {
+  ConfirmDialog,
+  ErrorLine,
+  NeedsLogin,
+  PageFrame,
+  Poster,
+  ReportMenu,
+  UserName,
+} from './parts.tsx';
+import { buttonStyles, messageOf, useLiveReload, useLoad, useNow } from './ui.ts';
 
 type FilmEvent = Schemas['FilmEvent'];
 
@@ -28,6 +36,7 @@ export default function FilmEventPage() {
   );
   const [error, setError] = useState<string | null>(null);
   const now = useNow();
+  useLiveReload('screenings.event_updated', eventId, reload);
 
   if (session.status === 'anonymous') return <NeedsLogin what="Film Event" />;
   if (!signedIn || state.kind === 'loading') return <p className="px-4 py-6">Loading…</p>;
@@ -53,9 +62,19 @@ export default function FilmEventPage() {
 
   return (
     <PageFrame testId="W-EVENT-02">
-      <Link to={`/rooms/${event.room}`} className="text-sm text-rose-300 hover:underline">
-        Back to the room
-      </Link>
+      <div className="flex items-center justify-between gap-2">
+        <Link to={`/rooms/${event.room}`} className="text-sm text-rose-300 hover:underline">
+          Back to the room
+        </Link>
+        {/* Not for whoever manages it, nor for its creator once it is closed (FR-02.11). */}
+        {event.me.can_report && !event.me.can_manage && (
+          <ReportMenu
+            id="W-EVENT-02.more"
+            target={{ kind: 'film_event', id: event.id }}
+            context={`${event.film.title} at ${event.venue_name}`}
+          />
+        )}
+      </div>
       <div className="flex gap-4">
         <Poster film={event.film} size="w342" className="w-28" />
         <div className="flex flex-col gap-1">

@@ -109,7 +109,10 @@ void main() {
     'a member reports it from the ⋯ menu; who manages it has no menu (FR-02.8)',
     (tester) async {
       await open(tester, {
-        event: [ok(festivalEvent(canManage: false)), ok(festivalEvent())],
+        event: [
+          ok(festivalEvent(canManage: false, canReport: true)),
+          ok(festivalEvent()),
+        ],
       });
 
       await tester.tap(byId('M-EVENT-02.more'));
@@ -133,4 +136,47 @@ void main() {
 
     expect(byId('M-EVENT-02.more'), findsNothing);
   });
+
+  testWidgets('the creator sees no Report once the event is cancelled', (
+    tester,
+  ) async {
+    // #211 review: `can_manage` is false on a cancelled event, but it is still the creator's own.
+    await open(tester, {
+      event: [ok(festivalEvent(cancelled: 'creator', canManage: false))],
+    });
+
+    expect(byId('M-EVENT-02.more'), findsNothing);
+  });
+
+  testWidgets(
+    'reloads when the room says this event changed (J3), not for another event',
+    (tester) async {
+      final live = await FakeLive.start();
+      final moved = {...festivalEvent(), 'venue_name': 'Kadıköy Sineması'};
+      final api = FakeApi({
+        event: [ok(festivalEvent()), ok(festivalEvent()), ok(moved)],
+      });
+      int loads() => api.calls.where((call) => call == event).length;
+
+      await pumpAt(
+        tester,
+        '/film-events/e-atlas',
+        api,
+        now: eventNow,
+        live: live.connection,
+      );
+      await settle(tester);
+      expect(loads(), 2);
+
+      live.say('screenings.event_updated', 'e-other');
+      live.say('screenings.night_updated', 'e-atlas');
+      await settle(tester);
+      expect(loads(), 2);
+
+      live.say('screenings.event_updated', 'e-atlas');
+      await settle(tester);
+      expect(find.text('Kadıköy Sineması'), findsOneWidget);
+      await live.close(tester);
+    },
+  );
 }

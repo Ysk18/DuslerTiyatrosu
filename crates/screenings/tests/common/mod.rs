@@ -131,6 +131,8 @@ pub struct World {
     pub screenings: ScreeningsService,
     pub clock: FixedClock,
     pub films: Arc<FakeFilms>,
+    /// The shared event bus: the tests read the published `ScreeningNotice`s (design J2).
+    pub bus: kernel::EventBus,
 }
 
 impl World {
@@ -145,9 +147,19 @@ impl World {
             hub.clone(),
             identity.clone(),
             VerificationService::new(db.clone()),
+            // Without ratings: chat asks it only about matches, for private conversations.
+            recommender::RecommenderService::new(
+                db.clone(),
+                kernel::EventBus::default(),
+                Arc::new(std::collections::HashMap::<
+                    kernel::UserId,
+                    recommender::Ratings,
+                >::new()),
+            ),
         );
         let clock = FixedClock::new(NOW);
         let films = Arc::new(FakeFilms::default());
+        let bus = kernel::EventBus::default();
         let screenings = ScreeningsService::new(
             db.clone(),
             identity.clone(),
@@ -157,7 +169,8 @@ impl World {
             moderation,
             films.clone(),
         )
-        .with_clock(Arc::new(clock.clone()));
+        .with_clock(Arc::new(clock.clone()))
+        .with_events(bus.clone());
         for (film, title) in [
             (MATRIX, "The Matrix"),
             (INCEPTION, "Inception"),
@@ -189,6 +202,7 @@ impl World {
             screenings,
             clock,
             films,
+            bus,
         }
     }
 
@@ -244,6 +258,11 @@ impl World {
         let connection = self.hub.connect(who.id, SessionId(Uuid::now_v7()));
         self.hub.join_room(who.id, room);
         connection
+    }
+
+    /// Starts listening to the bus: the notices published from now on.
+    pub fn listen(&self) -> tokio::sync::broadcast::Receiver<kernel::DomainEvent> {
+        self.bus.subscribe()
     }
 
     pub fn advance(&self, duration: time::Duration) {
@@ -320,4 +339,41 @@ pub fn frames(connection: &mut Connection) -> Vec<(String, serde_json::Value)> {
         }
     }
     frames
+}
+
+/// One published `ScreeningNotice`: its kind, target and recipients (sorted).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub kind: &'static str,
+    pub target: Uuid,
+    pub recipients: Vec<UserId>,
+}
+
+/// The `ScreeningNotice`s published since `rx` started listening, in order.
+pub fn notices(rx: &mut tokio::sync::broadcast::Receiver<kernel::DomainEvent>) -> Vec<Notice> {
+    let mut found = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        if let kernel::DomainEvent::ScreeningNotice {
+            kind,
+            target,
+            mut recipients,
+            ..
+        } = event
+        {
+            recipients.sort_by_key(|user| user.0);
+            found.push(Notice {
+                kind,
+                target,
+                recipients,
+            });
+        }
+    }
+    found
+}
+
+/// `users`, sorted as [`notices`] sorts the recipients.
+pub fn sorted(users: &[&Actor]) -> Vec<UserId> {
+    let mut ids: Vec<UserId> = users.iter().map(|user| user.id).collect();
+    ids.sort_by_key(|user| user.0);
+    ids
 }

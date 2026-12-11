@@ -11,9 +11,10 @@ import {
   NeedsLogin,
   PageFrame,
   Poster,
+  ReportMenu,
   UserName,
 } from './parts.tsx';
-import { buttonStyles, fieldStyle, messageOf, useLoad, useNow } from './ui.ts';
+import { buttonStyles, fieldStyle, messageOf, useLiveReload, useLoad, useNow } from './ui.ts';
 
 type Night = Schemas['MovieNight'];
 type Candidate = Schemas['Candidate'];
@@ -39,6 +40,7 @@ export default function MovieNightPage() {
     signedIn ? `/api/movie-nights/${encodeURIComponent(nightId)}` : null,
   );
   const now = useNow();
+  useLiveReload('screenings.night_updated', nightId, reload);
 
   if (session.status === 'anonymous') return <NeedsLogin what="Movie Night" />;
   if (!signedIn || state.kind === 'loading') return <p className="px-4 py-6">Loading…</p>;
@@ -50,9 +52,10 @@ export default function MovieNightPage() {
   const night = state.data;
   const show = (next: Night) => setState({ kind: 'ready', data: next });
   const decided = night.state === 'scheduled' || night.state === 'live' || night.state === 'ended';
+  const pageId = decided ? 'W-NIGHT-05' : 'W-NIGHT-04';
   return (
-    <PageFrame testId={decided ? 'W-NIGHT-05' : 'W-NIGHT-04'}>
-      <Header night={night} />
+    <PageFrame testId={pageId}>
+      <Header night={night} pageId={pageId} />
       {night.cancelled && (
         <p
           className="rounded border border-neutral-700 p-3 text-neutral-300"
@@ -70,12 +73,23 @@ export default function MovieNightPage() {
   );
 }
 
-function Header({ night }: { night: Night }) {
+function Header({ night, pageId }: { night: Night; pageId: string }) {
   return (
     <header className="flex flex-col gap-1">
-      <Link to={`/rooms/${night.room}`} className="text-sm text-rose-300 hover:underline">
-        Back to the room
-      </Link>
+      <div className="flex items-center justify-between gap-2">
+        <Link to={`/rooms/${night.room}`} className="text-sm text-rose-300 hover:underline">
+          Back to the room
+        </Link>
+        {/* Not for whoever manages it, nor for its creator once it is closed (FR-02.11). */}
+        {night.me.can_report && !night.me.can_manage && (
+          <ReportMenu
+            id={`${pageId}.more`}
+            target={{ kind: 'movie_night', id: night.id }}
+            // An untitled night is told apart by its start (#211 review).
+            context={night.title ?? `Movie Night, ${when(night.starts_at)}`}
+          />
+        )}
+      </div>
       <h1 className="text-2xl font-bold">{night.title ?? 'Movie Night'}</h1>
       <p className="text-neutral-300">
         Starts {when(night.starts_at)}

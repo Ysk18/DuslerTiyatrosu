@@ -87,6 +87,8 @@ jobs:
         run: scripts/check-schema-boundaries.sh
       - name: The seed refuses databases other than local ones
         run: scripts/db-seed.test.sh
+      - name: The mobile release build needs https and the release key
+        run: scripts/mobile-release.test.sh
       - run: cargo clippy --all-targets -- -D warnings
       # Tests also apply every migration to a fresh database.
       - run: cargo test
