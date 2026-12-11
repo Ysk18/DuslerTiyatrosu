@@ -82,6 +82,7 @@ export default function Composer({ roomId, onSent, onRemoved }: Props) {
         <button
           type="button"
           aria-pressed={spoiler}
+          data-testid="W-CHAT-07.spoiler"
           className={spoiler ? buttonStyles.primary : buttonStyles.secondary}
           onClick={() => {
             setSpoiler((on) => !on);
