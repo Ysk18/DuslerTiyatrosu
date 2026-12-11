@@ -545,6 +545,9 @@ pub(crate) struct DomainRow {
     pub(crate) added_by: Option<Uuid>,
     pub(crate) added_by_name: String,
     pub(crate) created_at: OffsetDateTime,
+    /// `None` while the scan of stored links has not finished (FR-15.4).
+    pub(crate) scanned_at: Option<OffsetDateTime>,
+    pub(crate) scan_queued: i32,
 }
 
 /// Every blocked domain, newest first.
@@ -552,7 +555,7 @@ pub(crate) async fn blocked_domains(
     conn: &mut PgConnection,
 ) -> Result<Vec<DomainRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT domain, added_by, added_by_name, created_at
+        "SELECT domain, added_by, added_by_name, created_at, scanned_at, scan_queued
            FROM moderation.blocked_domains ORDER BY created_at DESC, domain",
     )
     .fetch_all(conn)
@@ -576,7 +579,7 @@ pub(crate) async fn insert_domain(
         "INSERT INTO moderation.blocked_domains (domain, added_by, added_by_name)
          VALUES ($1, $2, $3)
          ON CONFLICT (domain) DO NOTHING
-         RETURNING domain, added_by, added_by_name, created_at",
+         RETURNING domain, added_by, added_by_name, created_at, scanned_at, scan_queued",
     )
     .bind(domain)
     .bind(added_by)
@@ -626,4 +629,149 @@ pub(crate) async fn set_flag_only(
     .bind(by_name)
     .fetch_one(conn)
     .await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Linked content (FR-15.4, linked content design L1–L3)
+// ---------------------------------------------------------------------------------------------
+
+/// The link hosts of a stored text; an edit replaces them.
+pub(crate) async fn record_links(
+    conn: &mut PgConnection,
+    kind: &str,
+    id: Uuid,
+    author: Uuid,
+    hosts: &[String],
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO moderation.linked_content (target_kind, target_id, author_id, hosts)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (target_kind, target_id)
+         DO UPDATE SET author_id = EXCLUDED.author_id, hosts = EXCLUDED.hosts,
+                       recorded_at = clock_timestamp()",
+    )
+    .bind(kind)
+    .bind(id)
+    .bind(author)
+    .bind(hosts)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// Content that is gone or removed leaves the index.
+pub(crate) async fn forget_links(
+    conn: &mut PgConnection,
+    kind: &str,
+    id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM moderation.linked_content WHERE target_kind = $1 AND target_id = $2")
+        .bind(kind)
+        .bind(id)
+        .execute(conn)
+        .await
+        .map(|_| ())
+}
+
+/// Blocked domains whose scan has not finished, oldest first.
+pub(crate) async fn domains_to_scan(
+    conn: &mut PgConnection,
+    limit: i64,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT domain FROM moderation.blocked_domains
+          WHERE scanned_at IS NULL ORDER BY created_at, domain LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(conn)
+    .await
+}
+
+/// Indexed content with a host that is `domain` or one of its subdomains, not yet handled by
+/// this domain's scan, oldest first.
+pub(crate) async fn linked_matches(
+    conn: &mut PgConnection,
+    domain: &str,
+    limit: i64,
+) -> Result<Vec<(String, Uuid)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT lc.target_kind, lc.target_id FROM moderation.linked_content lc
+          WHERE EXISTS (SELECT 1 FROM unnest(lc.hosts) AS h(host)
+                         WHERE h.host = $1 OR right(h.host, length($1) + 1) = '.' || $1)
+            AND NOT EXISTS (SELECT 1 FROM moderation.linked_scans s
+                             WHERE s.domain = $1 AND s.target_kind = lc.target_kind
+                               AND s.target_id = lc.target_id)
+          ORDER BY lc.recorded_at, lc.target_id
+          LIMIT $2",
+    )
+    .bind(domain)
+    .bind(limit)
+    .fetch_all(conn)
+    .await
+}
+
+/// Marks content as handled by `domain`'s scan; false when it already was.
+pub(crate) async fn claim_scan(
+    conn: &mut PgConnection,
+    domain: &str,
+    kind: &str,
+    id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "INSERT INTO moderation.linked_scans (domain, target_kind, target_id)
+         SELECT $1, $2, $3 WHERE EXISTS
+             (SELECT 1 FROM moderation.blocked_domains WHERE domain = $1)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(domain)
+    .bind(kind)
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Gives content back to `domain`'s scan after a failure, so the next run tries it again.
+pub(crate) async fn release_scan(
+    conn: &mut PgConnection,
+    domain: &str,
+    kind: &str,
+    id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM moderation.linked_scans
+          WHERE domain = $1 AND target_kind = $2 AND target_id = $3",
+    )
+    .bind(domain)
+    .bind(kind)
+    .bind(id)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// One more item queued by `domain`'s scan.
+pub(crate) async fn count_scan_queued(
+    conn: &mut PgConnection,
+    domain: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE moderation.blocked_domains SET scan_queued = scan_queued + 1 WHERE domain = $1",
+    )
+    .bind(domain)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// `domain`'s scan has handled every match.
+pub(crate) async fn finish_scan(conn: &mut PgConnection, domain: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE moderation.blocked_domains SET scanned_at = clock_timestamp()
+          WHERE domain = $1 AND scanned_at IS NULL",
+    )
+    .bind(domain)
+    .execute(conn)
+    .await
+    .map(|_| ())
 }

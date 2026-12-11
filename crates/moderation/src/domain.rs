@@ -927,6 +927,11 @@ pub struct BlockedDomain {
     pub added_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub added_at: OffsetDateTime,
+    /// Stored content is still being searched for links to it (FR-15.4, W-MOD-07
+    /// `.scanning-existing-content`).
+    pub scanning: bool,
+    /// How many items that search added to the queue.
+    pub scan_queued: i64,
 }
 
 /// Every blocked domain, newest first (at most [`LIST_MAX_ENTRIES`]).
