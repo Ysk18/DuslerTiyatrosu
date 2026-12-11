@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../../api/generated/screenings/models/event_cancel_reason.dart';
 import '../../api/generated/screenings/models/film_event.dart';
 import '../../app/app_scope.dart';
+import '../../app/live_updates.dart';
 import '../../app/screen_ids.dart';
+import '../../core/live/live_connection.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
@@ -30,7 +32,7 @@ class FilmEventScreen extends StatefulWidget {
   State<FilmEventScreen> createState() => _FilmEventScreenState();
 }
 
-class _FilmEventScreenState extends State<FilmEventScreen> {
+class _FilmEventScreenState extends State<FilmEventScreen> with LiveUpdates {
   FilmEvent? _event;
   bool _missing = false;
   String? _error;
@@ -40,6 +42,19 @@ class _FilmEventScreenState extends State<FilmEventScreen> {
     super.didChangeDependencies();
     if (_event == null && !_missing) _load();
   }
+
+  /// J3: the room says this event changed; reload it.
+  @override
+  void onLiveFrame(LiveFrame frame) {
+    if (frame.type == 'screenings.event_updated' &&
+        frame.object?['id'] == widget.id) {
+      _load();
+    }
+  }
+
+  /// The connection opened again: a frame may have been missed.
+  @override
+  void onLiveResync() => _load();
 
   Future<void> _load() async {
     try {
