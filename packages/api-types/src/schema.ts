@@ -2453,6 +2453,16 @@ export interface components {
       added_by?: string | null;
       added_by_name: string;
       domain: string;
+      /**
+       * Format: int64
+       * @description How many items that search added to the queue.
+       */
+      scan_queued: number;
+      /**
+       * @description Stored content is still being searched for links to it (FR-15.4, W-MOD-07
+       *     `.scanning-existing-content`).
+       */
+      scanning: boolean;
     };
     /** @description Every blocked domain, newest first (at most [`LIST_MAX_ENTRIES`]). */
     BlockedDomainList: {
