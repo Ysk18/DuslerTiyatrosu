@@ -138,6 +138,7 @@ function SignedInPage() {
               key={label}
               type="button"
               role="tab"
+              data-testid={`W-NOTIF-02.tab-${label.toLowerCase()}`}
               aria-selected={unreadOnly === value}
               className={`rounded-full px-3 py-1 text-sm ${
                 unreadOnly === value
@@ -150,10 +151,15 @@ function SignedInPage() {
             </button>
           ))}
         </div>
-        {unread !== null && <span className="text-sm text-neutral-400">{unread} unread</span>}
+        {unread !== null && (
+          <span data-testid="W-NOTIF-02.unread" className="text-sm text-neutral-400">
+            {unread} unread
+          </span>
+        )}
         {unread ? (
           <button
             type="button"
+            data-testid="W-NOTIF-02.mark-all-read"
             className="ml-auto text-sm text-rose-300 hover:underline"
             onClick={markAllRead}
           >
@@ -179,7 +185,10 @@ function SignedInPage() {
       )}
       {state.status === 'ready' &&
         (state.items.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-12 text-center">
+          <div
+            data-testid="W-NOTIF-02.all-caught-up"
+            className="flex flex-col items-center gap-2 py-12 text-center"
+          >
             <h2 className="text-xl font-bold">You're all caught up</h2>
             <p className="text-neutral-400">
               Match requests, Movie Nights, events and release reminders will show up here.
