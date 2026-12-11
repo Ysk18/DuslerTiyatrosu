@@ -71,7 +71,10 @@ export default function RoomPane({
     <div className="relative grid flex-1 xl:grid-cols-[1fr_18rem]">
       <section aria-label={`Timeline of ${name}`} className="flex min-w-0 flex-col">
         <header className="flex items-center gap-2 border-b border-neutral-800 p-3">
-          <h1 className="flex flex-1 items-center gap-1 truncate text-lg font-bold">
+          <h1
+            className="flex flex-1 items-center gap-1 truncate text-lg font-bold"
+            data-testid="W-CHAT-07.room-name"
+          >
             {name}
             {row?.other?.verified && <Tick />}
           </h1>
@@ -99,6 +102,7 @@ export default function RoomPane({
       <aside
         id="room-info"
         aria-label="Room info"
+        data-testid="W-CHAT-07.info"
         className={`${infoOpen ? 'absolute inset-y-0 right-0 w-72 overflow-y-auto' : 'hidden'} flex-col gap-2 border-l border-neutral-800 bg-neutral-950 p-4 xl:static xl:flex xl:w-auto`}
       >
         <RoomInfo

@@ -225,7 +225,11 @@ export default function Timeline({
         {items.length === 0 ? (
           <p className="m-auto text-neutral-400">No messages yet. Say hello.</p>
         ) : (
-          <ul aria-label="Messages" className="flex flex-col gap-2">
+          <ul
+            aria-label="Messages"
+            className="flex flex-col gap-2"
+            data-testid="W-CHAT-07.messages"
+          >
             {items.map((message) => {
               const mine = message.author?.id === meId;
               return (
@@ -357,6 +361,7 @@ function Item({
   const time = new Date(message.created_at);
   return (
     <li
+      data-testid={`W-CHAT-07.message-${message.id}`}
       className={`flex max-w-[85%] flex-col gap-1 rounded-2xl px-3 py-2 ${
         mine ? 'self-end rounded-br-sm bg-rose-950' : 'self-start rounded-bl-sm bg-neutral-900'
       }`}
@@ -385,6 +390,7 @@ function Item({
               <button
                 type="button"
                 aria-label={`Report message by ${author}`}
+                data-testid="W-CHAT-07.report-message"
                 className="text-neutral-400 hover:text-neutral-100"
                 onClick={onReport}
               >
@@ -393,6 +399,7 @@ function Item({
               <button
                 type="button"
                 aria-label={`Block @${author}`}
+                data-testid="W-CHAT-07.block-author"
                 className="text-rose-300 hover:text-rose-200"
                 onClick={onBlock}
               >
