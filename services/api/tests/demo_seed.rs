@@ -328,7 +328,10 @@ async fn the_demo_has_a_room_with_a_decided_movie_night(db: PgPool) {
         .film_page(FilmId(27205), Some("TR"))
         .await
         .expect("Inception's page");
-    let platforms = page.details.expect("Inception's details are seeded").platforms;
+    let platforms = page
+        .details
+        .expect("Inception's details are seeded")
+        .platforms;
     assert!(!platforms.is_empty(), "Inception has a platform in Turkey");
 
     // The night's card is in the room's timeline (FR-11.15).
@@ -354,7 +357,10 @@ async fn the_demo_has_a_room_with_a_decided_movie_night(db: PgPool) {
         .expect("demo05 sees the voting night");
     assert_eq!(voting.state, screenings::NightState::Voting);
     assert!(!voting.me.participant, "demo05 has not joined");
-    assert!(!voting.candidates.is_empty(), "it has a candidate to vote on");
+    assert!(
+        !voting.candidates.is_empty(),
+        "it has a candidate to vote on"
+    );
     let event = state
         .screenings
         .film_event(&demo05, FilmEventId(seed_id("c301")))
