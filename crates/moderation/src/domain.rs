@@ -477,18 +477,46 @@ impl Filter {
         if host.is_empty() {
             return Err(Reason::InsecureLink);
         }
-        let blocked = self.blocked_domains.iter().any(|domain| {
-            host == domain
-                || host
-                    .strip_suffix(domain.as_str())
-                    .is_some_and(|sub| sub.ends_with('.'))
-        });
+        let blocked = self
+            .blocked_domains
+            .iter()
+            .any(|domain| host_is_under(host, domain));
         if blocked {
             Err(Reason::BlockedDomain)
         } else {
             Ok(())
         }
     }
+}
+
+/// The hosts of every link in `text`, lower case, in order and without repeats, read the way
+/// the link rule reads them (`Filter::check_token`). The linked content index keeps them, so a
+/// domain blocked later finds the content that links to it (FR-15.4).
+pub fn link_hosts(text: &str) -> Vec<String> {
+    let mut hosts: Vec<String> = Vec::new();
+    let mut add = |found: String| {
+        if !found.is_empty() && !hosts.contains(&found) {
+            hosts.push(found);
+        }
+    };
+    for token in text.split_whitespace() {
+        let token = token.to_lowercase();
+        for (at, _) in token.match_indices("://") {
+            add(host(&token[at + 3..]));
+        }
+        for at in starts_at_word(&token, "www.") {
+            add(host(&token[at..]));
+        }
+    }
+    hosts
+}
+
+/// Whether `host` is `domain` or one of its subdomains: the blocked-domain rule.
+pub fn host_is_under(host: &str, domain: &str) -> bool {
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|sub| sub.ends_with('.'))
 }
 
 /// Schemes that run code or read local files. Refused wherever a word starts with them.
