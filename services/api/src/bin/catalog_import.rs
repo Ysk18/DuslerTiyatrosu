@@ -5,7 +5,6 @@
 
 use anyhow::Context;
 use catalog::{ImportOptions, TmdbClient, TmdbConfig};
-use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -19,8 +18,7 @@ async fn main() -> anyhow::Result<()> {
     let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
     let access_token = api::config::tmdb_access_token()?;
 
-    let db = PgPoolOptions::new()
-        .max_connections(10)
+    let db = api::catalog_import_pool()
         .connect(&database_url)
         .await
         .context("failed to connect to the database")?;

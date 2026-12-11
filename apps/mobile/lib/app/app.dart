@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/session/session_controller.dart';
+import '../features/notification/notification_banner.dart';
 import '../theme/solaris_theme.dart';
 import 'router.dart';
 
@@ -33,5 +36,10 @@ class _SolarisAppState extends State<SolarisApp> {
     debugShowCheckedModeBanner: false,
     theme: SolarisTheme.dark(),
     routerConfig: _router,
+    // M-NOTIF-02: arrivals show over every screen.
+    builder: (context, child) => NotificationBanner(
+      open: (path) => unawaited(_router.push(path)),
+      child: child ?? const SizedBox.shrink(),
+    ),
   );
 }

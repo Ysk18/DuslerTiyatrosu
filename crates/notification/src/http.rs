@@ -17,7 +17,8 @@ use uuid::Uuid;
 
 use crate::NotificationService;
 use crate::domain::{
-    NotificationKind, NotificationPage, NotificationUser, NotificationView, UnreadCount,
+    NotificationDeletedFrame, NotificationFrame, NotificationKind, NotificationPage,
+    NotificationReadFrame, NotificationUser, NotificationView, UnreadCount,
 };
 
 /// OpenAPI description of the notification routes; `services/api` merges it.
@@ -29,7 +30,10 @@ use crate::domain::{
         NotificationUser,
         NotificationView,
         NotificationPage,
-        UnreadCount
+        UnreadCount,
+        NotificationFrame,
+        NotificationReadFrame,
+        NotificationDeletedFrame
     ))
 )]
 pub struct ApiDoc;
@@ -55,9 +59,13 @@ pub(crate) struct PageQuery {
     #[serde(default = "first_page")]
     #[param(minimum = 1, maximum = 1000)]
     page: u32,
+    /// `true`: only the unread notifications (the "Unread" tab).
+    #[serde(default)]
+    unread: bool,
 }
 
-/// The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4).
+/// The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4);
+/// with `unread=true` only the unread ones.
 #[utoipa::path(
     get,
     path = "/api/notifications",
@@ -67,7 +75,7 @@ pub(crate) struct PageQuery {
     responses(
         (status = 200, description = "One page", body = NotificationPage),
         (status = 401, description = "`unauthorized`"),
-        (status = 422, description = "`validation`: `page` is not a number from 1 to 1000"),
+        (status = 422, description = "`validation`: `page` is not a number from 1 to 1000, or `unread` not `true` or `false`"),
     )
 )]
 pub(crate) async fn list_notifications(
@@ -75,8 +83,17 @@ pub(crate) async fn list_notifications(
     actor: Actor,
     query: Result<Query<PageQuery>, QueryRejection>,
 ) -> Result<Json<NotificationPage>, AppError> {
-    let Query(query) = query.map_err(|_| AppError::Validation(crate::service::PAGE_RULE.into()))?;
-    Ok(Json(service.list(&actor, query.page).await?))
+    let Query(query) = query.map_err(|_| {
+        AppError::Validation(
+            "`page` is a whole number from 1 to 1000 and `unread` is true or false.".into(),
+        )
+    })?;
+    let page = if query.unread {
+        service.list_unread(&actor, query.page).await?
+    } else {
+        service.list(&actor, query.page).await?
+    };
+    Ok(Json(page))
 }
 
 /// The unread counter for the bell (FR-12.9).

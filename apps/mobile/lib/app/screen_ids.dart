@@ -36,6 +36,12 @@ abstract final class ScreenIds {
   static const roomPreview = 'M-CHAT-03';
   static const createRoom = 'M-CHAT-04';
   static const joinWithCode = 'M-CHAT-06';
+  static const invites = 'M-CHAT-05';
+  static const roomInfo = 'M-CHAT-07';
+  static const members = 'M-CHAT-08';
+
+  /// A state of M-CHAT-08 in the design, with its own route; not in [all].
+  static const removedUsers = 'M-CHAT-08.removed-users';
   static const conversation = 'M-CHAT-09';
   static const room = 'M-CHAT-10';
   static const createNight = 'M-NIGHT-02';
@@ -97,6 +103,9 @@ abstract final class ScreenIds {
     roomPreview,
     createRoom,
     joinWithCode,
+    invites,
+    roomInfo,
+    members,
     conversation,
     room,
     privacy,

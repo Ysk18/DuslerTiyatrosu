@@ -70,8 +70,8 @@ admin and moderation screens (web only).
   open while the user is signed in and a screen listens, gets its ticket from
   `POST /api/auth/ws-ticket` and follows the close codes and reconnect waits of
   `crates/realtime/CLAUDE.md`. Frames are best effort: in `resync`, reload over REST what the
-  screen shows. Frame `data` types come from the contract. Tests replace `WebSocket` with
-  `fakeSockets()` from `src/test/fakeSocket.ts`.
+  screen shows. Frame `data` types come from the contract (chat's: `features/chat/data.ts`,
+  `chatFrame`). Tests replace `WebSocket` with `fakeSockets()` from `src/test/fakeSocket.ts`.
 - Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR). The admin
   area is the exception: desktop only (below).
 - **Admin area** (`src/features/admin/`, T-04, W-ADMIN-…): every page is a child of the `admin`

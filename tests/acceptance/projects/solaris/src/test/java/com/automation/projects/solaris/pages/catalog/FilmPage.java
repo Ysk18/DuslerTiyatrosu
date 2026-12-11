@@ -34,6 +34,22 @@ public class FilmPage {
     public static final Locator WHERE_TO_WATCH =
             Locator.testId("M-FILM-01.where-to-watch").web(Locator.testId("W-FILM-01.where-to-watch"));
 
+    /**
+     * "People who liked this also liked" (FR-10.2): hidden while loading, when empty or when the call
+     * fails. Its tiles are keyed by film id ({@code .also-liked.<id>}). In the seed, people who rated
+     * Inception highly also rated Interstellar highly, and the other way round.
+     */
+    public static final Locator ALSO_LIKED =
+            Locator.testId("M-FILM-01.also-liked").web(Locator.testId("W-FILM-01.also-liked"));
+
+    /** Interstellar (157336) on Inception's "also liked". */
+    public static final Locator ALSO_LIKED_INTERSTELLAR =
+            Locator.testId("M-FILM-01.also-liked.157336").web(Locator.testId("W-FILM-01.also-liked.157336"));
+
+    /** Inception (27205) on Interstellar's "also liked". */
+    public static final Locator ALSO_LIKED_INCEPTION =
+            Locator.testId("M-FILM-01.also-liked.27205").web(Locator.testId("W-FILM-01.also-liked.27205"));
+
     /** "This product uses the TMDB API but is not endorsed or certified by TMDB." (NFR-28). */
     public static final Locator ATTRIBUTION =
             Locator.testId("M-FILM-01.attribution").web(Locator.testId("W-FILM-01.attribution"));

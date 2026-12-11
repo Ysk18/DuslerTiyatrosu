@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
@@ -106,8 +106,9 @@ describe('the user page (W-ADMIN-03)', () => {
       'href',
       '/u/mertkaya',
     );
+    // The page sets its crumbs in an effect, one render after its content (#198).
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
-    expect(crumbs).toHaveTextContent('Admin›Users›@mertkaya');
+    await waitFor(() => expect(crumbs).toHaveTextContent('Admin›Users›@mertkaya'));
   });
 
   test('a verified user shows the blue tick', async () => {
@@ -136,9 +137,9 @@ describe('the user page (W-ADMIN-03)', () => {
     openAsAdmin(`/admin/users/${ADMIN_ID}`);
 
     await screen.findByTestId('W-ADMIN-03');
-    expect(await screen.findByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
-      '@bkoc (you)',
-    );
+    // The page sets its crumbs in an effect, one render after its content (#198).
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    await waitFor(() => expect(crumbs).toHaveTextContent('@bkoc (you)'));
   });
 
   test('the history lists every staff action with who, when and why, then the account', async () => {

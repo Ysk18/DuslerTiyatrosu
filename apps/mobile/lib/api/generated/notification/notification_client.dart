@@ -10,7 +10,8 @@ class NotificationClient {
 
   final Dio _transport;
 
-  /// The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4).
+  /// The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4);
+  /// with `unread=true` only the unread ones.
   Future<models.NotificationPage> listNotifications({
     Map<String, Object?> extra = const {
       "openapi.security": [
@@ -30,6 +31,9 @@ class NotificationClient {
 
     /// 1 to 1000, default 1; 20 notifications per page.
     int? page,
+
+    /// `true`: only the unread notifications (the "Unread" tab).
+    bool? unread,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "GET",
@@ -41,7 +45,10 @@ class NotificationClient {
     final response = await _transport.request<dynamic>(
       "/api/notifications",
       options: _options,
-      queryParameters: <String, Object?>{if (page != null) "page": page},
+      queryParameters: <String, Object?>{
+        if (page != null) "page": page,
+        if (unread != null) "unread": unread,
+      },
       cancelToken: cancelToken,
     );
     return models.NotificationPage.fromJson(response.data as Map<String, Object?>);
