@@ -105,6 +105,19 @@ export const removedReview: Notification = {
   time: ago(20 * DAY),
 };
 
+export const blueTickRemoved: Notification = {
+  id: 'n-revoked',
+  kind: 'verification_revoked',
+  text: 'Your blue tick was removed. The club is no longer active.',
+  actor: null,
+  target_kind: 'verification',
+  target_id: 'application-1',
+  room: null,
+  count: 1,
+  read: false,
+  time: ago(DAY),
+};
+
 /** A page answer of `GET /api/notifications`. */
 /** A page of `GET /api/notifications`: page 1 without more, unless `more` says otherwise. */
 export const page = (

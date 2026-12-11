@@ -8,6 +8,7 @@ import { signIn, signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
 import { type FakeSocket, fakeSockets } from '../../test/fakeSocket.ts';
 import {
+  blueTickRemoved,
   fakeApi,
   type Handler,
   json,
@@ -179,6 +180,20 @@ test('opening a row marks it read and goes to its target; a row without one only
   await user.click(within(main()).getByRole('link', { name: /Match request from mert/ }));
   expect(api.keys()).toContain('POST /api/notifications/n-match/read');
   expect(router.state.location.pathname).toBe('/twins');
+});
+
+test('a decision on the blue tick application opens the verified account page', async () => {
+  const { api, router } = renderAt('/notifications', {
+    'POST /api/notifications/n-revoked/read': noContent(),
+    'GET /api/notifications?page=1': json(page([blueTickRemoved], 1)),
+  });
+  const user = userEvent.setup();
+
+  const row = await within(main()).findByRole('link', { name: /blue tick was removed/ });
+  expect(row).toHaveAttribute('data-testid', 'W-NOTIF-02.row.verification-revoked');
+  await user.click(row);
+  expect(api.keys()).toContain('POST /api/notifications/n-revoked/read');
+  expect(router.state.location.pathname).toBe('/settings/verified');
 });
 
 test('"Mark all as read" marks every row read', async () => {

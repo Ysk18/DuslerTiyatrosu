@@ -43,13 +43,17 @@ void main() {
       }
     });
 
-    test('verification decisions have nothing to open and show a badge', () {
+    test('verification decisions open the verified account page', () {
       for (final kind in [
         'verification_approved',
         'verification_rejected',
         'verification_revoked',
       ]) {
-        expect(targetOf(view('a', kind: kind)), isNull, reason: kind);
+        expect(
+          targetOf(view('a', kind: kind)),
+          '/settings/verified',
+          reason: kind,
+        );
       }
       expect(
         iconOf(NotificationKind.verificationApproved),

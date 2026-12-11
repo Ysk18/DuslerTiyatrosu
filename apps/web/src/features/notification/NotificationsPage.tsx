@@ -126,7 +126,7 @@ function SignedInPage() {
   const choose = (onlyUnread: boolean) => setSearch(onlyUnread ? { filter: 'unread' } : {});
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 py-6">
+    <div data-testid="W-NOTIF-02" className="mx-auto flex w-full max-w-2xl flex-col gap-4 py-6">
       <h1 className="text-3xl font-bold">Notifications</h1>
       <div className="flex flex-wrap items-center gap-3 border-b border-neutral-800 pb-2">
         <div role="tablist" aria-label="Show" className="flex gap-1">
@@ -204,6 +204,8 @@ function SignedInPage() {
                       <NotificationRow
                         key={notification.id}
                         notification={notification}
+                        // By kind, so a test finds the newest row of a kind (W-NOTIF-02).
+                        testId={`W-NOTIF-02.row.${notification.kind.replaceAll('_', '-')}`}
                         onOpen={() =>
                           markRead(notification, () =>
                             update((items) => withRead(items, notification.id)),

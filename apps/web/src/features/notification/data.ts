@@ -10,7 +10,8 @@ export const LATEST = 5;
 /**
  * Where a notification is acted on, or `null` when there is nothing left to open (a removal).
  * The targets are other areas' pages: the film twins (recommender), rooms (chat), Movie Nights
- * and Film Events (screenings).
+ * and Film Events (screenings), and the user's own verified account page for a decision on their
+ * blue tick application (identity, W-VERIFIED-03).
  */
 export function linkOf(notification: Notification): string | null {
   const id = encodeURIComponent(notification.target_id);
@@ -22,6 +23,10 @@ export function linkOf(notification: Notification): string | null {
     case 'direct_message':
     case 'room_moderator':
       return `/rooms/${id}`;
+    case 'verification_approved':
+    case 'verification_rejected':
+    case 'verification_revoked':
+      return '/settings/verified';
     case 'removed_from_room':
     case 'content_removed':
       return null;
