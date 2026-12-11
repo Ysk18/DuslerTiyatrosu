@@ -34,7 +34,8 @@ public class FilmTwinsPage {
     public static final Locator WITHDRAW = Locator.testId("C-RELATION-BUTTON.withdraw");
     public static final Locator ACCEPT = Locator.testId("C-RELATION-BUTTON.accept");
     public static final Locator DECLINE = Locator.testId("C-RELATION-BUTTON.decline");
-    public static final Locator MATCHED = Locator.testId("C-RELATION-BUTTON.matched");
+    /** A match: "Message" opens the private conversation (FR-11.12). */
+    public static final Locator MESSAGE = Locator.testId("C-RELATION-BUTTON.message");
     /** Web only: what went wrong under the button. */
     public static final Locator RELATION_ERROR = Locator.testId("C-RELATION-BUTTON.error");
 
