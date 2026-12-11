@@ -1,7 +1,36 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// The release key (WBS-16.8, SEC-MOB-09): android/key.properties names the keystore and its
+// passwords. Both are git-ignored and kept off the repository; scripts/mobile-release.sh refuses
+// to build without them. Without the file a release build is signed with the debug key, so
+// `flutter run --release` still works on a developer's phone.
+val releaseKeyFile = rootProject.file("key.properties")
+val releaseKey = Properties().apply {
+    if (releaseKeyFile.exists()) FileInputStream(releaseKeyFile).use { load(it) }
+}
+
+// A missing entry names itself instead of failing with a bare null (#213 review).
+fun releaseKeyValue(name: String): String =
+    requireNotNull(releaseKey.getProperty(name)) { "$name is missing in android/key.properties" }
+
+// `flutter build apk --release` without the script and without the key still works, signed with
+// the debug key: say so, since such an APK cannot update one signed with the release key.
+if (!releaseKeyFile.exists()) {
+    gradle.taskGraph.whenReady {
+        if (allTasks.any { it.name.contains("Release") }) {
+            logger.warn(
+                "Release build signed with the DEBUG key: android/key.properties is missing " +
+                    "(use scripts/mobile-release.sh, SEC-MOB-09).",
+            )
+        }
+    }
 }
 
 android {
@@ -29,11 +58,25 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseKeyFile.exists()) {
+            create("release") {
+                keyAlias = releaseKeyValue("keyAlias")
+                keyPassword = releaseKeyValue("keyPassword")
+                storeFile = file(releaseKeyValue("storeFile"))
+                storePassword = releaseKeyValue("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig =
+                if (releaseKeyFile.exists()) {
+                    signingConfigs.getByName("release")
+                } else {
+                    signingConfigs.getByName("debug")
+                }
         }
     }
 }
