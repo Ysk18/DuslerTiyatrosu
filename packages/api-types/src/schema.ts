@@ -538,6 +538,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/conversations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Opens the private conversation with a match ("Message"): the existing one (`200`), or a new
+     *     one with both users as members (`201`). The same room from either side.
+     */
+    post: operations['open_conversation'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/diary': {
     parameters: {
       query?: never;
@@ -3489,6 +3509,13 @@ export interface components {
        */
       time: string;
     };
+    OpenConversationRequest: {
+      /**
+       * Format: uuid
+       * @description The match to talk to.
+       */
+      user_id: string;
+    };
     /** @description One page of pending applications, oldest first. */
     PendingApplications: {
       applications: components['schemas']['Application'][];
@@ -5614,6 +5641,67 @@ export interface operations {
       };
       /** @description `rate_limited`, with `Retry-After` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  open_conversation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OpenConversationRequest'];
+      };
+    };
+    responses: {
+      /** @description The existing conversation */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Membership'];
+        };
+      };
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Membership'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no match with this user, or the user is hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: either user is in 100 rooms */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the caller's own id, or a malformed body */
+      422: {
         headers: {
           [name: string]: unknown;
         };

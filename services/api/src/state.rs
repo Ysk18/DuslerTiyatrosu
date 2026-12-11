@@ -75,6 +75,34 @@ impl AppState {
         let verification = VerificationService::new(db.clone())
             .with_link_check(Arc::new(moderation.clone()))
             .with_events(events.clone());
+        // Built before chat, which asks recommender about matches. Their identity clones still
+        // run chat's deletion step registered below: every clone shares the steps.
+        let mut profile = ProfileService::new(
+            db.clone(),
+            events.clone(),
+            identity.clone(),
+            verification.clone(),
+            catalog.clone(),
+            Arc::new(ModerationTextScreen::new(moderation.clone())),
+        );
+        // The photo bucket goes in before anything holds a clone of profile (recommender's
+        // ratings source, the moderation sources): `about_source` copies the store, and a
+        // moderator's removal must delete the file from the bucket.
+        if let Some(settings) = photo_store {
+            profile = profile.with_photo_store(Arc::new(S3PhotoStore::new(settings)));
+        }
+        // Ratings and watched films come from profile (recommender D10).
+        let recommender = RecommenderService::new(
+            db.clone(),
+            events.clone(),
+            Arc::new(ProfileRatingsSource::new(profile.clone())),
+        )
+        // Popular films for the fallback of every recommendation list (FR-10.4).
+        .with_popular(Arc::new(catalog.clone()))
+        // Names, blue ticks and the access policy of the match routes; film posters.
+        .with_people(identity.clone(), verification.clone())
+        .with_film_summaries(catalog.clone());
+        // Chat asks recommender whether two users are matched (FR-11.12).
         let chat = ChatService::new(
             db.clone(),
             events.clone(),
@@ -82,6 +110,7 @@ impl AppState {
             realtime.clone(),
             identity.clone(),
             verification.clone(),
+            recommender.clone(),
         );
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
@@ -104,19 +133,6 @@ impl AppState {
         // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
-        let mut profile = ProfileService::new(
-            db.clone(),
-            events.clone(),
-            identity.clone(),
-            verification.clone(),
-            catalog.clone(),
-            Arc::new(ModerationTextScreen::new(moderation.clone())),
-        );
-        // The photo bucket goes in before the moderation sources: `about_source` copies the
-        // store, and a moderator's removal must delete the file from the bucket.
-        if let Some(settings) = photo_store {
-            profile = profile.with_photo_store(Arc::new(S3PhotoStore::new(settings)));
-        }
         // Profiles, reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no
         // cycle.
         moderation.set_source(
@@ -131,17 +147,6 @@ impl AppState {
             ContentKind::List,
             Arc::new(ProfileListSource::new(profile.list_source())),
         );
-        // Ratings and watched films come from profile (recommender D10).
-        let recommender = RecommenderService::new(
-            db.clone(),
-            events.clone(),
-            Arc::new(ProfileRatingsSource::new(profile.clone())),
-        )
-        // Popular films for the fallback of every recommendation list (FR-10.4).
-        .with_popular(Arc::new(catalog.clone()))
-        // Names, blue ticks and the access policy of the match routes; film posters.
-        .with_people(identity.clone(), verification.clone())
-        .with_film_summaries(catalog.clone());
         // The `matches_only` privacy level asks recommender's matches (spec §11.2). The lookup
         // holds only the pool, so no reference cycle; every identity clone made above sees it.
         identity.bind_relationships(Arc::new(recommender.match_lookup()));

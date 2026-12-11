@@ -14,6 +14,7 @@ import 'models/message_view.dart' as models show MessageView;
 import 'models/my_room_view.dart' as models show MyRoomView;
 import 'models/new_message.dart' as models show NewMessage;
 import 'models/new_room.dart' as models show NewRoom;
+import 'models/open_conversation_request.dart' as models show OpenConversationRequest;
 import 'models/public_room_view.dart' as models show PublicRoomView;
 import 'models/room_details.dart' as models show RoomDetails;
 import 'models/set_role_request.dart' as models show SetRoleRequest;
@@ -22,6 +23,47 @@ class ChatClient {
   ChatClient(this._transport);
 
   final Dio _transport;
+
+  /// Opens the private conversation with a match ("Message"): the existing one (`200`), or a new
+  /// one with both users as members (`201`). The same room from either side.
+  Future<models.Membership> openConversation({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required models.OpenConversationRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/conversations",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.Membership.fromJson(response.data as Map<String, Object?>);
+  }
 
   /// Joins a private room with an invite code (FR-11.3). A wrong, expired or revoked code, and a
   /// code used by someone removed from the room, all answer "Invalid invite code." After 10 wrong

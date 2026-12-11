@@ -1,6 +1,7 @@
 //! Use cases of the chat area. Design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`
 //! (and the room contract design for `ensure_member`, `members` and `post_card`).
 
+mod conversations;
 mod deletion;
 mod frames;
 mod limits;
@@ -18,9 +19,10 @@ pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};
 
 use identity::{IdentityService, VerificationService};
-use kernel::{AppError, EventBus, MessageId, RoomId, UserId};
+use kernel::{Actor, AppError, EventBus, MessageId, Role, RoomId, UserId};
 use moderation::ModerationService;
 use realtime::{Envelope, Hub, Topic};
+use recommender::RecommenderService;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -40,12 +42,14 @@ pub struct ChatService {
     identity: IdentityService,
     /// The blue tick: public rooms (FR-03.6) and names (FR-03.4).
     verification: VerificationService,
+    /// Matches: a private conversation opens only between matched users (FR-11.12).
+    recommender: RecommenderService,
     limits: Limits,
 }
 
 impl ChatService {
-    /// `events`, `moderation`, `hub`, `identity` and `verification` are the shared ones of
-    /// `services/api` (design D10).
+    /// `events`, `moderation`, `hub`, `identity`, `verification` and `recommender` are the
+    /// shared ones of `services/api` (design D10).
     pub fn new(
         db: PgPool,
         events: EventBus,
@@ -53,6 +57,7 @@ impl ChatService {
         hub: Hub,
         identity: IdentityService,
         verification: VerificationService,
+        recommender: RecommenderService,
     ) -> Self {
         Self {
             db,
@@ -61,6 +66,7 @@ impl ChatService {
             hub,
             identity,
             verification,
+            recommender,
             limits: Limits::new(),
         }
     }
@@ -74,9 +80,33 @@ impl ChatService {
 
     /// The membership of `user` in `room`. `NotFound` when the room does not exist, is closed,
     /// or `user` is not a member: for a non-member a room does not exist (FR-02.5, FR-13.11,
-    /// FR-14.7). Checked against the database on every call, never cached (FR-11.5).
+    /// FR-14.7). A private conversation is also `NotFound` while a block exists between its
+    /// two members, in either direction (FR-11.12): it is hidden from both and comes back after
+    /// the unblock. Checked against the database on every call, never cached (FR-11.5).
     pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
-        ensure_member(&self.db, user, room).await
+        let membership = ensure_member(&self.db, user, room).await?;
+        if membership.kind == RoomKind::Direct {
+            let policy = self.identity.policy();
+            for other in store::members(&self.db, room.0).await? {
+                if other != user.0 && policy.is_blocked(user, UserId(other)).await? {
+                    return Err(AppError::NotFound);
+                }
+            }
+        }
+        Ok(membership)
+    }
+
+    /// The users whose messages `actor` does not see: blocked with them in either direction
+    /// (FR-02.6, FR-11.9) and, unless `actor` is a Moderator or Admin, suspended now
+    /// (FR-02.10). Nothing is deleted; their messages come back when the block or the
+    /// suspension ends.
+    pub(crate) async fn hidden_authors(&self, actor: &Actor) -> Result<Vec<Uuid>, AppError> {
+        let policy = self.identity.policy();
+        let mut hidden = policy.blocked_with(actor.id).await?;
+        if actor.role < Role::Moderator {
+            hidden.extend(policy.suspended_now().await?);
+        }
+        Ok(hidden.into_iter().map(|user| user.0).collect())
     }
 
     /// The current members of `room`, longest-standing first. `NotFound` for an unknown or
@@ -109,7 +139,7 @@ impl ChatService {
         }
         if added {
             let item = self.item(item).await?;
-            self.push_item(item).await;
+            self.push_item(item, &[]).await;
         }
         Ok(MessageId(item))
     }
@@ -130,11 +160,17 @@ impl ChatService {
 
     /// Sends a new timeline item as `chat.message`, with its author named like the history
     /// (design D17). The item is stored already: if the names cannot be read, nothing is sent and
-    /// the clients see it when they reload.
-    async fn push_item(&self, item: TimelineItem) {
+    /// the clients see it when they reload. No connection of the users in `skip` gets it.
+    async fn push_item(&self, item: TimelineItem, skip: &[UserId]) {
         let room = item.room;
         match self.people(item.author).await {
-            Ok(people) => self.push(room, "chat.message", &MessageView::new(item, &people)),
+            Ok(people) => push_except(
+                &self.hub,
+                room,
+                "chat.message",
+                &MessageView::new(item, &people),
+                skip,
+            ),
             Err(error) => tracing::error!(?error, "could not name the author of a live message"),
         }
     }
@@ -241,14 +277,21 @@ fn broadcast(hub: &Hub, room: RoomId, kind: &str, data: &impl Serialize) {
 
 /// `ChatService::push`, shared with the moderation sources.
 fn push(hub: &Hub, room: RoomId, kind: &str, data: &impl Serialize) {
+    push_except(hub, room, kind, data, &[]);
+}
+
+/// [`push`], but no connection of the users in `skip` gets the frame (a message skips the
+/// members blocked with its author, FR-11.13).
+fn push_except(hub: &Hub, room: RoomId, kind: &str, data: &impl Serialize, skip: &[UserId]) {
     match serde_json::to_value(data) {
         Ok(data) => {
-            hub.publish(
+            hub.publish_except(
                 Topic::Room(room),
                 Envelope {
                     kind: kind.to_owned(),
                     data,
                 },
+                skip,
             );
         }
         Err(error) => tracing::error!(%error, kind, "could not serialize a chat frame"),

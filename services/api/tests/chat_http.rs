@@ -172,6 +172,27 @@ impl TestApp {
     }
 }
 
+impl TestApp {
+    /// Makes `a` and `b` a match: `a` asks and `b` approves (FR-09.4).
+    async fn matched(&self, a: &Account, b: &Account) {
+        let actor = |id| Actor {
+            id,
+            role: Role::User,
+            session: SessionId(Uuid::now_v7()),
+        };
+        self.state
+            .recommender
+            .request_match(&actor(a.id), b.id)
+            .await
+            .unwrap();
+        self.state
+            .recommender
+            .approve(&actor(b.id), a.id)
+            .await
+            .unwrap();
+    }
+}
+
 fn user_json(account: &Account, name: &str, verified: bool) -> Value {
     json!({"id": account.id, "username": name, "verified": verified})
 }
@@ -508,7 +529,60 @@ fn every_chat_route_is_in_the_contract() {
         "/api/invites/join",
         "/api/rooms/{room}/messages",
         "/api/rooms/{room}/messages/{message}",
+        "/api/conversations",
     ] {
         assert!(paths.contains(&path), "{path} is missing: {paths:?}");
     }
+}
+
+// Private conversations (FR-11.12)
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn matched_users_open_their_conversation_from_either_side(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, deniz) = (app.user("ada").await, app.user("deniz").await);
+    app.matched(&ada, &deniz).await;
+
+    let (status, opened) = app
+        .post("/api/conversations", &ada, json!({"user_id": deniz.id}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{opened}");
+    assert_eq!(opened["kind"], "direct");
+    assert_eq!(opened["role"], "member");
+    let room = opened["room"].as_str().unwrap().to_owned();
+
+    let (status, again) = app
+        .post("/api/conversations", &deniz, json!({"user_id": ada.id}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["room"], room.as_str());
+
+    let (status, mine) = app.get("/api/rooms/mine", &deniz).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(mine[0]["id"], room.as_str());
+    assert_eq!(mine[0]["other"], user_json(&ada, "ada", false));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_conversation_needs_a_match_and_another_user(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, deniz) = (app.user("ada").await, app.user("deniz").await);
+
+    for user_id in [json!(deniz.id), json!(Uuid::now_v7())] {
+        let (status, body) = app
+            .post("/api/conversations", &ada, json!({ "user_id": user_id }))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        assert_eq!(body["error"]["code"], "not_found");
+    }
+    let (status, body) = app
+        .post("/api/conversations", &ada, json!({"user_id": ada.id}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "validation");
+    let (status, body) = app
+        .post("/api/conversations", &ada, json!({"user_id": "not-a-uuid"}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "validation");
 }

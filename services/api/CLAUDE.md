@@ -25,7 +25,8 @@ types and forward the call, with no rules of their own.
   photos in the S3 bucket (`tests/photo_store.rs`). This is the
   only place areas are connected: pass a service or a trait implementation (e.g. `recommender`
   as `identity::RelationshipLookup`) into the constructor of the crate that needs it.
-  It also builds the one `realtime::Hub` (`state.realtime`), shares it with `chat`, and
+  It also builds the one `realtime::Hub` (`state.realtime`), shares it and the recommender
+  (matches, for private conversations) with `chat`, and
   registers chat's `MessageSource` and `RoomSource` and screenings' `MovieNightSource` and
   `FilmEventSource` (over `chat::RoomAccess`) with moderation, and chat's `AccountDeletion`
   with identity (`with_deletion_step`, ADR 0023; every clone of `IdentityService`, such as

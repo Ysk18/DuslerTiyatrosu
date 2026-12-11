@@ -145,6 +145,15 @@ impl World {
             hub.clone(),
             identity.clone(),
             VerificationService::new(db.clone()),
+            // Without ratings: chat asks it only about matches, for private conversations.
+            recommender::RecommenderService::new(
+                db.clone(),
+                kernel::EventBus::default(),
+                Arc::new(std::collections::HashMap::<
+                    kernel::UserId,
+                    recommender::Ratings,
+                >::new()),
+            ),
         );
         let clock = FixedClock::new(NOW);
         let films = Arc::new(FakeFilms::default());

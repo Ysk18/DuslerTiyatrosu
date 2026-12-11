@@ -1,6 +1,6 @@
 //! Messages: send, history and delete (FR-11.8–FR-11.11).
 
-use kernel::{Actor, AppError, DomainEvent, MessageId, Role, RoomId};
+use kernel::{Actor, AppError, DomainEvent, MessageId, Role, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
 use uuid::Uuid;
 
@@ -64,13 +64,24 @@ impl ChatService {
                 });
             }
         }
-        self.push_item(item.clone()).await;
+        // Members blocked with the author, in either direction, do not get it live (FR-11.13).
+        // The message is stored and announced already: if the blocks cannot be read, nobody
+        // gets it live (the clients see it when they reload) and the sender still gets an answer,
+        // so a retry does not send it twice.
+        match self.identity.policy().blocked_with(actor.id).await {
+            Ok(blocked) => {
+                let blocked: Vec<UserId> = blocked.into_iter().collect();
+                self.push_item(item.clone(), &blocked).await;
+            }
+            Err(error) => tracing::error!(?error, "could not read the blocks of a live message"),
+        }
         Ok(item)
     }
 
     /// One page of the room's timeline for a member: the 50 newest items before `before`
     /// (the id of the oldest item already shown), newest first (FR-11.9). Removed messages are
-    /// missing, except for Moderators and Admins (FR-15.6).
+    /// missing, except for Moderators and Admins (FR-15.6), and so are the messages of users
+    /// blocked with `actor` and of suspended users ([`ChatService::hidden_authors`]).
     pub async fn history(
         &self,
         actor: &Actor,
@@ -79,7 +90,9 @@ impl ChatService {
     ) -> Result<Vec<TimelineItem>, AppError> {
         self.ensure_member(actor.id, room).await?;
         let staff = actor.role >= Role::Moderator;
-        store::history(&self.db, room.0, before.map(|id| id.0), staff, HISTORY_PAGE)
+        let hidden = self.hidden_authors(actor).await?;
+        let before = before.map(|id| id.0);
+        store::history(&self.db, room.0, before, staff, &hidden, HISTORY_PAGE)
             .await?
             .into_iter()
             .map(timeline_item)

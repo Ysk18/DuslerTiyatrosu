@@ -24,7 +24,16 @@ pub fn service(db: PgPool) -> ChatService {
         ModerationService::new(db.clone(), identity.clone()),
         Hub::new(),
         identity,
-        identity::VerificationService::new(db),
+        identity::VerificationService::new(db.clone()),
+        // Without ratings: other crates' tests need its matches, not its twins.
+        recommender::RecommenderService::new(
+            db,
+            EventBus::default(),
+            std::sync::Arc::new(std::collections::HashMap::<
+                kernel::UserId,
+                recommender::Ratings,
+            >::new()),
+        ),
     )
 }
 
@@ -55,7 +64,7 @@ pub async fn conversation(chat: &ChatService, a: UserId, b: UserId) -> RoomId {
     assert_ne!(a, b, "a conversation needs two users");
     let (low, high) = conversation_pair(a.0, b.0);
     let mut tx = chat.db.begin().await.expect("begin");
-    if let Some(room) = store::conversation(&mut *tx, low, high)
+    if let Some((room, _)) = store::conversation(&mut *tx, low, high)
         .await
         .expect("find")
     {

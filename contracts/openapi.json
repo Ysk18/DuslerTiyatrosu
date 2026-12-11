@@ -1291,6 +1291,62 @@
         ]
       }
     },
+    "/api/conversations": {
+      "post": {
+        "tags": ["chat"],
+        "summary": "Opens the private conversation with a match (\"Message\"): the existing one (`200`), or a new\none with both users as members (`201`). The same room from either side.",
+        "operationId": "open_conversation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenConversationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The existing conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Membership"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Membership"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no match with this user, or the user is hidden"
+          },
+          "409": {
+            "description": "`conflict`: either user is in 100 rooms"
+          },
+          "422": {
+            "description": "`validation`: the caller's own id, or a malformed body"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/diary": {
       "post": {
         "tags": ["profile"],
@@ -9056,6 +9112,17 @@
           }
         }
       },
+      "OpenConversationRequest": {
+        "type": "object",
+        "required": ["user_id"],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The match to talk to."
+          }
+        }
+      },
       "PendingApplications": {
         "type": "object",
         "description": "One page of pending applications, oldest first.",
@@ -10549,7 +10616,7 @@
     },
     {
       "name": "chat",
-      "description": "Rooms, members, invite codes and messages (T-11)"
+      "description": "Rooms, members, invite codes, messages and private conversations (T-11)"
     }
   ]
 }
