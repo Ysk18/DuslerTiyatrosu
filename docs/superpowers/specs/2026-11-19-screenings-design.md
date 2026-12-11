@@ -289,7 +289,8 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   Every step is a conditional update, so running the job twice, or after a restart, does each
   step once (NFR-33). The job takes `now` as a parameter, so tests use a fixed clock. A night
   that is behind takes every due step in one run; a night whose step fails is logged and tried
-  again the next minute without holding up the others. One run looks at 500 nights at most.
+  again the next minute without holding up the others, and so is a reminder claim that fails
+  (steps 1 and 5). One run looks at 500 nights at most.
   Known limit (#90 review): a night whose step keeps failing stays at the front of the due list
   (`ORDER BY least(voting_deadline, starts_at)`), so 500 or more such nights would keep the
   rest waiting. Each failure is logged; at our scale this is accepted, and the fix, if it is
