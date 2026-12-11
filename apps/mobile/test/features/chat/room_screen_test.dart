@@ -572,4 +572,123 @@ void main() {
       expect(byId(ScreenIds.invites), findsOneWidget);
     },
   );
+
+  // Movie Nights and Film Events from the room (FR-11.15, M-NIGHT-01)
+
+  testWidgets('a Movie Night card opens the night', (tester) async {
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          history: [
+            message(
+              'm1',
+              deniz,
+              null,
+              kind: 'card',
+              card: {'type': 'movie_night', 'id': 'n1'},
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Movie Night'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('page /movie-nights/n1'), findsOneWidget);
+  });
+
+  testWidgets('a Film Event card opens the event', (tester) async {
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          history: [
+            message(
+              'm1',
+              deniz,
+              null,
+              kind: 'card',
+              card: {'type': 'film_event', 'id': 'e1'},
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Film Event'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('page /film-events/e1'), findsOneWidget);
+  });
+
+  testWidgets('M-NIGHT-01: New… plans a Movie Night in this room', (
+    tester,
+  ) async {
+    await pumpChat(tester, '/rooms/$roomId', answers(_base()));
+
+    // #209 review: the room's button is the room's (M-CHAT-10.new); the sheet is M-NIGHT-01
+    // with the frame's texts.
+    await tester.tap(byId('$_id.new'));
+    await tester.pumpAndSettle();
+    expect(byId(ScreenIds.newPlan), findsOneWidget);
+    expect(find.text('New…'), findsOneWidget);
+    expect(
+      find.text('Vote on a film, then watch together online'),
+      findsOneWidget,
+    );
+    expect(find.text('Meet at a real screening'), findsOneWidget);
+    expect(byId('M-NIGHT-01.film-event'), findsOneWidget);
+    await tester.tap(find.text('New Movie Night'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('page /rooms/$roomId/movie-nights/new'), findsOneWidget);
+  });
+
+  testWidgets('M-NIGHT-01: New… plans a Film Event in this room', (
+    tester,
+  ) async {
+    await pumpChat(tester, '/rooms/$roomId', answers(_base()));
+
+    await tester.tap(byId('$_id.new'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New Film Event'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('page /rooms/$roomId/film-events/new'), findsOneWidget);
+  });
+
+  testWidgets(
+    'M-NIGHT-01: in a private conversation New… offers only a Movie Night',
+    (tester) async {
+      // #209 review: screenings refuses a Film Event in a private conversation (422).
+      await pumpChat(
+        tester,
+        '/rooms/$roomId',
+        answers(
+          _base(
+            room: details(kind: 'direct'),
+            more: {
+              'GET $_room/members': [
+                {'user': me, 'role': 'member'},
+                {'user': selin, 'role': 'member'},
+              ],
+            },
+          ),
+        ),
+      );
+
+      await tester.tap(byId('${ScreenIds.conversation}.new'));
+      await tester.pumpAndSettle();
+
+      // M-NIGHT-01.private-conversation-menu.
+      expect(byId('M-NIGHT-01.movie-night'), findsOneWidget);
+      expect(find.text('Just you and selin'), findsOneWidget);
+      expect(find.text('Film Events can be created in rooms.'), findsOneWidget);
+      expect(byId('M-NIGHT-01.film-event'), findsNothing);
+    },
+  );
 }

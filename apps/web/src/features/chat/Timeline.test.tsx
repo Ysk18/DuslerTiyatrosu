@@ -432,3 +432,37 @@ test('a room without messages says so', async () => {
 
   expect(await screen.findByText('No messages yet. Say hello.')).toBeInTheDocument();
 });
+
+// Movie Night and Film Event cards open their page (FR-11.15, W-NIGHT-01, W-EVENT-03)
+
+test('a Movie Night card opens the night', async () => {
+  room({});
+
+  renderAt('/rooms/r-club');
+
+  const items = within(await timeline()).getAllByRole('listitem');
+  const link = within(items[1]).getByRole('link', { name: /Movie Night/ });
+  expect(link).toHaveAttribute('href', '/movie-nights/n1');
+  expect(link).toHaveAttribute('data-testid', 'W-NIGHT-01.card-n1');
+});
+
+test('a Film Event card opens the event', async () => {
+  room({
+    'GET /api/rooms/r-club/messages': json([
+      {
+        id: 'm9',
+        room: 'r-club',
+        author: ada,
+        kind: 'card',
+        card: { type: 'film_event', id: 'e1' },
+        created_at: '2026-11-28T19:57:00Z',
+      },
+    ]),
+  });
+
+  renderAt('/rooms/r-club');
+
+  const link = within(await timeline()).getByRole('link', { name: /Film Event/ });
+  expect(link).toHaveAttribute('href', '/film-events/e1');
+  expect(link).toHaveAttribute('data-testid', 'W-EVENT-03.card-e1');
+});

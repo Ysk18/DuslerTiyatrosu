@@ -699,6 +699,76 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     _Status.ok => TestId(_id, child: _screen(_room!)),
   };
 
+  /// M-NIGHT-01: the New… sheet (`.room-menu`); each entry opens its create screen for this
+  /// room. A private conversation offers only a Movie Night (`.private-conversation-menu`):
+  /// screenings refuses a Film Event there.
+  Future<void> _newPlan() async {
+    final direct = _room?.kind == RoomKind.direct;
+    const id = ScreenIds.newPlan;
+    final text = Theme.of(context).textTheme;
+    final path = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => TestId(
+        id,
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SolarisSpacing.s4,
+                ),
+                child: Text('New…', style: text.titleLarge),
+              ),
+              TestId(
+                '$id.movie-night',
+                child: ListTile(
+                  leading: const Icon(Icons.live_tv_outlined),
+                  title: const Text('New Movie Night'),
+                  subtitle: Text(
+                    direct
+                        ? 'Just you and ${_other?.username ?? 'them'}'
+                        : 'Vote on a film, then watch together online',
+                  ),
+                  onTap: () => Navigator.of(context).pop('movie-nights'),
+                ),
+              ),
+              if (direct)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    SolarisSpacing.s4,
+                    0,
+                    SolarisSpacing.s4,
+                    SolarisSpacing.s4,
+                  ),
+                  child: Text(
+                    'Film Events can be created in rooms.',
+                    style: text.bodyMedium,
+                  ),
+                )
+              else
+                TestId(
+                  '$id.film-event',
+                  child: ListTile(
+                    leading: const Icon(Icons.confirmation_number_outlined),
+                    title: const Text('New Film Event'),
+                    subtitle: const Text('Meet at a real screening'),
+                    onTap: () => Navigator.of(context).pop('film-events'),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (path == null || !mounted) return;
+    unawaited(
+      context.push('/rooms/${Uri.encodeComponent(widget.id)}/$path/new'),
+    );
+  }
+
   Widget _screen(RoomDetails room) {
     final id = _id;
     return Scaffold(
@@ -706,6 +776,17 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         titleSpacing: 0,
         title: _Header(room: room, other: _other),
         actions: [
+          // New… opens M-NIGHT-01 to plan a Movie Night or a Film Event here; not once the
+          // room has ended for the viewer.
+          if (_ended == null)
+            TestId(
+              '$id.new',
+              child: IconButton(
+                icon: const Icon(Icons.add_circle_outline),
+                tooltip: 'New…',
+                onPressed: _newPlan,
+              ),
+            ),
           if (room.kind != RoomKind.direct)
             TestId(
               '$id.info',
@@ -1029,7 +1110,8 @@ class _Item extends StatelessWidget {
     final theme = Theme.of(context).textTheme;
     if (message.kind == ItemKind.card) {
       final event = message.card?.type == RoomCardKind.filmEvent;
-      // The Movie Night and Film Event screens link their cards (WBS-13).
+      final card = message.card;
+      // A card opens its Movie Night or Film Event (FR-11.15).
       return TestId(
         '$id.message.${message.id}',
         child: Card(
@@ -1039,6 +1121,14 @@ class _Item extends StatelessWidget {
             ),
             title: Text(event ? 'Film Event' : 'Movie Night'),
             subtitle: Text(timeLabel(message.createdAt)),
+            trailing: card == null ? null : const Icon(Icons.chevron_right),
+            onTap: card == null
+                ? null
+                : () => context.push(
+                    event
+                        ? '/film-events/${Uri.encodeComponent(card.id)}'
+                        : '/movie-nights/${Uri.encodeComponent(card.id)}',
+                  ),
           ),
         ),
       );

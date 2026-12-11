@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
 import { useLive } from '../../api/live.ts';
 import BlockDialog from '../identity/BlockDialog.tsx';
@@ -28,6 +29,8 @@ interface Props {
   onIncoming?: () => void;
   /** The viewer blocked a message's author here (their messages are already gone). */
   onBlocked?: (username: string) => void;
+  /** Called once the room ends for the viewer: removed, left on another device, or closed. */
+  onEnded?: () => void;
 }
 
 /** The items shown, oldest first, and whether older ones exist. */
@@ -57,6 +60,7 @@ export default function Timeline({
   reportContext,
   onIncoming,
   onBlocked,
+  onEnded,
 }: Props) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [version, setVersion] = useState(0);
@@ -66,6 +70,10 @@ export default function Timeline({
   const [blocking, setBlocking] = useState<ChatUser | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [ended, setEnded] = useState<Ended | null>(null);
+  // The room pane hides its plans link once the room has ended for the viewer (#209 review).
+  useEffect(() => {
+    if (ended) onEnded?.();
+  }, [ended, onEnded]);
   // Changes that arrive live before the history has loaded wait here, so none is lost.
   const loaded = useRef(false);
   const waiting = useRef<Change[]>([]);
@@ -418,12 +426,24 @@ function Content({ message }: { message: Message }) {
   switch (message.kind) {
     case 'deleted':
       return <p className="text-neutral-400 italic">Message deleted</p>;
-    case 'card':
+    case 'card': {
+      // A Movie Night or Film Event card opens its page (FR-11.15, W-NIGHT-01, W-EVENT-03).
+      const card = message.card;
+      const event = card?.type === 'film_event';
+      const label = event ? 'Film Event' : 'Movie Night';
+      if (!card) return <p className="font-semibold">{label}</p>;
+      const id = encodeURIComponent(card.id);
       return (
-        <p className="font-semibold">
-          {message.card?.type === 'film_event' ? 'Film Event' : 'Movie Night'}
-        </p>
+        <Link
+          to={event ? `/film-events/${id}` : `/movie-nights/${id}`}
+          data-testid={event ? `W-EVENT-03.card-${card.id}` : `W-NIGHT-01.card-${card.id}`}
+          className="inline-flex items-center gap-2 rounded border border-neutral-700 px-3 py-2 font-semibold hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-rose-400"
+        >
+          {label}
+          <span className="text-sm font-normal text-neutral-400">Open</span>
+        </Link>
       );
+    }
     case 'text':
       return message.spoiler ? (
         <SpoilerText body={message.body ?? ''} film={message.spoiler.film} />

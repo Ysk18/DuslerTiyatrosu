@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
 import RoomInfo from './RoomInfo.tsx';
 import {
@@ -45,6 +46,11 @@ export default function RoomPane({
   const [infoOpen, setInfoOpen] = useState(false);
   // The owner's edit answers the changed room; it replaces the loaded one.
   const [edited, setEdited] = useState<RoomDetails | null>(null);
+  // The room that ended for the viewer while it was open (removed, left on another device or
+  // closed): its plans link goes, as New… does in the app (#209 review). Kept per room, so
+  // another room starts with the link.
+  const [endedIn, setEndedIn] = useState<string | null>(null);
+  const ended = endedIn === roomId;
   const ready = details.status === 'ready';
 
   const markRead = useCallback(() => {
@@ -78,6 +84,16 @@ export default function RoomPane({
             {name}
             {row?.other?.verified && <Tick />}
           </h1>
+          {/* The room's Movie Nights and Film Events, and New… (W-NIGHT-02). */}
+          {!ended && (
+            <Link
+              to={`/rooms/${encodeURIComponent(roomId)}/plans`}
+              data-testid="W-CHAT-07.plans"
+              className={buttonStyles.quiet}
+            >
+              Nights and events
+            </Link>
+          )}
           <button
             type="button"
             className={`${buttonStyles.quiet} xl:hidden`}
@@ -97,6 +113,7 @@ export default function RoomPane({
           reportContext={direct ? undefined : `In ${name}`}
           onIncoming={markReadSoon}
           onBlocked={blocked}
+          onEnded={() => setEndedIn(roomId)}
         />
       </section>
       <aside

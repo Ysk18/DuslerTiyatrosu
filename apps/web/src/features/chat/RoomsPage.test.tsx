@@ -201,3 +201,37 @@ test('opening a conversation from a link shows the Messages tab again', async ()
   expect(await screen.findByRole('list', { name: 'Your conversations' })).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: /^Messages/ })).toHaveAttribute('aria-selected', 'true');
 });
+
+test('a room links to its Movie Nights and Film Events, where new ones are planned', async () => {
+  fakeApi({
+    ...base,
+    'GET /api/rooms/r-club': json(clubDetails),
+    'GET /api/rooms/r-club/messages': json([]),
+    'POST /api/rooms/r-club/read': noContent(),
+  });
+
+  renderAt('/rooms/r-club');
+
+  const link = await screen.findByRole('link', { name: 'Nights and events' });
+  expect(link).toHaveAttribute('href', '/rooms/r-club/plans');
+  // #209 review: a control of the room page carries the room page's id.
+  expect(link).toHaveAttribute('data-testid', 'W-CHAT-07.plans');
+});
+
+test('a user removed while inside the room no longer gets the link to its plans', async () => {
+  // #209 review: the app hides New… then too; the plans page would only say "not available".
+  fakeApi({
+    ...base,
+    'GET /api/rooms/r-club': json(clubDetails),
+    'GET /api/rooms/r-club/messages': json([]),
+    'POST /api/rooms/r-club/read': noContent(),
+    'POST /api/rooms/r-club/messages': failure(404, 'not_found'),
+  });
+  const user = userEvent.setup();
+
+  renderAt('/rooms/r-club');
+  await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'hello{Enter}');
+
+  expect(await screen.findByText(/You were removed from this room/)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Nights and events' })).not.toBeInTheDocument();
+});

@@ -195,3 +195,26 @@ test('when the connection opens, messages sent before it are caught up', async (
   expect(await screen.findByText('Sent while you were away')).toBeInTheDocument();
   expect(screen.getByText('Friday at nine?')).toBeInTheDocument();
 });
+
+test('a room that ends for the viewer drops its link to the plans (#209 review)', async () => {
+  const { sockets } = openClub();
+  await timeline();
+  const socket = await connected(sockets);
+  expect(screen.getByRole('link', { name: 'Nights and events' })).toBeInTheDocument();
+
+  receive(socket, 'chat.member_left', { room: 'r-club', user: ada.id });
+
+  expect(await screen.findByText("You're no longer a member of this room.")).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Nights and events' })).not.toBeInTheDocument();
+});
+
+test('a closed room drops its link to the plans', async () => {
+  const { sockets } = openClub();
+  await timeline();
+  const socket = await connected(sockets);
+
+  receive(socket, 'chat.room_closed', { room: 'r-club' });
+
+  expect(await screen.findByText('This room was closed.')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Nights and events' })).not.toBeInTheDocument();
+});

@@ -44,6 +44,7 @@ abstract final class ScreenIds {
   static const removedUsers = 'M-CHAT-08.removed-users';
   static const conversation = 'M-CHAT-09';
   static const room = 'M-CHAT-10';
+  static const newPlan = 'M-NIGHT-01';
   static const createNight = 'M-NIGHT-02';
   static const movieNight = 'M-NIGHT-03';
   static const swipeVoting = 'M-NIGHT-04';
@@ -118,6 +119,7 @@ abstract final class ScreenIds {
     reviewEditor,
     diaryEntry,
     diary,
+    newPlan,
     createNight,
     movieNight,
     swipeVoting,
