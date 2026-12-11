@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use api::AppState;
 use identity::{LoginInput, SuspensionOrigin, mail::MemoryMailer, testing};
-use kernel::{Actor, AppError, FilmId, Role, SessionId, UserId};
+use kernel::{Actor, AppError, FilmEventId, FilmId, MovieNightId, Role, RoomId, SessionId, UserId};
 use profile::ProfileService;
 use recommender::taste::TasteModel;
 use sqlx::PgPool;
@@ -270,4 +270,107 @@ async fn the_demo_has_the_chat_rooms_of_the_acceptance_tests(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(joined.room, club);
+}
+
+/// `090_chat_demo_rooms.sql` and `095_screenings_demo_nights.sql`: the room of the Movie Night
+/// and Film Event acceptance scenarios (`tests/acceptance`, features/screenings). demo04 owns it
+/// and demo05 is a member; its night is decided (Inception) and starts weeks after the seed is
+/// loaded, so the countdown and where to watch it show (FR-13.8, FR-13.9).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_demo_has_a_room_with_a_decided_movie_night(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let room = RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000c001").expect("valid id"));
+    let night_id =
+        MovieNightId(Uuid::parse_str("01900000-0000-7000-8000-00000000c101").expect("valid id"));
+
+    let owner = state
+        .chat
+        .ensure_member(demo(4), room)
+        .await
+        .expect("demo04 is in the room");
+    assert_eq!(owner.role, chat::RoomRole::Owner);
+    let member = state
+        .chat
+        .ensure_member(demo(5), room)
+        .await
+        .expect("demo05 is in the room");
+    assert_eq!(member.role, chat::RoomRole::Member);
+
+    let demo05 = Actor {
+        id: demo(5),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let night = state
+        .screenings
+        .movie_night(&demo05, night_id)
+        .await
+        .expect("demo05 sees the night");
+    assert_eq!(night.room, room);
+    assert_eq!(night.state, screenings::NightState::Scheduled);
+    assert_eq!(night.winner.map(|film| film.id), Some(FilmId(27205)));
+    assert!(
+        night.starts_at > time::OffsetDateTime::now_utc() + time::Duration::days(7),
+        "the night starts weeks after the seed: {}",
+        night.starts_at
+    );
+    assert!(night.me.participant, "demo05 takes part");
+
+    // #212 review: the result shows where to watch the winner, so Inception has a platform in
+    // Turkey without asking TMDB.
+    let page = state
+        .catalog
+        .film_page(FilmId(27205), Some("TR"))
+        .await
+        .expect("Inception's page");
+    let platforms = page
+        .details
+        .expect("Inception's details are seeded")
+        .platforms;
+    assert!(!platforms.is_empty(), "Inception has a platform in Turkey");
+
+    // The night's card is in the room's timeline (FR-11.15).
+    let timeline = state
+        .chat
+        .history(&demo05, room, None)
+        .await
+        .expect("demo05 reads the room");
+    assert!(
+        timeline.iter().any(|item| matches!(
+            &item.content,
+            chat::ItemContent::Card { card: chat::RoomCard::MovieNight(id) } if *id == night_id
+        )),
+        "the night's card is in the timeline"
+    );
+
+    // A voting night demo05 has not joined and an event demo05 is not going to, so the join and
+    // going scenarios do not depend on the create scenarios (#212 review).
+    let voting = state
+        .screenings
+        .movie_night(&demo05, MovieNightId(seed_id("c102")))
+        .await
+        .expect("demo05 sees the voting night");
+    assert_eq!(voting.state, screenings::NightState::Voting);
+    assert!(!voting.me.participant, "demo05 has not joined");
+    assert!(
+        !voting.candidates.is_empty(),
+        "it has a candidate to vote on"
+    );
+    let event = state
+        .screenings
+        .film_event(&demo05, FilmEventId(seed_id("c301")))
+        .await
+        .expect("demo05 sees the event");
+    assert!(!event.me.going, "demo05 is not going yet");
+    assert!(event.starts_at > time::OffsetDateTime::now_utc() + time::Duration::days(7));
+}
+
+/// A hand-written seed id (`01900000-0000-7000-8000-00000000<suffix>`).
+fn seed_id(suffix: &str) -> Uuid {
+    Uuid::parse_str(&format!("01900000-0000-7000-8000-00000000{suffix}")).expect("valid id")
 }
