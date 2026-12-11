@@ -5,7 +5,7 @@ use std::{
 
 use async_trait::async_trait;
 use identity::{IdentityService, KeyedLimit, Quota};
-use kernel::{Actor, AppError, DomainEvent, EventBus, Role, UserId};
+use kernel::{Actor, AppError, DomainEvent, EventBus, Role, SessionId, UserId};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::{
     domain::{
         BlockedDomain, BlockedDomainList, LIST_MAX_ENTRIES, ModerationSettings, NewBlockedDomain,
-        NewWord, WordAction, WordEntry, WordList, WordListPage, parse_domain, word_key,
+        NewWord, WordAction, WordEntry, WordList, WordListPage, link_hosts, parse_domain, word_key,
     },
     domain::{
         ContentKind, ContentRef, Decision, DecisionAction, DecisionEntry, DecisionInput,
@@ -48,6 +48,12 @@ pub trait ContentSource: Send + Sync {
 }
 
 type Sources = HashMap<ContentKind, Arc<dyn ContentSource>>;
+
+/// The most link hosts the index keeps for one text (linked content design L1).
+const LINKED_HOSTS_MAX: usize = 50;
+/// Blocked domains one scan run looks at, and indexed contents per domain (L2).
+const SCAN_DOMAINS: i64 = 10;
+const SCAN_MATCHES: i64 = 200;
 
 /// Use cases of the moderation area. Other crates reach moderation data only through this type.
 #[derive(Clone)]
@@ -120,10 +126,119 @@ impl ModerationService {
     ) -> Result<(), AppError> {
         let verdict = self.with_filter(|filter| filter.check(text));
         match verdict {
-            Verdict::Allow => Ok(()),
-            Verdict::Flag(reasons) => self.store_flag(author, target, text, &reasons).await,
-            Verdict::Block(reason) => Err(blocked(reason)),
+            Verdict::Allow => {}
+            Verdict::Flag(reasons) => self.store_flag(author, target, text, &reasons).await?,
+            Verdict::Block(reason) => return Err(blocked(reason)),
         }
+        self.record_links(author, target, text).await
+    }
+
+    /// FR-15.4 (linked content design L1): the link hosts of a text that is being stored, so a
+    /// domain blocked later finds it. A text without a link costs no query.
+    async fn record_links(
+        &self,
+        author: UserId,
+        target: ContentRef,
+        text: &str,
+    ) -> Result<(), AppError> {
+        if !text.contains("://") && !text.to_lowercase().contains("www.") {
+            return Ok(());
+        }
+        let mut hosts = link_hosts(text);
+        if hosts.is_empty() {
+            return Ok(());
+        }
+        hosts.truncate(LINKED_HOSTS_MAX);
+        store::record_links(
+            &mut *self.db.acquire().await?,
+            target.kind.as_str(),
+            target.id,
+            author.0,
+            &hosts,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// The five-minute scan (FR-15.4, linked content design L2, L3): for the newest blocked
+    /// domains whose scan has not finished, the indexed content that links to them is read again
+    /// from its owner area and queued with `blocked_domain` if it still links there. Content
+    /// that is gone leaves the index. Each content is handled once per domain, also when a run
+    /// is cut short. Returns how many items were queued.
+    pub async fn scan_linked_content(&self) -> Result<u32, AppError> {
+        // Reads content as staff, only to check its current text and author; nothing it reads
+        // is shown to anyone.
+        let system = Actor {
+            id: UserId(Uuid::nil()),
+            role: Role::Admin,
+            session: SessionId(Uuid::nil()),
+        };
+        let mut queued = 0;
+        let domains = store::domains_to_scan(&mut *self.db.acquire().await?, SCAN_DOMAINS).await?;
+        for domain in domains {
+            let matches =
+                store::linked_matches(&mut *self.db.acquire().await?, &domain, SCAN_MATCHES)
+                    .await?;
+            let mut finished = i64::try_from(matches.len()).unwrap_or(i64::MAX) < SCAN_MATCHES;
+            for (kind_name, id) in matches {
+                let mut conn = self.db.acquire().await?;
+                if !store::claim_scan(&mut conn, &domain, &kind_name, id).await? {
+                    continue;
+                }
+                drop(conn);
+                match self.scan_one(&system, &kind_name, id).await {
+                    Ok(true) => {
+                        store::count_scan_queued(&mut *self.db.acquire().await?, &domain).await?;
+                        queued += 1;
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        tracing::warn!(%error, domain, "linked content not checked; tried again later");
+                        store::release_scan(
+                            &mut *self.db.acquire().await?,
+                            &domain,
+                            &kind_name,
+                            id,
+                        )
+                        .await?;
+                        finished = false;
+                    }
+                }
+            }
+            if finished {
+                store::finish_scan(&mut *self.db.acquire().await?, &domain).await?;
+            }
+        }
+        Ok(queued)
+    }
+
+    /// L3 for one indexed content: true when it was queued.
+    async fn scan_one(&self, system: &Actor, kind_name: &str, id: Uuid) -> Result<bool, AppError> {
+        let Some(kind) = ContentKind::parse(kind_name) else {
+            store::forget_links(&mut *self.db.acquire().await?, kind_name, id).await?;
+            return Ok(false);
+        };
+        let snapshot = match self.source(kind)?.snapshot(system, id).await {
+            Ok(snapshot) => snapshot,
+            Err(AppError::NotFound) => {
+                store::forget_links(&mut *self.db.acquire().await?, kind_name, id).await?;
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        let still_blocked = self.with_filter(|filter| filter.check_links(&snapshot.text))
+            == Err(Reason::BlockedDomain);
+        if !still_blocked {
+            return Ok(false);
+        }
+        self.store_flag(
+            snapshot.author,
+            ContentRef { kind, id },
+            &snapshot.text,
+            &[Reason::BlockedDomain],
+        )
+        .await?;
+        Ok(true)
     }
 
     /// The link rule alone, for URL fields such as a Film Event's festival and ticket links
@@ -363,6 +478,8 @@ impl ModerationService {
         }
         if input.action == DecisionAction::Remove {
             self.source(kind)?.remove(row.target_id).await?;
+            // Removed content is not queued again by a later domain scan (FR-15.4, L3).
+            store::forget_links(&mut tx, kind.as_str(), row.target_id).await?;
         }
         let stored = store::insert_decision(
             &mut tx,
@@ -745,6 +862,8 @@ fn blocked_domain(row: DomainRow) -> BlockedDomain {
         added_by: row.added_by,
         added_by_name: row.added_by_name,
         added_at: row.created_at,
+        scanning: row.scanned_at.is_none(),
+        scan_queued: i64::from(row.scan_queued),
     }
 }
 

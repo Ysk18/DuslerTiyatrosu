@@ -7,6 +7,13 @@ class BlockedDomain {
     this.addedBy,
     required this.addedByName,
     required this.domain,
+
+    /// How many items that search added to the queue.
+    required this.scanQueued,
+
+    /// Stored content is still being searched for links to it (FR-15.4, W-MOD-07
+    /// `.scanning-existing-content`).
+    required this.scanning,
     this.additionalProperties = const {},
   });
 
@@ -15,6 +22,8 @@ class BlockedDomain {
     addedBy: json.containsKey("added_by") ? json["added_by"] as String? : null,
     addedByName: json["added_by_name"] as String,
     domain: json["domain"] as String,
+    scanQueued: json["scan_queued"] as int,
+    scanning: json["scanning"] as bool,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -29,7 +38,21 @@ class BlockedDomain {
 
   final String domain;
 
-  static const _knownKeys = <String>{"added_at", "added_by", "added_by_name", "domain"};
+  /// How many items that search added to the queue.
+  final int scanQueued;
+
+  /// Stored content is still being searched for links to it (FR-15.4, W-MOD-07
+  /// `.scanning-existing-content`).
+  final bool scanning;
+
+  static const _knownKeys = <String>{
+    "added_at",
+    "added_by",
+    "added_by_name",
+    "domain",
+    "scan_queued",
+    "scanning",
+  };
 
   final Map<String, Object?> additionalProperties;
 
@@ -40,5 +63,7 @@ class BlockedDomain {
     if (this.addedBy != null) "added_by": this.addedBy,
     "added_by_name": this.addedByName,
     "domain": this.domain,
+    "scan_queued": this.scanQueued,
+    "scanning": this.scanning,
   };
 }

@@ -158,7 +158,7 @@ export function word(
   };
 }
 
-/** A blocked domain added by deniz. */
+/** A blocked domain added by deniz, whose scan of stored links has finished. */
 export function blockedDomain(
   domain: string,
   overrides: Partial<Schemas['BlockedDomain']> = {},
@@ -168,6 +168,8 @@ export function blockedDomain(
     added_by: 'u-deniz',
     added_by_name: 'deniz',
     added_at: '2026-11-14T10:00:00Z',
+    scanning: false,
+    scan_queued: 0,
     ...overrides,
   };
 }
