@@ -1377,7 +1377,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4). */
+    /**
+     * The actor's notifications, newest first, 20 per page, with the unread counter (FR-12.4);
+     *     with `unread=true` only the unread ones.
+     */
     get: operations['list_notifications'];
     put?: never;
     post?: never;
@@ -3403,6 +3406,25 @@ export interface components {
       voting_deadline?: string | null;
     };
     /**
+     * @description The data of `notification.deleted`: these notifications went (the user left or lost the
+     *     room, the room closed, or moderation removed what they link to); sent to all the user's
+     *     connections so the open lists drop them and every bell follows (FR-12.9).
+     */
+    NotificationDeletedFrame: {
+      ids: string[];
+      /** Format: int64 */
+      unread: number;
+    };
+    /**
+     * @description The data of `notification.created` (a new notification) and `notification.updated` (a
+     *     private message combined into an unread one), sent to `Topic::User` (FR-12.3).
+     */
+    NotificationFrame: {
+      notification: components['schemas']['NotificationView'];
+      /** Format: int64 */
+      unread: number;
+    };
+    /**
      * @description What a notification is about (FR-12.1). The client picks the icon from it.
      * @enum {string}
      */
@@ -3422,7 +3444,10 @@ export interface components {
       | 'night_cancelled'
       | 'event_changed'
       | 'event_cancelled'
-      | 'event_reminder';
+      | 'event_reminder'
+      | 'verification_approved'
+      | 'verification_rejected'
+      | 'verification_revoked';
     /** @description One page of the list with the unread counter (FR-12.4). */
     NotificationPage: {
       /** @description Whether a later page has more notifications. */
@@ -3433,6 +3458,16 @@ export interface components {
        * @description This page's number, from 1.
        */
       page: number;
+      /** Format: int64 */
+      unread: number;
+    };
+    /**
+     * @description The data of `notification.read`: `id` was opened, or every notification when `null` ("Mark
+     *     all as read"); sent to all the user's connections so every bell follows (FR-12.9).
+     */
+    NotificationReadFrame: {
+      /** Format: uuid */
+      id?: string | null;
       /** Format: int64 */
       unread: number;
     };
@@ -8300,6 +8335,8 @@ export interface operations {
       query?: {
         /** @description 1 to 1000, default 1; 20 notifications per page. */
         page?: number;
+        /** @description `true`: only the unread notifications (the "Unread" tab). */
+        unread?: boolean;
       };
       header?: never;
       path?: never;
@@ -8323,7 +8360,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: `page` is not a number from 1 to 1000 */
+      /** @description `validation`: `page` is not a number from 1 to 1000, or `unread` not `true` or `false` */
       422: {
         headers: {
           [name: string]: unknown;

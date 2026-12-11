@@ -19,7 +19,7 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env()?;
 
     let db = PgPoolOptions::new()
-        .max_connections(10)
+        .max_connections(api::API_MAX_CONNECTIONS)
         .connect(&config.database_url)
         .await
         .context("failed to connect to the database")?;

@@ -368,3 +368,38 @@ async fn client_text_is_ignored_and_an_oversized_message_closes_the_socket(db: P
     let _ = close_code(&mut socket).await;
     until(|| server.state.realtime.connections() == 0).await;
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_notification_reaches_the_users_socket_and_reads_follow(db: PgPool) {
+    let server = Server::start(db).await;
+    api::jobs::notify_from_events(&server.state);
+    let (ada, bob) = (server.user("ada").await, server.user("bob").await);
+    let mut socket = server.connect(&ada).await;
+
+    server.state.events.publish(DomainEvent::MatchApproved {
+        a: ada.id,
+        b: bob.id,
+    });
+
+    let frame = next_frame(&mut socket).await;
+    assert_eq!(frame["type"], "notification.created");
+    assert_eq!(
+        frame["data"]["notification"]["text"],
+        "bob accepted your match request"
+    );
+    assert_eq!(frame["data"]["notification"]["read"], false);
+    assert_eq!(frame["data"]["unread"], 1);
+
+    let id = frame["data"]["notification"]["id"].as_str().unwrap();
+    server
+        .state
+        .notification
+        .mark_read(&ada, id.parse().unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        next_frame(&mut socket).await,
+        json!({ "type": "notification.read", "data": { "id": id, "unread": 0 } })
+    );
+}

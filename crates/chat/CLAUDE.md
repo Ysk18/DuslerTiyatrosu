@@ -82,9 +82,14 @@ Planned: the spoiler mark (FR-11.17, moderation contract K6), `/ws`.
 Design: `design/web/chat.dc.html` (#56). Built: the Rooms page (`/rooms`, `/rooms/:roomId`,
 W-CHAT-07) with the list, the timeline, the composer and the info pane; Discover with the
 preview (`/rooms/discover`, W-CHAT-02, W-CHAT-08); New room (`/rooms/new`, W-CHAT-01); Join
-with code (`/rooms/join`, W-CHAT-03). Next: members, removals, room moderators, leaving and
-invite codes (W-CHAT-04, W-CHAT-05), then live updates over `/ws`. `testing.ts` is the fake API
-the screen tests share; limits in `data.ts` mirror `domain.rs`.
+with code (`/rooms/join`, W-CHAT-03). The info pane (`RoomInfo.tsx`) manages the room:
+members and room moderators, removals, invite codes, leaving and renaming (W-CHAT-04,
+W-CHAT-05). Report and Block (FR-02.11) use the identity area's `ReportDialog` and
+`BlockDialog`: Report and Block on someone else's text message (never a card, a deleted message
+or one's own; a spoiler's text is not quoted), "Report room" in the info pane for anyone but the
+owner, and "Report @name" / "Block @name" in a private conversation. A block drops the author's
+messages at once and shows `blockedToast`; in a conversation it goes back to `/rooms`.
+`testing.ts` is the fake API the screen tests share; limits in `data.ts` mirror `domain.rs`.
 
 ## Rules for this area
 
@@ -141,6 +146,13 @@ M-CHAT-04), Join with code (`/rooms/join`, M-CHAT-06) and the room or private co
 (`/rooms/:id`, M-CHAT-10, M-CHAT-09), Room info with editing and leaving
 (`/rooms/:id/info`, M-CHAT-07), Members (`/rooms/:id/members`, M-CHAT-08), Removed users
 (`/rooms/:id/removed`, M-CHAT-08.removed-users) and Invite codes with the system share sheet
-(`/rooms/:id/invites`, M-CHAT-05, `share_plus`). Next: live updates over `/ws`. Limits in
+(`/rooms/:id/invites`, M-CHAT-05, `share_plus`). Live (`LiveUpdates`): the room applies the
+five frames, shows "Reconnecting…" and "Back online, {n} new messages" and catches up over
+REST; frames that deleted or removed a message also correct every page read later; the Rooms
+list reloads at most every 0.5 s. Report and Block (FR-02.11) use the safety area's sheets:
+"Report message" and "Block @name" in the long-press sheet of someone else's text message,
+"Report room" in Room info for anyone but the owner, and the conversation header's ⋯
+(`SafetyMenuButton`, "Report @name", "Block @name"). A block drops the author's messages at
+once; in a conversation it goes back to the Rooms tab. Limits in
 `chat_data.dart` mirror `domain.rs`, and `leaveText` mirrors `next_owner`; the tests share the
 fake API in `test/features/chat/chat_kit.dart`.

@@ -189,3 +189,95 @@ test('a failed load says so and "Try again" loads the film again', async () => {
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Past Lives' })).toBeInTheDocument();
 });
+
+const ALSO_LIKED = '/api/recommendations/films/666277/also-liked';
+const AFTERSUN: Schemas['FilmCard'] = {
+  id: 965150,
+  title: 'Aftersun',
+  release_year: 2022,
+  poster_path: '/aftersun.jpg',
+};
+
+test('"People who liked this also liked" sits after the reviews, above the TMDB attribution (FR-10.2)', async () => {
+  stubApi({ '/api/films/666277': PAST_LIVES, [ALSO_LIKED]: { films: [AFTERSUN] } });
+
+  open('/film/666277');
+
+  const shelf = await screen.findByTestId('W-FILM-01.also-liked');
+  expect(
+    within(shelf).getByRole('heading', { name: 'People who liked this also liked' }),
+  ).toBeInTheDocument();
+  const tile = screen.getByTestId('W-FILM-01.also-liked.965150');
+  expect(tile).toHaveAttribute('href', '/film/965150');
+  // Full width under the two columns, and the attribution stays last (FR-05.3, NFR-28).
+  const cast = screen.getByRole('region', { name: 'Cast' });
+  const attribution = screen.getByText(
+    'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+  );
+  expect(cast.compareDocumentPosition(shelf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    shelf.compareDocumentPosition(attribution) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+/** Like `stubApi`, but the "also liked" request gets `alsoLiked` (other unknown paths: 404). */
+function stubFilmWithAlsoLiked(alsoLiked: () => Promise<Response>) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path === ALSO_LIKED) return alsoLiked();
+    if (path === '/api/films/666277') return Response.json(PAST_LIVES);
+    return Response.json({ error: { code: 'not_found', message: 'Not found.' } }, { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+test('the film shows while "also liked" is still loading', async () => {
+  // The request never answers.
+  stubFilmWithAlsoLiked(() => new Promise<Response>(() => {}));
+
+  open('/film/666277');
+
+  await screen.findByRole('heading', { level: 1, name: 'Past Lives' });
+  expect(screen.queryByTestId('W-FILM-01.also-liked')).not.toBeInTheDocument();
+});
+
+test('a failed "also liked" list leaves no trace on the film page', async () => {
+  const fetchMock = stubFilmWithAlsoLiked(async () =>
+    Response.json({ error: { code: 'internal', message: 'boom' } }, { status: 500 }),
+  );
+
+  open('/film/666277');
+
+  await screen.findByRole('heading', { level: 1, name: 'Past Lives' });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(ALSO_LIKED, expect.anything()));
+  expect(screen.queryByTestId('W-FILM-01.also-liked')).not.toBeInTheDocument();
+  expect(screen.queryByText(/couldn't load/i)).not.toBeInTheDocument();
+});
+
+test('a tile opens its film, whose page asks for its own "also liked"', async () => {
+  const AFTERSUN_PAGE: Schemas['FilmPageDto'] = {
+    film: { ...PAST_LIVES.film, id: 965150, title: 'Aftersun', original_title: 'Aftersun' },
+    details: null,
+  };
+  const fetchMock = stubApi({
+    '/api/films/666277': PAST_LIVES,
+    [ALSO_LIKED]: { films: [AFTERSUN] },
+    '/api/films/965150': AFTERSUN_PAGE,
+    '/api/recommendations/films/965150/also-liked': { films: [] },
+  });
+  const user = userEvent.setup();
+
+  open('/film/666277');
+  await user.click(await screen.findByTestId('W-FILM-01.also-liked.965150'));
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Aftersun' })).toBeInTheDocument();
+  await vi.waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/recommendations/films/965150/also-liked',
+      expect.anything(),
+    ),
+  );
+  // Aftersun's list is empty: the old film's shelf does not stay on the page.
+  expect(screen.queryByTestId('W-FILM-01.also-liked')).not.toBeInTheDocument();
+});

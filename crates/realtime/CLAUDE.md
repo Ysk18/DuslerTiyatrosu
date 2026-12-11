@@ -57,6 +57,9 @@ updates. Layer 1, depends only on `kernel` (plus `tokio` channels and `tracing`)
     random 1–5 s before it reconnects, doubling up to 60 s, so every client does not ask for a
     ticket at the same moment.
 
+- Clients: the Flutter app's `LiveConnection` (`apps/mobile/lib/core/live/live_connection.dart`)
+  and the web's `live.ts` (#139) follow this table. Both close 1 s after the last screen stops
+  listening and reload over REST on every open; the app also closes in the background.
 - `services/api/src/jobs.rs` (`close_ended_connections`) forwards `SessionsRevoked` and
   `UserSuspended` to `hub.handle_event` on its own subscription, and calls `drop_all` when it
   lagged. Tests: `services/api/tests/ws.rs` (a real server and socket) and the unit tests in
