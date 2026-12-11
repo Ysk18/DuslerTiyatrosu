@@ -504,7 +504,10 @@ struct CheckedFields {
 }
 
 impl CheckedFields {
-    /// M1: the venue and the note go through the content filter as one text of the event.
+    /// M1: the venue, the note and the links go through the content filter as one text of the
+    /// event, the same text moderation's snapshot shows. The links were checked on their own
+    /// already; here moderation also indexes them, so a domain blocked later finds the event
+    /// (FR-15.4).
     async fn screen(
         self,
         service: &ScreeningsService,
@@ -512,9 +515,14 @@ impl CheckedFields {
         id: FilmEventId,
     ) -> Result<Self, AppError> {
         let mut text = format!("{}\n{}", self.texts.venue_name, self.texts.venue_address);
-        if let Some(note) = &self.texts.note {
+        let extra = [
+            self.texts.note.as_deref(),
+            self.festival_url.as_deref(),
+            self.ticket_url.as_deref(),
+        ];
+        for line in extra.into_iter().flatten() {
             text.push('\n');
-            text.push_str(note);
+            text.push_str(line);
         }
         let target = ContentRef {
             kind: ContentKind::FilmEvent,
