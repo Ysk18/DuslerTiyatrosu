@@ -214,7 +214,8 @@ test('a room links to its Movie Nights and Film Events, where new ones are plann
 
   const link = await screen.findByRole('link', { name: 'Nights and events' });
   expect(link).toHaveAttribute('href', '/rooms/r-club/plans');
-  expect(link).toHaveAttribute('data-testid', 'W-NIGHT-02.open');
+  // #209 review: a control of the room page carries the room page's id.
+  expect(link).toHaveAttribute('data-testid', 'W-CHAT-07.plans');
 });
 
 test('a user removed while inside the room no longer gets the link to its plans', async () => {
