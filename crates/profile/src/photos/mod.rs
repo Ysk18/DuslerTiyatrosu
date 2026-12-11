@@ -1,10 +1,11 @@
 //! Where profile photo files live (FR-07.4, issue #52). The database keeps only which object is a
 //! user's photo (`profile.photos`); the file is in a [`PhotoStore`].
 //!
-//! - Now: [`MemoryPhotoStore`], in development and tests. A restart forgets the files; the lobby
-//!   then still names a photo, its `GET` answers `404` and the apps show the default image.
-//! - Planned: an S3 store (SeaweedFS in development, a private Supabase Storage bucket in
-//!   production, ADR 0004), wired in `services/api` with `ProfileService::with_photo_store`.
+//! - Staging and production: [`S3PhotoStore`], the private Supabase Storage bucket (ADR 0004),
+//!   wired in `services/api` with `ProfileService::with_photo_store` when `S3_*` are set. The API
+//!   reads a photo and serves it after the privacy check; no public or signed URL exists.
+//! - Development and tests: [`MemoryPhotoStore`], the default. A restart forgets the files; the
+//!   lobby then still names a photo, its `GET` answers `404` and the apps show the default image.
 
 use std::{
     collections::HashMap,
@@ -15,6 +16,9 @@ use std::{
 use async_trait::async_trait;
 use axum::body::Bytes;
 use kernel::AppError;
+
+mod s3;
+pub use s3::{S3PhotoStore, S3Settings};
 
 /// Storage of photo files by key. Keys are chosen by the server (`<uuid>.<ext>`), never by users.
 #[async_trait]
@@ -32,7 +36,7 @@ pub trait PhotoStore: Send + Sync {
     async fn keys_older_than(&self, age: Duration) -> Result<Vec<String>, AppError>;
 }
 
-/// Photos in memory (development and tests until the S3 store exists).
+/// Photos in memory (development and tests).
 #[derive(Clone, Default)]
 pub struct MemoryPhotoStore {
     objects: Arc<RwLock<HashMap<String, (Instant, Bytes)>>>,

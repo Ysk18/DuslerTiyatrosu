@@ -58,7 +58,12 @@ function CreateRoom() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex max-w-lg flex-col gap-4 py-4" noValidate>
+    <form
+      onSubmit={onSubmit}
+      className="flex max-w-lg flex-col gap-4 py-4"
+      noValidate
+      data-testid="W-CHAT-01"
+    >
       <div className="flex items-center gap-3">
         <Link to="/rooms" className="text-sm text-neutral-300">
           ← Rooms
@@ -69,6 +74,7 @@ function CreateRoom() {
         Name
         <input
           type="text"
+          data-testid="W-CHAT-01.name"
           value={name}
           maxLength={ROOM_NAME_MAX}
           onChange={(event) => setName(event.target.value)}
@@ -79,6 +85,7 @@ function CreateRoom() {
         Description (optional)
         <textarea
           rows={3}
+          data-testid="W-CHAT-01.description"
           value={description}
           maxLength={ROOM_DESCRIPTION_MAX}
           onChange={(event) => setDescription(event.target.value)}
@@ -91,6 +98,7 @@ function CreateRoom() {
           <input
             type="radio"
             name="kind"
+            data-testid="W-CHAT-01.private"
             checked={kind === 'private'}
             onChange={() => setKind('private')}
           />
@@ -102,6 +110,7 @@ function CreateRoom() {
           <input
             type="radio"
             name="kind"
+            data-testid="W-CHAT-01.public"
             checked={kind === 'public'}
             onChange={() => setKind('public')}
           />
@@ -114,11 +123,16 @@ function CreateRoom() {
         </label>
       </fieldset>
       {error && (
-        <p role="alert" className="text-rose-300">
+        <p role="alert" className="text-rose-300" data-testid="W-CHAT-01.error">
           {error}
         </p>
       )}
-      <button type="submit" className={`${buttonStyles.primary} self-start`} disabled={saving}>
+      <button
+        type="submit"
+        className={`${buttonStyles.primary} self-start`}
+        disabled={saving}
+        data-testid="W-CHAT-01.create"
+      >
         Create room
       </button>
     </form>

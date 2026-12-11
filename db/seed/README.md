@@ -33,3 +33,7 @@ starts 30 days after the seed is loaded, a night still voting and a Film Event t
 not joined. `045_catalog_demo_providers.sql` (by hand too) gives Inception, the decided night's
 film, a platform in Turkey. The Movie Night and Film Event acceptance scenarios
 (`tests/acceptance`, features/screenings) run in that room. `demo_seed.rs` checks all of it.
+
+`091_chat_demo_acceptance.sql` is written by hand for the chat acceptance scenarios
+(`tests/acceptance`, `features/chat`): a public room owned by `deniz` with one message, and a
+private room, also owned by `deniz`, with the invite code `CHATRM27`. `demo_seed.rs` checks both.

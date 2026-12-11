@@ -12,10 +12,13 @@ export default function Dialog({
   title,
   children,
   onClose,
+  testId,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  /** The dialog's design ID, for the acceptance tests (`W-CHAT-08`). */
+  testId?: string;
 }) {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -58,6 +61,7 @@ export default function Dialog({
       <div
         ref={box}
         role="dialog"
+        data-testid={testId}
         aria-modal="true"
         aria-labelledby={titleId}
         className="flex w-full max-w-md flex-col gap-4 rounded-lg bg-neutral-900 p-6 text-neutral-100"

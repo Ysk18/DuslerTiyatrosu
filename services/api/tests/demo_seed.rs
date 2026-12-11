@@ -149,8 +149,9 @@ async fn demo_accounts_find_their_first_twin_in_their_own_group(db: PgPool) {
     }
 }
 
-/// `035_identity_demo_verification.sql`: deniz has the blue tick, and ece's application waits
-/// for an admin, so both the tick and Verification requests have something to show.
+/// `035_identity_demo_verification.sql`: deniz has the blue tick, and ece's and demo16's
+/// applications wait for an admin (oldest first), so both the tick and Verification requests have
+/// something to show, and the acceptance tests can reject one and approve the other.
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_demo_has_a_verified_account_and_a_pending_application(db: PgPool) {
     load_seed(&db).await;
@@ -179,7 +180,8 @@ async fn the_demo_has_a_verified_account_and_a_pending_application(db: PgPool) {
         .await
         .expect("pending applications");
     let applicants: Vec<UserId> = pending.iter().map(|app| app.user).collect();
-    assert_eq!(applicants, vec![ece]);
+    let demo16 = id("01900000-0000-7000-8000-000000000116");
+    assert_eq!(applicants, vec![ece, demo16]);
 }
 
 /// `036_identity_demo_suspension.sql`: gizem (`010_identity_users.sql`) is suspended by the
@@ -228,6 +230,46 @@ async fn the_demo_has_an_account_suspended_until_lifted(db: PgPool) {
         !ratings(&db).await.contains_key(&gizem),
         "gizem has ratings"
     );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_demo_has_the_chat_rooms_of_the_acceptance_tests(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let user = |n: usize| Actor {
+        id: demo(n),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let lounge = kernel::RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000d001").unwrap());
+    let club = kernel::RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000d002").unwrap());
+
+    // demo09 finds the lounge in Discover, joins it and reads deniz's welcome.
+    let found = state
+        .chat
+        .public_rooms(Some("Acceptance Lounge"), 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        found.iter().map(|room| room.id).collect::<Vec<_>>(),
+        [lounge]
+    );
+    assert_eq!(found[0].owner, named("deniz"));
+    state.chat.join_public_room(&user(9), lounge).await.unwrap();
+    let history = state.chat.history(&user(9), lounge, None).await.unwrap();
+    assert_eq!(history.len(), 1);
+
+    // demo10 joins the club with its invite code.
+    let joined = state
+        .chat
+        .join_with_code(&user(10), IpAddr::from([127, 0, 0, 1]), "CHATRM27")
+        .await
+        .unwrap();
+    assert_eq!(joined.room, club);
 }
 
 /// `090_chat_demo_rooms.sql` and `095_screenings_demo_nights.sql`: the room of the Movie Night

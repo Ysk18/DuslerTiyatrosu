@@ -109,7 +109,7 @@ restart is caught up by the next scheduled job; if that is ever not good enough,
 ## 6. Security
 
 - Authentication and sessions: `identity` (argon2id passwords, mandatory e-mail verification,
-  15-minute JWT access tokens, strictly rotating refresh tokens, Google sign-in, passkeys). The
+  15-minute JWT access tokens, strictly rotating refresh tokens, Google sign-in; passkeys are not built, ADR 0032). The
   kernel `Actor` extractor resolves the token lazily through `identity` (ADR 0013); WebSocket
   clients authenticate with a single-use ticket. Design:
   `docs/superpowers/specs/2026-11-07-identity-auth-design.md`.

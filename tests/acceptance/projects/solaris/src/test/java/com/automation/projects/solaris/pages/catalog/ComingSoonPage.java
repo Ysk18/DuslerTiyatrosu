@@ -42,6 +42,24 @@ public class ComingSoonPage {
     /** "Show all genres", in the empty state of a genre with no upcoming film. */
     public static final Locator SHOW_ALL = Locator.testId("M-SOON-01.show-all").web(Locator.testId("W-SOON-01.show-all"));
 
+    /** Web only: the List option of the Wall / List switch. In the list view the bookmarks always show. */
+    public static final Locator VIEW_LIST = Locator.testId("W-SOON-01.view-list");
+
+    /** The watchlist bookmark of Harbour of Echoes (FR-06.6). */
+    public static final Locator HARBOUR_BOOKMARK = Locator.testId("M-SOON-01.film-9100003.watchlist")
+            .web(Locator.testId("W-SOON-01.film-9100003.watchlist"));
+
+    /**
+     * Web: Harbour of Echoes' bookmark pressed, so the film is on the watchlist, and the change answered
+     * (the button is disabled while it is on its way; a tap then would do nothing).
+     */
+    public static final Locator HARBOUR_ON_WATCHLIST =
+            Locator.css("[data-testid=\"W-SOON-01.film-9100003.watchlist\"][aria-pressed=\"true\"]:not([disabled])");
+
+    /** Web: Harbour of Echoes' bookmark not pressed, and the change answered. */
+    public static final Locator HARBOUR_NOT_ON_WATCHLIST =
+            Locator.css("[data-testid=\"W-SOON-01.film-9100003.watchlist\"][aria-pressed=\"false\"]:not([disabled])");
+
     /** "This product uses the TMDB API but is not endorsed or certified by TMDB." (NFR-28). */
     public static final Locator ATTRIBUTION =
             Locator.testId("M-SOON-01.attribution").web(Locator.testId("W-SOON-01.attribution"));

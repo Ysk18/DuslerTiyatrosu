@@ -394,12 +394,10 @@ async fn a_withdrawn_request_is_gone(db: PgPool) {
     assert_eq!(deniz_side["received"], json!([]));
 }
 
-/// SEC-REC-03: withdrawing a request must look the same whether or not it was declined.
-/// Today a declined request keeps its row (so the 30-day wait still applies) and stays in
-/// "Sent" after a withdrawal, while a pending one disappears: the sender can tell it was
-/// declined. Needs a `withdrawn_at` column (a new migration) and a product decision.
+/// SEC-REC-03: withdrawing a request looks the same whether or not it was declined: it leaves
+/// "Sent", and a second withdrawal is `404` (the decline is kept in `withdrawn_at`, so the
+/// 30-day wait still applies).
 #[sqlx::test(migrator = "api::MIGRATOR")]
-#[ignore = "SEC-REC-03, planned: a withdrawn declined request still shows as sent"]
 async fn withdrawing_a_declined_request_looks_like_withdrawing_a_pending_one(db: PgPool) {
     let app = TestApp::new(db, &club(), &[]).await;
     app.ask("cem", &app.id("ada")).await;
@@ -411,6 +409,8 @@ async fn withdrawing_a_declined_request_looks_like_withdrawing_a_pending_one(db:
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, cem_side) = app.get("/api/matches/requests", "cem").await;
     assert_eq!(cem_side["sent"], json!([]));
+    let (status, _) = app.call("DELETE", &uri, "cem", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

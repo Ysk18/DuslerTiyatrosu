@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -5,8 +7,10 @@ import 'package:go_router/go_router.dart';
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
 import '../../app/app_shell.dart';
+import '../../app/live_updates.dart';
 import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
+import '../../core/live/live_connection.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
@@ -17,7 +21,8 @@ import 'parts.dart';
 enum _Tab { rooms, messages }
 
 /// M-CHAT-01: the Rooms tab (FR-11.14, FR-11.16). Rooms and private conversations, each with
-/// its unread total; Create, Join code and Discover lead to the other chat screens.
+/// its unread total; Create, Join code and Discover lead to the other chat screens. Live chat
+/// frames reload the list, so the counters, member counts and closed rooms follow.
 class RoomsScreen extends StatefulWidget {
   const RoomsScreen({super.key});
 
@@ -25,8 +30,12 @@ class RoomsScreen extends StatefulWidget {
   State<RoomsScreen> createState() => _RoomsScreenState();
 }
 
-class _RoomsScreenState extends State<RoomsScreen> {
+class _RoomsScreenState extends State<RoomsScreen> with LiveUpdates {
   static const _id = ScreenIds.rooms;
+
+  /// Frames come in bursts during a Movie Night: the list is read at most every half second.
+  static const _reloadEvery = Duration(milliseconds: 500);
+  Timer? _reload;
 
   List<MyRoomView>? _rooms;
   bool _failed = false;
@@ -36,6 +45,26 @@ class _RoomsScreenState extends State<RoomsScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_rooms == null && !_failed) _load();
+  }
+
+  @override
+  void onLiveFrame(LiveFrame frame) {
+    if (!frame.type.startsWith('chat.') || _reload != null) return;
+    _reload = Timer(_reloadEvery, () {
+      _reload = null;
+      if (mounted) _load();
+    });
+  }
+
+  @override
+  void onLiveResync() {
+    if (_rooms != null || _failed) _load();
+  }
+
+  @override
+  void dispose() {
+    _reload?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {

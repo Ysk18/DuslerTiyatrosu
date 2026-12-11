@@ -1,6 +1,7 @@
 # 0025. Staging runs on an Azure VM, paid as you go
 
-- **Status:** Accepted, amended by [0031](0031-staging-size-and-region.md) (size, region, price)
+- **Status:** Accepted, amended by [0031](0031-staging-size-and-region.md) (size, region, price);
+  its host name note on passkeys no longer applies ([0032](0032-passkeys-not-built.md))
 - **Date:** 2026-12-02
 - **Deciders:** @akifdundar (deployment owner, issue #65)
 

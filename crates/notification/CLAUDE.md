@@ -20,23 +20,32 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
 
 - Schema `notification`: `notifications`, one row per recipient (kind, actor, target, room,
   counter, event key, read mark). Migrations: `db/migrations/*_notification_*.sql`.
-- Routes: `GET /api/notifications?page=`, `GET /api/notifications/unread`,
+- Routes: `GET /api/notifications?page=` (`&unread=true`: only unread), `GET /api/notifications/unread`,
   `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
 - Jobs: `delete_older_than(now)` (90 days, FR-12.8), called hourly from `services/api/src/main.rs`.
-- Events: listens to `MatchRequested`, `MatchApproved`, `DirectMessageSent`,
-  `RoomModeratorAppointed`, `RoomMemberRemoved`, `RoomMemberLeft`, `RoomClosed`,
-  `ContentRemoved` and `ScreeningNotice` (`services/api/src/jobs.rs`, `notify_from_events`).
+- Events: listens to `MatchRequested`, `MatchRequestWithdrawn` (deletes the target's unread
+  request notice, #136), `MatchApproved`, `DirectMessageSent`, `RoomModeratorAppointed`,
+  `RoomMemberRemoved`, `RoomMemberLeft`, `RoomClosed`, `ContentRemoved`, `ScreeningNotice` and
+  `VerificationDecided` (the applicant's `verification_*` notice, no actor, target
+  `verification` = the application id) (`services/api/src/jobs.rs`, `notify_from_events`).
 - Frames to `Topic::User`: `notification.created` and `notification.updated` (a combined
-  message) with `{ notification, unread }`; `notification.read` with `{ id | null, unread }`.
+  message) with `NotificationFrame { notification, unread }`; `notification.read` with
+  `NotificationReadFrame { id | null, unread }`; `notification.deleted` with
+  `NotificationDeletedFrame { ids, unread }` when notices are deleted (below). All are schemas
+  in the contract.
+- Web: the bell and `/notifications` in `apps/web/src/features/notification/` (design,
+  section 8).
+- App: the bell's counter, the notification center (M-NOTIF-01) and the in-app banner
+  (M-NOTIF-02) in `apps/mobile/lib/features/notification/` (design, section 9).
 
 ## Public API
 
 - `NotificationService::new(db, identity, verification, hub)`.
 - `handle_event(&DomainEvent)`: the only way notifications are created; other events are ignored.
-- `list(actor, page)`, `unread(actor)`, `mark_read(actor, id)`, `mark_all_read(actor)`,
-  `delete_older_than(now)`.
+- `list(actor, page)`, `list_unread(actor, page)`, `unread(actor)`, `mark_read(actor, id)`,
+  `mark_all_read(actor)`, `delete_older_than(now)`.
 - Types: `NotificationKind`, `NotificationView`, `NotificationUser`, `NotificationPage`,
-  `UnreadCount`.
+  `UnreadCount`, `NotificationFrame`, `NotificationReadFrame`, `NotificationDeletedFrame`.
 
 ## Adding a notification
 
@@ -55,7 +64,10 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
   recipient and `event_key` (partial unique index); only `direct_message` combines.
 - Blocks and current suspensions are filtered on every read (`policy.blocked_with`,
   `policy.suspended_now`); leaving or closing a room and removed content delete the notices
-  they hide (design B2). Tests: `tests/blocks.rs`.
+  they hide (design B2). Tests: `tests/blocks.rs`. Every delete that a user can see goes out
+  as `notification.deleted` to that user's connections (`announce_deleted`), so open lists
+  and bells follow without a reload (`tests/notifications.rs`, "Live deletes"); the 90-day
+  cleanup sends nothing.
 - The text is written when read (`domain::text`) from the current username; nothing but ids
   and the removal reason is stored.
 

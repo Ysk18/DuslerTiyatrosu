@@ -430,3 +430,168 @@ async fn a_network_error_never_records_or_shows_the_token(db: PgPool) {
             .unwrap();
     assert!(!stored.contains(API_KEY), "{stored}");
 }
+
+/// Two writers that lock shared watch-provider rows in opposite orders deadlock, and
+/// PostgreSQL aborts one of them. Seen on staging, where the import stores eight films at once
+/// against a remote database. Here a second transaction holds provider 2, the import of a film
+/// that lists provider 8 before provider 2 starts, and the transaction then asks for provider 8.
+/// Writing the rows in id order makes the import wait for provider 2 before it holds anything.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn stores_shared_providers_in_id_order_so_parallel_writers_do_not_deadlock(db: PgPool) {
+    sqlx::query(
+        "INSERT INTO catalog.providers (id, name, logo_path, display_priority)
+         VALUES (2, 'Apple TV', '/apple.jpg', 3), (8, 'Netflix', '/netflix.jpg', 1)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let server = MockServer::start().await;
+    mock_genres(&server).await;
+    mock_turkish_list(&server, json!([])).await;
+    Mock::given(method("GET"))
+        .and(path("/discover/movie"))
+        .respond_with(page(json!([film(27205, "Başlangıç", 80.0, "en")]), 1))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/movie/27205"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": 27205,
+            "watch/providers": {"results": {"TR": {"flatrate": [
+                {"provider_id": 8, "provider_name": "Netflix",
+                 "logo_path": "/netflix.jpg", "display_priority": 1},
+                {"provider_id": 2, "provider_name": "Apple TV",
+                 "logo_path": "/apple.jpg", "display_priority": 3}
+            ]}}}
+        })))
+        .mount(&server)
+        .await;
+
+    let mut other = db.begin().await.unwrap();
+    sqlx::query("UPDATE catalog.providers SET display_priority = 4 WHERE id = 2")
+        .execute(&mut *other)
+        .await
+        .unwrap();
+
+    let import = tokio::spawn({
+        let db = db.clone();
+        let tmdb = client(&server);
+        async move { initial_import(&db, &tmdb, &options()).await }
+    });
+
+    // Wait until the import is blocked on a provider row.
+    let mut blocked = false;
+    for _ in 0..200 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            blocked = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(blocked, "the import waits for provider 2");
+
+    sqlx::query("UPDATE catalog.providers SET display_priority = 2 WHERE id = 8")
+        .execute(&mut *other)
+        .await
+        .expect("the other writer is not chosen as a deadlock victim");
+    other.commit().await.unwrap();
+
+    let report = import.await.unwrap().unwrap();
+    assert_eq!(report.details, 1);
+    assert_eq!(
+        report.details_failed, 0,
+        "the import is not a deadlock victim"
+    );
+
+    let providers: Vec<i32> = sqlx::query_scalar(
+        "SELECT provider_id FROM catalog.film_providers WHERE film_id = 27205 ORDER BY provider_id",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(providers, vec![2, 8]);
+}
+
+/// Waits until a query of this test database waits for a lock held by another transaction.
+async fn wait_for_a_lock(db: &PgPool) -> bool {
+    for _ in 0..200 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    false
+}
+
+/// Inserts a film in `tx` without committing it, as the upcoming sync does in its transaction.
+async fn insert_uncommitted_film(tx: &mut sqlx::PgConnection, id: i64) {
+    sqlx::query(
+        "INSERT INTO catalog.films (id, title, original_title)
+         VALUES ($1, 'Other', 'Other')",
+    )
+    .bind(id)
+    .execute(tx)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn stores_the_film_list_in_id_order_so_parallel_writers_do_not_deadlock(db: PgPool) {
+    let server = MockServer::start().await;
+    mock_genres(&server).await;
+    mock_turkish_list(&server, json!([])).await;
+    // TMDB lists 102 before 101.
+    Mock::given(method("GET"))
+        .and(path("/discover/movie"))
+        .respond_with(page(
+            json!([
+                film(102, "İkinci", 90.0, "en"),
+                film(101, "Birinci", 80.0, "en")
+            ]),
+            1,
+        ))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+
+    let mut other = db.begin().await.unwrap();
+    insert_uncommitted_film(&mut other, 101).await;
+
+    let import = tokio::spawn({
+        let db = db.clone();
+        let tmdb = client(&server);
+        async move { initial_import(&db, &tmdb, &options()).await }
+    });
+    assert!(wait_for_a_lock(&db).await, "the import waits for film 101");
+
+    // In TMDB's order the import would hold 102 by now, and this insert would close a cycle.
+    insert_uncommitted_film(&mut other, 102).await;
+    other.commit().await.unwrap();
+
+    let report = import
+        .await
+        .unwrap()
+        .expect("the import is not a deadlock victim");
+    assert_eq!(report.films, 2);
+    let titles: Vec<String> = sqlx::query_scalar("SELECT title FROM catalog.films ORDER BY id")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(titles, vec!["Birinci", "İkinci"]);
+}
