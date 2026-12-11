@@ -404,9 +404,16 @@ void main() {
     expect(find.text('The last shot is the whole film.'), findsNothing);
     expect(find.text('Spoiler: Aftersun · Tap to show'), findsOneWidget);
 
-    await tester.tap(find.text('Spoiler: Aftersun · Tap to show'));
+    // The acceptance tests find the veil and the shown text by their test ids.
+    await tester.tap(
+      find.byKey(const ValueKey('M-CHAT-10.message.m4.show-spoiler')),
+    );
     await tester.pump();
     expect(find.text('The last shot is the whole film.'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('M-CHAT-10.message.m4.text')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a spoiler is sent with the film picked for it', (tester) async {

@@ -103,9 +103,14 @@ test('shows the history oldest first with names, the tick and every kind of item
   expect(items[3]).not.toHaveTextContent('He dies at the end');
   expect(await within(items[3]).findByText('Spoiler · Perfect Days')).toBeInTheDocument();
 
-  await user.click(within(items[3]).getByRole('button', { name: 'Show spoiler' }));
+  const show = within(items[3]).getByRole('button', { name: 'Show spoiler' });
+  expect(show).toHaveAttribute('data-testid', 'W-CHAT-07.message-m4.show-spoiler');
+  await user.click(show);
 
   expect(items[3]).toHaveTextContent('He dies at the end');
+  expect(within(items[3]).getByTestId('W-CHAT-07.message-m4.text')).toHaveTextContent(
+    'He dies at the end',
+  );
 });
 
 test('loads older messages before the oldest one shown', async () => {
@@ -211,7 +216,9 @@ test('an older film search does not replace a newer one', async () => {
   const user = userEvent.setup();
   renderAt('/rooms/r-club');
   await timeline();
-  await user.click(screen.getByRole('button', { name: 'Spoiler' }));
+  const tag = screen.getByRole('button', { name: 'Spoiler' });
+  expect(tag).toHaveAttribute('data-testid', 'W-CHAT-07.spoiler');
+  await user.click(tag);
   const search = screen.getByRole('searchbox', { name: 'Which film? (optional)' });
 
   await user.type(search, 'ali');
