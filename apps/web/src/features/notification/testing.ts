@@ -139,6 +139,19 @@ export const releasedToday: Notification = {
   time: ago(DAY),
 };
 
+export const reportReviewed: Notification = {
+  id: 'n-report',
+  kind: 'report_reviewed',
+  text: 'Your report was reviewed. Thanks for helping keep Solaris kind.',
+  actor: null,
+  target_kind: 'report',
+  target_id: 'item-1',
+  room: null,
+  count: 1,
+  read: false,
+  time: ago(DAY),
+};
+
 /** A page answer of `GET /api/notifications`. */
 /** A page of `GET /api/notifications`: page 1 without more, unless `more` says otherwise. */
 export const page = (
