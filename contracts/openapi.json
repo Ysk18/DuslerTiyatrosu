@@ -8571,7 +8571,7 @@
           },
           "can_report": {
             "type": "boolean",
-            "description": "May report it (FR-15.5): anyone but its creator, also once it started or was\ncancelled, since moderation refuses one's own content (FR-02.11)."
+            "description": "May report it (FR-15.5): anyone but its creator, also once it started or was\ncancelled, since moderation refuses one's own content (FR-02.11); nobody once the\ncreator deleted their account."
           },
           "going": {
             "type": "boolean"
@@ -8596,7 +8596,7 @@
           },
           "can_report": {
             "type": "boolean",
-            "description": "May report it (FR-15.5): anyone but its creator, in every state, since moderation\nrefuses one's own content (FR-02.11)."
+            "description": "May report it (FR-15.5): anyone but its creator, in every state, since moderation\nrefuses one's own content (FR-02.11); nobody once the creator deleted their account."
           },
           "participant": {
             "type": "boolean"

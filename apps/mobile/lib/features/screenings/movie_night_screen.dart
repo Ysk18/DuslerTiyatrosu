@@ -113,7 +113,9 @@ class _MovieNightScreenState extends State<MovieNightScreen> {
                 id: '${ScreenIds.movieNight}.more',
                 target: ReportTarget.movieNight(
                   id: night.id,
-                  subtitle: night.title ?? 'Movie Night',
+                  // An untitled night is told apart by its start (#211 review).
+                  subtitle:
+                      night.title ?? 'Movie Night, ${when(night.startsAt)}',
                 ),
               ),
           ],

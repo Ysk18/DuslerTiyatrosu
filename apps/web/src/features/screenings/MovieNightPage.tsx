@@ -84,7 +84,8 @@ function Header({ night, pageId }: { night: Night; pageId: string }) {
           <ReportMenu
             id={`${pageId}.more`}
             target={{ kind: 'movie_night', id: night.id }}
-            context={night.title ?? 'Movie Night'}
+            // An untitled night is told apart by its start (#211 review).
+            context={night.title ?? `Movie Night, ${when(night.starts_at)}`}
           />
         )}
       </div>

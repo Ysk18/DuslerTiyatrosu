@@ -102,7 +102,7 @@ pub struct MyNightPart {
     /// room moderator once the creator has left the room.
     pub can_pick: bool,
     /// May report it (FR-15.5): anyone but its creator, in every state, since moderation
-    /// refuses one's own content (FR-02.11).
+    /// refuses one's own content (FR-02.11); nobody once the creator deleted their account.
     pub can_report: bool,
 }
 
@@ -739,7 +739,9 @@ impl ScreeningsService {
                         .unwrap_or(row.created_by.is_some());
                     may_pick(actor, row.created_by, present, m)
                 });
-            let can_report = row.created_by != Some(actor.id.0);
+            // Not one's own, and not one without a creator: moderation answers NotFound for a
+            // report with no author (#211 review).
+            let can_report = row.created_by.is_some_and(|creator| creator != actor.id.0);
             views.push(MovieNight {
                 id: MovieNightId(row.id),
                 room: RoomId(row.room_id),

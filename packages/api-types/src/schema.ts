@@ -3251,7 +3251,8 @@ export interface components {
       can_manage: boolean;
       /**
        * @description May report it (FR-15.5): anyone but its creator, also once it started or was
-       *     cancelled, since moderation refuses one's own content (FR-02.11).
+       *     cancelled, since moderation refuses one's own content (FR-02.11); nobody once the
+       *     creator deleted their account.
        */
       can_report: boolean;
       going: boolean;
@@ -3271,7 +3272,7 @@ export interface components {
       can_pick: boolean;
       /**
        * @description May report it (FR-15.5): anyone but its creator, in every state, since moderation
-       *     refuses one's own content (FR-02.11).
+       *     refuses one's own content (FR-02.11); nobody once the creator deleted their account.
        */
       can_report: boolean;
       participant: boolean;
