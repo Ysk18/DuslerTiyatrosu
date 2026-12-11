@@ -18,6 +18,10 @@ abstract final class ChatLimits {
   static const publicRoomsPage = 20;
   static const historyPage = 50;
   static const inviteCodeLength = 8;
+  static const removalsPage = 50;
+
+  /// Active invite codes a room may have at once.
+  static const activeInvites = 10;
 }
 
 /// What a room is, as the list and the header say it.
@@ -87,4 +91,51 @@ String? inviteCodeIn(String? text) {
     r'\b([A-HJ-NP-Za-hj-np-z2-9]{4})-?([A-HJ-NP-Za-hj-np-z2-9]{4})\b',
   ).firstMatch(text ?? '');
   return match == null ? null : '${match[1]}${match[2]}'.toUpperCase();
+}
+
+/// The role as the member list labels it; plain members have no label.
+String? roleLabel(RoomRole role) => switch (role) {
+  RoomRole.owner => 'Owner',
+  RoomRole.moderator => 'Room moderator',
+  RoomRole.member => null,
+};
+
+/// Whether [viewer] may remove a member with [target]'s role (FR-11.5): the owner removes anyone
+/// else, a room moderator removes members only.
+bool canRemove(RoomRole viewer, RoomRole target) => switch (viewer) {
+  RoomRole.owner => target != RoomRole.owner,
+  RoomRole.moderator => target == RoomRole.member,
+  RoomRole.member => false,
+};
+
+/// What leaving does, for "Leave {room}?" (copy.md, M-CHAT-07). [members] come longest-standing
+/// first, as the API lists them; the next owner follows the backend's rule (`next_owner`): the
+/// longest-standing room moderator, else the longest-standing member. The backend decides.
+String leaveText(RoomRole role, List<MemberView> members, String me) {
+  final others = members.where((m) => m.user.id != me).toList();
+  if (others.isEmpty) return 'The room will be closed.';
+  if (role != RoomRole.owner) return "You'll stop getting its messages.";
+  final moderator = others
+      .where((m) => m.role == RoomRole.moderator)
+      .firstOrNull;
+  if (moderator != null) {
+    return '${moderator.user.username} will become the owner, as the longest-standing room '
+        'moderator.';
+  }
+  return '${others.first.user.username} will become the owner, as the longest-standing member.';
+}
+
+/// The message an invite code is shared with (the answer to #56 question 10, as on the web).
+String inviteMessage(String room, String code) =>
+    'Join "$room" on Solaris: open Rooms, choose Join with code and enter '
+    '${showInviteCode(code)}.';
+
+/// "Valid for 7 more days" … "Valid for less than a day" for a code that ends at [expiresAt].
+String validFor(String expiresAt, DateTime now) {
+  final end = DateTime.tryParse(expiresAt);
+  if (end == null) return '';
+  final left = end.difference(now);
+  if (left.inHours < 24) return 'Valid for less than a day';
+  final days = left.inDays;
+  return days == 1 ? 'Valid for 1 more day' : 'Valid for $days more days';
 }

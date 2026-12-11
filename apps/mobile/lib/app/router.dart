@@ -3,7 +3,6 @@ import 'package:go_router/go_router.dart';
 
 import '../core/session/session_controller.dart';
 import '../api/generated/solaris_api.dart';
-import '../core/widgets/placeholder_screen.dart';
 import '../features/account/account_screen.dart';
 import '../features/account/change_password_screen.dart';
 import '../features/account/change_username_screen.dart';
@@ -24,7 +23,10 @@ import '../features/catalog/person_screen.dart';
 import '../features/catalog/search_screen.dart';
 import '../features/chat/create_room_screen.dart';
 import '../features/chat/discover_screen.dart';
+import '../features/chat/invites_screen.dart';
 import '../features/chat/join_with_code_screen.dart';
+import '../features/chat/members_screen.dart';
+import '../features/chat/room_info_screen.dart';
 import '../features/chat/room_screen.dart';
 import '../features/chat/rooms_screen.dart';
 import '../features/diary/diary_screen.dart';
@@ -32,6 +34,7 @@ import '../features/diary/log_film_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/privacy/privacy_preview_screen.dart';
 import '../features/privacy/privacy_screen.dart';
+import '../features/notification/notifications_screen.dart';
 import '../features/profile/my_cinema_screen.dart';
 import '../features/profile/profile_routes.dart';
 import '../features/safety/blocked_users_screen.dart';
@@ -41,7 +44,6 @@ import '../features/twins/twins_screen.dart';
 import '../features/verification/verified_screen.dart';
 import 'app_shell.dart';
 import 'routes.dart';
-import 'screen_ids.dart';
 
 /// Where the session sends a user who asks for [path], or `null` to let them stay. After a
 /// session [ended] on the server (expired, or "log out of all devices") a signed-out user goes to
@@ -161,11 +163,7 @@ GoRouter buildRouter(SessionController session) {
       GoRoute(
         path: Routes.notifications,
         parentNavigatorKey: root,
-        builder: (context, state) => const PlaceholderScreen(
-          id: ScreenIds.notifications,
-          title: 'Notifications',
-          workItem: 'WBS-12.3',
-        ),
+        builder: (context, state) => const NotificationsScreen(),
       ),
       above(Routes.settings, SettingsScreen.new),
       above(Routes.account, AccountScreen.new),
@@ -231,6 +229,30 @@ GoRouter buildRouter(SessionController session) {
         parentNavigatorKey: root,
         builder: (context, state) =>
             RoomScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.roomInfo,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            RoomInfoScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.roomMembers,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            MembersScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.removedUsers,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            RemovedUsersScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: Routes.roomInvites,
+        parentNavigatorKey: root,
+        builder: (context, state) =>
+            InvitesScreen(id: state.pathParameters['id'] ?? ''),
       ),
       GoRoute(
         path: Routes.comingSoon,

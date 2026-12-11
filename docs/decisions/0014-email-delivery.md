@@ -1,6 +1,7 @@
 # 0014. E-mail delivery over SMTP
 
-- **Status:** Accepted
+- **Status:** Accepted; the passkey parts of the domain checklist (items 2 and 3) no longer
+  apply: passkeys are not built ([0032](0032-passkeys-not-built.md))
 - **Date:** 2026-11-07
 - **Deciders:** @eemreyazc
 - **Related:** [0013](0013-authentication-and-sessions.md) (mandatory e-mail verification)

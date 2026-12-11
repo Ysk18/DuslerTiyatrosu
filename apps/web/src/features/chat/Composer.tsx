@@ -92,6 +92,7 @@ export default function Composer({ roomId, onSent, onRemoved }: Props) {
         </button>
         <textarea
           aria-label="Message"
+          data-testid="W-CHAT-07.composer"
           rows={2}
           value={text}
           onChange={(event) => {
@@ -103,7 +104,12 @@ export default function Composer({ roomId, onSent, onRemoved }: Props) {
           aria-invalid={tooLong}
           aria-describedby="composer-help"
         />
-        <button type="submit" className={buttonStyles.primary} disabled={!canSend}>
+        <button
+          type="submit"
+          className={buttonStyles.primary}
+          disabled={!canSend}
+          data-testid="W-CHAT-07.send"
+        >
           Send
         </button>
       </div>

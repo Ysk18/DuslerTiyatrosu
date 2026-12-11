@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -7,16 +9,21 @@ import 'package:go_router/go_router.dart';
 import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/app/app_scope.dart';
 import 'package:solaris/app/routes.dart';
+import 'package:solaris/core/live/live_connection.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
 import 'package:solaris/features/chat/create_room_screen.dart';
 import 'package:solaris/features/chat/discover_screen.dart';
+import 'package:solaris/features/chat/invites_screen.dart';
 import 'package:solaris/features/chat/join_with_code_screen.dart';
+import 'package:solaris/features/chat/members_screen.dart';
+import 'package:solaris/features/chat/room_info_screen.dart';
 import 'package:solaris/features/chat/room_screen.dart';
 import 'package:solaris/features/chat/rooms_screen.dart';
 import 'package:solaris/theme/solaris_theme.dart';
 
 import '../../core/api/fake_http.dart';
+import '../../core/live/fake_socket.dart';
 
 Finder byId(String id) => find.byKey(ValueKey(id));
 
@@ -98,6 +105,25 @@ Map<String, Object?> message(
   'card': ?card,
 };
 
+/// A member as `GET /api/rooms/{id}/members` lists them.
+Map<String, Object?> member(Map<String, Object?> user, String role) => {
+  'role': role,
+  'user': user,
+};
+
+/// An active invite code that ends in [days] days.
+Map<String, Object?> invite(String code, {int days = 7}) => {
+  'code': code,
+  'room': roomId,
+  'expires_at': DateTime.now()
+      .toUtc()
+      .add(Duration(days: days, minutes: -1))
+      .toIso8601String(),
+};
+
+/// An empty `204` answer, built again for every request.
+ResponseBody noContent(RequestOptions _) => json(204, {});
+
 /// Answers by `METHOD /path` (with `?query` when there is one); a function gets the request.
 /// Anything else is `404`.
 Handler answers(Map<String, Object?> table) => (request) {
@@ -108,17 +134,48 @@ Handler answers(Map<String, Object?> table) => (request) {
   final key = '${request.method} $path';
   final answer = table[key];
   if (answer == null) return apiError(404, 'not_found', 'not found');
-  if (answer is ResponseBody Function(RequestOptions)) return answer(request);
+  // Also an `async` function, for an answer the test holds back.
+  if (answer is FutureOr<ResponseBody> Function(RequestOptions)) {
+    return answer(request);
+  }
   if (answer is ResponseBody) return answer;
   return json(200, answer);
 };
 
+/// A live connection whose sockets the test drives: `sockets.last.say(frame(...))`.
+class LiveRig {
+  final sockets = <FakeSocket>[];
+  late final LiveConnection connection;
+
+  FakeSocket get socket => sockets.last;
+
+  /// Sends a frame on the open socket.
+  void send(String type, Map<String, Object?> data) =>
+      socket.say(jsonEncode({'type': type, 'data': data}));
+
+  LiveConnection _connect(SessionController session) =>
+      connection = LiveConnection(
+        session: session,
+        baseUrl: 'http://api.test',
+        ticket: () async => 't',
+        connect: (_) async {
+          final socket = FakeSocket();
+          sockets.add(socket);
+          return socket;
+        },
+        random: Random(1),
+      );
+}
+
 /// The chat screens behind a router that starts at [location]. Other paths show their path.
+/// With [live], the screens get a signed-in live connection on a fake socket.
 Future<FakeAdapter> pumpChat(
   WidgetTester tester,
   String location,
-  Handler handler,
-) async {
+  Handler handler, {
+  LiveRig? live,
+  bool settle = true,
+}) async {
   final adapter = FakeAdapter(handler);
   final dio = Dio(BaseOptions(baseUrl: 'http://api.test'))
     ..httpClientAdapter = adapter;
@@ -143,23 +200,46 @@ Future<FakeAdapter> pumpChat(
         builder: (_, state) => RoomScreen(id: state.pathParameters['id']!),
       ),
       GoRoute(
+        path: Routes.roomInfo,
+        builder: (_, state) => RoomInfoScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: Routes.roomMembers,
+        builder: (_, state) => MembersScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: Routes.removedUsers,
+        builder: (_, state) =>
+            RemovedUsersScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: Routes.roomInvites,
+        builder: (_, state) => InvitesScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
         path: '/:other',
         builder: (_, state) => Text('page ${state.uri.path}'),
       ),
     ],
   );
   addTearDown(router.dispose);
+  final session = SessionController(MemoryTokenStore());
+  if (live != null) {
+    await session.signIn(const Tokens(accessToken: 'a', refreshToken: 'r'));
+    addTearDown(live._connect(session).dispose);
+  }
   await tester.pumpWidget(
     AppScope(
-      session: SessionController(MemoryTokenStore()),
+      session: session,
       api: SolarisApi(dio),
+      live: live?.connection,
       child: MaterialApp.router(
         theme: SolarisTheme.dark(),
         routerConfig: router,
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  settle ? await tester.pumpAndSettle() : await tester.pump();
   return adapter;
 }
 
