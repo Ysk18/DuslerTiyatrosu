@@ -17,23 +17,24 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 ## Owns
 
 - Schema `moderation`: `queue_items`, `reports`, `flags` (queue design), `decisions` (decisions
-  design), `word_entries`, `blocked_domains`, `settings` (word lists design); planned:
-  linked_content. Migrations: `db/migrations/*_moderation_*.sql`.
+  design), `word_entries`, `blocked_domains`, `settings` (word lists design), `linked_content`,
+  `linked_scans` (linked content design). Migrations: `db/migrations/*_moderation_*.sql`.
 - Routes: `POST /api/reports`, `GET /api/reports/mine` (any logged-in user); `/api/moderation/*`
   (Moderator and Admin, web only): `GET /api/moderation/queue`, `GET /api/moderation/queue/{id}`,
   `POST /api/moderation/queue/{id}/decision`, `GET /api/moderation/users/{id}/decisions`,
   `GET /api/moderation/content/{kind}/{id}/history`, `/api/moderation/words` (`GET ?list=`,
   `POST`, `PATCH`/`DELETE /{id}`), `/api/moderation/domains` (`GET`, `POST`, `DELETE /{domain}`),
   `/api/moderation/settings` (`GET`; `PUT` Admin only)
-- Jobs: `jobs::hourly` (forget idle rate-limit keys, run by `services/api`); planned:
-  shared-link check (every 5 minutes)
+- Jobs: `jobs::hourly` (forget idle rate-limit keys) and `jobs::every_five_minutes` (the
+  linked content scan, FR-15.4), both run by `services/api`
 - Events: publishes `ContentRemoved` (to the author) and `ReportsReviewed` (to the reporters)
 
 ## Public API
 
 Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Queue:
 `docs/superpowers/specs/2026-11-19-moderation-queue-design.md`. Decisions:
-`docs/superpowers/specs/2026-12-01-moderation-decisions-design.md`.
+`docs/superpowers/specs/2026-12-01-moderation-decisions-design.md`. Linked content:
+`docs/superpowers/specs/2026-12-11-moderation-linked-content-design.md`.
 
 - `ModerationService::new(db, identity)`: identity gives the usernames stored next to user ids.
   `.with_events(bus)` publishes the decisions' notices on the shared bus (`services/api`).
@@ -62,8 +63,14 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   staff only, newest first, 50 a page (FR-15.8, W-MOD-04, W-MOD-05).
 - `ModerationService::my_reports(actor, before)`: the caller's reports as `open` or `reviewed`,
   never the decision (D7).
-- Planned (backend): linked content and its job, which scans stored content for a newly
-  blocked domain (FR-15.4).
+- Linked content (FR-15.4): `screen` keeps the link hosts of every stored text with a link
+  (`linked_content`; a text without one costs no query). `scan_linked_content()` (the
+  five-minute job) takes the blocked domains whose scan has not finished (10 a run, 200 contents
+  each), reads every content that links to one again from its owner area as a system staff
+  actor, and queues it with `blocked_domain` if it still links there. Gone content leaves the
+  index, a removal decision drops it, and `linked_scans` handles each content once per domain.
+  `BlockedDomain` carries `scanning` and `scan_queued` (`tests/linked_content.rs`,
+  `services/api/tests/moderation_linked_content.rs`).
 - `ModerationCounts::new(db)`: users' reports for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Web screens
@@ -77,11 +84,12 @@ mode at `/moderation/settings` (W-MOD-08, Admins change it). Every page sits in
 `ModerationLayout`: the staff navigation (shown only after `GET /api/moderation/settings`
 answers, so only to staff) and the flag-only banner (C-BANNER, Admins get Turn off);
 `useModerationSettings()` and `useFlagOnly()` (`settings.ts`) read and change the mode.
-Offensive text and spoilers are veiled until revealed. Not built yet: the keyboard shortcuts,
-the author's role badge (the queue item has no role, so a staff author is refused by the server
-instead of a disabled button), masking offensive list entries (W-MOD-06 note: an entry has no
-"offensive" mark), and the scan of stored content for a new domain (W-MOD-07
-`.scanning-existing-content`, waits for the FR-15.4 backend).
+Offensive text and spoilers are veiled until revealed. W-MOD-07 shows the scan of stored
+content for a newly blocked domain (`.scanning-existing-content`, FR-15.4): it looks again every
+15 seconds while a scan runs, then says how many items it queued, with Open queue. Not built
+yet: the keyboard shortcuts, the author's role badge (the queue item has no role, so a staff
+author is refused by the server instead of a disabled button), and masking offensive list
+entries (W-MOD-06 note: an entry has no "offensive" mark).
 
 ## Rules for this area
 

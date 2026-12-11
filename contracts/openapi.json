@@ -6773,7 +6773,7 @@
       "BlockedDomain": {
         "type": "object",
         "description": "One blocked domain.",
-        "required": ["domain", "added_by_name", "added_at"],
+        "required": ["domain", "added_by_name", "added_at", "scanning", "scan_queued"],
         "properties": {
           "added_at": {
             "type": "string",
@@ -6788,6 +6788,15 @@
           },
           "domain": {
             "type": "string"
+          },
+          "scan_queued": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many items that search added to the queue."
+          },
+          "scanning": {
+            "type": "boolean",
+            "description": "Stored content is still being searched for links to it (FR-15.4, W-MOD-07\n`.scanning-existing-content`)."
           }
         }
       },

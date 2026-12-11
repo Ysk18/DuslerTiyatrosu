@@ -477,18 +477,46 @@ impl Filter {
         if host.is_empty() {
             return Err(Reason::InsecureLink);
         }
-        let blocked = self.blocked_domains.iter().any(|domain| {
-            host == domain
-                || host
-                    .strip_suffix(domain.as_str())
-                    .is_some_and(|sub| sub.ends_with('.'))
-        });
+        let blocked = self
+            .blocked_domains
+            .iter()
+            .any(|domain| host_is_under(host, domain));
         if blocked {
             Err(Reason::BlockedDomain)
         } else {
             Ok(())
         }
     }
+}
+
+/// The hosts of every link in `text`, lower case, in order and without repeats, read the way
+/// the link rule reads them (`Filter::check_token`). The linked content index keeps them, so a
+/// domain blocked later finds the content that links to it (FR-15.4).
+pub fn link_hosts(text: &str) -> Vec<String> {
+    let mut hosts: Vec<String> = Vec::new();
+    let mut add = |found: String| {
+        if !found.is_empty() && !hosts.contains(&found) {
+            hosts.push(found);
+        }
+    };
+    for token in text.split_whitespace() {
+        let token = token.to_lowercase();
+        for (at, _) in token.match_indices("://") {
+            add(host(&token[at + 3..]));
+        }
+        for at in starts_at_word(&token, "www.") {
+            add(host(&token[at..]));
+        }
+    }
+    hosts
+}
+
+/// Whether `host` is `domain` or one of its subdomains: the blocked-domain rule.
+pub fn host_is_under(host: &str, domain: &str) -> bool {
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|sub| sub.ends_with('.'))
 }
 
 /// Schemes that run code or read local files. Refused wherever a word starts with them.
@@ -899,6 +927,11 @@ pub struct BlockedDomain {
     pub added_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub added_at: OffsetDateTime,
+    /// Stored content is still being searched for links to it (FR-15.4, W-MOD-07
+    /// `.scanning-existing-content`).
+    pub scanning: bool,
+    /// How many items that search added to the queue.
+    pub scan_queued: i64,
 }
 
 /// Every blocked domain, newest first (at most [`LIST_MAX_ENTRIES`]).
@@ -1415,5 +1448,38 @@ mod tests {
         assert_eq!(check_decision(&with("   ")).unwrap(), None);
         assert!(check_decision(&with(&"ç".repeat(500))).is_ok());
         assert!(check_decision(&with(&"ç".repeat(501))).is_err());
+    }
+
+    #[test]
+    fn link_hosts_reads_every_link_of_a_text_like_the_link_rule() {
+        // FR-15.4 (linked content design L1): the hosts the scan looks for later.
+        let text = "Trailer:https://Videos.Example.com/watch?v=1 and \
+                    [tickets](https://tickets.example/a), www.cinema.example/x \
+                    https://user@host.example:8443/p https://bad%2Eexample/ \
+                    again https://videos.example.com/other";
+        assert_eq!(
+            link_hosts(text),
+            vec![
+                "videos.example.com",
+                "tickets.example",
+                "www.cinema.example",
+                "host.example",
+                "bad.example",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_text_without_links_has_no_hosts() {
+        assert!(link_hosts("No links here, just example.com in words.").is_empty());
+        assert!(link_hosts("").is_empty());
+    }
+
+    #[test]
+    fn a_host_matches_its_domain_and_subdomains_only() {
+        assert!(host_is_under("example.com", "example.com"));
+        assert!(host_is_under("a.b.example.com", "example.com"));
+        assert!(!host_is_under("notexample.com", "example.com"));
+        assert!(!host_is_under("example.com.evil", "example.com"));
     }
 }
