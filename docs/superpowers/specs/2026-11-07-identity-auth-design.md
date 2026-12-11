@@ -14,6 +14,8 @@
   [0021](../../decisions/0021-auth-additions.md) (first Admin, web hand-off code, privacy
   additions; amends 0013)
 - **Security register:** every measure below is listed in [`docs/security.md`](../../security.md)
+- **Passkeys are not built** ([ADR 0032](../../decisions/0032-passkeys-not-built.md), section 31):
+  everything below about passkeys describes FR-01.16 (a Could) as designed, not as built.
 
 This document is the single description of how Solaris authenticates users and what the
 `identity` crate offers the other areas. It is written so that a Claude session (or a person)
@@ -44,7 +46,8 @@ Two outcomes matter:
 **Goals**
 
 - Register with e-mail + password, or directly with Google. Log in with e-mail + password,
-  Google, or a passkey (passkeys are added later from settings).
+  Google, or a passkey (passkeys are added later from settings). Passkeys are not built
+  (ADR 0032, section 31).
 - Mandatory e-mail verification before the first login (password accounts).
 - Short-lived access tokens, rotating refresh tokens with reuse detection, logout and "log out
   of all devices".
@@ -1541,3 +1544,24 @@ Choices made in the admin screens on the web (`apps/web/src/features/admin/`, ta
 | After a role change the page shows "@x is now a Moderator. It applies from their next request." inline, with no Undo; suspend and lift end in a toast; the page reads the user and the history again, also after a `403`, `404` or `409` from an action (the dialog keeps its message) | W-ADMIN-04 `.role-changed-inline` without its Undo: decisions are final (`design/open-questions.md`, copy.md "Differences to fix"); a stale page would offer the same refused action again |
 | History: 50 a page with Show older; "Account created" closes it once the oldest page is shown; a role change without a decider reads "by the server operator"                                                                                                                          | FR-04.5, FR-04.9                                                                                                                                                                           |
 | Statistics: all seven counts or one error with Reload; "Updated just now / N min ago"; the verification quick link waits for #114                                                                                                                                                      | W-ADMIN-01, ADR 0026                                                                                                                                                                       |
+
+## 31. Passkeys are not built (2026-12-08)
+
+[ADR 0032](../../decisions/0032-passkeys-not-built.md): passkeys (FR-01.16, a Could) are not part
+of this release. Sign-in is e-mail + password or Google, on the web and in the app. The parts of
+this design that stay unbuilt:
+
+| Where in this design                                                         | State                                                                          |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Goals; D2 (log in with a passkey); the non-goals about passkeys              | Not built; the other sign-in methods are as written                            |
+| Section 5: the `passkeys` and `webauthn_challenges` tables                   | No migration creates them                                                      |
+| Section 9.2: the `/auth/passkeys/*` routes                                   | Not in the API or `contracts/openapi.json`                                     |
+| `Me.passkey_count`                                                           | Kept in the contract, always `0` (ADR 0032, point 4)                           |
+| Section 12: the "refresh, google, passkey login" rate limit                  | Applies to refresh and Google sign-in only                                     |
+| Sections 13, 14 and 20: the WebAuthn RP ID and origin from `PUBLIC_BASE_URL` | Unused; `PUBLIC_BASE_URL` still sets the links in mails and the `Origin` check |
+| Section 19: the `auth-passkey` session                                       | Not run; draft #187 closed, branch `feat/identity-auth-passkey` kept           |
+| SEC-68 (phished or reused passwords)                                         | Accepted risk (2026-12-08) in `docs/security.md`                               |
+
+The design frames stay (W-AUTH-02's passkey button and `.passkey-not-recognised`, W-ACCOUNT-01's
+passkey row and `.google-only-no-passkeys`, W-ACCOUNT-03); `design/screen-map.md` marks them
+"not built (ADR 0032)".

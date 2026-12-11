@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/test_id.dart';
+import '../theme/solaris_theme.dart';
+import 'app_scope.dart';
 import 'routes.dart';
 
 /// The signed-in frame: the four tabs of C-BOTTOM-NAV (Home, Search, Rooms, Profile). Each tab
@@ -44,8 +46,8 @@ class AppShell extends StatelessWidget {
   );
 }
 
-/// The app bar action of the top-level screens: the notification center (C-BELL, FR-12.9).
-/// The unread badge comes with WBS-12.3.
+/// The app bar action of the top-level screens: the notification center (C-BELL, FR-12.9),
+/// with the unread counter (M-HOME-01.bell-in-the-app-bar: "Notifications, 4 unread").
 class BellButton extends StatelessWidget {
   const BellButton({super.key, required this.screenId});
 
@@ -53,14 +55,34 @@ class BellButton extends StatelessWidget {
   final String screenId;
 
   @override
-  Widget build(BuildContext context) => TestId(
-    '$screenId.bell',
-    child: IconButton(
-      icon: const Icon(Icons.notifications_none),
-      tooltip: 'Notifications',
-      onPressed: () => context.push(Routes.notifications),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final center = AppScope.maybeOf(context)?.notifications;
+    if (center == null) return _bell(context, 0);
+    return ListenableBuilder(
+      listenable: center,
+      builder: (context, _) => _bell(context, center.unread ?? 0),
+    );
+  }
+
+  Widget _bell(BuildContext context, int unread) {
+    final palette = context.palette;
+    return TestId(
+      '$screenId.bell',
+      child: IconButton(
+        icon: Badge(
+          isLabelVisible: unread > 0,
+          label: Text(unread > 99 ? '99+' : '$unread'),
+          backgroundColor: palette.accentFill,
+          textColor: palette.accentOnFill,
+          child: Icon(
+            unread > 0 ? Icons.notifications : Icons.notifications_none,
+          ),
+        ),
+        tooltip: unread > 0 ? 'Notifications, $unread unread' : 'Notifications',
+        onPressed: () => context.push(Routes.notifications),
+      ),
+    );
+  }
 }
 
 /// The settings icon next to the bell on the Profile tab (M-SETTINGS-01.profile-app-bar).

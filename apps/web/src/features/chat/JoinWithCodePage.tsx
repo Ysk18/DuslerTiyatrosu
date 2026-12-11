@@ -48,7 +48,7 @@ function JoinWithCode() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex max-w-md flex-col gap-4 py-4">
+    <form onSubmit={onSubmit} className="flex max-w-md flex-col gap-4 py-4" data-testid="W-CHAT-03">
       <div className="flex items-center gap-3">
         <Link to="/rooms" className="text-sm text-neutral-300">
           ← Rooms
@@ -59,6 +59,7 @@ function JoinWithCode() {
         Invite code
         <input
           type="text"
+          data-testid="W-CHAT-03.code"
           value={code}
           autoComplete="off"
           spellCheck={false}
@@ -76,11 +77,16 @@ function JoinWithCode() {
         The 8-character code from the person who invited you.
       </p>
       {error && (
-        <p role="alert" className="text-rose-300">
+        <p role="alert" className="text-rose-300" data-testid="W-CHAT-03.error">
           {error}
         </p>
       )}
-      <button type="submit" className={`${buttonStyles.primary} self-start`} disabled={!ready}>
+      <button
+        type="submit"
+        className={`${buttonStyles.primary} self-start`}
+        disabled={!ready}
+        data-testid="W-CHAT-03.join"
+      >
         Join
       </button>
     </form>

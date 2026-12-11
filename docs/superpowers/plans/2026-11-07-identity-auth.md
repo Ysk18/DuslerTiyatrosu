@@ -4,7 +4,7 @@
 
 **Goal:** Build Solaris authentication (T-01) in the `identity` crate, and the contracts other
 areas use (`Actor`, `AccessPolicy`, WebSocket ticket), in four sessions: **auth-core** (detailed
-below), **auth-recovery**, **auth-google**, **auth-passkey** (outlined).
+below), **auth-recovery**, **auth-google**, **auth-passkey** (outlined; not built, ADR 0032).
 
 **Architecture:** `identity` owns schema `identity`, the auth routes and the token logic;
 `kernel` gets a one-time set of additions (errors, `SessionId`, `Actor.session`, lazy
@@ -792,6 +792,10 @@ Task branch `feat/identity-auth-google`. Needs Google OAuth client ids (manual, 
    user → 403. Flip SEC-31, SEC-67, SEC-70.
 
 # Session auth-passkey (outline)
+
+> **Not built** ([ADR 0032](../../decisions/0032-passkeys-not-built.md), 2026-12-08): passkeys
+> are not part of this release. Draft #187 was closed; the branch `feat/identity-auth-passkey`
+> is kept. The outline stays as the starting point if they come back.
 
 Task branch `feat/identity-auth-passkey`. Web only; mobile after the domain (ADR 0014 checklist).
 

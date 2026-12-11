@@ -26,7 +26,7 @@ public class VisitedCinemaPage {
     public static final Locator PHOTO = Locator.testId("M-PROFILE-01.photo")
             .web(Locator.css("[role=\"img\"][aria-label$=\" has no profile photo\"]"));
 
-    /** The blue tick of a verified account (#166, open). */
+    /** The blue tick of a verified account (FR-03.4). */
     public static final Locator VERIFIED =
             Locator.testId("M-PROFILE-01.verified").web(Locator.testId("W-PROFILE-01.verified"));
 
