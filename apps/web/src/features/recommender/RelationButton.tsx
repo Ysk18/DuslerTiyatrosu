@@ -1,7 +1,9 @@
 import type { Schemas } from '@solaris/api-types';
 import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
+import { conversationErrorText, openConversation } from '../chat/data.ts';
 import Dialog from './Dialog.tsx';
 
 type Relation = Schemas['Relation'];
@@ -32,8 +34,9 @@ function failureText(error: unknown, name: string): string {
 
 /**
  * Where the viewer stands with `user`, with the action for it (`C-RELATION-BUTTON`, FR-09.4):
- * Send request · Request sent (Withdraw) · Accept / Decline · Matched. Withdraw and Decline ask
- * first; the other user is never told. `onChange` gets the new relation after a call succeeded,
+ * Send request · Request sent (Withdraw) · Accept / Decline · Message. Withdraw and Decline ask
+ * first; the other user is never told. Message opens the private conversation (FR-11.12), as
+ * does the matched moment, which can also visit their cinema. `onChange` gets the new relation after a call succeeded,
  * and the unchanged one after a `409`, when the shown relation is out of date: the page reloads.
  */
 export default function RelationButton({
@@ -48,6 +51,7 @@ export default function RelationButton({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>('none');
+  const navigate = useNavigate();
   const name = user.username;
   const id = encodeURIComponent(user.id);
 
@@ -77,6 +81,20 @@ export default function RelationButton({
     setOpen('none');
     onChange('matched');
   };
+
+  /** Opens the conversation; from the matched moment, a failure closes it and says why. */
+  async function message() {
+    setBusy(true);
+    setFailure(null);
+    try {
+      navigate(await openConversation(user.id));
+    } catch (error) {
+      setFailure(conversationErrorText(error));
+      if (open === 'matched') closeMatched();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const send = () =>
     run(async () => {
@@ -154,12 +172,16 @@ export default function RelationButton({
           </>
         )}
         {relation === 'matched' && (
-          <span
-            data-testid="C-RELATION-BUTTON.matched"
-            className="rounded-full bg-neutral-800 px-4 py-1.5 text-sm font-semibold"
+          <button
+            type="button"
+            className={secondary}
+            disabled={busy}
+            aria-label={`Message ${name}`}
+            data-testid="C-RELATION-BUTTON.message"
+            onClick={() => void message()}
           >
-            Matched
-          </span>
+            Message
+          </button>
         )}
       </div>
       {failure && (
@@ -231,14 +253,30 @@ export default function RelationButton({
           onClose={closeMatched}
         >
           <p>You can message each other now, and you'll see what {name} shares with matches.</p>
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-end gap-2">
             <button
               type="button"
               data-testid="W-TWINS-02.accepted-matched-moment.close"
-              className={primary}
+              className={secondary}
               onClick={closeMatched}
             >
               Close
+            </button>
+            <Link
+              to={`/u/${encodeURIComponent(name)}`}
+              data-testid="W-TWINS-02.accepted-matched-moment.visit-cinema"
+              className={secondary}
+            >
+              Visit cinema
+            </Link>
+            <button
+              type="button"
+              className={primary}
+              disabled={busy}
+              data-testid="W-TWINS-02.accepted-matched-moment.message"
+              onClick={() => void message()}
+            >
+              Message
             </button>
           </div>
         </Dialog>

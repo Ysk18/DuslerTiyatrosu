@@ -1,19 +1,25 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../api/generated/chat/models/open_conversation_request.dart';
 import '../../api/generated/matches/models/match_request_result.dart';
 import '../../api/generated/matches/models/new_match_request.dart';
 import '../../api/generated/matches/models/relation.dart';
 import '../../api/generated/matches/models/user_card.dart';
 import '../../app/app_scope.dart';
+import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 
 /// Where the viewer stands with [user], with the action for it (`C-RELATION-BUTTON`, FR-09.4):
-/// Send request · Request sent (withdraw) · Accept / Decline · Matched. Withdraw and Decline
-/// ask first; the other user is never told. [onChanged] gets the new relation after a call
+/// Send request · Request sent (withdraw) · Accept / Decline · Message. Withdraw and Decline
+/// ask first; the other user is never told. Message opens the private conversation (FR-11.12),
+/// as does the matched moment, which can also visit their cinema. [onChanged] gets the new relation after a call
 /// succeeded, and the shown one after a `409` (it is out of date: the screen reloads). Same
 /// behaviour and texts as the web button (#94).
 class RelationButton extends StatefulWidget {
@@ -58,13 +64,53 @@ class _RelationButtonState extends State<RelationButton> {
       final next = await call();
       if (!mounted) return;
       setState(() => _relation = next);
-      if (next == Relation.matched) await _showMatched();
+      if (next == Relation.matched) {
+        final choice = await _showMatched();
+        if (!mounted) return;
+        switch (choice) {
+          case _Moment.message:
+            await _message();
+          case _Moment.cinema:
+            unawaited(context.push(Routes.cinema(_name)));
+          case null:
+            break;
+        }
+      }
       widget.onChanged(next);
     } on DioException catch (error) {
       if (!mounted) return;
       final failure = ApiError.from(error);
       setState(() => _failure = _failureText(failure));
       if (failure.code == 'conflict') widget.onChanged(_relation);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Opens the private conversation with the match: the existing one or a new one.
+  Future<void> _message() async {
+    final api = AppScope.of(context).api;
+    setState(() {
+      _busy = true;
+      _failure = null;
+    });
+    try {
+      final membership = await api.chat.openConversation(
+        body: OpenConversationRequest(userId: widget.user.id),
+      );
+      if (!mounted) return;
+      unawaited(context.push(Routes.roomOf(membership.room)));
+    } on DioException catch (error) {
+      if (!mounted) return;
+      final failure = ApiError.from(error);
+      setState(
+        () => _failure = switch (failure.code) {
+          // "... while one of you is in 100 rooms."
+          'conflict' => failure.message,
+          'not_found' => "This person isn't available.",
+          _ => 'Something went wrong. Please try again in a moment.',
+        },
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -160,8 +206,8 @@ class _RelationButtonState extends State<RelationButton> {
     return answer ?? false;
   }
 
-  /// M-TWINS-02.accepted-matched-moment.
-  Future<void> _showMatched() => showModalBottomSheet<void>(
+  /// M-TWINS-02.accepted-matched-moment: Message / Visit cinema, or close it.
+  Future<_Moment?> _showMatched() => showModalBottomSheet<_Moment>(
     context: context,
     builder: (sheet) => TestId(
       '${ScreenIds.twins}.accepted-matched-moment',
@@ -172,8 +218,24 @@ class _RelationButtonState extends State<RelationButton> {
             'shares with matches.',
         buttons: [
           TestId(
+            '${ScreenIds.twins}.accepted-matched-moment.message',
+            child: FilledButton.icon(
+              onPressed: () => Navigator.pop(sheet, _Moment.message),
+              icon: const Icon(Icons.chat_outlined),
+              label: const Text('Message'),
+            ),
+          ),
+          TestId(
+            '${ScreenIds.twins}.accepted-matched-moment.visit-cinema',
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.pop(sheet, _Moment.cinema),
+              icon: const Icon(Icons.theaters_outlined),
+              label: const Text('Visit cinema'),
+            ),
+          ),
+          TestId(
             '${ScreenIds.twins}.accepted-matched-moment.close',
-            child: FilledButton(
+            child: TextButton(
               onPressed: () => Navigator.pop(sheet),
               child: const Text('Close'),
             ),
@@ -219,10 +281,7 @@ class _RelationButtonState extends State<RelationButton> {
         ),
       ],
       Relation.matched => [
-        TestId(
-          'C-RELATION-BUTTON.matched',
-          child: Chip(label: const Text('Matched')),
-        ),
+        _button('message', 'Message', 'Message $_name', _message),
       ],
     };
     return Column(
@@ -265,6 +324,9 @@ class _RelationButtonState extends State<RelationButton> {
     );
   }
 }
+
+/// What the user chose in the matched moment.
+enum _Moment { message, cinema }
 
 class _Sheet extends StatelessWidget {
   const _Sheet({
