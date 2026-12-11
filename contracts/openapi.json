@@ -8628,11 +8628,15 @@
       "MyAttendance": {
         "type": "object",
         "description": "The caller's own part in an event, and what they may do with it.",
-        "required": ["going", "has_ticket", "can_manage"],
+        "required": ["going", "has_ticket", "can_manage", "can_report"],
         "properties": {
           "can_manage": {
             "type": "boolean",
             "description": "May change or cancel (E4): the creator or a room moderator, before the start of an\nevent that is not cancelled."
+          },
+          "can_report": {
+            "type": "boolean",
+            "description": "May report it (FR-15.5): anyone but its creator, also once it started or was\ncancelled, since moderation refuses one's own content (FR-02.11); nobody once the\ncreator deleted their account."
           },
           "going": {
             "type": "boolean"
@@ -8645,7 +8649,7 @@
       "MyNightPart": {
         "type": "object",
         "description": "The caller's own part in a night, and what they may do with it. The apps show only the\nactions that will work; the service checks every action again.",
-        "required": ["participant", "can_manage", "can_pick"],
+        "required": ["participant", "can_manage", "can_pick", "can_report"],
         "properties": {
           "can_manage": {
             "type": "boolean",
@@ -8654,6 +8658,10 @@
           "can_pick": {
             "type": "boolean",
             "description": "May pick the film (V5): the night waits for a pick and the caller is the creator, or a\nroom moderator once the creator has left the room."
+          },
+          "can_report": {
+            "type": "boolean",
+            "description": "May report it (FR-15.5): anyone but its creator, in every state, since moderation\nrefuses one's own content (FR-02.11); nobody once the creator deleted their account."
           },
           "participant": {
             "type": "boolean"

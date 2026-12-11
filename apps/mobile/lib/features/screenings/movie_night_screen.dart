@@ -121,13 +121,16 @@ class _MovieNightScreenState extends State<MovieNightScreen> with LiveUpdates {
         appBar: AppBar(
           title: const Text('Movie Night'),
           actions: [
-            // Report only, for members who do not manage it: never on one's own (FR-02.11).
-            if (!night.me.canManage)
+            // Report only, for members who do not manage it: never on one's own, also once
+            // it is closed and nobody manages it (FR-02.11).
+            if (night.me.canReport && !night.me.canManage)
               SafetyMenuButton(
                 id: '${ScreenIds.movieNight}.more',
                 target: ReportTarget.movieNight(
                   id: night.id,
-                  subtitle: night.title ?? 'Movie Night',
+                  // An untitled night is told apart by its start (#211 review).
+                  subtitle:
+                      night.title ?? 'Movie Night, ${when(night.startsAt)}',
                 ),
               ),
           ],

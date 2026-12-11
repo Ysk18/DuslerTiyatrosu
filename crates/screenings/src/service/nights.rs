@@ -102,6 +102,9 @@ pub struct MyNightPart {
     /// May pick the film (V5): the night waits for a pick and the caller is the creator, or a
     /// room moderator once the creator has left the room.
     pub can_pick: bool,
+    /// May report it (FR-15.5): anyone but its creator, in every state, since moderation
+    /// refuses one's own content (FR-02.11); nobody once the creator deleted their account.
+    pub can_report: bool,
 }
 
 /// One page of a room's Movie Nights, newest first (FR-13.11).
@@ -750,6 +753,9 @@ impl ScreeningsService {
                         .unwrap_or(row.created_by.is_some());
                     may_pick(actor, row.created_by, present, m)
                 });
+            // Not one's own, and not one without a creator: moderation answers NotFound for a
+            // report with no author (#211 review).
+            let can_report = row.created_by.is_some_and(|creator| creator != actor.id.0);
             views.push(MovieNight {
                 id: MovieNightId(row.id),
                 room: RoomId(row.room_id),
@@ -775,6 +781,7 @@ impl ScreeningsService {
                     participant: taking_part.contains(&actor.id),
                     can_manage,
                     can_pick,
+                    can_report,
                 },
                 participants: taking_part
                     .into_iter()
