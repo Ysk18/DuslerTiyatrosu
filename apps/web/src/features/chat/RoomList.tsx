@@ -23,13 +23,17 @@ export default function RoomList({ rooms, openId, tab, onTab }: Props) {
   return (
     <div className="flex flex-col gap-3 p-3">
       <div className="flex flex-wrap gap-2">
-        <Link to="/rooms/discover" className={buttonStyles.secondary}>
+        <Link
+          to="/rooms/discover"
+          className={buttonStyles.secondary}
+          data-testid="W-CHAT-07.discover"
+        >
           Discover public rooms
         </Link>
-        <Link to="/rooms/join" className={buttonStyles.secondary}>
+        <Link to="/rooms/join" className={buttonStyles.secondary} data-testid="W-CHAT-07.join-code">
           Join with code
         </Link>
-        <Link to="/rooms/new" className={buttonStyles.primary}>
+        <Link to="/rooms/new" className={buttonStyles.primary} data-testid="W-CHAT-07.new-room">
           New room
         </Link>
       </div>
@@ -44,6 +48,7 @@ export default function RoomList({ rooms, openId, tab, onTab }: Props) {
               type="button"
               role="tab"
               id={`tab-${name}`}
+              data-testid={`W-CHAT-07.tab-${name}`}
               aria-selected={tab === name}
               aria-controls="room-list"
               aria-label={unread > 0 ? `${label}, ${unread} unread` : label}
@@ -71,6 +76,7 @@ export default function RoomList({ rooms, openId, tab, onTab }: Props) {
               <li key={room.id}>
                 <Link
                   to={`/rooms/${room.id}`}
+                  data-testid={`W-CHAT-07.room-${room.id}`}
                   aria-current={room.id === openId ? 'page' : undefined}
                   className={`flex items-center gap-2 rounded px-2 py-2 hover:bg-neutral-900 ${
                     room.id === openId

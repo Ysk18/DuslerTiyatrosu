@@ -87,11 +87,13 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
 7. **First catalogue:** as the admin. The admin is not in the `docker` group and
    `/opt/solaris` belongs to `deploy` and is closed to others, so every command takes `sudo`,
    and even the `cd` runs inside it. Use the image tag that is running: the deploy pulls only
-   `sha-<commit>` and logs out of GHCR, so the default `develop` tag is not on the server.
+   `sha-<commit>` and logs out of GHCR, so the default `develop` tag is not on the server. If
+   `solaris-api-1` is not running, `tag` is empty and the command stops instead of falling back
+   to `develop`.
 
    ```sh
    tag=$(sudo docker inspect --format '{{.Config.Image}}' solaris-api-1 | cut -d: -f2)
-   sudo env IMAGE_TAG="$tag" sh -c \
+   sudo env IMAGE_TAG="${tag:?solaris-api-1 is not running}" sh -c \
      'cd /opt/solaris && docker compose run -d --name solaris-import api catalog_import'
    sudo docker logs -f solaris-import
    ```
@@ -106,7 +108,7 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
    Then make the first Admin (ADR 0021) with an e-mail that has signed up and been verified:
 
    ```sh
-   sudo env IMAGE_TAG="$tag" sh -c \
+   sudo env IMAGE_TAG="${tag:?solaris-api-1 is not running}" sh -c \
      'cd /opt/solaris && docker compose run --rm api grant_admin <email>'
    ```
 

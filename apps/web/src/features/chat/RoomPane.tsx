@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
+import RoomInfo from './RoomInfo.tsx';
 import {
   type MyRoom,
   type RoomDetails,
-  kindLabel,
   roomName,
   roomPath,
   useApiData,
+  useDebounced,
 } from './data.ts';
 import { LoadFailed, Loading, NothingHere, Tick } from './parts.tsx';
 import Timeline from './Timeline.tsx';
@@ -20,43 +21,71 @@ interface Props {
   meId: string;
   /** Called after the room was marked read, so the list's counters follow. */
   onRead: () => void;
+  /** Called after the viewer left the room. */
+  onLeft: () => void;
+  /** Called after the room's name or description changed, so the list shows them. */
+  onChanged: () => void;
+  /** Called after the viewer blocked someone here; `direct` when it closes the conversation. */
+  onBlocked: (username: string, direct: boolean) => void;
 }
 
+/** Messages arriving close together mark the room read once. */
+const READ_AFTER_MS = 500;
+
 /** The open room: its timeline and, beside it, its info pane (W-CHAT-07). */
-export default function RoomPane({ roomId, row, meId, onRead }: Props) {
+export default function RoomPane({
+  roomId,
+  row,
+  meId,
+  onRead,
+  onLeft,
+  onChanged,
+  onBlocked,
+}: Props) {
   const [details, reload] = useApiData<RoomDetails>(roomPath(roomId));
   const [infoOpen, setInfoOpen] = useState(false);
-  // The room the viewer was removed from while it was open: its plans link goes, as New… does
-  // in the app (#209 review). Kept per room, so another room starts with the link.
-  const [removedFrom, setRemovedFrom] = useState<string | null>(null);
-  const removed = removedFrom === roomId;
+  // The owner's edit answers the changed room; it replaces the loaded one.
+  const [edited, setEdited] = useState<RoomDetails | null>(null);
+  // The room that ended for the viewer while it was open (removed, left on another device or
+  // closed): its plans link goes, as New… does in the app (#209 review). Kept per room, so
+  // another room starts with the link.
+  const [endedIn, setEndedIn] = useState<string | null>(null);
+  const ended = endedIn === roomId;
   const ready = details.status === 'ready';
 
-  // Opening the room marks it read (FR-11.14).
-  useEffect(() => {
-    if (!ready) return;
+  const markRead = useCallback(() => {
     api(roomPath(roomId, '/read'), { method: 'POST' })
       .then(onRead)
       .catch(() => {});
-  }, [ready, roomId, onRead]);
+  }, [roomId, onRead]);
+  // Opening the room marks it read (FR-11.14), and so does a message arriving while it is open.
+  useEffect(() => {
+    if (ready) markRead();
+  }, [ready, markRead]);
+  const markReadSoon = useDebounced(markRead, READ_AFTER_MS);
 
   if (details.status === 'loading') return <Loading />;
   if (details.status === 'failed') {
     return details.error.status === 404 ? <NothingHere /> : <LoadFailed retry={reload} />;
   }
-  const room = details.data;
+  const room = edited ?? details.data;
   const name = roomName({ name: room.name, other: row?.other });
+  const direct = room.kind === 'direct';
+  const blocked = (username: string) => onBlocked(username, direct);
 
   return (
     <div className="relative grid flex-1 xl:grid-cols-[1fr_18rem]">
       <section aria-label={`Timeline of ${name}`} className="flex min-w-0 flex-col">
         <header className="flex items-center gap-2 border-b border-neutral-800 p-3">
-          <h1 className="flex flex-1 items-center gap-1 truncate text-lg font-bold">
+          <h1
+            className="flex flex-1 items-center gap-1 truncate text-lg font-bold"
+            data-testid="W-CHAT-07.room-name"
+          >
             {name}
             {row?.other?.verified && <Tick />}
           </h1>
           {/* The room's Movie Nights and Film Events, and New… (W-NIGHT-02). */}
-          {!removed && (
+          {!ended && (
             <Link
               to={`/rooms/${encodeURIComponent(roomId)}/plans`}
               data-testid="W-NIGHT-02.open"
@@ -81,26 +110,30 @@ export default function RoomPane({ roomId, row, meId, onRead }: Props) {
           roomId={roomId}
           role={room.role}
           meId={meId}
-          onRemoved={() => setRemovedFrom(roomId)}
+          reportContext={direct ? undefined : `In ${name}`}
+          onIncoming={markReadSoon}
+          onBlocked={blocked}
+          onEnded={() => setEndedIn(roomId)}
         />
       </section>
       <aside
         id="room-info"
         aria-label="Room info"
-        className={`${infoOpen ? 'absolute inset-y-0 right-0 w-72' : 'hidden'} flex-col gap-2 border-l border-neutral-800 bg-neutral-950 p-4 xl:static xl:flex xl:w-auto`}
+        data-testid="W-CHAT-07.info"
+        className={`${infoOpen ? 'absolute inset-y-0 right-0 w-72 overflow-y-auto' : 'hidden'} flex-col gap-2 border-l border-neutral-800 bg-neutral-950 p-4 xl:static xl:flex xl:w-auto`}
       >
-        <h2 className="flex items-center gap-1 text-lg font-bold">
-          {name}
-          {row?.other?.verified && <Tick />}
-        </h2>
-        {room.description && <p className="text-sm text-neutral-300">{room.description}</p>}
-        <p className="text-sm text-neutral-400">
-          {room.kind === 'direct'
-            ? kindLabel(room.kind)
-            : `${kindLabel(room.kind)} · ${room.members} ${room.members === 1 ? 'member' : 'members'}`}
-        </p>
-        {room.role === 'owner' && <p className="text-sm">You own this room</p>}
-        {room.role === 'moderator' && <p className="text-sm">You're a room moderator</p>}
+        <RoomInfo
+          room={room}
+          name={name}
+          other={row?.other}
+          meId={meId}
+          onEdited={(saved) => {
+            setEdited(saved);
+            onChanged();
+          }}
+          onLeft={onLeft}
+          onBlocked={blocked}
+        />
       </aside>
     </div>
   );

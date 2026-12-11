@@ -98,7 +98,7 @@ function Discover() {
   }
 
   return (
-    <div className="flex flex-col gap-4 py-4">
+    <div className="flex flex-col gap-4 py-4" data-testid="W-CHAT-02">
       <div className="flex items-center gap-3">
         <Link to="/rooms" className="text-sm text-neutral-300">
           ← Rooms
@@ -108,6 +108,7 @@ function Discover() {
       <form role="search" onSubmit={onSearch} className="flex max-w-xl gap-2">
         <input
           type="search"
+          data-testid="W-CHAT-02.search"
           aria-label="Search public rooms"
           placeholder="Search by name"
           value={draft}
@@ -115,7 +116,11 @@ function Discover() {
           onChange={(event) => setDraft(event.target.value)}
           className={fieldStyle}
         />
-        <button type="submit" className={buttonStyles.secondary}>
+        <button
+          type="submit"
+          className={buttonStyles.secondary}
+          data-testid="W-CHAT-02.search-submit"
+        >
           Search
         </button>
       </form>
@@ -133,6 +138,7 @@ function Discover() {
             {state.rooms.map((room) => (
               <li
                 key={room.id}
+                data-testid={`W-CHAT-02.room-${room.id}`}
                 className="flex flex-col gap-1 rounded-lg border border-neutral-800 p-3"
               >
                 <span className="font-semibold">{room.name}</span>
@@ -153,6 +159,7 @@ function Discover() {
                 <button
                   type="button"
                   aria-label={`View ${room.name}`}
+                  data-testid={`W-CHAT-02.view-${room.id}`}
                   className={`${buttonStyles.secondary} self-start`}
                   onClick={() => setPreview(room)}
                 >
@@ -198,7 +205,7 @@ function Preview({ room, onClose }: { room: PublicRoom; onClose: () => void }) {
   }
 
   return (
-    <Dialog title={room.name} onClose={onClose}>
+    <Dialog title={room.name} onClose={onClose} testId="W-CHAT-08">
       {room.description && <p className="text-neutral-300">{room.description}</p>}
       <p className="text-sm text-neutral-400">
         {room.members} / {ROOM_MEMBER_LIMIT} members
@@ -209,15 +216,26 @@ function Preview({ room, onClose }: { room: PublicRoom; onClose: () => void }) {
         </p>
       )}
       {error && (
-        <p role="alert" className="text-rose-300">
+        <p role="alert" className="text-rose-300" data-testid="W-CHAT-08.error">
           {error}
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <button type="button" className={buttonStyles.secondary} onClick={onClose}>
+        <button
+          type="button"
+          className={buttonStyles.secondary}
+          onClick={onClose}
+          data-testid="W-CHAT-08.cancel"
+        >
           Cancel
         </button>
-        <button type="button" className={buttonStyles.primary} onClick={join} disabled={joining}>
+        <button
+          type="button"
+          className={buttonStyles.primary}
+          onClick={join}
+          disabled={joining}
+          data-testid="W-CHAT-08.join"
+        >
           Join
         </button>
       </div>
