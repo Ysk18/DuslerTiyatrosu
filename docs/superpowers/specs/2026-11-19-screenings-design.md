@@ -319,7 +319,8 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   block-filtered lists) is sent to the whole room. Built: sent after a create, join, leave,
   candidate, vote, time change, cancel, pick, a minute-job step and a room member leaving; not
   for a ticket mark, which only its owner sees, nor for a closed room or a moderation removal,
-  which the members can no longer open.
+  which the members can no longer open. The web Movie Night and Film Event pages reload on the frame
+  with their id and whenever the live connection opens again (frames may have been missed).
 
 ## 12. Routes
 

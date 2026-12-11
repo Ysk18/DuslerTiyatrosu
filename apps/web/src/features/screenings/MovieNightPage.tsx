@@ -14,7 +14,7 @@ import {
   ReportMenu,
   UserName,
 } from './parts.tsx';
-import { buttonStyles, fieldStyle, messageOf, useLoad, useNow } from './ui.ts';
+import { buttonStyles, fieldStyle, messageOf, useLiveReload, useLoad, useNow } from './ui.ts';
 
 type Night = Schemas['MovieNight'];
 type Candidate = Schemas['Candidate'];
@@ -40,6 +40,7 @@ export default function MovieNightPage() {
     signedIn ? `/api/movie-nights/${encodeURIComponent(nightId)}` : null,
   );
   const now = useNow();
+  useLiveReload('screenings.night_updated', nightId, reload);
 
   if (session.status === 'anonymous') return <NeedsLogin what="Movie Night" />;
   if (!signedIn || state.kind === 'loading') return <p className="px-4 py-6">Loading…</p>;
