@@ -146,10 +146,11 @@ function SignedInBell() {
   const label = unread ? `Notifications, ${unread} unread` : 'Notifications';
 
   return (
-    <div ref={area} className="relative" onKeyDown={onKeyDown}>
+    <div ref={area} data-testid="W-NOTIF-01" className="relative" onKeyDown={onKeyDown}>
       <button
         ref={button}
         type="button"
+        data-testid="W-NOTIF-01.bell"
         aria-label={label}
         aria-expanded={open}
         aria-controls={panelId}
@@ -160,6 +161,7 @@ function SignedInBell() {
         {unread ? (
           <span
             aria-hidden="true"
+            data-testid="W-NOTIF-01.count"
             className="absolute -top-0.5 -right-0.5 min-w-5 rounded-full bg-rose-600 px-1 text-center text-xs font-bold text-white"
           >
             {unread > 99 ? '99+' : unread}
@@ -169,6 +171,7 @@ function SignedInBell() {
       {open && (
         <section
           id={panelId}
+          data-testid="W-NOTIF-01.panel"
           aria-label="Latest notifications"
           className="absolute right-0 z-20 mt-2 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 rounded-xl border border-neutral-800 bg-neutral-950 p-3 shadow-xl"
         >
@@ -177,6 +180,7 @@ function SignedInBell() {
             {unread ? (
               <button
                 type="button"
+                data-testid="W-NOTIF-01.mark-all-read"
                 className="text-sm text-rose-300 hover:underline"
                 onClick={markAllRead}
               >
@@ -194,6 +198,8 @@ function SignedInBell() {
                 <NotificationRow
                   key={notification.id}
                   notification={notification}
+                  // By kind, as on the notifications page: the newest row of a kind (W-NOTIF-01).
+                  testId={`W-NOTIF-01.row.${notification.kind.replaceAll('_', '-')}`}
                   onOpen={() => opened(notification)}
                 />
               ))}
@@ -201,6 +207,7 @@ function SignedInBell() {
           )}
           <Link
             to="/notifications"
+            data-testid="W-NOTIF-01.see-all"
             className="self-center text-sm text-rose-300 hover:underline"
             onClick={() => close(false)}
           >

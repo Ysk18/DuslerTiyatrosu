@@ -26,8 +26,9 @@ class NotificationView {
     required this.targetId,
 
     /// What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`,
-    /// `verification`, `film`, or for `content_removed` the content kind (`review`, `list`,
-    /// `message`, ...).
+    /// `verification`, `film`, `report` (the reviewed queue item: the user's own reports, never
+    /// the content), or for `content_removed` the content kind (`review`, `list`, `message`,
+    /// ...).
     required this.targetKind,
     required this.text,
 
@@ -80,8 +81,9 @@ class NotificationView {
   final String targetId;
 
   /// What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`,
-  /// `verification`, `film`, or for `content_removed` the content kind (`review`, `list`,
-  /// `message`, ...).
+  /// `verification`, `film`, `report` (the reviewed queue item: the user's own reports, never
+  /// the content), or for `content_removed` the content kind (`review`, `list`, `message`,
+  /// ...).
   final String targetKind;
 
   final String text;

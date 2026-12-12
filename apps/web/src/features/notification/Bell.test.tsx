@@ -113,6 +113,28 @@ describe('the bell', () => {
     expect(within(dropdown).getByRole('button', { name: 'Mark all as read' })).toBeInTheDocument();
   });
 
+  test('the bell, its counter, the dropdown and its rows carry test ids', async () => {
+    renderApp();
+    const user = userEvent.setup();
+
+    const button = await bell(2);
+    expect(button).toHaveAttribute('data-testid', 'W-NOTIF-01.bell');
+    expect(screen.getByTestId('W-NOTIF-01.count')).toHaveTextContent('2');
+    await user.click(button);
+
+    const dropdown = await screen.findByTestId('W-NOTIF-01.panel');
+    // By kind, so a test finds the newest row of a kind without its id.
+    expect(await within(dropdown).findByTestId('W-NOTIF-01.row.match-requested')).toHaveTextContent(
+      'Match request from mert',
+    );
+    expect(within(dropdown).getByTestId('W-NOTIF-01.row.content-removed')).toBeInTheDocument();
+    expect(within(dropdown).getByTestId('W-NOTIF-01.mark-all-read')).toBeInTheDocument();
+    expect(within(dropdown).getByTestId('W-NOTIF-01.see-all')).toHaveAttribute(
+      'href',
+      '/notifications',
+    );
+  });
+
   test('a row opens its target, marks it read and closes the dropdown', async () => {
     let unreadNow = 2;
     const { api, router } = renderApp({

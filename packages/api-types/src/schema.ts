@@ -3492,6 +3492,7 @@ export interface components {
       | 'verification_rejected'
       | 'verification_revoked'
       | 'release_reminder'
+      | 'report_reviewed'
       | 'spoiler_marked';
     /** @description One page of the list with the unread counter (FR-12.4). */
     NotificationPage: {
@@ -3552,8 +3553,9 @@ export interface components {
       target_id: string;
       /**
        * @description What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`,
-       *     `verification`, `film`, or for `content_removed` the content kind (`review`, `list`,
-       *     `message`, ...).
+       *     `verification`, `film`, `report` (the reviewed queue item: the user's own reports, never
+       *     the content), or for `content_removed` the content kind (`review`, `list`, `message`,
+       *     ...).
        */
       target_kind: string;
       text: string;

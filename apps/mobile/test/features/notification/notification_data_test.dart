@@ -81,6 +81,14 @@ void main() {
         Icons.local_movies_outlined,
       );
     });
+
+    test('a reviewed report opens nothing, never the reported content', () {
+      expect(
+        targetOf(view('a', kind: 'report_reviewed', targetId: 'item-1')),
+        isNull,
+      );
+      expect(iconOf(NotificationKind.reportReviewed), Icons.flag_outlined);
+    });
   });
 
   group('groups and times', () {
@@ -192,7 +200,7 @@ void main() {
         expect(
           NotificationUpdate.of(
             LiveFrame('notification.created', {
-              'notification': notice('a', kind: 'report_reviewed'),
+              'notification': notice('a', kind: 'a_kind_from_a_newer_server'),
               'unread': 1,
             }),
           ),

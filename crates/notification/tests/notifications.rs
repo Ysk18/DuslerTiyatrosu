@@ -304,6 +304,117 @@ async fn the_same_verification_decision_twice_gives_one_notice(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_reviewed_report_tells_each_reporter_and_nobody_else(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+    let item = Uuid::now_v7();
+
+    // bob and cem reported ada's content; staff closed the queue item (FR-15.8).
+    h.handle(DomainEvent::ReportsReviewed {
+        item,
+        reporters: vec![bob.id, cem.id],
+    })
+    .await;
+
+    for reporter in [&bob, &cem] {
+        let items = h.list(reporter).await;
+        assert_eq!(kinds(&items), vec![NotificationKind::ReportReviewed]);
+        let item_view = &items[0];
+        assert_eq!(
+            item_view.text,
+            "Your report was reviewed. Thanks for helping keep Solaris kind."
+        );
+        assert_eq!(item_view.actor, None);
+        // The queue item, never the reported content (D7).
+        assert_eq!(
+            (item_view.target_kind.as_str(), item_view.target_id),
+            ("report", item)
+        );
+        assert_eq!(item_view.film, None);
+        assert_eq!(h.unread(reporter).await, 1);
+    }
+    // The author learns about a removal from `ContentRemoved`, not from this.
+    assert!(h.list(&ada).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_same_review_twice_gives_one_notice_per_reporter(db: PgPool) {
+    let h = harness(&db);
+    let bob = h.account("bob").await;
+    let event = DomainEvent::ReportsReviewed {
+        item: Uuid::now_v7(),
+        reporters: vec![bob.id, bob.id],
+    };
+
+    h.handle(event.clone()).await;
+    h.handle(event).await;
+
+    assert_eq!(h.list(&bob).await.len(), 1);
+    assert_eq!(h.unread(&bob).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn two_reviewed_items_are_two_notices(db: PgPool) {
+    let h = harness(&db);
+    let bob = h.account("bob").await;
+    for _ in 0..2 {
+        h.handle(DomainEvent::ReportsReviewed {
+            item: Uuid::now_v7(),
+            reporters: vec![bob.id],
+        })
+        .await;
+    }
+
+    assert_eq!(
+        kinds(&h.list(&bob).await),
+        vec![NotificationKind::ReportReviewed; 2]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_deleted_reporter_does_not_stop_the_others(db: PgPool) {
+    let h = harness(&db);
+    let bob = h.account("bob").await;
+
+    h.handle(DomainEvent::ReportsReviewed {
+        item: Uuid::now_v7(),
+        reporters: vec![kernel::UserId(Uuid::now_v7()), bob.id],
+    })
+    .await;
+
+    assert_eq!(h.list(&bob).await.len(), 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_removal_leaves_the_reporters_notice_alone(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let (item, review) = (Uuid::now_v7(), Uuid::now_v7());
+    h.handle(DomainEvent::ReportsReviewed {
+        item,
+        reporters: vec![bob.id],
+    })
+    .await;
+
+    h.handle(DomainEvent::ContentRemoved {
+        author: ada.id,
+        kind: "review",
+        id: review,
+        reason: "Spam.".into(),
+    })
+    .await;
+
+    assert_eq!(
+        kinds(&h.list(&bob).await),
+        vec![NotificationKind::ReportReviewed]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn a_withdrawn_match_request_takes_back_its_unread_notice(db: PgPool) {
     let h = harness(&db);
     let (ada, bob, cem) = (
