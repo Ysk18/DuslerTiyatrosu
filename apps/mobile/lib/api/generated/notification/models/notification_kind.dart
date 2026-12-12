@@ -22,6 +22,7 @@ enum NotificationKind {
   verificationRejected("verification_rejected"),
   verificationRevoked("verification_revoked"),
   releaseReminder("release_reminder"),
+  reportReviewed("report_reviewed"),
   spoilerMarked("spoiler_marked");
 
   const NotificationKind(this.value);

@@ -30,7 +30,9 @@ String? targetOf(NotificationView notification) {
       null => null,
     },
     // Movie Nights and Film Events have no page of their own in the app yet (#121 shows them
-    // inside the room), so these rows only mark themselves read.
+    // inside the room), so these rows only mark themselves read. So does a reviewed report:
+    // the reporter's own report list has no screen yet, and the content is never opened from
+    // here (moderation decisions design, D7).
     _ => null,
   };
 }
@@ -210,6 +212,7 @@ IconData iconOf(NotificationKind kind) => switch (kind) {
   NotificationKind.verificationRejected ||
   NotificationKind.verificationRevoked => Icons.gpp_bad_outlined,
   NotificationKind.releaseReminder => Icons.local_movies_outlined,
+  NotificationKind.reportReviewed => Icons.flag_outlined,
   NotificationKind.spoilerMarked => Icons.visibility_off_outlined,
 };
 
