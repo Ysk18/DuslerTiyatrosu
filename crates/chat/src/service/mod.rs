@@ -248,14 +248,16 @@ impl RoomAccess {
         broadcast(&self.hub, room, kind, data);
     }
 
-    /// The same answer as [`ChatService::ensure_member`].
+    /// The same answer as [`ChatService::ensure_member`], except the block check of a private
+    /// conversation: it holds no identity service, so a conversation hidden by a block still
+    /// answers with its membership here (SEC-SCR-07, planned).
     pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
         ensure_member(&self.db, user, room).await
     }
 }
 
-/// `ChatService::ensure_member`, shared with the moderation sources (which hold no
-/// `ChatService`, see `sources.rs`) and [`RoomAccess`].
+/// `ChatService::ensure_member` without its block check, shared with the moderation sources
+/// (which hold no `ChatService`, see `sources.rs`) and [`RoomAccess`].
 async fn ensure_member(db: &PgPool, user: UserId, room: RoomId) -> Result<Membership, AppError> {
     let (kind, role) = store::membership(db, user.0, room.0)
         .await?
