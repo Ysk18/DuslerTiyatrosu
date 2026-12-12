@@ -446,15 +446,30 @@ function Content({ message }: { message: Message }) {
     }
     case 'text':
       return message.spoiler ? (
-        <SpoilerText body={message.body ?? ''} film={message.spoiler.film} />
+        <SpoilerText
+          body={message.body ?? ''}
+          film={message.spoiler.film}
+          testId={`W-CHAT-07.message-${message.id}`}
+        />
       ) : (
         <p className="break-words whitespace-pre-wrap">{message.body}</p>
       );
   }
 }
 
-/** A spoiler stays hidden until the reader asks for it (FR-11.11). */
-function SpoilerText({ body, film }: { body: string; film: number | null | undefined }) {
+/**
+ * A spoiler stays hidden until the reader asks for it (FR-11.11). Test ids: `<message>.show-spoiler`,
+ * then `<message>.text`.
+ */
+function SpoilerText({
+  body,
+  film,
+  testId,
+}: {
+  body: string;
+  film: number | null | undefined;
+  testId: string;
+}) {
   const [shown, setShown] = useState(false);
   const title = useFilmTitle(film);
   const label = title ? `Spoiler · ${title}` : 'Spoiler';
@@ -462,11 +477,14 @@ function SpoilerText({ body, film }: { body: string; film: number | null | undef
     <div className="flex flex-col gap-1">
       <span className="text-xs font-semibold text-amber-300">{label}</span>
       {shown ? (
-        <p className="break-words whitespace-pre-wrap">{body}</p>
+        <p className="break-words whitespace-pre-wrap" data-testid={`${testId}.text`}>
+          {body}
+        </p>
       ) : (
         <button
           type="button"
           className={`${buttonStyles.secondary} self-start`}
+          data-testid={`${testId}.show-spoiler`}
           onClick={() => setShown(true)}
         >
           Show spoiler

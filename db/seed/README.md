@@ -38,6 +38,11 @@ film, a platform in Turkey. The Movie Night and Film Event acceptance scenarios
 (`tests/acceptance`, `features/chat`): a public room owned by `deniz` with one message, and a
 private room, also owned by `deniz`, with the invite code `CHATRM27`. `demo_seed.rs` checks both.
 
+`092_chat_demo_acceptance_messages.sql` (by hand) is for `features/chat/messages.feature`: a
+private room of `deniz` with `demo19` and `demo20` whose only message is a spoiler about
+Inception, and two matches without a conversation, `demo17` with `demo18` and `demo21` with
+`demo22`. `demo_seed.rs` checks it.
+
 `096_notification_demo_acceptance.sql` is written by hand for the notification acceptance
 scenarios (`tests/acceptance`, `features/notification`): `firat` moderates the lounge and `baran`
 the club, and each has two unread notices, "You are now a moderator of a room" and a removed

@@ -272,6 +272,53 @@ async fn the_demo_has_the_chat_rooms_of_the_acceptance_tests(db: PgPool) {
     assert_eq!(joined.room, club);
 }
 
+/// `092_chat_demo_acceptance_messages.sql`: the spoiler and private message scenarios
+/// (`tests/acceptance`, features/chat/messages.feature).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_demo_has_the_spoiler_and_the_matches_of_the_chat_acceptance_tests(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let user = |n: usize| Actor {
+        id: demo(n),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let screening =
+        kernel::RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000d003").unwrap());
+
+    // demo19 and demo20 read deniz's spoiler about Inception, the room's only message.
+    for reader in [19, 20] {
+        let history = state
+            .chat
+            .history(&user(reader), screening, None)
+            .await
+            .unwrap();
+        assert_eq!(history.len(), 1, "demo{reader}");
+        assert_eq!(history[0].author, Some(named("deniz")));
+        let chat::ItemContent::Text { spoiler, .. } = &history[0].content else {
+            panic!("a text message: {:?}", history[0].content);
+        };
+        assert_eq!(spoiler.as_ref().and_then(|s| s.film), Some(FilmId(27205)));
+    }
+
+    // demo17 and demo21 open a new conversation with their match.
+    for (from, to) in [(17, 18), (21, 22)] {
+        let opened = state
+            .chat
+            .open_conversation(&user(from), demo(to))
+            .await
+            .unwrap();
+        assert!(
+            opened.created,
+            "demo{from} and demo{to} had no conversation"
+        );
+    }
+}
+
 /// `090_chat_demo_rooms.sql` and `095_screenings_demo_nights.sql`: the room of the Movie Night
 /// and Film Event acceptance scenarios (`tests/acceptance`, features/screenings). demo04 owns it
 /// and demo05 is a member; its night is decided (Inception) and starts weeks after the seed is
