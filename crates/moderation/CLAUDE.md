@@ -83,6 +83,8 @@ mode at `/moderation/settings` (W-MOD-08, Admins change it). Every page sits in
 `ModerationLayout`: the staff navigation (shown only after `GET /api/moderation/settings`
 answers, so only to staff) and the flag-only banner (C-BANNER, Admins get Turn off);
 `useModerationSettings()` and `useFlagOnly()` (`settings.ts`) read and change the mode.
+A `user` item lists the author's spoiler marks (FR-15.12, `W-MOD-01.spoiler-marks`): who marked
+each message, in which room and when, the text veiled as a spoiler; the queue row counts them.
 Offensive text and spoilers are veiled until revealed. Not built yet: the keyboard shortcuts,
 the author's role badge (the queue item has no role, so a staff author is refused by the server
 instead of a disabled button), masking offensive list entries (W-MOD-06 note: an entry has no
