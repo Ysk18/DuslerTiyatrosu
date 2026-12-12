@@ -78,9 +78,10 @@ impl ChatService {
         Ok(())
     }
 
-    /// The owner or a room moderator removes a spoiler mark (FR-11.17); the author cannot. The
-    /// mark no longer counts (FR-15.12) and an unread notice about it goes. Removing a mark that
-    /// is not there is `Ok`. `Forbidden` and `NotFound` as for [`Self::mark_spoiler`].
+    /// The owner or a room moderator removes a spoiler mark (FR-11.17); the author cannot, also
+    /// when they moderate the room (`Forbidden`). The mark no longer counts (FR-15.12) and an
+    /// unread notice about it goes. Removing a mark that is not there is `Ok`. `Forbidden` and
+    /// `NotFound` as for [`Self::mark_spoiler`].
     pub async fn unmark_spoiler(
         &self,
         actor: &Actor,
@@ -90,6 +91,9 @@ impl ChatService {
         let membership = self.ensure_member(actor.id, room).await?;
         ensure_room_moderator(&membership)?;
         let item = self.message_in(room, message).await?;
+        if item.author == Some(actor.id) {
+            return Err(AppError::Forbidden);
+        }
         if !store::delete_spoiler_mark(&self.db, message.0).await? {
             return Ok(());
         }

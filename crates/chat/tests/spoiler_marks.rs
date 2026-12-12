@@ -191,6 +191,47 @@ async fn members_cannot_mark_and_the_author_cannot_remove_a_mark(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_moderator_or_owner_cannot_remove_the_mark_on_their_own_message(db: PgPool) {
+    // FR-11.17: the author never removes a mark, also when they moderate the room.
+    let h = harness(&db);
+    let room = room(&h, &db).await;
+    let by_moderator = h
+        .chat
+        .send(
+            &room.moderator,
+            room.id,
+            text("The narrator is the killer."),
+        )
+        .await
+        .unwrap()
+        .id;
+    let by_owner = h
+        .chat
+        .send(&room.owner, room.id, text("Rosebud is the sled."))
+        .await
+        .unwrap()
+        .id;
+    h.chat
+        .mark_spoiler(&room.second_moderator, room.id, by_moderator)
+        .await
+        .unwrap();
+    h.chat
+        .mark_spoiler(&room.second_moderator, room.id, by_owner)
+        .await
+        .unwrap();
+
+    assert_forbidden(
+        h.chat
+            .unmark_spoiler(&room.moderator, room.id, by_moderator)
+            .await,
+    );
+    assert_forbidden(h.chat.unmark_spoiler(&room.owner, room.id, by_owner).await);
+
+    let history = h.chat.history(&room.member, room.id, None).await.unwrap();
+    assert!(history.iter().all(|item| text_of(item).1));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn a_room_moderator_removes_the_mark(db: PgPool) {
     let mut h = harness(&db);
     let room = room(&h, &db).await;

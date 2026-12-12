@@ -81,7 +81,7 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   `mark_spoiler` and `unmark_spoiler`, `PUT` and `DELETE
 /api/rooms/{room}/messages/{message}/spoiler-mark`. Only the owner and room moderators, on
   someone else's text message that is not deleted or tagged by its author; never in a private
-  conversation. The view shows a marked message with `spoiler: {film: null}` and
+  conversation. The author never removes a mark, also as a room moderator (`Forbidden`). The view shows a marked message with `spoiler: {film: null}` and
   `spoiler_marked: true`. After each change chat counts the author's marks (`domain.rs`: one per
   room moderator and Istanbul day, 3 within 30 days, after the last closed spoiler item) and
   hands the whole set to `ModerationService::spoiler_marks`; a failure is logged and the next
@@ -98,7 +98,12 @@ W-CHAT-05). Report and Block (FR-02.11) use the identity area's `ReportDialog` a
 `BlockDialog`: Report and Block on someone else's text message (never a card, a deleted message
 or one's own; a spoiler's text is not quoted), "Report room" in the info pane for anyone but the
 owner, and "Report @name" / "Block @name" in a private conversation. A block drops the author's
-messages at once and shows `blockedToast`; in a conversation it goes back to `/rooms`.
+messages at once and shows `blockedToast`; in a conversation it goes back to `/rooms`. The owner
+and room moderators get "Mark as spoiler" on someone else's untagged text message and "Remove
+spoiler mark" on a marked one (FR-11.17, `W-CHAT-07.mark-spoiler`, `.unmark-spoiler`); a marked
+message shows "Marked as spoiler" under the spoiler veil, and `chat.spoiler_mark` updates it live.
+The app's long-press sheet has the same two actions (`M-CHAT-10.mark-spoiler`,
+`.unmark-spoiler`).
 `testing.ts` is the fake API the screen tests share; limits in `data.ts` mirror `domain.rs`.
 
 ## Rules for this area

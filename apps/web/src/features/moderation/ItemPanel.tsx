@@ -125,6 +125,27 @@ export default function ItemPanel({
           </ul>
         </div>
       )}
+      {state.kind === 'ready' && state.data.spoiler_marks.length > 0 && (
+        <div className="flex flex-col gap-3" data-testid={`${id}.spoiler-marks`}>
+          <h3 className="text-sm font-semibold text-neutral-300">
+            Spoiler marks by room moderators · staff only
+          </h3>
+          <p className="text-sm text-neutral-400">
+            Dismiss, or suspend the author. Messages deleted since stay here.
+          </p>
+          <ul className="flex flex-col gap-3 text-sm">
+            {state.data.spoiler_marks.map((mark) => (
+              <li key={mark.message_id} className="flex flex-col gap-1">
+                <p>
+                  <span className="font-semibold">{mark.marked_by_name}</span> · in {mark.room_name}{' '}
+                  · {when(mark.marked_at)}
+                </p>
+                <Veil text={mark.text} reason="spoiler" />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {closedBy ? (
         <div

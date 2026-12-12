@@ -39,6 +39,33 @@ int _count(FakeAdapter adapter, String key) =>
 
 void main() {
   group('M-CHAT-10 live', () {
+    _testLive('a spoiler mark hides a message, and its removal shows it', (
+      tester,
+    ) async {
+      final live = LiveRig();
+      await pumpChat(tester, '/rooms/$roomId', answers(_base()), live: live);
+      expect(find.text('Voting is open until 20:45.'), findsOneWidget);
+
+      live.send('chat.spoiler_mark', {
+        'room': roomId,
+        'id': 'm1',
+        'marked': true,
+      });
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Voting is open until 20:45.'), findsNothing);
+      expect(find.text('Marked as spoiler · Tap to show'), findsOneWidget);
+
+      live.send('chat.spoiler_mark', {
+        'room': roomId,
+        'id': 'm1',
+        'marked': false,
+      });
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Voting is open until 20:45.'), findsOneWidget);
+    });
+
     _testLive("another member's message appears and the room stays read", (
       tester,
     ) async {
