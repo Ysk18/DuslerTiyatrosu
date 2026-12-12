@@ -99,12 +99,13 @@ restart is caught up by the next scheduled job; if that is ever not good enough,
 | `MessageSent`                                               | chat                         | none yet                                                                    |
 | `DirectMessageSent` (a private message, with its recipient) | chat                         | notification                                                                |
 | `RoomModeratorAppointed`, `RoomMemberRemoved`               | chat                         | notification                                                                |
+| `SpoilerMarked`, `SpoilerMarkRemoved`                       | chat                         | notification (the author's notice; removal deletes it if unread)            |
 | `RoomMemberLeft`, `RoomClosed`                              | chat                         | screenings, notification (hide the room's notices)                          |
 | `ScreeningNotice` (recipients in the event, screenings J2)  | screenings                   | notification                                                                |
 | `MovieNightCreated`                                         | none (unused, screenings J2) | none                                                                        |
-| `ReleaseUpcoming`                                           | catalog (job)                | none yet (notification's release reminders come after #105, design B4)      |
+| `ReleaseUpcoming`                                           | catalog (job)                | notification (a release reminder to each watcher, FR-06.7)                  |
 | `ContentRemoved`                                            | moderation                   | notification (the author's notice; hiding is a direct call)                 |
-| `ReportsReviewed`                                           | moderation                   | none yet (notification's `report_reviewed` notice comes after #105)         |
+| `ReportsReviewed`                                           | moderation                   | notification (a `report_reviewed` notice to each reporter, FR-15.8)         |
 
 ## 6. Security
 

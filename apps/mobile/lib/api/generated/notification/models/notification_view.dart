@@ -10,6 +10,9 @@ class NotificationView {
 
     /// How many private messages it combines (FR-12.7); 1 for every other kind.
     required this.count,
+
+    /// The film of a release reminder (`target_kind` `film`): it opens the film's page.
+    this.film,
     required this.id,
 
     /// What a notification is about (FR-12.1). The client picks the icon from it.
@@ -18,10 +21,14 @@ class NotificationView {
 
     /// The room it belongs to, if any.
     this.room,
+
+    /// The target's id. A `film` target is a TMDB id, which is in `film` instead.
     required this.targetId,
 
-    /// What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`, or
-    /// for `content_removed` the content kind (`review`, `list`, `message`, ...).
+    /// What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`,
+    /// `verification`, `film`, `report` (the reviewed queue item: the user's own reports, never
+    /// the content), or for `content_removed` the content kind (`review`, `list`, `message`,
+    /// ...).
     required this.targetKind,
     required this.text,
 
@@ -37,6 +44,7 @@ class NotificationView {
               : NotificationUser.fromJson(json["actor"] as Map<String, Object?>)
         : null,
     count: json["count"] as int,
+    film: json.containsKey("film") ? json["film"] as int : null,
     id: json["id"] as String,
     kind: NotificationKind.fromJson(json["kind"]),
     read: json["read"] as bool,
@@ -56,6 +64,9 @@ class NotificationView {
   /// How many private messages it combines (FR-12.7); 1 for every other kind.
   final int count;
 
+  /// The film of a release reminder (`target_kind` `film`): it opens the film's page.
+  final int? film;
+
   final String id;
 
   /// What a notification is about (FR-12.1). The client picks the icon from it.
@@ -66,10 +77,13 @@ class NotificationView {
   /// The room it belongs to, if any.
   final String? room;
 
+  /// The target's id. A `film` target is a TMDB id, which is in `film` instead.
   final String targetId;
 
-  /// What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`, or
-  /// for `content_removed` the content kind (`review`, `list`, `message`, ...).
+  /// What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`,
+  /// `verification`, `film`, `report` (the reviewed queue item: the user's own reports, never
+  /// the content), or for `content_removed` the content kind (`review`, `list`, `message`,
+  /// ...).
   final String targetKind;
 
   final String text;
@@ -80,6 +94,7 @@ class NotificationView {
   static const _knownKeys = <String>{
     "actor",
     "count",
+    "film",
     "id",
     "kind",
     "read",
@@ -97,6 +112,7 @@ class NotificationView {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     if (this.actor != null) "actor": this.actor?.toJson(),
     "count": this.count,
+    if (this.film != null) "film": this.film,
     "id": this.id,
     "kind": this.kind.toJson(),
     "read": this.read,

@@ -3068,7 +3068,7 @@
     "/api/moderation/queue/{id}": {
       "get": {
         "tags": ["moderation"],
-        "summary": "One queue item with its reports, reporters and flags. Moderators and Admins only.",
+        "summary": "One queue item with its reports, reporters, flags and spoiler marks (FR-15.12). Moderators\nand Admins only.",
         "operationId": "queue_item",
         "parameters": [
           {
@@ -5847,6 +5847,103 @@
         ]
       }
     },
+    "/api/rooms/{room}/messages/{message}/spoiler-mark": {
+      "put": {
+        "tags": ["chat"],
+        "summary": "The owner or a room moderator marks someone else's message as a spoiler instead of deleting\nit (FR-11.17): every reader sees it hidden, without a film title, and the author is told. The\nmembers get `chat.spoiler_mark` live. Repeated marks of one author put them in the moderator\nqueue (FR-15.12).",
+        "operationId": "mark_spoiler",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "message",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked, or it already was"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the owner or a room moderator, or a private conversation"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "422": {
+            "description": "`validation`: one's own message, a card, a deleted message, or one the author already tagged"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["chat"],
+        "summary": "The owner or a room moderator removes a spoiler mark (FR-11.17); the author cannot.",
+        "operationId": "unmark_spoiler",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "message",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed, or there was none"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the owner or a room moderator, or a private conversation"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/rooms/{room}/movie-nights": {
       "get": {
         "tags": ["screenings"],
@@ -8353,7 +8450,7 @@
       },
       "MessageView": {
         "type": "object",
-        "description": "One item of the room timeline (FR-11.9, FR-11.15), and the data of the `chat.message` frame.\n`kind` says which fields are there: `body` (and maybe `spoiler`) for `text`, `card` for\n`card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator\ncannot read.",
+        "description": "One item of the room timeline (FR-11.9, FR-11.15), and the data of the `chat.message` frame.\n`kind` says which fields are there: `body` (and maybe `spoiler` and `spoiler_marked`) for\n`text`, `card` for `card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator\ncannot read.",
         "required": ["id", "room", "created_at", "kind"],
         "properties": {
           "author": {
@@ -8402,12 +8499,17 @@
           "spoiler": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Spoiler"
+                "$ref": "#/components/schemas/Spoiler",
+                "description": "Hide the text until the reader asks for it: the author's tag (FR-11.11), or a room\nmoderator's mark (FR-11.17), which names no film."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "spoiler_marked": {
+            "type": "boolean",
+            "description": "The owner or a room moderator marked it as a spoiler (FR-11.17): show \"Marked as\nspoiler\". Only they can remove the mark, not the author."
           }
         }
       },
@@ -9004,7 +9106,10 @@
           "event_reminder",
           "verification_approved",
           "verification_rejected",
-          "verification_revoked"
+          "verification_revoked",
+          "release_reminder",
+          "report_reviewed",
+          "spoiler_marked"
         ]
       },
       "NotificationPage": {
@@ -9087,6 +9192,11 @@
             "format": "int32",
             "description": "How many private messages it combines (FR-12.7); 1 for every other kind."
           },
+          "film": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The film of a release reminder (`target_kind` `film`): it opens the film's page."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -9104,11 +9214,12 @@
           },
           "target_id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "The target's id. A `film` target is a TMDB id, which is in `film` instead."
           },
           "target_kind": {
             "type": "string",
-            "description": "What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`, or\nfor `content_removed` the content kind (`review`, `list`, `message`, ...)."
+            "description": "What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`,\n`verification`, `film`, `report` (the reviewed queue item: the user's own reports, never\nthe content), or for `content_removed` the content kind (`review`, `list`, `message`,\n...)."
           },
           "text": {
             "type": "string"
@@ -9500,6 +9611,7 @@
           "filter_reasons",
           "report_count",
           "flag_count",
+          "spoiler_mark_count",
           "opened_at",
           "updated_at"
         ],
@@ -9542,6 +9654,11 @@
             },
             "description": "Distinct, in the order they first arrived."
           },
+          "spoiler_mark_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Counted spoiler marks of a `user` item's author (FR-15.12, contract K6)."
+          },
           "target": {
             "$ref": "#/components/schemas/ContentRef"
           },
@@ -9558,8 +9675,8 @@
       },
       "QueueItemDetail": {
         "type": "object",
-        "description": "A queue item with its reports and flags, oldest first. Reporters are shown only here, on a\nstaff route (FR-02.8).",
-        "required": ["item", "reports", "flags"],
+        "description": "A queue item with its reports, flags and spoiler marks, oldest first. Reporters and room\nmoderators are shown only here, on a staff route (FR-02.8, FR-15.12).",
+        "required": ["item", "reports", "flags", "spoiler_marks"],
         "properties": {
           "flags": {
             "type": "array",
@@ -9575,6 +9692,13 @@
             "items": {
               "$ref": "#/components/schemas/QueueReport"
             }
+          },
+          "spoiler_marks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueSpoilerMark"
+            },
+            "description": "Only on a `user` item: the author's counted spoiler marks (FR-15.12)."
           }
         }
       },
@@ -9622,6 +9746,41 @@
           "text": {
             "type": "string",
             "description": "The content as the reporter saw it."
+          }
+        }
+      },
+      "QueueSpoilerMark": {
+        "type": "object",
+        "description": "One counted spoiler mark of a `user` item's author, as `chat` handed it over (FR-15.12,\ncontract K6). Shown even after the author deleted the message.",
+        "required": ["message_id", "room_id", "room_name", "text", "marked_by_name", "marked_at"],
+        "properties": {
+          "marked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "marked_by": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` after the room moderator deleted the account; `marked_by_name` stays."
+          },
+          "marked_by_name": {
+            "type": "string"
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "room_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "room_name": {
+            "type": "string",
+            "description": "The room's name when the mark was handed over."
+          },
+          "text": {
+            "type": "string",
+            "description": "The message as the room moderator saw it. Plain text."
           }
         }
       },
@@ -10053,6 +10212,24 @@
           "film": {
             "type": ["integer", "null"],
             "format": "int64"
+          }
+        }
+      },
+      "SpoilerMarkFrame": {
+        "type": "object",
+        "description": "`chat.spoiler_mark`: the owner or a room moderator marked message `id` as a spoiler, or\nremoved the mark (FR-11.17). Hide or show the text and the \"Marked as spoiler\" label.",
+        "required": ["room", "id", "marked"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marked": {
+            "type": "boolean"
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

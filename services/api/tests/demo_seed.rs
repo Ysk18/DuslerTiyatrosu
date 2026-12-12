@@ -370,6 +370,42 @@ async fn the_demo_has_a_room_with_a_decided_movie_night(db: PgPool) {
     assert!(event.starts_at > time::OffsetDateTime::now_utc() + time::Duration::days(7));
 }
 
+/// `096_notification_demo_acceptance.sql`: the notification acceptance scenarios
+/// (`tests/acceptance`, features/notification). firat (web) and baran (app) each moderate one of
+/// the chat acceptance rooms and have two unread notices, the newest opening that room.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_demo_has_the_notifications_of_the_acceptance_tests(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    for (username, room) in [("firat", "d001"), ("baran", "d002")] {
+        let actor = Actor {
+            id: named(username),
+            role: Role::User,
+            session: SessionId(Uuid::now_v7()),
+        };
+        let page = state.notification.list(&actor, 1).await.unwrap();
+        assert_eq!(page.unread, 2, "{username}");
+        let kinds: Vec<&str> = page.items.iter().map(|item| item.kind.as_str()).collect();
+        assert_eq!(kinds, ["room_moderator", "content_removed"], "{username}");
+        assert_eq!(page.items[0].target_id, seed_id(room), "{username}");
+        assert!(page.items.iter().all(|item| !item.read), "{username}");
+
+        // The notice is true: they moderate that room.
+        let role: String =
+            sqlx::query_scalar("SELECT role FROM chat.members WHERE room_id = $1 AND user_id = $2")
+                .bind(seed_id(room))
+                .bind(named(username).0)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(role, "moderator", "{username}");
+    }
+}
+
 /// A hand-written seed id (`01900000-0000-7000-8000-00000000<suffix>`).
 fn seed_id(suffix: &str) -> Uuid {
     Uuid::parse_str(&format!("01900000-0000-7000-8000-00000000{suffix}")).expect("valid id")

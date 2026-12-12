@@ -37,6 +37,8 @@ pub(crate) mod views;
         messages::history,
         messages::send,
         messages::delete_message,
+        messages::mark_spoiler,
+        messages::unmark_spoiler,
         conversations::open_conversation,
     ),
     components(schemas(
@@ -57,6 +59,7 @@ pub(crate) mod views;
         views::MessageView,
         views::ItemKind,
         crate::service::MessageGoneFrame,
+        crate::service::SpoilerMarkFrame,
         crate::service::MemberLeftFrame,
         crate::service::RoomClosedFrame,
         views::EditRoomRequest,

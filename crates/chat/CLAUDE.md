@@ -18,20 +18,22 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 - Schema `chat`: `rooms`, `members` (role per room), `conversations` (pair → direct room),
   `messages` (text messages and Movie Night / Film Event cards), `removals`, `invites`,
-  `read_marks`; `chat.rfc3339(timestamptz)` writes times as text. Migrations:
+  `read_marks`, `spoiler_marks` (FR-11.17, one per message); `chat.rfc3339(timestamptz)` writes times as text. Migrations:
   `db/migrations/*_chat_*.sql`.
 - Routes: `/api/rooms/*` and `/api/invites/join` (`http/`, list in the backend design, D14);
   all need login
 - Jobs: the hourly job calls `retain_recent_limits` (rate-limit keys, D12)
 - Events: publishes `MessageSent` (plus `DirectMessageSent` with the recipient in a private
   conversation, for `notification`), `RoomModeratorAppointed`, `RoomMemberRemoved`,
-  `RoomMemberLeft` and `RoomClosed` (the last two for `screenings`). Listens to nothing yet:
+  `RoomMemberLeft` and `RoomClosed` (the last two for `screenings`), `SpoilerMarked` and
+  `SpoilerMarkRemoved` (the author's notice). Listens to nothing yet:
   blocks and suspensions are checked through identity on every request.
 - Frames to `Topic::Room` (`service/frames.rs`, design D17; each `data` is a schema in the
   contract): `chat.message` (a `MessageView`, the same JSON as the history),
   `chat.message_deleted` and `chat.message_removed` (`MessageGoneFrame`), `chat.member_left`
   (`MemberLeftFrame`, also to the user who left, before their sockets leave the room),
-  `chat.room_closed` (`RoomClosedFrame`). Other areas send their own frames with
+  `chat.room_closed` (`RoomClosedFrame`), `chat.spoiler_mark` (`SpoilerMarkFrame { room, id,
+marked }`). Other areas send their own frames with
   `broadcast(room, kind, data)`; `chat.*` kinds are refused there.
 
 ## Public API
@@ -75,8 +77,15 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
 - `open_conversation(actor, other)` (FR-11.12, design D16): `POST /api/conversations`; the
   pair's private conversation, created on first use, only between matches. The apps call it
   from "Message" on `C-RELATION-BUTTON` and in the matched moment (W-/M-TWINS-02).
-
-Planned: the spoiler mark (FR-11.17, moderation contract K6).
+- Spoiler marks (FR-11.17, FR-15.12, moderation contract K6; `service/spoiler_marks.rs`):
+  `mark_spoiler` and `unmark_spoiler`, `PUT` and `DELETE
+/api/rooms/{room}/messages/{message}/spoiler-mark`. Only the owner and room moderators, on
+  someone else's text message that is not deleted or tagged by its author; never in a private
+  conversation. The view shows a marked message with `spoiler: {film: null}` and
+  `spoiler_marked: true`. After each change chat counts the author's marks (`domain.rs`: one per
+  room moderator and Istanbul day, 3 within 30 days, after the last closed spoiler item) and
+  hands the whole set to `ModerationService::spoiler_marks`; a failure is logged and the next
+  change repairs it.
 
 ## Web screens (`apps/web/src/features/chat/`)
 

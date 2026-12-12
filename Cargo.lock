@@ -353,6 +353,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "time",
  "tokio",
  "tracing",
  "tracing-test",
@@ -1695,6 +1696,7 @@ dependencies = [
 name = "notification"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "identity",
  "kernel",

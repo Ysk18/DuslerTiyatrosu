@@ -1,6 +1,7 @@
 //! The room timeline: messages and cards.
 
 use sqlx::{PgExecutor, PgPool};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// One timeline item as stored.
@@ -19,6 +20,8 @@ pub struct ItemRow {
     pub card_id: Option<Uuid>,
     pub deleted: bool,
     pub removed: bool,
+    /// A room moderator marked it as a spoiler (FR-11.17).
+    pub marked: bool,
 }
 
 /// The columns of an [`ItemRow`], as a literal so that queries stay `&'static str`.
@@ -26,7 +29,8 @@ macro_rules! item_columns {
     () => {
         "id, room_id, COALESCE(author_id, card_author_id) AS author_id, chat.rfc3339(created_at) AS created_at, body, spoiler, \
          spoiler_film_id, card_kind, card_id, deleted_at IS NOT NULL AS deleted, \
-         removed_at IS NOT NULL AS removed"
+         removed_at IS NOT NULL AS removed, \
+         EXISTS (SELECT 1 FROM chat.spoiler_marks s WHERE s.message_id = chat.messages.id) AS marked"
     };
 }
 
@@ -165,4 +169,65 @@ pub async fn remove_message(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>>
     .bind(id)
     .fetch_optional(db)
     .await
+}
+
+/// Marks `message` as a spoiler by `by` (FR-11.17). `false` when it was marked already.
+pub async fn insert_spoiler_mark(db: &PgPool, message: Uuid, by: Uuid) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "INSERT INTO chat.spoiler_marks (message_id, marked_by) VALUES ($1, $2)
+         ON CONFLICT (message_id) DO NOTHING",
+    )
+    .bind(message)
+    .bind(by)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Removes the spoiler mark of `message`. `false` when it had none.
+pub async fn delete_spoiler_mark(db: &PgPool, message: Uuid) -> sqlx::Result<bool> {
+    let done = sqlx::query("DELETE FROM chat.spoiler_marks WHERE message_id = $1")
+        .bind(message)
+        .execute(db)
+        .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// A spoiler mark on a message of one author, with what moderation keeps (contract K6).
+#[derive(Debug, sqlx::FromRow)]
+pub struct MarkRow {
+    pub message_id: Uuid,
+    pub room_id: Uuid,
+    pub room_name: String,
+    /// Kept after the author deleted the message (FR-15.12).
+    pub body: String,
+    pub marked_by: Option<Uuid>,
+    pub marked_at: OffsetDateTime,
+}
+
+/// The newest `limit` spoiler marks on `author`'s messages made after `since`, oldest first.
+pub async fn spoiler_marks_of(
+    db: &PgPool,
+    author: Uuid,
+    since: Option<OffsetDateTime>,
+    limit: i64,
+) -> sqlx::Result<Vec<MarkRow>> {
+    let mut rows: Vec<MarkRow> = sqlx::query_as(
+        "SELECT s.message_id, m.room_id, COALESCE(r.name, '') AS room_name, m.body,
+                s.marked_by, s.marked_at
+           FROM chat.spoiler_marks s
+           JOIN chat.messages m ON m.id = s.message_id
+           JOIN chat.rooms r ON r.id = m.room_id
+          WHERE m.author_id = $1 AND m.body IS NOT NULL
+            AND ($2::timestamptz IS NULL OR s.marked_at > $2)
+          ORDER BY s.marked_at DESC, s.message_id DESC
+          LIMIT $3",
+    )
+    .bind(author)
+    .bind(since)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    rows.reverse();
+    Ok(rows)
 }

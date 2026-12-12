@@ -10,10 +10,11 @@ mod messages;
 mod people;
 mod rooms;
 mod sources;
+mod spoiler_marks;
 
 pub use deletion::AccountDeletion;
 pub(crate) use frames::{
-    ItemKind, MemberLeftFrame, MessageGoneFrame, MessageView, RoomClosedFrame,
+    ItemKind, MemberLeftFrame, MessageGoneFrame, MessageView, RoomClosedFrame, SpoilerMarkFrame,
 };
 pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};
@@ -204,6 +205,7 @@ pub(crate) fn timeline_item(row: store::ItemRow) -> Result<TimelineItem, AppErro
             spoiler: row.spoiler.then_some(Spoiler {
                 film: row.spoiler_film_id.map(kernel::FilmId),
             }),
+            marked: row.marked,
         },
         _ => return Err(unknown("timeline item", &row.id.to_string())),
     };

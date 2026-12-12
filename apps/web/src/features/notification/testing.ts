@@ -42,8 +42,15 @@ export const settle = () => act(() => new Promise<void>((resolve) => setTimeout(
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
-/** A time `ms` before now, as the API writes it. */
-export const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+/**
+ * The tests' "now": noon today, so "30 minutes ago" is today at any hour the tests run. Taken
+ * from the real time, it moved to yesterday just after midnight and the groups failed. Tests
+ * that check the groups set the clock to it (`vi.setSystemTime(NOW)`).
+ */
+export const NOW = new Date(new Date().setHours(12, 0, 0, 0));
+
+/** A time `ms` before [`NOW`], as the API writes it. */
+export const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
 export { DAY, MINUTE };
 
 export const mert: Schemas['NotificationUser'] = { id: 'u-mert', username: 'mert', verified: true };
@@ -112,6 +119,33 @@ export const blueTickRemoved: Notification = {
   actor: null,
   target_kind: 'verification',
   target_id: 'application-1',
+  room: null,
+  count: 1,
+  read: false,
+  time: ago(DAY),
+};
+
+export const releasedToday: Notification = {
+  id: 'n-release',
+  kind: 'release_reminder',
+  text: 'Today in cinemas: Inception',
+  actor: null,
+  target_kind: 'film',
+  target_id: '00000000-0000-0000-0000-000000006a45',
+  film: 27205,
+  room: null,
+  count: 1,
+  read: false,
+  time: ago(DAY),
+};
+
+export const reportReviewed: Notification = {
+  id: 'n-report',
+  kind: 'report_reviewed',
+  text: 'Your report was reviewed. Thanks for helping keep Solaris kind.',
+  actor: null,
+  target_kind: 'report',
+  target_id: 'item-1',
   room: null,
   count: 1,
   read: false,

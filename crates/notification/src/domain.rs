@@ -42,10 +42,17 @@ pub enum NotificationKind {
     VerificationRejected,
     /// The blue tick was removed; the Admin's reason is the detail (FR-04.6).
     VerificationRevoked,
+    /// A film on the user's watchlist is released today (FR-06.7); its title is the detail.
+    ReleaseReminder,
+    /// Staff reviewed a report the user made (FR-15.8); never the decision itself.
+    ReportReviewed,
+    /// The owner or a room moderator marked the user's message as a spoiler (FR-11.17); links
+    /// to the room.
+    SpoilerMarked,
 }
 
 impl NotificationKind {
-    const ALL: [Self; 19] = [
+    const ALL: [Self; 22] = [
         Self::MatchRequested,
         Self::MatchApproved,
         Self::DirectMessage,
@@ -65,6 +72,9 @@ impl NotificationKind {
         Self::VerificationApproved,
         Self::VerificationRejected,
         Self::VerificationRevoked,
+        Self::ReleaseReminder,
+        Self::ReportReviewed,
+        Self::SpoilerMarked,
     ];
 
     /// The stored name; the same as the JSON value.
@@ -89,6 +99,9 @@ impl NotificationKind {
             Self::VerificationApproved => "verification_approved",
             Self::VerificationRejected => "verification_rejected",
             Self::VerificationRevoked => "verification_revoked",
+            Self::ReleaseReminder => "release_reminder",
+            Self::ReportReviewed => "report_reviewed",
+            Self::SpoilerMarked => "spoiler_marked",
         }
     }
 
@@ -178,6 +191,19 @@ pub fn text(
             with_reason("Your application was not approved", detail)
         }
         NotificationKind::VerificationRevoked => with_reason("Your blue tick was removed", detail),
+        // design/copy.md, M-NOTIF-01 / W-NOTIF-02 rows: "Today in cinemas: {film}".
+        NotificationKind::ReleaseReminder => match detail {
+            Some(title) if !title.is_empty() => format!("Today in cinemas: {title}"),
+            _ => "A film on your watchlist is in cinemas today".into(),
+        },
+        // design/copy.md, M-NOTIF-01 / W-NOTIF-02 rows; no actor and no decision (D7).
+        NotificationKind::ReportReviewed => {
+            "Your report was reviewed. Thanks for helping keep Solaris kind.".into()
+        }
+        // The room moderator is not named (FR-11.17).
+        NotificationKind::SpoilerMarked => {
+            "A room moderator marked your message as a spoiler".into()
+        }
     }
 }
 
@@ -212,10 +238,17 @@ pub struct NotificationView {
     pub text: String,
     /// The user who caused it; none for moderation and screening notices.
     pub actor: Option<NotificationUser>,
-    /// What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`, or
-    /// for `content_removed` the content kind (`review`, `list`, `message`, ...).
+    /// What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`,
+    /// `verification`, `film`, `report` (the reviewed queue item: the user's own reports, never
+    /// the content), or for `content_removed` the content kind (`review`, `list`, `message`,
+    /// ...).
     pub target_kind: String,
+    /// The target's id. A `film` target is a TMDB id, which is in `film` instead.
     pub target_id: Uuid,
+    /// The film of a release reminder (`target_kind` `film`): it opens the film's page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub film: Option<i64>,
     /// The room it belongs to, if any.
     pub room: Option<Uuid>,
     /// How many private messages it combines (FR-12.7); 1 for every other kind.
