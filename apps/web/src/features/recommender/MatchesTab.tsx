@@ -1,10 +1,14 @@
 import type { Schemas } from '@solaris/api-types';
 import { Avatar, UserName } from './parts.tsx';
+import RelationButton from './RelationButton.tsx';
 import { useApiData } from './useApiData.ts';
 
-/** The Matches tab: everyone the viewer is matched with, newest first (FR-09.4). */
+/**
+ * The Matches tab: everyone the viewer is matched with, newest first (FR-09.4), each with
+ * Message, which opens the private conversation (FR-11.12), as in the app.
+ */
 export default function MatchesTab() {
-  const [state] = useApiData<Schemas['MatchList']>('/api/matches', true);
+  const [state, reload] = useApiData<Schemas['MatchList']>('/api/matches', true);
 
   if (state.status === 'loading') return <p className="text-neutral-400">Loading…</p>;
   if (state.status === 'failed') {
@@ -24,6 +28,7 @@ export default function MatchesTab() {
               Matched {new Date(entry.matched_at).toLocaleDateString()}
             </span>
           </div>
+          <RelationButton user={entry.user} relation="matched" onChange={reload} />
         </li>
       ))}
     </ul>

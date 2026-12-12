@@ -88,11 +88,14 @@ export function veilReason(item: Pick<QueueItem, 'report_reasons' | 'filter_reas
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** "2 reports · 1 flag". */
-export function counts(item: Pick<QueueItem, 'report_count' | 'flag_count'>): string {
+/** "2 reports · 1 flag · 3 spoiler marks". */
+export function counts(
+  item: Pick<QueueItem, 'report_count' | 'flag_count' | 'spoiler_mark_count'>,
+): string {
   const parts = [];
   if (item.report_count > 0) parts.push(plural(item.report_count, 'report'));
   if (item.flag_count > 0) parts.push(plural(item.flag_count, 'flag'));
+  if (item.spoiler_mark_count > 0) parts.push(plural(item.spoiler_mark_count, 'spoiler mark'));
   return parts.join(' · ');
 }
 

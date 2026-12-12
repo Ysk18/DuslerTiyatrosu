@@ -19,9 +19,9 @@ import '../../theme/solaris_theme.dart';
 /// Where the viewer stands with [user], with the action for it (`C-RELATION-BUTTON`, FR-09.4):
 /// Send request · Request sent (withdraw) · Accept / Decline · Message. Withdraw and Decline
 /// ask first; the other user is never told. Message opens the private conversation (FR-11.12),
-/// as does the matched moment, which can also visit their cinema. [onChanged] gets the new relation after a call
-/// succeeded, and the shown one after a `409` (it is out of date: the screen reloads). Same
-/// behaviour and texts as the web button (#94).
+/// as does the matched moment, which can also visit their cinema. [onChanged] gets the new
+/// relation after a call succeeded, and the shown one after a `409` (it is out of date: the
+/// screen reloads). Same behaviour and texts as the web button (#94).
 class RelationButton extends StatefulWidget {
   const RelationButton({
     super.key,
@@ -69,7 +69,7 @@ class _RelationButtonState extends State<RelationButton> {
         if (!mounted) return;
         switch (choice) {
           case _Moment.message:
-            await _message();
+            await _message(fromMoment: true);
           case _Moment.cinema:
             unawaited(context.push(Routes.cinema(_name)));
           case null:
@@ -87,8 +87,10 @@ class _RelationButtonState extends State<RelationButton> {
     }
   }
 
-  /// Opens the private conversation with the match: the existing one or a new one.
-  Future<void> _message() async {
+  /// Opens the private conversation with the match: the existing one or a new one. From the
+  /// matched moment a failure is also a toast: the screen reloads on the match next, and a
+  /// Requests row with its text can leave the list at once.
+  Future<void> _message({bool fromMoment = false}) async {
     final api = AppScope.of(context).api;
     setState(() {
       _busy = true;
@@ -103,14 +105,18 @@ class _RelationButtonState extends State<RelationButton> {
     } on DioException catch (error) {
       if (!mounted) return;
       final failure = ApiError.from(error);
-      setState(
-        () => _failure = switch (failure.code) {
-          // "... while one of you is in 100 rooms."
-          'conflict' => failure.message,
-          'not_found' => "This person isn't available.",
-          _ => 'Something went wrong. Please try again in a moment.',
-        },
-      );
+      final text = switch (failure.code) {
+        // "... while one of you is in 100 rooms."
+        'conflict' => failure.message,
+        'not_found' => "This person isn't available.",
+        _ => 'Something went wrong. Please try again in a moment.',
+      };
+      setState(() => _failure = text);
+      if (fromMoment) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(text)));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
