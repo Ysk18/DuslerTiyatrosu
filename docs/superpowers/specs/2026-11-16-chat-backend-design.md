@@ -164,6 +164,7 @@ What a user at the room limit sees when a match opens a conversation: D16.
 | `POST /api/invites/join` `{ "code" }`                              | `join_with_code`                              |
 | `GET /api/rooms/{room}/messages?before`, `POST` → `201`            | `history`, `send`                             |
 | `DELETE /api/rooms/{room}/messages/{message}`                      | `delete_message`                              |
+| `PUT`/`DELETE /api/rooms/{room}/messages/{message}/spoiler-mark`   | `mark_spoiler`, `unmark_spoiler` (FR-11.17)   |
 
 Path and query parameters answer in the error contract, as `moderation`'s routes do
 (`Result<Path<_>, PathRejection>`): a malformed id in the path is `404 not_found`, the same

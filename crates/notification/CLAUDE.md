@@ -25,7 +25,9 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
 - Jobs: `delete_older_than(now)` (90 days, FR-12.8), called hourly from `services/api/src/main.rs`.
 - Events: listens to `MatchRequested`, `MatchRequestWithdrawn` (deletes the target's unread
   request notice, #136), `MatchApproved`, `DirectMessageSent`, `RoomModeratorAppointed`,
-  `RoomMemberRemoved`, `RoomMemberLeft`, `RoomClosed`, `ContentRemoved`, `ScreeningNotice` and
+  `RoomMemberRemoved`, `RoomMemberLeft`, `RoomClosed`, `ContentRemoved`, `SpoilerMarked` (a
+  `spoiler_marked` notice to the author, target `room`, key per message, no actor; FR-11.17),
+  `SpoilerMarkRemoved` (deletes that notice while unread), `ScreeningNotice` and
   `VerificationDecided` (the applicant's `verification_*` notice, no actor, target
   `verification` = the application id) and `ReleaseUpcoming` (a `release_reminder` to each
   watcher, target `film`; the TMDB id is in `target_id`'s low 64 bits and in the view's `film`;

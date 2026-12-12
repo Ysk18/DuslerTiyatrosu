@@ -96,7 +96,8 @@ ScreeningNotice { kind: &'static str, room: RoomId, target: Uuid, recipients: Ve
   verification decisions (FR-03.3, FR-03.5; @Ysk18, verified accounts V10; added in #216),
   "your report was reviewed" (FR-15.8; @itu-itis23-ciftcia22), release reminders (FR-06.7;
   @akifdundar; agreed in #220 and added: `release_reminder`, target `film`, through the
-  `ReleaseWatchers` port), spoiler marks (FR-11.17; @tahacali).
+  `ReleaseWatchers` port), spoiler marks (FR-11.17; @tahacali; added: `spoiler_marked`, target
+  `room`, one per message, deleted while unread when the mark is removed).
 - **For the kernel owners:** `ScreeningNotice.kind` is a `&'static str` (screenings J2 as
   agreed), so a typo in screenings only shows as a warning in the log here. A small
   `kernel::ScreeningNoticeKind` enum would catch it at compile time; worth doing before more
