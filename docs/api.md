@@ -175,21 +175,21 @@ user's open rooms and conversations when it opens and follows joins and leaves a
 The Swagger UI groups routes by area; each area's owner keeps its routes and their
 descriptions.
 
-| Tag               | Covers                                                                 | Owner                     |
-| ----------------- | ---------------------------------------------------------------------- | ------------------------- |
-| `auth`            | accounts, sessions, tokens, the live connection ticket, web hand-off   | @eemreyazc                |
-| `users`           | username, country, privacy settings, blocks                            | @eemreyazc                |
-| `catalog`         | films, people, genres, "Coming Soon" (from TMDB, cached)               | @akifdundar               |
-| `profile`         | cinemas, diary, ratings, reviews, watchlist, lists, photos, statistics | @cigdemahmet27            |
-| `recommendations` | "For you" and "People who liked this also liked"                       | @Ysk18                    |
-| `admin`           | the Admin's users, roles, suspensions and statistics                   | @eemreyazc                |
-| `verification`    | blue tick applications and the Admin's decisions                       | @Ysk18                    |
-| `matches`         | match requests, matches and taste twins                                | @Ysk18                    |
-| `chat`            | rooms, members, room moderators, invite codes, messages                | @tahacali                 |
-| `notification`    | the notification list, the unread counter, read marks                  | @tahacali                 |
-| `screenings`      | Movie Nights (votes, the pick) and Film Events (going, tickets)        | @itu-itis23-ciftcia22     |
-| `moderation`      | reports and the moderator queue                                        | @itu-itis23-ciftcia22     |
-| `system`          | health                                                                 | everyone (`services/api`) |
+| Tag               | Covers                                                                         | Owner                     |
+| ----------------- | ------------------------------------------------------------------------------ | ------------------------- |
+| `auth`            | accounts, sessions, tokens, the live connection ticket, web hand-off           | @eemreyazc                |
+| `users`           | username, country, privacy settings, blocks                                    | @eemreyazc                |
+| `catalog`         | films, people, genres, "Coming Soon" (from TMDB, cached)                       | @akifdundar               |
+| `profile`         | cinemas, diary, ratings, reviews, watchlist, lists, photos, statistics         | @cigdemahmet27            |
+| `recommendations` | "For you" and "People who liked this also liked"                               | @Ysk18                    |
+| `admin`           | the Admin's users, roles, suspensions and statistics                           | @eemreyazc                |
+| `verification`    | blue tick applications and the Admin's decisions                               | @Ysk18                    |
+| `matches`         | match requests, matches and taste twins                                        | @Ysk18                    |
+| `chat`            | rooms, private conversations, members, room moderators, invite codes, messages | @tahacali                 |
+| `notification`    | the notification list, the unread counter, read marks                          | @tahacali                 |
+| `screenings`      | Movie Nights (votes, the pick) and Film Events (going, tickets)                | @itu-itis23-ciftcia22     |
+| `moderation`      | reports and the moderator queue                                                | @itu-itis23-ciftcia22     |
+| `system`          | health                                                                         | everyone (`services/api`) |
 
 ## Keeping it right
 

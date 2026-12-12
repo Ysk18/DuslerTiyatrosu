@@ -1,6 +1,8 @@
 import type { Schemas } from '@solaris/api-types';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
 import RelationButton from './RelationButton.tsx';
@@ -31,11 +33,26 @@ const error = (status: number, code: string, headers?: HeadersInit) => () =>
 
 const deniz: Schemas['UserCard'] = { id: 'u-deniz', username: 'deniz', verified: false };
 
-function renderButton(relation: Schemas['Relation']) {
+/** The button on a page, with the pages it can open (the conversation, their cinema). */
+function renderWithRouter(relation: Schemas['Relation']) {
   const changed = vi.fn();
-  render(<RelationButton user={deniz} relation={relation} onChange={changed} />);
-  return changed;
+  const router = createMemoryRouter([
+    {
+      path: '/',
+      element: <RelationButton user={deniz} relation={relation} onChange={changed} />,
+    },
+    { path: '/rooms/:roomId', element: <p>conversation</p> },
+    { path: '/u/:username', element: <p>cinema</p> },
+  ]);
+  render(<RouterProvider router={router} />);
+  return { changed, router };
 }
+
+function renderButton(relation: Schemas['Relation']) {
+  return renderWithRouter(relation).changed;
+}
+
+const conversation: Schemas['Membership'] = { room: 'r-1', kind: 'direct', role: 'member' };
 
 beforeEach(() => signIn('token'));
 afterEach(() => signOutLocally());
@@ -112,11 +129,70 @@ test('declining asks first and tells the user the sender is not told', async () 
   expect(changed).toHaveBeenCalledWith('none');
 });
 
-test('a matched user shows the match, not a request button', () => {
-  renderButton('matched');
+test('a matched user shows Message, not a request button, and it opens the conversation', async () => {
+  const server = fakeApi({ 'POST /api/conversations': json(conversation, 201) });
+  const { router } = renderWithRouter('matched');
 
-  expect(screen.getByText('Matched')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /match request/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Message deniz' }));
+
+  const [call] = server.calls('POST /api/conversations');
+  expect(JSON.parse(String(call.init.body))).toEqual({ user_id: 'u-deniz' });
+  expect(router.state.location.pathname).toBe('/rooms/r-1');
+});
+
+test('the matched moment opens the conversation or their cinema', async () => {
+  fakeApi({
+    'POST /api/matches/requests/u-deniz/approve': noContent,
+    'POST /api/conversations': json(conversation),
+  });
+  const first = renderWithRouter('request_received');
+  await userEvent.click(screen.getByRole('button', { name: 'Accept match request from deniz' }));
+  const moment = await screen.findByRole('dialog', { name: "You're matched with deniz" });
+  expect(within(moment).getByRole('link', { name: 'Visit cinema' })).toHaveAttribute(
+    'href',
+    '/u/deniz',
+  );
+
+  await userEvent.click(within(moment).getByRole('button', { name: 'Message' }));
+  expect(first.router.state.location.pathname).toBe('/rooms/r-1');
+});
+
+test('Message says why the conversation could not be opened', async () => {
+  fakeApi({
+    'POST /api/conversations': () =>
+      Response.json(
+        {
+          error: {
+            code: 'conflict',
+            message: "A private conversation can't be opened while one of you is in 100 rooms.",
+          },
+        },
+        { status: 409 },
+      ),
+  });
+  const { router } = renderWithRouter('matched');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Message deniz' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    "A private conversation can't be opened while one of you is in 100 rooms.",
+  );
+  expect(router.state.location.pathname).toBe('/');
+});
+
+test('a match that is gone says so and the moment closes', async () => {
+  fakeApi({
+    'POST /api/matches/requests': json({ outcome: 'matched' }),
+    'POST /api/conversations': error(404, 'not_found'),
+  });
+  const changed = renderButton('none');
+  await userEvent.click(screen.getByRole('button', { name: 'Send match request to deniz' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Message' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent("This person isn't available.");
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(changed).toHaveBeenCalledWith('matched');
 });
 
 test('too many requests today says when to try again, and nothing changes', async () => {

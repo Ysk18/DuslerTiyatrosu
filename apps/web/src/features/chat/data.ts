@@ -127,6 +127,27 @@ export function errorText(error: unknown): string {
   return error.message;
 }
 
+/**
+ * Opens the private conversation with a match ("Message", FR-11.12): the existing one or a new
+ * one, the same room from either side. Resolves to the page that shows it.
+ */
+export async function openConversation(userId: string): Promise<string> {
+  const membership = await api<Schemas['Membership']>('/api/conversations', {
+    method: 'POST',
+    body: { user_id: userId } satisfies Schemas['OpenConversationRequest'],
+  });
+  return `/rooms/${encodeURIComponent(membership.room)}`;
+}
+
+/** The text when "Message" fails: the match is gone or hidden, or one of you is in 100 rooms. */
+export function conversationErrorText(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'not_found') {
+    return "This person isn't available.";
+  }
+  if (error instanceof ApiError && error.code === 'conflict') return error.message;
+  return 'Something went wrong. Please try again in a moment.';
+}
+
 /** The text when joining a room fails with `409` (full room, 100-room limit) or else. */
 export function joinErrorText(error: ApiError): string {
   if (error.status === 409 && error.message === 'room is full') {

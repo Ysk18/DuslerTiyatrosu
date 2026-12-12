@@ -15,6 +15,9 @@ Future<void> openTab(WidgetTester tester, String tab) async {
   await tester.pumpAndSettle();
 }
 
+/// A private conversation, as `POST /api/conversations` answers.
+const conversation = {'room': 'r-1', 'kind': 'direct', 'role': 'member'};
+
 void main() {
   testWidgets('asks for more ratings before twins can be found', (
     tester,
@@ -117,7 +120,7 @@ void main() {
     await tester.tap(byId('C-RELATION-BUTTON.send'));
     await tester.pumpAndSettle();
 
-    expect(byId('C-RELATION-BUTTON.matched'), findsOneWidget);
+    expect(byId('C-RELATION-BUTTON.message'), findsOneWidget);
     expect(byId('C-RELATION-BUTTON.send'), findsNothing);
   });
 
@@ -240,13 +243,98 @@ void main() {
     );
   });
 
-  testWidgets('the Matches tab lists matches', (tester) async {
+  testWidgets('the Matches tab lists matches, each with Message', (
+    tester,
+  ) async {
     final api = FakeMatchesApi(lists(matches: matchList(['ada'])));
     await api.pump(tester, const TwinsScreen());
     await openTab(tester, 'matches');
 
     expect(find.text('ada'), findsOneWidget);
-    expect(find.text('Matched'), findsOneWidget);
+    expect(byId('C-RELATION-BUTTON.message'), findsOneWidget);
+    expect(find.bySemanticsLabel('Message ada'), findsOneWidget);
+  });
+
+  testWidgets('Message opens the private conversation with the match', (
+    tester,
+  ) async {
+    final routes = lists(matches: matchList(['ada']));
+    String? body;
+    routes['POST /api/conversations'] = (request) {
+      body = request.data as String;
+      return conversation;
+    };
+    final api = FakeMatchesApi(routes);
+    await api.pumpRouted(tester, const TwinsScreen());
+    await openTab(tester, 'matches');
+
+    await tester.tap(byId('C-RELATION-BUTTON.message'));
+    await tester.pumpAndSettle();
+
+    expect(jsonDecode(body!), {'user_id': 'u-ada'});
+    expect(find.text('room r-1'), findsOneWidget);
+  });
+
+  testWidgets('Message says why the conversation could not be opened', (
+    tester,
+  ) async {
+    final routes = lists(matches: matchList(['ada']));
+    routes['POST /api/conversations'] = (_) => apiError(
+      409,
+      'conflict',
+      "A private conversation can't be opened while one of you is in 100 rooms.",
+    );
+    final api = FakeMatchesApi(routes);
+    await api.pumpRouted(tester, const TwinsScreen());
+    await openTab(tester, 'matches');
+
+    await tester.tap(byId('C-RELATION-BUTTON.message'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        "A private conversation can't be opened while one of you is in 100 rooms.",
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('room r-1'), findsNothing);
+  });
+
+  testWidgets('the matched moment opens the conversation', (tester) async {
+    final routes = lists(requestLists: requests(received: ['cem']));
+    routes['POST /api/matches/requests/u-cem/approve'] = (_) => null;
+    routes['POST /api/conversations'] = (_) => conversation;
+    final api = FakeMatchesApi(routes);
+    await api.pumpRouted(tester, const TwinsScreen());
+    await openTab(tester, 'requests');
+
+    await tester.tap(byId('C-RELATION-BUTTON.accept'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      byId('${ScreenIds.twins}.accepted-matched-moment.message'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.calls, contains('POST /api/conversations'));
+    expect(find.text('room r-1'), findsOneWidget);
+  });
+
+  testWidgets('the matched moment can visit their cinema', (tester) async {
+    final routes = lists(requestLists: requests(received: ['cem']));
+    routes['POST /api/matches/requests/u-cem/approve'] = (_) => null;
+    final api = FakeMatchesApi(routes);
+    await api.pumpRouted(tester, const TwinsScreen());
+    await openTab(tester, 'requests');
+
+    await tester.tap(byId('C-RELATION-BUTTON.accept'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      byId('${ScreenIds.twins}.accepted-matched-moment.visit-cinema'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('cinema cem'), findsOneWidget);
+    expect(api.calls, isNot(contains('POST /api/conversations')));
   });
 
   testWidgets('a notification opens the Requests tab directly', (tester) async {

@@ -75,8 +75,8 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
 - `chat::testing::service(db)` builds a service for other crates' tests.
 - `ChatCounts::new(db)`: open public and private rooms (not closed by their last member or by moderation) for the admin statistics (conversations are not rooms); implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 - `open_conversation(actor, other)` (FR-11.12, design D16): `POST /api/conversations`; the
-  pair's private conversation, created on first use, only between matches.
-
+  pair's private conversation, created on first use, only between matches. The apps call it
+  from "Message" on `C-RELATION-BUTTON` and in the matched moment (W-/M-TWINS-02).
 - Spoiler marks (FR-11.17, FR-15.12, moderation contract K6; `service/spoiler_marks.rs`):
   `mark_spoiler` and `unmark_spoiler`, `PUT` and `DELETE
 /api/rooms/{room}/messages/{message}/spoiler-mark`. Only the owner and room moderators, on
@@ -86,8 +86,6 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   room moderator and Istanbul day, 3 within 30 days, after the last closed spoiler item) and
   hands the whole set to `ModerationService::spoiler_marks`; a failure is logged and the next
   change repairs it.
-
-Planned: `/ws`.
 
 ## Web screens (`apps/web/src/features/chat/`)
 
