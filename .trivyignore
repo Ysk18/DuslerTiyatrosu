@@ -4,12 +4,13 @@
 # golang.org/x/net/html in the Caddy binary (web image): denial of service through crafted HTML.
 # Caddy parses HTML only for the `templates` directive, which our Caddyfile does not use; it
 # serves the built app as static files. Fixed in x/net 0.62; goes away with a Caddy release
-# built against it (checked 2026-11-22).
+# built against it (checked 2026-12-12: Caddy 2.11.9 still has x/net 0.60).
 CVE-2026-78661
 
 # libssl3 in gcr.io/distroless/cc-debian12 (api image): information disclosure in DTLS. The API
 # does not load libssl at all: it uses rustls, and `ldd` shows only libc, libm and libgcc_s.
-# Fixed in Debian 3.0.22-1~deb12u2; goes away when distroless rebuilds (checked 2026-11-22).
+# Fixed in Debian 3.0.22-1~deb12u2; goes away when distroless rebuilds (checked 2026-12-12: the
+# latest cc-debian12:nonroot still has 3.0.20-1~deb12u2).
 CVE-2026-84782
 
 # libc6 in gcr.io/distroless/cc-debian12 (api image): OUTPUT_CHARSET is not sanitized for
@@ -17,5 +18,12 @@ CVE-2026-84782
 # the environment and a setuid program to run. The image has no setuid or setgid program and
 # no shell; the API runs as nonroot and its environment comes only from our .env and compose
 # file. Fixed in Debian 2.36-9+deb12u15 (DLA-4975-1); goes away when distroless rebuilds
-# (checked 2026-12-09: the latest cc-debian12:nonroot still has deb12u14).
+# (checked 2026-12-12: the latest cc-debian12:nonroot still has deb12u14).
 CVE-2026-136270
+
+# github.com/klauspost/compress in the Caddy binary (web image): a crafted zstd frame makes the
+# zstd *decoder* panic (GHSA-fpmh-frq8-7rj8). Caddy uses the library only to compress responses
+# (`encode zstd gzip`, modules/caddyhttp/encode); it never decodes zstd, so no input reaches the
+# decoder. Fixed in compress 1.20.2; goes away with a Caddy release built against it (checked
+# 2026-12-12: Caddy 2.11.9, the latest, has 1.20.1).
+CVE-2026-116591
