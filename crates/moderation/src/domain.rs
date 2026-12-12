@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use kernel::AppError;
+use kernel::{AppError, RoomId, UserId};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -664,6 +664,8 @@ pub struct QueueItem {
     pub filter_reasons: Vec<Reason>,
     pub report_count: i64,
     pub flag_count: i64,
+    /// Counted spoiler marks of a `user` item's author (FR-15.12, contract K6).
+    pub spoiler_mark_count: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub opened_at: OffsetDateTime,
     /// The newest report or flag.
@@ -671,14 +673,52 @@ pub struct QueueItem {
     pub updated_at: OffsetDateTime,
 }
 
-/// A queue item with its reports and flags, oldest first. Reporters are shown only here, on a
-/// staff route (FR-02.8).
+/// A queue item with its reports, flags and spoiler marks, oldest first. Reporters and room
+/// moderators are shown only here, on a staff route (FR-02.8, FR-15.12).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct QueueItemDetail {
     pub item: QueueItem,
     pub reports: Vec<QueueReport>,
     pub flags: Vec<QueueFlag>,
+    /// Only on a `user` item: the author's counted spoiler marks (FR-15.12).
+    pub spoiler_marks: Vec<QueueSpoilerMark>,
 }
+
+/// One counted spoiler mark of a `user` item's author, as `chat` handed it over (FR-15.12,
+/// contract K6). Shown even after the author deleted the message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct QueueSpoilerMark {
+    pub message_id: Uuid,
+    pub room_id: Uuid,
+    /// The room's name when the mark was handed over.
+    pub room_name: String,
+    /// The message as the room moderator saw it. Plain text.
+    pub text: String,
+    /// `null` after the room moderator deleted the account; `marked_by_name` stays.
+    pub marked_by: Option<Uuid>,
+    pub marked_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub marked_at: OffsetDateTime,
+}
+
+/// One counted spoiler mark of a user, as `chat` hands it to
+/// [`ModerationService::spoiler_marks`](crate::ModerationService::spoiler_marks) (contract K6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpoilerMark {
+    pub message: Uuid,
+    pub room: RoomId,
+    pub room_name: String,
+    /// The message text. `chat` keeps the text of deleted messages, so a deleted message still
+    /// arrives with its text.
+    pub text: String,
+    /// `None` after the room moderator deleted their account.
+    pub marked_by: Option<UserId>,
+    pub marked_at: OffsetDateTime,
+}
+
+/// The text of a `user` queue item that spoiler marks opened. A report on the profile later
+/// replaces it with the profile, as for any item (contract §5).
+pub const SPOILER_ITEM_TEXT: &str = "Room moderators marked messages of this user as spoilers.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct QueueReport {

@@ -10,8 +10,8 @@ export const LATEST = 5;
 /**
  * Where a notification is acted on, or `null` when there is nothing left to open (a removal).
  * The targets are other areas' pages: the film twins (recommender), rooms (chat), Movie Nights
- * and Film Events (screenings), and the user's own verified account page for a decision on their
- * blue tick application (identity, W-VERIFIED-03).
+ * and Film Events (screenings), the user's own verified account page for a decision on their
+ * blue tick application (identity, W-VERIFIED-03), and a film released today (catalog).
  */
 export function linkOf(notification: Notification): string | null {
   const id = encodeURIComponent(notification.target_id);
@@ -20,15 +20,23 @@ export function linkOf(notification: Notification): string | null {
       return '/twins?tab=requests';
     case 'match_approved':
       return '/twins?tab=matches';
+    // The room; `spoiler_marked`: a room moderator marked the user's message (FR-11.17).
     case 'direct_message':
     case 'room_moderator':
+    case 'spoiler_marked':
       return `/rooms/${id}`;
     case 'verification_approved':
     case 'verification_rejected':
     case 'verification_revoked':
       return '/settings/verified';
+    // A film on the watchlist is out today (FR-06.7): its page (catalog).
+    case 'release_reminder':
+      return notification.film === undefined ? null : `/film/${notification.film}`;
+    // A removal opens nothing. Neither does a reviewed report: the reporter's own report list
+    // has no page yet, and the content is never opened from here (moderation design, D7).
     case 'removed_from_room':
     case 'content_removed':
+    case 'report_reviewed':
       return null;
   }
   switch (notification.target_kind) {

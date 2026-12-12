@@ -17,9 +17,9 @@ use crate::{
     BlockedDomain, BlockedDomainList, ContentKind, ContentRef, Decision, DecisionAction,
     DecisionEntry, DecisionInput, DecisionPage, HistoryQuery, ItemHistory, ModerationService,
     ModerationSettings, MyReport, MyReportPage, NewBlockedDomain, NewReport, NewWord, QueueFlag,
-    QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport, Reason, ReportReason,
-    ReportStatus, SettingsChange, WordAction, WordChange, WordEntry, WordList, WordListPage,
-    WordListQuery,
+    QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport, QueueSpoilerMark, Reason,
+    ReportReason, ReportStatus, SettingsChange, WordAction, WordChange, WordEntry, WordList,
+    WordListPage, WordListQuery,
 };
 
 /// OpenAPI description of the moderation routes. List every handler under `paths(...)` and every
@@ -55,6 +55,7 @@ use crate::{
         QueueItemDetail,
         QueueReport,
         QueueFlag,
+        QueueSpoilerMark,
         DecisionInput,
         DecisionAction,
         Decision,
@@ -166,7 +167,8 @@ pub(crate) async fn queue(
     Ok(Json(service.queue(&actor, query).await?))
 }
 
-/// One queue item with its reports, reporters and flags. Moderators and Admins only.
+/// One queue item with its reports, reporters, flags and spoiler marks (FR-15.12). Moderators
+/// and Admins only.
 #[utoipa::path(
     get,
     path = "/api/moderation/queue/{id}",

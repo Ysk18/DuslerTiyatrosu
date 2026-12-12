@@ -6,12 +6,17 @@ import com.automation.core.pages.annotations.PageAnchor;
 /**
  * The Rooms page (W-CHAT-07, web): the list of rooms and conversations, and the open room with its timeline
  * and composer (FR-11.9, FR-11.14). The app splits it into the Rooms tab (M-CHAT-01) and the room
- * (M-CHAT-10), whose keys come with the app scenarios. Rows and messages carry their id in the test id.
+ * (M-CHAT-10); only the room's anchor is here so far, the other keys are web only. Rows and messages carry their id in the test id.
  */
 public class ChatRoomsPage {
 
+    /**
+     * In the app, the open room (M-CHAT-10), as a notification opens it; on the web, the rooms list with the
+     * open room (W-CHAT-07). An app scenario on the Rooms tab (M-CHAT-01) needs its own page class, not this
+     * anchor.
+     */
     @PageAnchor
-    public static final Locator SCREEN = Locator.testId("W-CHAT-07");
+    public static final Locator SCREEN = Locator.testId("M-CHAT-10").web(Locator.testId("W-CHAT-07"));
 
     public static final Locator DISCOVER = Locator.testId("W-CHAT-07.discover");
 

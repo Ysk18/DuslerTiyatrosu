@@ -89,7 +89,7 @@ async fn a_film_outside_the_catalogue_is_not_found_everywhere_and_nothing_is_sto
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_coming_soon_film_is_watchlisted_and_its_release_reaches_the_bus(db: PgPool) {
+async fn a_coming_soon_film_is_watchlisted_and_its_release_reminds_the_watcher(db: PgPool) {
     let app = TestApp::new(db);
     let ada = app.user("ada").await;
     let today = catalog::today_in_istanbul();
@@ -138,10 +138,31 @@ async fn a_coming_soon_film_is_watchlisted_and_its_release_reaches_the_bus(db: P
         .publish_release_reminders(next_week)
         .await
         .unwrap();
+    let event = events.try_recv().unwrap();
     assert!(matches!(
-        events.try_recv(),
-        Ok(DomainEvent::ReleaseUpcoming {
+        event,
+        DomainEvent::ReleaseUpcoming {
             film: FilmId(UPCOMING)
-        })
+        }
     ));
+
+    // The forwarder hands it to notification (jobs.rs), and ada is reminded with a link to the
+    // film (#220); bob, who has not saved it, is not.
+    let bob = app.user("bob").await;
+    app.state.notification.handle_event(&event).await.unwrap();
+    let notifications = app.get("/api/notifications", ada.bearer()).await;
+    expect(&notifications, StatusCode::OK);
+    let item = &notifications.1["items"][0];
+    assert_eq!(item["kind"], "release_reminder", "{}", notifications.1);
+    assert_eq!(
+        item["text"], "Today in cinemas: Upcoming",
+        "{}",
+        notifications.1
+    );
+    assert_eq!(item["target_kind"], "film", "{}", notifications.1);
+    assert_eq!(item["film"], UPCOMING, "{}", notifications.1);
+    assert_eq!(notifications.1["unread"], 1, "{}", notifications.1);
+    let others = app.get("/api/notifications", bob.bearer()).await;
+    expect(&others, StatusCode::OK);
+    assert_eq!(others.1["items"], json!([]), "{}", others.1);
 }
