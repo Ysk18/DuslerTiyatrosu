@@ -230,6 +230,23 @@ pub async fn delete_unread_match_request(
     .await
 }
 
+/// Deletes `recipient`'s unread notice with `key`, if any (a spoiler mark that was removed).
+pub async fn delete_unread_with_key(
+    db: &PgPool,
+    recipient: Uuid,
+    key: &str,
+) -> sqlx::Result<Vec<Deleted>> {
+    sqlx::query_as(
+        "DELETE FROM notification.notifications
+          WHERE recipient_id = $1 AND event_key = $2 AND read_at IS NULL
+         RETURNING id, recipient_id",
+    )
+    .bind(recipient)
+    .bind(key)
+    .fetch_all(db)
+    .await
+}
+
 /// Deletes the notifications last updated before `before` (FR-12.8).
 pub async fn delete_updated_before(db: &PgPool, before: OffsetDateTime) -> sqlx::Result<u64> {
     let deleted = sqlx::query("DELETE FROM notification.notifications WHERE updated_at < $1")

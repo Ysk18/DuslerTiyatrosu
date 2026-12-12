@@ -21,6 +21,9 @@ class QueueItem {
     /// Distinct, in the order they first arrived.
     required this.reportReasons,
 
+    /// Counted spoiler marks of a `user` item's author (FR-15.12, contract K6).
+    required this.spoilerMarkCount,
+
     /// One piece of content. `id` is the owning area's own id (a `UserId` for `User`).
     required this.target,
 
@@ -45,6 +48,7 @@ class QueueItem {
     reportReasons: (json["report_reasons"] as List<Object?>)
         .map((item) => ReportReason.fromJson(item))
         .toList(),
+    spoilerMarkCount: json["spoiler_mark_count"] as int,
     target: ContentRef.fromJson(json["target"] as Map<String, Object?>),
     text: json["text"] as String,
     updatedAt: DateTime.parse(json["updated_at"] as String).toUtc(),
@@ -73,6 +77,9 @@ class QueueItem {
   /// Distinct, in the order they first arrived.
   final List<ReportReason> reportReasons;
 
+  /// Counted spoiler marks of a `user` item's author (FR-15.12, contract K6).
+  final int spoilerMarkCount;
+
   /// One piece of content. `id` is the owning area's own id (a `UserId` for `User`).
   final ContentRef target;
 
@@ -91,6 +98,7 @@ class QueueItem {
     "opened_at",
     "report_count",
     "report_reasons",
+    "spoiler_mark_count",
     "target",
     "text",
     "updated_at",
@@ -109,6 +117,7 @@ class QueueItem {
     "opened_at": this.openedAt.toUtc().toIso8601String(),
     "report_count": this.reportCount,
     "report_reasons": this.reportReasons.map((item) => item.toJson()).toList(),
+    "spoiler_mark_count": this.spoilerMarkCount,
     "target": this.target.toJson(),
     "text": this.text,
     "updated_at": this.updatedAt.toUtc().toIso8601String(),

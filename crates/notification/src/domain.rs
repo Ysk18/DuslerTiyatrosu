@@ -44,10 +44,13 @@ pub enum NotificationKind {
     VerificationRevoked,
     /// A film on the user's watchlist is released today (FR-06.7); its title is the detail.
     ReleaseReminder,
+    /// The owner or a room moderator marked the user's message as a spoiler (FR-11.17); links
+    /// to the room.
+    SpoilerMarked,
 }
 
 impl NotificationKind {
-    const ALL: [Self; 20] = [
+    const ALL: [Self; 21] = [
         Self::MatchRequested,
         Self::MatchApproved,
         Self::DirectMessage,
@@ -68,6 +71,7 @@ impl NotificationKind {
         Self::VerificationRejected,
         Self::VerificationRevoked,
         Self::ReleaseReminder,
+        Self::SpoilerMarked,
     ];
 
     /// The stored name; the same as the JSON value.
@@ -93,6 +97,7 @@ impl NotificationKind {
             Self::VerificationRejected => "verification_rejected",
             Self::VerificationRevoked => "verification_revoked",
             Self::ReleaseReminder => "release_reminder",
+            Self::SpoilerMarked => "spoiler_marked",
         }
     }
 
@@ -187,6 +192,10 @@ pub fn text(
             Some(title) if !title.is_empty() => format!("Today in cinemas: {title}"),
             _ => "A film on your watchlist is in cinemas today".into(),
         },
+        // The room moderator is not named (FR-11.17).
+        NotificationKind::SpoilerMarked => {
+            "A room moderator marked your message as a spoiler".into()
+        }
     }
 }
 

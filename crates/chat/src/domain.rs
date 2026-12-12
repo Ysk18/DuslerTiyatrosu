@@ -2,6 +2,7 @@
 
 use kernel::{AppError, FilmEventId, FilmId, MessageId, MovieNightId, RoomId, UserId};
 use serde::{Deserialize, Serialize};
+use time::{Duration, OffsetDateTime, UtcOffset};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -33,6 +34,14 @@ pub const INVITE_VALID_DAYS: i32 = 7;
 /// `0`, `O`, `1` and `I`. 32 characters, so 5 random bits each (D4).
 pub const INVITE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 pub const INVITE_CODE_LEN: usize = 8;
+/// FR-15.12: this many counted spoiler marks within [`SPOILER_MARK_WINDOW_DAYS`] put the author in
+/// the moderator queue. Provisional, like the requirement says.
+pub const SPOILER_MARK_THRESHOLD: usize = 3;
+/// FR-15.12: the counted marks must fall within this many days.
+pub const SPOILER_MARK_WINDOW_DAYS: i64 = 30;
+/// At most this many of an author's newest marks go to moderation at once, so the list stays
+/// bounded; far more than a Moderator needs to decide.
+pub const SPOILER_MARKS_HANDED_MAX: i64 = 200;
 
 /// What kind of room: anyone can join a public room (FR-11.2); a private room needs an invite
 /// code (FR-11.3); a direct room is the private conversation of two matched users (FR-11.12).
@@ -264,8 +273,12 @@ pub struct TimelineItem {
 pub enum ItemContent {
     Text {
         body: String,
+        /// The author's own tag (FR-11.11).
         #[serde(skip_serializing_if = "Option::is_none")]
         spoiler: Option<Spoiler>,
+        /// The owner or a room moderator marked it as a spoiler (FR-11.17).
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        marked: bool,
     },
     /// "Message deleted" (FR-11.10): the text is gone.
     Deleted,
@@ -358,6 +371,40 @@ pub(crate) fn like_pattern(search: &str) -> String {
     }
     pattern.push('%');
     pattern
+}
+
+/// One spoiler mark of an author, as FR-15.12 counts it. `marker` is `None` after the room
+/// moderator deleted their account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MarkTime {
+    pub(crate) marker: Option<UserId>,
+    pub(crate) at: OffsetDateTime,
+}
+
+/// The day of `at` in Istanbul (UTC+3 all year), the "same day" of FR-15.12.
+fn istanbul_day(at: OffsetDateTime) -> time::Date {
+    let istanbul = UtcOffset::from_hms(3, 0, 0).unwrap_or(UtcOffset::UTC);
+    at.to_offset(istanbul).date()
+}
+
+/// Which of an author's marks count (FR-15.12), as indexes into `marks`, which are oldest
+/// first: a mark counts only if no counted mark from the same room moderator falls on the same
+/// day. Marks whose moderator deleted their account count together, as if from one moderator.
+pub(crate) fn counted_marks(marks: &[MarkTime]) -> Vec<usize> {
+    let mut seen = std::collections::HashSet::new();
+    marks
+        .iter()
+        .enumerate()
+        .filter(|(_, mark)| seen.insert((mark.marker, istanbul_day(mark.at))))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// Whether the counted marks reach the threshold: [`SPOILER_MARK_THRESHOLD`] of them within the
+/// last [`SPOILER_MARK_WINDOW_DAYS`] days before `now` (FR-15.12).
+pub(crate) fn reaches_mark_threshold(counted: &[OffsetDateTime], now: OffsetDateTime) -> bool {
+    let since = now - Duration::days(SPOILER_MARK_WINDOW_DAYS);
+    counted.iter().filter(|at| **at > since).count() >= SPOILER_MARK_THRESHOLD
 }
 
 #[cfg(test)]
@@ -504,6 +551,7 @@ mod tests {
                 spoiler: Some(Spoiler {
                     film: Some(FilmId(603)),
                 }),
+                marked: false,
             },
             removed: false,
         };
@@ -512,6 +560,7 @@ mod tests {
         assert_eq!(json["body"], "hi");
         assert_eq!(json["spoiler"]["film"], 603);
         assert!(json.get("removed").is_none());
+        assert!(json.get("marked").is_none());
 
         let card = ItemContent::Card {
             card: RoomCard::MovieNight(MovieNightId(Uuid::nil())),
@@ -519,5 +568,84 @@ mod tests {
         let json = serde_json::to_value(&card).unwrap();
         assert_eq!(json["kind"], "card");
         assert_eq!(json["card"]["type"], "movie_night");
+    }
+
+    // FR-15.12: counting spoiler marks.
+
+    fn at(text: &str) -> OffsetDateTime {
+        OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).unwrap()
+    }
+
+    fn mark(marker: Option<UserId>, time: &str) -> MarkTime {
+        MarkTime {
+            marker,
+            at: at(time),
+        }
+    }
+
+    #[test]
+    fn one_room_moderator_counts_once_a_day() {
+        let deniz = Some(UserId(Uuid::now_v7()));
+        let marks = [
+            mark(deniz, "2026-12-01T09:00:00Z"),
+            mark(deniz, "2026-12-01T12:00:00Z"),
+            mark(deniz, "2026-12-01T20:59:00Z"),
+        ];
+        assert_eq!(counted_marks(&marks), vec![0]);
+    }
+
+    #[test]
+    fn the_day_is_the_istanbul_day() {
+        let deniz = Some(UserId(Uuid::now_v7()));
+        // 20:59 and 21:00 UTC are 23:59 and 00:00 in Istanbul: two days.
+        let marks = [
+            mark(deniz, "2026-12-01T20:59:00Z"),
+            mark(deniz, "2026-12-01T21:00:00Z"),
+        ];
+        assert_eq!(counted_marks(&marks), vec![0, 1]);
+    }
+
+    #[test]
+    fn two_room_moderators_count_twice_on_one_day() {
+        let (deniz, ece) = (Some(UserId(Uuid::now_v7())), Some(UserId(Uuid::now_v7())));
+        let marks = [
+            mark(deniz, "2026-12-01T09:00:00Z"),
+            mark(ece, "2026-12-01T09:05:00Z"),
+            mark(deniz, "2026-12-01T09:10:00Z"),
+        ];
+        assert_eq!(counted_marks(&marks), vec![0, 1]);
+    }
+
+    #[test]
+    fn marks_of_deleted_accounts_count_as_one_moderator() {
+        let marks = [
+            mark(None, "2026-12-01T09:00:00Z"),
+            mark(None, "2026-12-01T10:00:00Z"),
+            mark(None, "2026-12-02T10:00:00Z"),
+        ];
+        assert_eq!(counted_marks(&marks), vec![0, 2]);
+    }
+
+    #[test]
+    fn three_counted_marks_within_30_days_reach_the_threshold() {
+        let now = at("2026-12-31T09:00:00Z");
+        let counted = [
+            at("2026-12-01T09:00:01Z"),
+            at("2026-12-15T09:00:00Z"),
+            at("2026-12-31T09:00:00Z"),
+        ];
+        assert!(reaches_mark_threshold(&counted, now));
+        assert!(!reaches_mark_threshold(&counted[1..], now));
+    }
+
+    #[test]
+    fn marks_spread_over_31_days_do_not() {
+        let now = at("2027-01-01T09:00:00Z");
+        let counted = [
+            at("2026-12-01T09:00:00Z"),
+            at("2026-12-15T09:00:00Z"),
+            at("2027-01-01T09:00:00Z"),
+        ];
+        assert!(!reaches_mark_threshold(&counted, now));
     }
 }
