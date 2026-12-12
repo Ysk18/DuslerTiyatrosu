@@ -500,6 +500,7 @@ fn every_chat_frame_is_in_the_contract() {
     for frame in [
         "MessageView",
         "MessageGoneFrame",
+        "SpoilerMarkFrame",
         "MemberLeftFrame",
         "RoomClosedFrame",
     ] {
@@ -529,6 +530,7 @@ fn every_chat_route_is_in_the_contract() {
         "/api/invites/join",
         "/api/rooms/{room}/messages",
         "/api/rooms/{room}/messages/{message}",
+        "/api/rooms/{room}/messages/{message}/spoiler-mark",
         "/api/conversations",
     ] {
         assert!(paths.contains(&path), "{path} is missing: {paths:?}");
