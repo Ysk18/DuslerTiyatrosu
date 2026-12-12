@@ -319,6 +319,35 @@ void main() {
     expect(find.text('room r-1'), findsOneWidget);
   });
 
+  testWidgets('after Accept, a failed Message from the moment is still read', (
+    tester,
+  ) async {
+    // The Requests tab reloads on the match and the accepted row leaves "Received", so the
+    // text is a toast as well as on the row.
+    final routes = lists(requestLists: requests(received: ['cem']));
+    var reads = 0;
+    routes['GET /api/matches/requests'] = (_) =>
+        reads++ == 0 ? requests(received: ['cem']) : requests();
+    routes['POST /api/matches/requests/u-cem/approve'] = (_) => null;
+    routes['POST /api/conversations'] = (_) =>
+        apiError(404, 'not_found', 'Not found.');
+    final api = FakeMatchesApi(routes);
+    await api.pumpRouted(tester, const TwinsScreen());
+    await openTab(tester, 'requests');
+
+    await tester.tap(byId('C-RELATION-BUTTON.accept'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      byId('${ScreenIds.twins}.accepted-matched-moment.message'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(reads, 2);
+    expect(byId('C-RELATION-BUTTON.accept'), findsNothing);
+    expect(find.text("This person isn't available."), findsOneWidget);
+    expect(find.text('room r-1'), findsNothing);
+  });
+
   testWidgets('the matched moment can visit their cinema', (tester) async {
     final routes = lists(requestLists: requests(received: ['cem']));
     routes['POST /api/matches/requests/u-cem/approve'] = (_) => null;

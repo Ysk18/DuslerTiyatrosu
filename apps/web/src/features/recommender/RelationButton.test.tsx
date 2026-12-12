@@ -181,16 +181,22 @@ test('Message says why the conversation could not be opened', async () => {
   expect(router.state.location.pathname).toBe('/');
 });
 
-test('a match that is gone says so and the moment closes', async () => {
+test('a match that is gone says so in the moment, and the match is reported when it closes', async () => {
   fakeApi({
     'POST /api/matches/requests': json({ outcome: 'matched' }),
     'POST /api/conversations': error(404, 'not_found'),
   });
   const changed = renderButton('none');
   await userEvent.click(screen.getByRole('button', { name: 'Send match request to deniz' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Message' }));
+  const moment = await screen.findByRole('dialog', { name: "You're matched with deniz" });
+  await userEvent.click(within(moment).getByRole('button', { name: 'Message' }));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent("This person isn't available.");
+  expect(await within(moment).findByRole('alert')).toHaveTextContent(
+    "This person isn't available.",
+  );
+  expect(changed).not.toHaveBeenCalled();
+
+  await userEvent.click(within(moment).getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(changed).toHaveBeenCalledWith('matched');
 });
