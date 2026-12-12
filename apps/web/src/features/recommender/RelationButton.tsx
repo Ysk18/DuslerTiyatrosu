@@ -36,8 +36,9 @@ function failureText(error: unknown, name: string): string {
  * Where the viewer stands with `user`, with the action for it (`C-RELATION-BUTTON`, FR-09.4):
  * Send request · Request sent (Withdraw) · Accept / Decline · Message. Withdraw and Decline ask
  * first; the other user is never told. Message opens the private conversation (FR-11.12), as
- * does the matched moment, which can also visit their cinema. `onChange` gets the new relation after a call succeeded,
- * and the unchanged one after a `409`, when the shown relation is out of date: the page reloads.
+ * does the matched moment, which can also visit their cinema. `onChange` gets the new relation
+ * after a call succeeded, and the unchanged one after a `409`, when the shown relation is out of
+ * date: the page reloads.
  */
 export default function RelationButton({
   user,
@@ -79,10 +80,15 @@ export default function RelationButton({
 
   const closeMatched = () => {
     setOpen('none');
+    setFailure(null);
     onChange('matched');
   };
 
-  /** Opens the conversation; from the matched moment, a failure closes it and says why. */
+  /**
+   * Opens the conversation, or says why it could not. From the matched moment the text shows in
+   * the moment, which stays open: the match is reported only when it closes, so a list that
+   * reloads on the change does not take the text away with its row.
+   */
   async function message() {
     setBusy(true);
     setFailure(null);
@@ -90,7 +96,6 @@ export default function RelationButton({
       navigate(await openConversation(user.id));
     } catch (error) {
       setFailure(conversationErrorText(error));
-      if (open === 'matched') closeMatched();
     } finally {
       setBusy(false);
     }
@@ -184,7 +189,7 @@ export default function RelationButton({
           </button>
         )}
       </div>
-      {failure && (
+      {failure && open !== 'matched' && (
         <p role="alert" data-testid="C-RELATION-BUTTON.error" className="text-sm text-rose-300">
           {failure}
         </p>
@@ -253,6 +258,15 @@ export default function RelationButton({
           onClose={closeMatched}
         >
           <p>You can message each other now, and you'll see what {name} shares with matches.</p>
+          {failure && (
+            <p
+              role="alert"
+              data-testid="W-TWINS-02.accepted-matched-moment.error"
+              className="text-sm text-rose-300"
+            >
+              {failure}
+            </p>
+          )}
           <div className="flex flex-wrap justify-end gap-2">
             <button
               type="button"
