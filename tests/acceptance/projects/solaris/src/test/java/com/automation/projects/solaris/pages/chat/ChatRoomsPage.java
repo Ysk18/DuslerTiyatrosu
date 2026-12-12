@@ -10,7 +10,11 @@ import com.automation.core.pages.annotations.PageAnchor;
  */
 public class ChatRoomsPage {
 
-    /** In the app, the open room (M-CHAT-10), as a notification opens it. */
+    /**
+     * In the app, the open room (M-CHAT-10), as a notification opens it; on the web, the rooms list with the
+     * open room (W-CHAT-07). An app scenario on the Rooms tab (M-CHAT-01) needs its own page class, not this
+     * anchor.
+     */
     @PageAnchor
     public static final Locator SCREEN = Locator.testId("M-CHAT-10").web(Locator.testId("W-CHAT-07"));
 

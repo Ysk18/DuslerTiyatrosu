@@ -13,6 +13,8 @@
 -- 091_chat_demo_acceptance.sql.
 --
 -- services/api/tests/demo_seed.rs checks both.
+-- The ids of baran's two notices (...e003 and ...e004) are also the app row keys in
+-- NotificationsPage.java (tests/acceptance); change them there too, demo_seed.rs does not catch it.
 
 INSERT INTO chat.members (room_id, user_id, role) VALUES
     ('01900000-0000-7000-8000-00000000d001', '01900000-0000-7000-8000-000000000008', 'moderator'),
