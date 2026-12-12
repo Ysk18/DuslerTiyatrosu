@@ -466,7 +466,7 @@ void main() {
     expect(find.text('Rosebud is the sled.'), findsOneWidget);
   });
 
-  testWidgets('members, the author and private conversations get no mark', (
+  testWidgets('a member reads a marked message hidden and gets no mark', (
     tester,
   ) async {
     await pumpChat(
@@ -511,6 +511,123 @@ void main() {
     await tester.longPress(find.text('My own words.'));
     await tester.pumpAndSettle();
     expect(byId('$_id.mark-spoiler'), findsNothing);
+  });
+
+  testWidgets('a room moderator gets no unmark on their own marked message', (
+    tester,
+  ) async {
+    // The author never removes a mark (FR-11.17), also when they moderate the room.
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          room: details(role: 'moderator'),
+          history: [
+            message(
+              'm1',
+              me,
+              'The twist is in the title.',
+              spoiler: {'film': null},
+              spoilerMarked: true,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await tester.longPress(find.text('Marked as spoiler · Tap to show'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove spoiler mark'), findsNothing);
+    expect(find.text('Mark as spoiler'), findsNothing);
+  });
+
+  testWidgets('a private conversation has no mark actions', (tester) async {
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          room: details(kind: 'direct', role: 'owner'),
+          history: [message('m2', deniz, 'Rosebud is the sled.')],
+          more: {
+            'GET $_room/members': [
+              {'user': me, 'role': 'member'},
+              {'user': deniz, 'role': 'member'},
+            ],
+          },
+        ),
+      ),
+    );
+
+    await tester.longPress(find.text('Rosebud is the sled.'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mark as spoiler'), findsNothing);
+    expect(find.text('Remove spoiler mark'), findsNothing);
+  });
+
+  testWidgets('a mark that fails says so and changes nothing', (tester) async {
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          room: details(role: 'moderator'),
+          history: [message('m2', deniz, 'Rosebud is the sled.')],
+          more: {
+            'PUT $_room/messages/m2/spoiler-mark': apiError(500, 'internal'),
+          },
+        ),
+      ),
+    );
+
+    await tester.longPress(find.text('Rosebud is the sled.'));
+    await tester.pumpAndSettle();
+    await tester.tap(byId('$_id.mark-spoiler'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text("Couldn't mark the message as a spoiler. Try again."),
+      findsOneWidget,
+    );
+    expect(find.text('Rosebud is the sled.'), findsOneWidget);
+  });
+
+  testWidgets('a removal that fails says so and keeps the mark', (
+    tester,
+  ) async {
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          room: details(role: 'owner'),
+          history: [
+            message(
+              'm2',
+              deniz,
+              'Rosebud is the sled.',
+              spoiler: {'film': null},
+              spoilerMarked: true,
+            ),
+          ],
+          more: {
+            'DELETE $_room/messages/m2/spoiler-mark': apiError(500, 'internal'),
+          },
+        ),
+      ),
+    );
+
+    await tester.longPress(find.text('Marked as spoiler · Tap to show'));
+    await tester.pumpAndSettle();
+    await tester.tap(byId('$_id.unmark-spoiler'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text("Couldn't remove the spoiler mark. Try again."),
+      findsOneWidget,
+    );
+    expect(find.text('Marked as spoiler · Tap to show'), findsOneWidget);
   });
 
   testWidgets('a spoiler is sent with the film picked for it', (tester) async {
