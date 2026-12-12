@@ -81,7 +81,7 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   `mark_spoiler` and `unmark_spoiler`, `PUT` and `DELETE
 /api/rooms/{room}/messages/{message}/spoiler-mark`. Only the owner and room moderators, on
   someone else's text message that is not deleted or tagged by its author; never in a private
-  conversation. The view shows a marked message with `spoiler: {film: null}` and
+  conversation. The author never removes a mark, also as a room moderator (`Forbidden`). The view shows a marked message with `spoiler: {film: null}` and
   `spoiler_marked: true`. After each change chat counts the author's marks (`domain.rs`: one per
   room moderator and Istanbul day, 3 within 30 days, after the last closed spoiler item) and
   hands the whole set to `ModerationService::spoiler_marks`; a failure is logged and the next
