@@ -425,6 +425,86 @@ test('the owner can delete any message; cancelling keeps it', async () => {
   expect(api.keys().some((key) => key.startsWith('DELETE'))).toBe(false);
 });
 
+// Spoiler marks (FR-11.17)
+
+const plain = text('m5', deniz, 'The top keeps spinning');
+const marked: Message = { ...plain, spoiler: { film: null }, spoiler_marked: true };
+
+test('the owner marks a message as a spoiler and it is hidden without a film', async () => {
+  const api = room(
+    {
+      'GET /api/rooms/r-club/messages': json([plain, ...history]),
+      'PUT /api/rooms/r-club/messages/m5/spoiler-mark': noContent(),
+    },
+    clubDetails,
+  );
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  const items = within(await timeline()).getAllByRole('listitem');
+
+  // Not one's own message, and not one the author tagged already.
+  expect(within(items[0]).queryByRole('button', { name: 'Mark as spoiler' })).toBeNull();
+  expect(within(items[3]).queryByRole('button', { name: 'Mark as spoiler' })).toBeNull();
+  await user.click(within(items[4]).getByRole('button', { name: 'Mark as spoiler' }));
+
+  expect(api.keys()).toContain('PUT /api/rooms/r-club/messages/m5/spoiler-mark');
+  await vi.waitFor(() => expect(items[4]).toHaveTextContent('Marked as spoiler'));
+  expect(items[4]).not.toHaveTextContent('The top keeps spinning');
+  expect(within(items[4]).getByRole('button', { name: 'Show spoiler' })).toBeInTheDocument();
+  expect(within(items[4]).getByRole('button', { name: 'Remove spoiler mark' })).toBeInTheDocument();
+});
+
+test('a room moderator removes a spoiler mark', async () => {
+  const api = room(
+    {
+      'GET /api/rooms/r-club/messages': json([marked, ...history]),
+      'DELETE /api/rooms/r-club/messages/m5/spoiler-mark': noContent(),
+    },
+    { ...clubDetails, role: 'moderator' },
+  );
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  const items = within(await timeline()).getAllByRole('listitem');
+
+  await user.click(within(items[4]).getByRole('button', { name: 'Remove spoiler mark' }));
+
+  expect(api.keys()).toContain('DELETE /api/rooms/r-club/messages/m5/spoiler-mark');
+  await vi.waitFor(() => expect(items[4]).toHaveTextContent('The top keeps spinning'));
+  expect(items[4]).not.toHaveTextContent('Marked as spoiler');
+  expect(within(items[4]).getByRole('button', { name: 'Mark as spoiler' })).toBeInTheDocument();
+});
+
+test('a member sees a marked message hidden and cannot mark or unmark', async () => {
+  room({ 'GET /api/rooms/r-club/messages': json([marked, ...history]) });
+  renderAt('/rooms/r-club');
+  const items = within(await timeline()).getAllByRole('listitem');
+
+  expect(items[4]).toHaveTextContent('Marked as spoiler');
+  expect(items[4]).not.toHaveTextContent('The top keeps spinning');
+  expect(screen.queryByRole('button', { name: 'Mark as spoiler' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Remove spoiler mark' })).toBeNull();
+});
+
+test('a mark that fails says so and changes nothing', async () => {
+  room(
+    {
+      'GET /api/rooms/r-club/messages': json([plain, ...history]),
+      'PUT /api/rooms/r-club/messages/m5/spoiler-mark': failure(403, 'forbidden', 'Forbidden.'),
+    },
+    clubDetails,
+  );
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  const items = within(await timeline()).getAllByRole('listitem');
+
+  await user.click(within(items[4]).getByRole('button', { name: 'Mark as spoiler' }));
+
+  expect(
+    await screen.findByText("Couldn't mark the message as a spoiler. Try again."),
+  ).toHaveAttribute('role', 'alert');
+  expect(items[4]).toHaveTextContent('The top keeps spinning');
+});
+
 test('a room without messages says so', async () => {
   room({ 'GET /api/rooms/r-club/messages': json([]) });
 

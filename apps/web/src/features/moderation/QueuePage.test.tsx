@@ -165,6 +165,73 @@ test('opening an item shows its reports, flags and history links', async () => {
   );
 });
 
+test('FR-15.12: a user item shows the spoiler marks with who marked each and when', async () => {
+  const user = userEvent.setup();
+  const spoilers = item('i1', {
+    target: { kind: 'user', id: 'u-ada' },
+    text: 'Room moderators marked messages of this user as spoilers.',
+    report_reasons: [],
+    report_count: 0,
+    spoiler_mark_count: 2,
+  });
+  stubApi({
+    [QUEUE]: page([spoilers]),
+    [`${QUEUE}/i1`]: {
+      ...detail(
+        spoilers,
+        [],
+        [
+          {
+            message_id: 'm1',
+            room_id: 'r1',
+            room_name: 'Friday Club',
+            text: 'The top keeps spinning.',
+            marked_by: 'u-deniz',
+            marked_by_name: 'deniz',
+            marked_at: '2026-12-01T09:00:00Z',
+          },
+          {
+            message_id: 'm2',
+            room_id: 'r1',
+            room_name: 'Friday Club',
+            text: 'Rosebud is the sled.',
+            marked_by: null,
+            marked_by_name: 'ece',
+            marked_at: '2026-12-02T09:00:00Z',
+          },
+        ],
+      ),
+      reports: [],
+    },
+  });
+
+  open();
+  expect(await screen.findByText(/2 spoiler marks/)).toBeInTheDocument();
+  await user.click(screen.getByTestId('W-MOD-01.open-i1'));
+
+  const marks = await screen.findByTestId('W-MOD-01.spoiler-marks');
+  const rows = within(marks).getAllByRole('listitem');
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveTextContent('deniz · in Friday Club');
+  expect(rows[1]).toHaveTextContent('ece · in Friday Club');
+  // The marked text stays veiled until revealed, like any spoiler.
+  expect(marks).not.toHaveTextContent('The top keeps spinning.');
+  await user.click(within(rows[0]).getByRole('button', { name: 'Reveal text' }));
+  expect(rows[0]).toHaveTextContent('The top keeps spinning.');
+});
+
+test('an item without spoiler marks has no spoiler marks section', async () => {
+  const user = userEvent.setup();
+  const open1 = item('i1');
+  stubApi({ [QUEUE]: page([open1]), [`${QUEUE}/i1`]: detail(open1) });
+
+  open();
+  await user.click(await screen.findByTestId('W-MOD-01.open-i1'));
+
+  await screen.findByTestId('W-MOD-01.panel');
+  expect(screen.queryByTestId('W-MOD-01.spoiler-marks')).not.toBeInTheDocument();
+});
+
 test('an item about my own content is left to another moderator (D9)', async () => {
   const user = userEvent.setup();
   signIn('token', {

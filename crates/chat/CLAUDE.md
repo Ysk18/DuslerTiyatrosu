@@ -100,7 +100,12 @@ W-CHAT-05). Report and Block (FR-02.11) use the identity area's `ReportDialog` a
 `BlockDialog`: Report and Block on someone else's text message (never a card, a deleted message
 or one's own; a spoiler's text is not quoted), "Report room" in the info pane for anyone but the
 owner, and "Report @name" / "Block @name" in a private conversation. A block drops the author's
-messages at once and shows `blockedToast`; in a conversation it goes back to `/rooms`.
+messages at once and shows `blockedToast`; in a conversation it goes back to `/rooms`. The owner
+and room moderators get "Mark as spoiler" on someone else's untagged text message and "Remove
+spoiler mark" on a marked one (FR-11.17, `W-CHAT-07.mark-spoiler`, `.unmark-spoiler`); a marked
+message shows "Marked as spoiler" under the spoiler veil, and `chat.spoiler_mark` updates it live.
+The app's long-press sheet has the same two actions (`M-CHAT-10.mark-spoiler`,
+`.unmark-spoiler`).
 `testing.ts` is the fake API the screen tests share; limits in `data.ts` mirror `domain.rs`.
 
 ## Rules for this area

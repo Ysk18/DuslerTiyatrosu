@@ -270,6 +270,17 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         if (id is! String) return;
         _gone.add(id);
         setState(() => _correct(_messages));
+      case 'chat.spoiler_mark':
+        final id = data['id'];
+        final marked = data['marked'];
+        if (id is! String || marked is! bool) return;
+        setState(() {
+          for (var i = 0; i < _messages.length; i++) {
+            if (_messages[i].id == id) {
+              _messages[i] = _withMark(_messages[i], marked);
+            }
+          }
+        });
       case 'chat.member_left':
         if (data['user'] == _me) {
           setState(() {
@@ -331,6 +342,24 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     createdAt: message.createdAt,
     author: message.author,
   );
+
+  /// [message] with a room moderator's spoiler mark set or removed (FR-11.17). A mark hides it
+  /// without a film; only a mark goes, since a message its author tagged cannot be marked.
+  static MessageView _withMark(MessageView message, bool marked) {
+    if (message.kind != ItemKind.text) return message;
+    if (!marked && message.spoilerMarked != true) return message;
+    return MessageView(
+      id: message.id,
+      room: message.room,
+      kind: message.kind,
+      createdAt: message.createdAt,
+      author: message.author,
+      body: message.body,
+      removed: message.removed,
+      spoiler: marked ? const Spoiler() : null,
+      spoilerMarked: marked ? true : null,
+    );
+  }
 
   void _sortNewestFirst() => _messages.sort((a, b) {
     final at = b.createdAt.compareTo(a.createdAt);
@@ -532,6 +561,46 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         role == RoomRole.moderator;
   }
 
+  /// "Mark as spoiler" or "Remove spoiler mark" (FR-11.17): for the owner and room moderators, on
+  /// someone else's text message its author did not tag. Never in a private conversation.
+  _Mark? _markAction(MessageView message) {
+    final room = _room;
+    if (room == null || room.kind == RoomKind.direct) return null;
+    if (room.role != RoomRole.owner && room.role != RoomRole.moderator) {
+      return null;
+    }
+    final author = message.author;
+    if (message.kind != ItemKind.text || author == null || author.id == _me) {
+      return null;
+    }
+    if (message.spoilerMarked == true) return _Mark.unmark;
+    return message.spoiler == null ? _Mark.mark : null;
+  }
+
+  Future<void> _setMark(MessageView message, {required bool marked}) async {
+    try {
+      if (marked) {
+        await _api.chat.markSpoiler(room: widget.id, message: message.id);
+      } else {
+        await _api.chat.unmarkSpoiler(room: widget.id, message: message.id);
+      }
+      if (!mounted) return;
+      setState(() {
+        final index = _messages.indexWhere((m) => m.id == message.id);
+        if (index >= 0) _messages[index] = _withMark(_messages[index], marked);
+      });
+    } on DioException {
+      if (mounted) {
+        showToast(
+          context,
+          marked
+              ? "Couldn't mark the message as a spoiler. Try again."
+              : "Couldn't remove the spoiler mark. Try again.",
+        );
+      }
+    }
+  }
+
   /// Report and Block, on someone else's text message (FR-02.11; never a card or a deleted one).
   ChatUser? _reportable(MessageView message) {
     final author = message.author;
@@ -578,6 +647,7 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     final id = _id;
     final canDelete = _canDelete(message);
     final author = _reportable(message);
+    final mark = _markAction(message);
     final text = message.body;
     if (text == null && !canDelete && author == null) return;
     final action = await showModalBottomSheet<String>(
@@ -594,6 +664,23 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
                   leading: const Icon(Icons.content_copy),
                   title: const Text('Copy text'),
                   onTap: () => Navigator.of(context).pop('copy'),
+                ),
+              ),
+            if (mark != null)
+              TestId(
+                mark == _Mark.mark ? '$id.mark-spoiler' : '$id.unmark-spoiler',
+                child: ListTile(
+                  leading: Icon(
+                    mark == _Mark.mark
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                  ),
+                  title: Text(
+                    mark == _Mark.mark
+                        ? 'Mark as spoiler'
+                        : 'Remove spoiler mark',
+                  ),
+                  onTap: () => Navigator.of(context).pop(mark.name),
                 ),
               ),
             if (canDelete)
@@ -639,6 +726,8 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     if (!mounted) return;
     if (action == 'copy' && text != null) {
       await Clipboard.setData(ClipboardData(text: text));
+    } else if (action == _Mark.mark.name || action == _Mark.unmark.name) {
+      await _setMark(message, marked: action == _Mark.mark.name);
     } else if (action == 'delete') {
       await _delete(message);
     } else if (action == 'report' && author != null) {
@@ -1145,6 +1234,7 @@ class _Item extends StatelessWidget {
       _ when message.spoiler != null => _SpoilerText(
         text: message.body ?? '',
         film: filmTitle,
+        marked: message.spoilerMarked == true,
       ),
       _ => Text(message.body ?? '', style: theme.bodyLarge),
     };
@@ -1202,12 +1292,18 @@ class _Item extends StatelessWidget {
 }
 
 /// A spoiler under its veil until the reader taps it; only the reader sees it revealed. Screen
-/// readers hear only "Spoiler: {film}" until then (design, M-CHAT-10.tagged-ready-to-send).
+/// readers hear only "Spoiler: {film}" until then (design, M-CHAT-10.tagged-ready-to-send). A
+/// room moderator's mark hides it the same way, as "Marked as spoiler" (FR-11.17).
 class _SpoilerText extends StatefulWidget {
-  const _SpoilerText({required this.text, required this.film});
+  const _SpoilerText({
+    required this.text,
+    required this.film,
+    required this.marked,
+  });
 
   final String text;
   final String? film;
+  final bool marked;
 
   @override
   State<_SpoilerText> createState() => _SpoilerTextState();
@@ -1220,7 +1316,11 @@ class _SpoilerTextState extends State<_SpoilerText> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final theme = Theme.of(context).textTheme;
-    final label = widget.film == null ? 'Spoiler' : 'Spoiler: ${widget.film}';
+    final label = widget.marked
+        ? 'Marked as spoiler'
+        : widget.film == null
+        ? 'Spoiler'
+        : 'Spoiler: ${widget.film}';
     if (_revealed) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1456,3 +1556,6 @@ class _Connection extends StatelessWidget {
     );
   }
 }
+
+/// A room moderator's action on a message's spoiler mark (FR-11.17).
+enum _Mark { mark, unmark }

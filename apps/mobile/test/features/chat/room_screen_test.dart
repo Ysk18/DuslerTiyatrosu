@@ -409,6 +409,110 @@ void main() {
     expect(find.text('The last shot is the whole film.'), findsOneWidget);
   });
 
+  // Spoiler marks (FR-11.17)
+
+  testWidgets('a room moderator marks a message as a spoiler', (tester) async {
+    final adapter = await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          room: details(role: 'moderator'),
+          history: [message('m2', deniz, 'Rosebud is the sled.')],
+          more: {'PUT $_room/messages/m2/spoiler-mark': json(204, {})},
+        ),
+      ),
+    );
+
+    await tester.longPress(find.text('Rosebud is the sled.'));
+    await tester.pumpAndSettle();
+    expect(byId('$_id.unmark-spoiler'), findsNothing);
+    await tester.tap(byId('$_id.mark-spoiler'));
+    await tester.pumpAndSettle();
+
+    expect(writes(adapter), contains('PUT $_room/messages/m2/spoiler-mark'));
+    expect(find.text('Rosebud is the sled.'), findsNothing);
+    expect(find.text('Marked as spoiler · Tap to show'), findsOneWidget);
+  });
+
+  testWidgets('the owner removes a spoiler mark', (tester) async {
+    final adapter = await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          room: details(role: 'owner'),
+          history: [
+            message(
+              'm2',
+              deniz,
+              'Rosebud is the sled.',
+              spoiler: {'film': null},
+              spoilerMarked: true,
+            ),
+          ],
+          more: {'DELETE $_room/messages/m2/spoiler-mark': json(204, {})},
+        ),
+      ),
+    );
+
+    await tester.longPress(find.text('Marked as spoiler · Tap to show'));
+    await tester.pumpAndSettle();
+    expect(byId('$_id.mark-spoiler'), findsNothing);
+    await tester.tap(byId('$_id.unmark-spoiler'));
+    await tester.pumpAndSettle();
+
+    expect(writes(adapter), contains('DELETE $_room/messages/m2/spoiler-mark'));
+    expect(find.text('Rosebud is the sled.'), findsOneWidget);
+  });
+
+  testWidgets('members, the author and private conversations get no mark', (
+    tester,
+  ) async {
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          history: [
+            message(
+              'm2',
+              deniz,
+              'Rosebud is the sled.',
+              spoiler: {'film': null},
+              spoilerMarked: true,
+            ),
+            message('m1', me, 'My own words.'),
+          ],
+        ),
+      ),
+    );
+
+    // A member reads a marked message hidden, without a film.
+    expect(find.text('Marked as spoiler · Tap to show'), findsOneWidget);
+    await tester.longPress(find.text('Marked as spoiler · Tap to show'));
+    await tester.pumpAndSettle();
+    expect(byId('$_id.unmark-spoiler'), findsNothing);
+    expect(byId('$_id.mark-spoiler'), findsNothing);
+  });
+
+  testWidgets('a room moderator cannot mark their own message', (tester) async {
+    await pumpChat(
+      tester,
+      '/rooms/$roomId',
+      answers(
+        _base(
+          room: details(role: 'moderator'),
+          history: [message('m1', me, 'My own words.')],
+        ),
+      ),
+    );
+
+    await tester.longPress(find.text('My own words.'));
+    await tester.pumpAndSettle();
+    expect(byId('$_id.mark-spoiler'), findsNothing);
+  });
+
   testWidgets('a spoiler is sent with the film picked for it', (tester) async {
     Map<String, Object?>? body;
     await pumpChat(
