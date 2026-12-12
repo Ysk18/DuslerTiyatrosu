@@ -485,6 +485,89 @@ async fn a_read_match_request_notice_stays_after_the_withdrawal(db: PgPool) {
     );
 }
 
+// Spoiler marks (FR-11.17)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_spoiler_mark_tells_the_author_once_without_naming_the_marker(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let (club, message) = (room(), kernel::MessageId(Uuid::now_v7()));
+    let event = DomainEvent::SpoilerMarked {
+        room: club,
+        message,
+        author: ada.id,
+    };
+
+    h.handle(event.clone()).await;
+    h.handle(event).await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(kinds(&items), vec![NotificationKind::SpoilerMarked]);
+    assert_eq!(
+        items[0].text,
+        "A room moderator marked your message as a spoiler"
+    );
+    assert_eq!(
+        (items[0].target_kind.as_str(), items[0].target_id),
+        ("room", club.0)
+    );
+    assert!(items[0].actor.is_none());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_removed_spoiler_mark_takes_its_unread_notice_with_it(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let club = room();
+    let (first, second) = (
+        kernel::MessageId(Uuid::now_v7()),
+        kernel::MessageId(Uuid::now_v7()),
+    );
+    for message in [first, second] {
+        h.handle(DomainEvent::SpoilerMarked {
+            room: club,
+            message,
+            author: ada.id,
+        })
+        .await;
+    }
+
+    h.handle(DomainEvent::SpoilerMarkRemoved {
+        room: club,
+        message: first,
+        author: ada.id,
+    })
+    .await;
+
+    // Only the first message's notice goes.
+    assert_eq!(h.list(&ada).await.len(), 1);
+    assert_eq!(h.unread(&ada).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_read_spoiler_mark_notice_stays_after_the_mark_is_removed(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let (club, message) = (room(), kernel::MessageId(Uuid::now_v7()));
+    h.handle(DomainEvent::SpoilerMarked {
+        room: club,
+        message,
+        author: ada.id,
+    })
+    .await;
+    let id = h.list(&ada).await[0].id;
+    h.notifications.mark_read(&ada, id).await.unwrap();
+
+    h.handle(DomainEvent::SpoilerMarkRemoved {
+        room: club,
+        message,
+        author: ada.id,
+    })
+    .await;
+
+    assert_eq!(h.list(&ada).await.len(), 1);
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn other_events_create_nothing(db: PgPool) {
     let h = harness(&db);

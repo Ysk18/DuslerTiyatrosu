@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use identity::{IdentityService, VerificationService};
-use kernel::{Actor, AppError, DomainEvent, FilmId, UserId, VerificationDecision};
+use kernel::{Actor, AppError, DomainEvent, FilmId, MessageId, UserId, VerificationDecision};
 use realtime::{Envelope, Hub, Topic};
 use sqlx::PgPool;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
@@ -143,6 +143,28 @@ impl NotificationService {
                     Notice::new(*user, NotificationKind::RoomModerator, "room", room.0);
                 notice.room = Some(room.0);
                 self.notify(notice).await
+            }
+            // FR-11.17: the author learns that their message was marked; the marker is not
+            // named. A removed mark takes its unread notice with it, like a withdrawn request.
+            DomainEvent::SpoilerMarked {
+                room,
+                message,
+                author,
+            } => {
+                let mut notice =
+                    Notice::new(*author, NotificationKind::SpoilerMarked, "room", room.0);
+                notice.room = Some(room.0);
+                notice.event_key = spoiler_key(*message);
+                self.notify(notice).await
+            }
+            DomainEvent::SpoilerMarkRemoved {
+                message, author, ..
+            } => {
+                let deleted =
+                    store::delete_unread_with_key(&self.db, author.0, &spoiler_key(*message))
+                        .await?;
+                self.announce_deleted(deleted).await;
+                Ok(())
             }
             DomainEvent::RoomMemberRemoved { room, user } => {
                 let deleted = store::delete_of_member(&self.db, user.0, room.0).await?;
@@ -553,6 +575,11 @@ impl NotificationService {
             Err(error) => tracing::error!(%error, kind, "could not serialize a notification frame"),
         }
     }
+}
+
+/// The key of the notice about the spoiler mark on `message`: one per message (FR-12.6).
+fn spoiler_key(message: MessageId) -> String {
+    format!("spoiler_marked:{}", message.0)
 }
 
 /// The release day in Istanbul, as catalog's job counts it (`catalog::today_in_istanbul`;

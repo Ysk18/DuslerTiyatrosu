@@ -99,6 +99,7 @@ restart is caught up by the next scheduled job; if that is ever not good enough,
 | `MessageSent`                                               | chat                         | none yet                                                                    |
 | `DirectMessageSent` (a private message, with its recipient) | chat                         | notification                                                                |
 | `RoomModeratorAppointed`, `RoomMemberRemoved`               | chat                         | notification                                                                |
+| `SpoilerMarked`, `SpoilerMarkRemoved`                       | chat                         | notification (the author's notice; removal deletes it if unread)            |
 | `RoomMemberLeft`, `RoomClosed`                              | chat                         | screenings, notification (hide the room's notices)                          |
 | `ScreeningNotice` (recipients in the event, screenings J2)  | screenings                   | notification                                                                |
 | `MovieNightCreated`                                         | none (unused, screenings J2) | none                                                                        |

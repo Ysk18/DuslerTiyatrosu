@@ -18,7 +18,8 @@ String? targetOf(NotificationView notification) {
     NotificationKind.matchRequested ||
     NotificationKind.matchApproved => '/twins',
     NotificationKind.directMessage ||
-    NotificationKind.roomModerator => '/rooms/$id',
+    NotificationKind.roomModerator ||
+    NotificationKind.spoilerMarked => '/rooms/$id',
     // A decision on the user's own blue tick application (M-VERIFIED-04 shows the status).
     NotificationKind.verificationApproved ||
     NotificationKind.verificationRejected ||
@@ -212,6 +213,7 @@ IconData iconOf(NotificationKind kind) => switch (kind) {
   NotificationKind.verificationRevoked => Icons.gpp_bad_outlined,
   NotificationKind.releaseReminder => Icons.local_movies_outlined,
   NotificationKind.reportReviewed => Icons.flag_outlined,
+  NotificationKind.spoilerMarked => Icons.visibility_off_outlined,
 };
 
 /// What a screen reader hears for a row: the text, the tick, unread and the time.

@@ -19,10 +19,13 @@ use crate::{
         ContentKind, ContentRef, Decision, DecisionAction, DecisionEntry, DecisionInput,
         DecisionPage, Filter, HISTORY_PAGE, ItemHistory, MyReport, MyReportPage, NewReport,
         QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
-        REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, ReportStatus, Verdict,
-        check_decision, distinct_in_order, removal_notice,
+        QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, ReportStatus,
+        SPOILER_ITEM_TEXT, SpoilerMark, Verdict, check_decision, distinct_in_order, removal_notice,
     },
-    store::{self, DecisionRow, DomainRow, ItemRow, NewDecision, NewReportRow, Signal, WordRow},
+    store::{
+        self, DecisionRow, DomainRow, ItemRow, NewDecision, NewReportRow, NewSpoilerMark, Signal,
+        WordRow,
+    },
 };
 
 /// The author and text of a content item, as its owner area returns it.
@@ -257,11 +260,103 @@ impl ModerationService {
                 })
             })
             .collect::<Result<Vec<_>, AppError>>()?;
+        let spoiler_marks = store::spoiler_marks_of(&mut conn, id)
+            .await?
+            .into_iter()
+            .map(|row| QueueSpoilerMark {
+                message_id: row.message_id,
+                room_id: row.room_id,
+                room_name: row.room_name,
+                text: row.text,
+                marked_by: row.marked_by,
+                marked_by_name: row.marked_by_name,
+                marked_at: row.marked_at,
+            })
+            .collect();
         Ok(QueueItemDetail {
             item: queue_item(item)?,
             reports,
             flags,
+            spoiler_marks,
         })
+    }
+
+    /// `author`'s counted spoiler marks (FR-15.12, contract K6). `chat` calls it after a mark is
+    /// added or removed, with the whole current set: the counted marks made after
+    /// [`Self::spoiler_marks_closed_at`]. `reached` says whether they reach chat's threshold;
+    /// moderation does not count again.
+    ///
+    /// - `reached`: opens the author's `user` item (id = the author), or joins the open one, as a
+    ///   report does (FR-15.5).
+    /// - Not `reached`: only an open item of the author is updated; none is opened.
+    /// - A mark not in `marks` is dropped from the open item, so a repeated call is harmless and
+    ///   a failed call is repaired by the next one. An empty set leaves the item open: the
+    ///   Moderator dismisses it.
+    /// - `text` and the author are stored as given, without asking chat's `MessageSource`, so
+    ///   deleting a marked message does not erase the evidence.
+    pub async fn spoiler_marks(
+        &self,
+        author: UserId,
+        marks: Vec<SpoilerMark>,
+        reached: bool,
+    ) -> Result<(), AppError> {
+        let mut people: Vec<UserId> = marks.iter().filter_map(|mark| mark.marked_by).collect();
+        people.push(author);
+        // Unlike `names`, a missing marker is fine: the account went after chat read the mark.
+        let names = self.identity.usernames(&people).await?;
+        let author_name = names
+            .get(&author)
+            .ok_or_else(|| AppError::internal(format!("no account for user {author}")))?;
+
+        let mut tx = self.db.begin().await?;
+        let item = if reached && !marks.is_empty() {
+            Some(store::open_user_item(&mut tx, author.0, author_name, SPOILER_ITEM_TEXT).await?)
+        } else {
+            store::lock_open_user_item(&mut tx, author.0).await?
+        };
+        let Some(item) = item else {
+            tx.rollback().await?;
+            return Ok(());
+        };
+        let mut added = false;
+        for mark in &marks {
+            let new = store::put_spoiler_mark(
+                &mut tx,
+                item,
+                &NewSpoilerMark {
+                    message_id: mark.message,
+                    room_id: mark.room.0,
+                    room_name: &mark.room_name,
+                    text: &mark.text,
+                    marked_by: mark.marked_by.map(|user| user.0),
+                    marked_by_name: mark
+                        .marked_by
+                        .and_then(|user| names.get(&user))
+                        .map(String::as_str),
+                    marked_at: mark.marked_at,
+                },
+            )
+            .await?;
+            added |= new;
+        }
+        let keep: Vec<_> = marks.iter().map(|mark| mark.message).collect();
+        store::drop_spoiler_marks_except(&mut tx, item, &keep).await?;
+        if added {
+            store::touch_item(&mut tx, item).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// When `author`'s last `user` item with spoiler marks was closed (dismissed or decided), or
+    /// `None` (contract K6). Marks made before it no longer count (FR-15.12). An item closed
+    /// with reports alone does not reset the count.
+    pub async fn spoiler_marks_closed_at(
+        &self,
+        author: UserId,
+    ) -> Result<Option<OffsetDateTime>, AppError> {
+        let mut conn = self.db.acquire().await?;
+        Ok(store::spoiler_marks_closed_at(&mut conn, author.0).await?)
     }
 
     async fn store_flag(
@@ -777,6 +872,7 @@ fn queue_item(row: ItemRow) -> Result<QueueItem, AppError> {
         filter_reasons: distinct_in_order(parse_filter_reasons(&row.filter_reasons)?),
         report_count: row.report_count,
         flag_count: row.flag_count,
+        spoiler_mark_count: row.spoiler_mark_count,
         opened_at: row.opened_at,
         updated_at: row.updated_at,
     })

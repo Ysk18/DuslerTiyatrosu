@@ -20,8 +20,9 @@ pub use domain::{
     ContentKind, ContentRef, DECISION_DETAILS_MAX, Decision, DecisionAction, DecisionEntry,
     DecisionInput, DecisionPage, Filter, HISTORY_PAGE, HistoryQuery, ItemHistory, MyReport,
     MyReportPage, NewReport, QUEUE_PAGE, QUEUE_SUSPENSION_MAX_DAYS, QueueFlag, QueueItem,
-    QueueItemDetail, QueuePage, QueueQuery, QueueReport, REPORT_COMMENT_MAX, REPORTS_PER_HOUR,
-    Reason, ReportReason, ReportStatus, Verdict, WordAction,
+    QueueItemDetail, QueuePage, QueueQuery, QueueReport, QueueSpoilerMark, REPORT_COMMENT_MAX,
+    REPORTS_PER_HOUR, Reason, ReportReason, ReportStatus, SPOILER_ITEM_TEXT, SpoilerMark, Verdict,
+    WordAction,
 };
 pub use http::{ApiDoc, router};
 pub use service::{ContentSnapshot, ContentSource, ModerationService};

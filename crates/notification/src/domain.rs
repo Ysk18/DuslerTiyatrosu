@@ -46,10 +46,13 @@ pub enum NotificationKind {
     ReleaseReminder,
     /// Staff reviewed a report the user made (FR-15.8); never the decision itself.
     ReportReviewed,
+    /// The owner or a room moderator marked the user's message as a spoiler (FR-11.17); links
+    /// to the room.
+    SpoilerMarked,
 }
 
 impl NotificationKind {
-    const ALL: [Self; 21] = [
+    const ALL: [Self; 22] = [
         Self::MatchRequested,
         Self::MatchApproved,
         Self::DirectMessage,
@@ -71,6 +74,7 @@ impl NotificationKind {
         Self::VerificationRevoked,
         Self::ReleaseReminder,
         Self::ReportReviewed,
+        Self::SpoilerMarked,
     ];
 
     /// The stored name; the same as the JSON value.
@@ -97,6 +101,7 @@ impl NotificationKind {
             Self::VerificationRevoked => "verification_revoked",
             Self::ReleaseReminder => "release_reminder",
             Self::ReportReviewed => "report_reviewed",
+            Self::SpoilerMarked => "spoiler_marked",
         }
     }
 
@@ -194,6 +199,10 @@ pub fn text(
         // design/copy.md, M-NOTIF-01 / W-NOTIF-02 rows; no actor and no decision (D7).
         NotificationKind::ReportReviewed => {
             "Your report was reviewed. Thanks for helping keep Solaris kind.".into()
+        }
+        // The room moderator is not named (FR-11.17).
+        NotificationKind::SpoilerMarked => {
+            "A room moderator marked your message as a spoiler".into()
         }
     }
 }

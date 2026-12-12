@@ -154,6 +154,7 @@ Areas add their frame types to this section when they publish them. Today's fram
 | `chat.message`             | the room's members        | `MessageView`, the same JSON as the history             | a message or a Movie Night / Film Event card arrives                                          |
 | `chat.message_deleted`     | the room's members        | `MessageGoneFrame { room, id }`                         | its author or a room moderator deleted it: show "Message deleted"                             |
 | `chat.message_removed`     | the room's members        | `MessageGoneFrame { room, id }`                         | a Moderator removed it: drop it                                                               |
+| `chat.spoiler_mark`        | the room's members        | `SpoilerMarkFrame { room, id, marked }`                 | a room moderator marked message `id` as a spoiler, or removed the mark: hide or show it       |
 | `chat.member_left`         | the room's members        | `MemberLeftFrame { room, user }`                        | `user` left or was removed (their own devices hear it too)                                    |
 | `chat.room_closed`         | the room's members        | `RoomClosedFrame { room }`                              | the last member left, or a Moderator removed the room                                         |
 | `screenings.night_updated` | the room's members        | `{ id }`                                                | a Movie Night changed: reload it                                                              |

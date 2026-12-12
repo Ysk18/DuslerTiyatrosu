@@ -1133,7 +1133,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** One queue item with its reports, reporters and flags. Moderators and Admins only. */
+    /**
+     * One queue item with its reports, reporters, flags and spoiler marks (FR-15.12). Moderators
+     *     and Admins only.
+     */
     get: operations['queue_item'];
     put?: never;
     post?: never;
@@ -2084,6 +2087,29 @@ export interface paths {
      *     stays in the timeline as "message deleted".
      */
     delete: operations['delete_message'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/messages/{message}/spoiler-mark': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * The owner or a room moderator marks someone else's message as a spoiler instead of deleting
+     *     it (FR-11.17): every reader sees it hidden, without a film title, and the author is told. The
+     *     members get `chat.spoiler_mark` live. Repeated marks of one author put them in the moderator
+     *     queue (FR-15.12).
+     */
+    put: operations['mark_spoiler'];
+    post?: never;
+    /** The owner or a room moderator removes a spoiler mark (FR-11.17); the author cannot. */
+    delete: operations['unmark_spoiler'];
     options?: never;
     head?: never;
     patch?: never;
@@ -3150,8 +3176,8 @@ export interface components {
     };
     /**
      * @description One item of the room timeline (FR-11.9, FR-11.15), and the data of the `chat.message` frame.
-     *     `kind` says which fields are there: `body` (and maybe `spoiler`) for `text`, `card` for
-     *     `card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator
+     *     `kind` says which fields are there: `body` (and maybe `spoiler` and `spoiler_marked`) for
+     *     `text`, `card` for `card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator
      *     cannot read.
      */
     MessageView: {
@@ -3168,6 +3194,11 @@ export interface components {
       /** Format: uuid */
       room: string;
       spoiler?: components['schemas']['Spoiler'] | null;
+      /**
+       * @description The owner or a room moderator marked it as a spoiler (FR-11.17): show "Marked as
+       *     spoiler". Only they can remove the mark, not the author.
+       */
+      spoiler_marked?: boolean;
     };
     /** @description The filter's mode (W-MOD-08). */
     ModerationSettings: {
@@ -3461,7 +3492,8 @@ export interface components {
       | 'verification_rejected'
       | 'verification_revoked'
       | 'release_reminder'
-      | 'report_reviewed';
+      | 'report_reviewed'
+      | 'spoiler_marked';
     /** @description One page of the list with the unread counter (FR-12.4). */
     NotificationPage: {
       /** @description Whether a later page has more notifications. */
@@ -3710,6 +3742,11 @@ export interface components {
       report_count: number;
       /** @description Distinct, in the order they first arrived. */
       report_reasons: components['schemas']['ReportReason'][];
+      /**
+       * Format: int64
+       * @description Counted spoiler marks of a `user` item's author (FR-15.12, contract K6).
+       */
+      spoiler_mark_count: number;
       target: components['schemas']['ContentRef'];
       /** @description The newest copy of the content. */
       text: string;
@@ -3720,13 +3757,15 @@ export interface components {
       updated_at: string;
     };
     /**
-     * @description A queue item with its reports and flags, oldest first. Reporters are shown only here, on a
-     *     staff route (FR-02.8).
+     * @description A queue item with its reports, flags and spoiler marks, oldest first. Reporters and room
+     *     moderators are shown only here, on a staff route (FR-02.8, FR-15.12).
      */
     QueueItemDetail: {
       flags: components['schemas']['QueueFlag'][];
       item: components['schemas']['QueueItem'];
       reports: components['schemas']['QueueReport'][];
+      /** @description Only on a `user` item: the author's counted spoiler marks (FR-15.12). */
+      spoiler_marks: components['schemas']['QueueSpoilerMark'][];
     };
     /** @description One page of open items, oldest first. */
     QueuePage: {
@@ -3750,6 +3789,28 @@ export interface components {
       reporter_id?: string | null;
       reporter_name: string;
       /** @description The content as the reporter saw it. */
+      text: string;
+    };
+    /**
+     * @description One counted spoiler mark of a `user` item's author, as `chat` handed it over (FR-15.12,
+     *     contract K6). Shown even after the author deleted the message.
+     */
+    QueueSpoilerMark: {
+      /** Format: date-time */
+      marked_at: string;
+      /**
+       * Format: uuid
+       * @description `null` after the room moderator deleted the account; `marked_by_name` stays.
+       */
+      marked_by?: string | null;
+      marked_by_name: string;
+      /** Format: uuid */
+      message_id: string;
+      /** Format: uuid */
+      room_id: string;
+      /** @description The room's name when the mark was handed over. */
+      room_name: string;
+      /** @description The message as the room moderator saw it. Plain text. */
       text: string;
     };
     RateRequest: {
@@ -3988,6 +4049,17 @@ export interface components {
     Spoiler: {
       /** Format: int64 */
       film?: number | null;
+    };
+    /**
+     * @description `chat.spoiler_mark`: the owner or a room moderator marked message `id` as a spoiler, or
+     *     removed the mark (FR-11.17). Hide or show the text and the "Marked as spoiler" label.
+     */
+    SpoilerMarkFrame: {
+      /** Format: uuid */
+      id: string;
+      marked: boolean;
+      /** Format: uuid */
+      room: string;
     };
     /** @description A suspension given from the admin panel. */
     SuspendRequest: {
@@ -10205,6 +10277,101 @@ export interface operations {
       };
       /** @description `validation`: a card (it goes with its night or event) */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  mark_spoiler: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+        /** @description Message id */
+        message: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Marked, or it already was */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the owner or a room moderator, or a private conversation */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: one's own message, a card, a deleted message, or one the author already tagged */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unmark_spoiler: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+        /** @description Message id */
+        message: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed, or there was none */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the owner or a room moderator, or a private conversation */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
         headers: {
           [name: string]: unknown;
         };
