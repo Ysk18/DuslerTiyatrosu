@@ -15,4 +15,8 @@ public class RoomListPage {
     /** Acceptance Screening Room (db/seed/092_chat_demo_acceptance_messages.sql). */
     public static final Locator SCREENING_ROOM = Locator.testId("M-CHAT-01.room.01900000-0000-7000-8000-00000000d003")
             .web(Locator.testId("W-CHAT-07.room-01900000-0000-7000-8000-00000000d003"));
+
+    /** Acceptance Spoiler Room (db/seed/092_chat_demo_acceptance_messages.sql). */
+    public static final Locator SPOILER_ROOM = Locator.testId("M-CHAT-01.room.01900000-0000-7000-8000-00000000d004")
+            .web(Locator.testId("W-CHAT-07.room-01900000-0000-7000-8000-00000000d004"));
 }

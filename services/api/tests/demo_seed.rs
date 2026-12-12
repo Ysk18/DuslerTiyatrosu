@@ -319,6 +319,49 @@ async fn the_demo_has_the_spoiler_and_the_matches_of_the_chat_acceptance_tests(d
     }
 }
 
+/// `092_chat_demo_acceptance_messages.sql`: the spoiler mark scenarios (FR-11.17). demo23
+/// moderates Acceptance Spoiler Room and can mark deniz's first message; demo24 reads the second,
+/// which demo23 marked already, veiled.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_demo_has_a_room_with_a_spoiler_mark_for_the_chat_acceptance_tests(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let user = |n: usize| Actor {
+        id: demo(n),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let room = kernel::RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000d004").unwrap());
+
+    let moderator = state.chat.ensure_member(demo(23), room).await.unwrap();
+    assert_eq!(moderator.role, chat::RoomRole::Moderator);
+
+    let history = state.chat.history(&user(24), room, None).await.unwrap();
+    let marks: Vec<(String, bool)> = history
+        .iter()
+        .map(|item| match &item.content {
+            chat::ItemContent::Text { body, marked, .. } => (body.clone(), *marked),
+            other => panic!("a text message: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        marks,
+        vec![
+            ("Rosebud is the sled he had as a boy.".to_owned(), true),
+            ("Bruce Willis was a ghost the whole time.".to_owned(), false),
+        ]
+    );
+    assert!(
+        history
+            .iter()
+            .all(|item| item.author == Some(named("deniz")))
+    );
+}
+
 /// `090_chat_demo_rooms.sql` and `095_screenings_demo_nights.sql`: the room of the Movie Night
 /// and Film Event acceptance scenarios (`tests/acceptance`, features/screenings). demo04 owns it
 /// and demo05 is a member; its night is decided (Inception) and starts weeks after the seed is

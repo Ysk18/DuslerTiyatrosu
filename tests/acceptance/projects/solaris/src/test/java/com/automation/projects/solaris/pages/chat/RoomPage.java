@@ -39,4 +39,24 @@ public class RoomPage {
     public static final Locator SECOND_MESSAGE_VEILED = Locator.css(
             "[data-testid=\"W-CHAT-07.messages\"] > li[data-testid^=\"W-CHAT-07.message-\"]:nth-of-type(2)"
                     + " [data-testid$=\".show-spoiler\"]");
+
+    /**
+     * Web only: "Mark as spoiler" on deniz's first message in Acceptance Spoiler Room, shown to the owner and
+     * room moderators (FR-11.17; db/seed/092_chat_demo_acceptance_messages.sql).
+     */
+    public static final Locator MARK_SPOILER = Locator.css(
+            "[data-testid=\"W-CHAT-07.message-01900000-0000-7000-8000-00000000d104\"] [data-testid=\"W-CHAT-07.mark-spoiler\"]");
+
+    /**
+     * A message a room moderator marked, veiled as "Marked as spoiler": on the web the one the scenario marks, in
+     * the app the one the seed marked already.
+     */
+    public static final Locator MARKED_SPOILER =
+            Locator.testId("M-CHAT-10.message.01900000-0000-7000-8000-00000000d105.show-spoiler")
+                    .web(Locator.testId("W-CHAT-07.message-01900000-0000-7000-8000-00000000d104.show-spoiler"));
+
+    /** The same message's text, once shown. */
+    public static final Locator MARKED_TEXT =
+            Locator.testId("M-CHAT-10.message.01900000-0000-7000-8000-00000000d105.text")
+                    .web(Locator.testId("W-CHAT-07.message-01900000-0000-7000-8000-00000000d104.text"));
 }
