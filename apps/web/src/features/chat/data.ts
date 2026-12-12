@@ -58,6 +58,7 @@ export function useApiData<T>(path: string | null): [Loaded<T>, () => void] {
 export type ChatFrame =
   | { type: 'chat.message'; data: Message }
   | { type: 'chat.message_deleted' | 'chat.message_removed'; data: Schemas['MessageGoneFrame'] }
+  | { type: 'chat.spoiler_mark'; data: Schemas['SpoilerMarkFrame'] }
   | { type: 'chat.member_left'; data: Schemas['MemberLeftFrame'] }
   | { type: 'chat.room_closed'; data: Schemas['RoomClosedFrame'] };
 
@@ -65,6 +66,7 @@ const CHAT_FRAMES = new Set<string>([
   'chat.message',
   'chat.message_deleted',
   'chat.message_removed',
+  'chat.spoiler_mark',
   'chat.member_left',
   'chat.room_closed',
 ]);

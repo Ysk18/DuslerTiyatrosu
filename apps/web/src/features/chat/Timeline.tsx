@@ -159,6 +159,11 @@ export default function Timeline({
           live((current) => current.filter((item) => item.id !== id));
           break;
         }
+        case 'chat.spoiler_mark': {
+          const { id, marked } = frame.data;
+          live((current) => withMark(current, id, marked));
+          break;
+        }
         case 'chat.member_left':
           if (frame.data.user === meId) setEnded('left');
           break;
@@ -199,6 +204,22 @@ export default function Timeline({
       update((current) => current.map((item) => (item.id === message.id ? asDeleted(item) : item)));
     } catch {
       setProblem("Couldn't delete the message. Try again.");
+    }
+  }
+
+  /** A room moderator marks a message as a spoiler, or removes the mark (FR-11.17). */
+  async function setMark(message: Message, marked: boolean) {
+    try {
+      await api(roomPath(roomId, `/messages/${encodeURIComponent(message.id)}/spoiler-mark`), {
+        method: marked ? 'PUT' : 'DELETE',
+      });
+      update((current) => withMark(current, message.id, marked));
+    } catch {
+      setProblem(
+        marked
+          ? "Couldn't mark the message as a spoiler. Try again."
+          : "Couldn't remove the spoiler mark. Try again.",
+      );
     }
   }
 
@@ -252,6 +273,8 @@ export default function Timeline({
                   canReport={!mine && message.kind === 'text' && message.author != null}
                   onReport={() => setReporting(message)}
                   onBlock={() => message.author && setBlocking(message.author)}
+                  mark={markAction(message, mine, moderates)}
+                  onMark={(marked) => void setMark(message, marked)}
                 />
               );
             })}
@@ -316,11 +339,33 @@ export default function Timeline({
   );
 }
 
+/**
+ * What a room moderator can do with a message's spoiler mark (FR-11.17): mark someone else's text
+ * message that its author did not tag, or remove a mark. Never in a private conversation (its
+ * members are not room moderators) and never for the author.
+ */
+function markAction(message: Message, mine: boolean, moderates: boolean): 'mark' | 'unmark' | null {
+  if (!moderates || mine || message.kind !== 'text') return null;
+  if (message.spoiler_marked) return 'unmark';
+  return message.spoiler ? null : 'mark';
+}
+
+/** The item `id` with its spoiler mark set or removed: a mark hides it without a film title. */
+function withMark(items: Message[], id: string, marked: boolean): Message[] {
+  return items.map((item) => {
+    if (item.id !== id || item.kind !== 'text') return item;
+    if (marked) return { ...item, spoiler: { film: null }, spoiler_marked: true };
+    // Only a mark goes: the author's own tag cannot be marked, so there is none to keep.
+    return item.spoiler_marked ? { ...item, spoiler: undefined, spoiler_marked: undefined } : item;
+  });
+}
+
 const asDeleted = (item: Message): Message => ({
   ...item,
   kind: 'deleted',
   body: undefined,
   spoiler: undefined,
+  spoiler_marked: undefined,
 });
 
 /** `message` added at the end, or replacing the item with its id (the frame and the answer of
@@ -355,6 +400,8 @@ function Item({
   canReport,
   onReport,
   onBlock,
+  mark,
+  onMark,
 }: {
   message: Message;
   mine: boolean;
@@ -364,6 +411,9 @@ function Item({
   canReport: boolean;
   onReport: () => void;
   onBlock: () => void;
+  /** "Mark as spoiler" or "Remove spoiler mark", for the owner and room moderators (FR-11.17). */
+  mark: 'mark' | 'unmark' | null;
+  onMark: (marked: boolean) => void;
 }) {
   const author = message.author?.username;
   const time = new Date(message.created_at);
@@ -383,6 +433,16 @@ function Item({
         </time>
         {message.removed && <span className="text-amber-300">Removed by moderation</span>}
         <span className="ml-auto flex gap-3">
+          {mark && (
+            <button
+              type="button"
+              data-testid={`W-CHAT-07.${mark === 'mark' ? 'mark-spoiler' : 'unmark-spoiler'}`}
+              className="text-neutral-400 hover:text-neutral-100"
+              onClick={() => onMark(mark === 'mark')}
+            >
+              {mark === 'mark' ? 'Mark as spoiler' : 'Remove spoiler mark'}
+            </button>
+          )}
           {canDelete && (
             <button
               type="button"
@@ -446,18 +506,33 @@ function Content({ message }: { message: Message }) {
     }
     case 'text':
       return message.spoiler ? (
-        <SpoilerText body={message.body ?? ''} film={message.spoiler.film} />
+        <SpoilerText
+          body={message.body ?? ''}
+          film={message.spoiler.film}
+          marked={message.spoiler_marked === true}
+        />
       ) : (
         <p className="break-words whitespace-pre-wrap">{message.body}</p>
       );
   }
 }
 
-/** A spoiler stays hidden until the reader asks for it (FR-11.11). */
-function SpoilerText({ body, film }: { body: string; film: number | null | undefined }) {
+/**
+ * A spoiler stays hidden until the reader asks for it (FR-11.11). A room moderator's mark hides it
+ * the same way, without a film title (FR-11.17).
+ */
+function SpoilerText({
+  body,
+  film,
+  marked,
+}: {
+  body: string;
+  film: number | null | undefined;
+  marked: boolean;
+}) {
   const [shown, setShown] = useState(false);
   const title = useFilmTitle(film);
-  const label = title ? `Spoiler · ${title}` : 'Spoiler';
+  const label = marked ? 'Marked as spoiler' : title ? `Spoiler · ${title}` : 'Spoiler';
   return (
     <div className="flex flex-col gap-1">
       <span className="text-xs font-semibold text-amber-300">{label}</span>
