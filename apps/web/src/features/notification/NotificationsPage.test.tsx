@@ -165,6 +165,7 @@ test('nothing to show says "You\'re all caught up"', async () => {
   expect(
     await within(main()).findByRole('heading', { name: "You're all caught up" }),
   ).toBeInTheDocument();
+  expect(screen.getByTestId('W-NOTIF-02.all-caught-up')).toBeInTheDocument();
   expect(
     within(main()).getByText(
       'Match requests, Movie Nights, events and release reminders will show up here.',
@@ -241,11 +242,14 @@ test('"Mark all as read" marks every row read', async () => {
   const user = userEvent.setup();
   await within(main()).findByRole('list', { name: 'Today' });
 
-  await user.click(within(main()).getByRole('button', { name: 'Mark all as read' }));
+  const markAll = within(main()).getByRole('button', { name: 'Mark all as read' });
+  expect(markAll).toHaveAttribute('data-testid', 'W-NOTIF-02.mark-all-read');
+  await user.click(markAll);
 
   expect(api.keys()).toContain('POST /api/notifications/read-all');
   await vi.waitFor(() => expect(unreadMarks()).toEqual([]));
-  expect(within(main()).getByText('0 unread')).toBeInTheDocument();
+  expect(screen.getByTestId('W-NOTIF-02.unread')).toHaveTextContent('0 unread');
+  expect(screen.queryByTestId('W-NOTIF-02.mark-all-read')).not.toBeInTheDocument();
 });
 
 test('a failed load can be tried again', async () => {
