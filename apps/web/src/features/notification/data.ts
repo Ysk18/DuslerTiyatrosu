@@ -30,8 +30,11 @@ export function linkOf(notification: Notification): string | null {
     // A film on the watchlist is out today (FR-06.7): its page (catalog).
     case 'release_reminder':
       return notification.film === undefined ? null : `/film/${notification.film}`;
+    // A removal opens nothing. Neither does a reviewed report: the reporter's own report list
+    // has no page yet, and the content is never opened from here (moderation design, D7).
     case 'removed_from_room':
     case 'content_removed':
+    case 'report_reviewed':
       return null;
   }
   switch (notification.target_kind) {

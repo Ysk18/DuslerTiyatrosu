@@ -9,15 +9,17 @@ import { appRoutes } from '../../app/router.tsx';
 import { type FakeSocket, fakeSockets } from '../../test/fakeSocket.ts';
 import {
   blueTickRemoved,
-  releasedToday,
   fakeApi,
   type Handler,
   json,
   matchRequest,
   messages,
   noContent,
+  NOW,
   page,
+  releasedToday,
   removedReview,
+  reportReviewed,
   settle,
   voteReminder,
 } from './testing.ts';
@@ -64,8 +66,15 @@ const unreadMarks = () =>
     .queryAllByRole('listitem')
     .filter((row) => within(row).queryByText('Unread'));
 
-beforeEach(() => signIn('token'));
+beforeEach(() => {
+  // Only the date: the groups (Today, This week) are counted from it; timers stay real. Set
+  // before signing in, so the session's expiry is counted from it too.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  signIn('token');
+});
 afterEach(() => {
+  vi.useRealTimers();
   signOutLocally();
   vi.unstubAllGlobals();
   document.title = 'Solaris';
@@ -209,6 +218,20 @@ test('a release reminder opens the film page', async () => {
   await user.click(row);
   expect(api.keys()).toContain('POST /api/notifications/n-release/read');
   expect(router.state.location.pathname).toBe('/film/27205');
+});
+
+test('a reviewed report only marks itself read and never opens the content', async () => {
+  const { api, router } = renderAt('/notifications', {
+    'POST /api/notifications/n-report/read': noContent(),
+    'GET /api/notifications?page=1': json(page([reportReviewed], 1)),
+  });
+  const user = userEvent.setup();
+
+  const row = await within(main()).findByRole('button', { name: /Your report was reviewed/ });
+  expect(row).toHaveAttribute('data-testid', 'W-NOTIF-02.row.report-reviewed');
+  await user.click(row);
+  await vi.waitFor(() => expect(api.keys()).toContain('POST /api/notifications/n-report/read'));
+  expect(router.state.location.pathname).toBe('/notifications');
 });
 
 test('"Mark all as read" marks every row read', async () => {

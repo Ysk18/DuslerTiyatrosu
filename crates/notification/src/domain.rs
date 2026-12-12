@@ -44,10 +44,12 @@ pub enum NotificationKind {
     VerificationRevoked,
     /// A film on the user's watchlist is released today (FR-06.7); its title is the detail.
     ReleaseReminder,
+    /// Staff reviewed a report the user made (FR-15.8); never the decision itself.
+    ReportReviewed,
 }
 
 impl NotificationKind {
-    const ALL: [Self; 20] = [
+    const ALL: [Self; 21] = [
         Self::MatchRequested,
         Self::MatchApproved,
         Self::DirectMessage,
@@ -68,6 +70,7 @@ impl NotificationKind {
         Self::VerificationRejected,
         Self::VerificationRevoked,
         Self::ReleaseReminder,
+        Self::ReportReviewed,
     ];
 
     /// The stored name; the same as the JSON value.
@@ -93,6 +96,7 @@ impl NotificationKind {
             Self::VerificationRejected => "verification_rejected",
             Self::VerificationRevoked => "verification_revoked",
             Self::ReleaseReminder => "release_reminder",
+            Self::ReportReviewed => "report_reviewed",
         }
     }
 
@@ -187,6 +191,10 @@ pub fn text(
             Some(title) if !title.is_empty() => format!("Today in cinemas: {title}"),
             _ => "A film on your watchlist is in cinemas today".into(),
         },
+        // design/copy.md, M-NOTIF-01 / W-NOTIF-02 rows; no actor and no decision (D7).
+        NotificationKind::ReportReviewed => {
+            "Your report was reviewed. Thanks for helping keep Solaris kind.".into()
+        }
     }
 }
 
@@ -222,8 +230,9 @@ pub struct NotificationView {
     /// The user who caused it; none for moderation and screening notices.
     pub actor: Option<NotificationUser>,
     /// What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`,
-    /// `verification`, `film`, or for `content_removed` the content kind (`review`, `list`,
-    /// `message`, ...).
+    /// `verification`, `film`, `report` (the reviewed queue item: the user's own reports, never
+    /// the content), or for `content_removed` the content kind (`review`, `list`, `message`,
+    /// ...).
     pub target_kind: String,
     /// The target's id. A `film` target is a TMDB id, which is in `film` instead.
     pub target_id: Uuid,

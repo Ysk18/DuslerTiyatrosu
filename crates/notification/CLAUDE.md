@@ -29,7 +29,9 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
   `VerificationDecided` (the applicant's `verification_*` notice, no actor, target
   `verification` = the application id) and `ReleaseUpcoming` (a `release_reminder` to each
   watcher, target `film`; the TMDB id is in `target_id`'s low 64 bits and in the view's `film`;
-  key `release:{film}:{day in Istanbul}`, once even after it was read; FR-06.7, #220)
+  key `release:{film}:{day in Istanbul}`, once even after it was read; FR-06.7, #220) and
+  `ReportsReviewed` (a `report_reviewed` notice to each reporter, no actor, target `report` =
+  the queue item, never the content; key `report_reviewed:{item}`; FR-15.8)
   (`services/api/src/jobs.rs`, `notify_from_events`).
 - Port: `ReleaseWatchers` (`src/release.rs`): who has a film on their watchlist and its title.
   `services/api` implements it with profile and catalog (`adapters.rs`,

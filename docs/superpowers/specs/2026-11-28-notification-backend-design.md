@@ -94,7 +94,9 @@ ScreeningNotice { kind: &'static str, room: RoomId, target: Uuid, recipients: Ve
 - **B4:** `ScreeningNotice` kinds `night_*` link to a `movie_night`, `event_*` to a
   `film_event`; an unknown kind is logged and ignored. Proposed, added when their owners agree:
   verification decisions (FR-03.3, FR-03.5; @Ysk18, verified accounts V10; added in #216),
-  "your report was reviewed" (FR-15.8; @itu-itis23-ciftcia22), release reminders (FR-06.7;
+  "your report was reviewed" (FR-15.8; @itu-itis23-ciftcia22; agreed in the moderation
+  decisions design, section 5, and added: `report_reviewed`, target `report`), release
+  reminders (FR-06.7;
   @akifdundar; agreed in #220 and added: `release_reminder`, target `film`, through the
   `ReleaseWatchers` port), spoiler marks (FR-11.17; @tahacali).
 - **For the kernel owners:** `ScreeningNotice.kind` is a `&'static str` (screenings J2 as
