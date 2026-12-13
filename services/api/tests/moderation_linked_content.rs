@@ -221,3 +221,49 @@ async fn stored_links_in_messages_and_events_are_queued_once_their_domain_is_blo
     assert_eq!(list["entries"][0]["scanning"], false);
     assert_eq!(list["entries"][0]["scan_queued"], 2);
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_bio_with_a_link_is_queued_and_one_edited_without_it_is_not(db: PgPool) {
+    // #235 review: a profile text end to end, read back through profile's source as staff.
+    let app = TestApp::new(db).await;
+    let (_, deniz) = app.user("deniz", Role::Moderator).await;
+    let (ada, ada_token) = app.user("ada", Role::User).await;
+    let (bora, bora_token) = app.user("bora", Role::User).await;
+    for (token, bio) in [
+        (&ada_token, "Cheap tickets: https://tix-free.example/ada"),
+        (&bora_token, "Old link: https://tix-free.example/bora"),
+        (&bora_token, "No links any more."),
+    ] {
+        let (status, body) = app
+            .call(
+                Method::PUT,
+                "/api/profiles/me/about",
+                token,
+                Some(json!({"display_name": "Film fan", "bio": bio})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (status, _) = app
+        .call(
+            Method::POST,
+            "/api/moderation/domains",
+            &deniz,
+            Some(json!({"domain": "tix-free.example"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    assert_eq!(app.state.moderation.scan_linked_content().await.unwrap(), 1);
+
+    let items = app.queue(&deniz).await;
+    let ada_id = ada.0.to_string();
+    let bora_id = bora.0.to_string();
+    assert!(
+        items.iter().any(|(kind, id, reasons)| kind == "user"
+            && *id == ada_id
+            && *reasons == json!(["blocked_domain"])),
+        "{items:?}"
+    );
+    assert!(!items.iter().any(|(_, id, _)| *id == bora_id));
+}
