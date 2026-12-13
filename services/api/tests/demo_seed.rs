@@ -56,7 +56,8 @@ fn demo(n: usize) -> UserId {
     id(&format!("01900000-0000-7000-8000-{:012}", 100 + n))
 }
 
-/// chat01..chat08 of `092_chat_demo_acceptance_messages.sql`: accounts of the chat acceptance
+/// chat01..chat12 of `092_chat_demo_acceptance_messages.sql` and `093_chat_demo_acceptance_rooms.sql`:
+/// accounts of the chat acceptance
 /// scenarios only, without ratings.
 fn chat(n: usize) -> UserId {
     id(&format!("01900000-0000-7000-8000-{:012}", 200 + n))
@@ -278,7 +279,8 @@ async fn the_demo_has_the_chat_rooms_of_the_acceptance_tests(db: PgPool) {
     assert_eq!(joined.room, club);
 }
 
-/// `092_chat_demo_acceptance_messages.sql`: chat01..chat08 are accounts of the chat acceptance
+/// `092_chat_demo_acceptance_messages.sql` and `093_chat_demo_acceptance_rooms.sql`: chat01..chat12
+/// are accounts of the chat acceptance
 /// scenarios alone, since other scenarios rename, log out or delete demo accounts. Each logs in
 /// with the demo password and has no ratings, so the taste groups above stay as they are.
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -290,19 +292,20 @@ async fn the_chat_acceptance_accounts_log_in_and_have_no_ratings(db: PgPool) {
         Arc::new(MemoryMailer::default()),
     );
     let ratings = ratings(&db).await;
-    for n in 1..=8 {
+    for n in 1..=12 {
         let tokens = state
             .identity
             .login(LoginInput {
-                email: format!("chat0{n}@solaris.test"),
+                email: format!("chat{n:02}@solaris.test"),
                 password: "solaris-demo-2026".to_owned(),
                 user_agent: None,
-                ip: IpAddr::from([127, 0, 0, 1]),
+                // One address each: twelve logins from one address hit the login limit.
+                ip: IpAddr::from([127, 0, 0, n as u8]),
             })
             .await
-            .unwrap_or_else(|e| panic!("chat0{n}'s login: {e:?}"));
+            .unwrap_or_else(|e| panic!("chat{n:02}'s login: {e:?}"));
         assert_eq!(UserId(tokens.user.id), chat(n));
-        assert!(!ratings.contains_key(&chat(n)), "chat0{n} has ratings");
+        assert!(!ratings.contains_key(&chat(n)), "chat{n:02} has ratings");
     }
 }
 
@@ -394,6 +397,43 @@ async fn the_demo_has_a_room_with_a_spoiler_mark_for_the_chat_acceptance_tests(d
             .iter()
             .all(|item| item.author == Some(named("deniz")))
     );
+}
+
+/// `093_chat_demo_acceptance_rooms.sql`: chat09 and chat10 see Acceptance Unread Room with deniz's
+/// three messages unread until they open it (FR-11.14), and chat12 joins Acceptance Club with its
+/// invite code (FR-11.3).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_demo_has_unread_messages_and_a_club_for_the_app_room_scenarios(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let user = |n: usize| Actor {
+        id: chat(n),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let unread_room =
+        kernel::RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000d005").unwrap());
+    let club = kernel::RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000d002").unwrap());
+
+    for reader in [9, 10] {
+        let rooms = state.chat.my_rooms(&user(reader)).await.unwrap();
+        let room = rooms
+            .iter()
+            .find(|room| room.id == unread_room)
+            .unwrap_or_else(|| panic!("chat{reader:02} is in Acceptance Unread Room"));
+        assert_eq!(room.unread, 3, "chat{reader:02}");
+    }
+
+    let joined = state
+        .chat
+        .join_with_code(&user(12), IpAddr::from([127, 0, 0, 1]), "CHATRM27")
+        .await
+        .unwrap();
+    assert_eq!(joined.room, club);
 }
 
 /// `090_chat_demo_rooms.sql` and `095_screenings_demo_nights.sql`: the room of the Movie Night

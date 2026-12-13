@@ -309,11 +309,14 @@ class _RoomRow extends StatelessWidget {
           ],
         ),
         trailing: unread
-            ? Semantics(
-                label: '${room.unread} unread',
-                child: ExcludeSemantics(
-                  child: Badge(
-                    label: Text(room.unread > 99 ? '99+' : '${room.unread}'),
+            ? TestId(
+                '${ScreenIds.rooms}.room.${room.id}.unread',
+                child: Semantics(
+                  label: '${room.unread} unread',
+                  child: ExcludeSemantics(
+                    child: Badge(
+                      label: Text(room.unread > 99 ? '99+' : '${room.unread}'),
+                    ),
                   ),
                 ),
               )
