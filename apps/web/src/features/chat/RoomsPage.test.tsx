@@ -58,8 +58,10 @@ test('lists the rooms with their kind and unread counter, and conversations unde
   ]);
   expect(within(rows[0]).getByText('Private room')).toBeInTheDocument();
   expect(within(rows[0]).getByLabelText('3 unread')).toBeInTheDocument();
+  expect(within(rows[0]).getByTestId('W-CHAT-07.room-r-club.unread')).toHaveTextContent('3');
   expect(within(rows[1]).getByText('Public room')).toBeInTheDocument();
   expect(within(rows[1]).queryByLabelText(/unread/)).not.toBeInTheDocument();
+  expect(within(rows[1]).queryByTestId(/\.unread$/)).not.toBeInTheDocument();
   expect(rows[0]).toHaveAttribute('href', '/rooms/r-club');
 
   await user.click(screen.getByRole('tab', { name: /Messages/ }));
