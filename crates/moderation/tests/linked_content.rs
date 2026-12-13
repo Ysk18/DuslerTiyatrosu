@@ -250,3 +250,38 @@ async fn a_domain_with_nothing_linking_to_it_finishes_at_once(db: PgPool) {
     assert!(!listed[0].scanning);
     assert_eq!(listed[0].scan_queued, 0);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_domain_with_more_matches_than_one_run_takes_goes_on_in_the_next_run(db: PgPool) {
+    // #235 review: the per-domain bound (200 in production) leaves the domain scanning, and
+    // the next run takes the rest.
+    let mut w = World::new(db);
+    w.moderation = w.moderation.clone().with_scan_limits(10, 2);
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let ada = w.user("ada", Role::User).await;
+    let mut targets = Vec::new();
+    for n in 0..3 {
+        targets.push(
+            stored(
+                &w,
+                ContentKind::Message,
+                &ada,
+                &format!("https://spam.example/{n}"),
+            )
+            .await,
+        );
+    }
+    block(&w.moderation, &deniz, "spam.example").await;
+
+    assert_eq!(w.moderation.scan_linked_content().await.unwrap(), 2);
+    let listed = w.moderation.blocked_domains(&deniz).await.unwrap().entries;
+    assert!(listed[0].scanning, "one content is left for the next run");
+
+    assert_eq!(w.moderation.scan_linked_content().await.unwrap(), 1);
+    let listed = w.moderation.blocked_domains(&deniz).await.unwrap().entries;
+    assert!(!listed[0].scanning);
+    assert_eq!(listed[0].scan_queued, 3);
+    for target in targets {
+        assert_eq!(items_about(&w, &deniz, target).await.len(), 1);
+    }
+}
