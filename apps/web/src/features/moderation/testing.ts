@@ -74,6 +74,7 @@ export function item(id: string, overrides: Partial<Schemas['QueueItem']> = {}) 
     filter_reasons: [],
     report_count: 1,
     flag_count: 0,
+    spoiler_mark_count: 0,
     opened_at: '2026-12-01T10:00:00Z',
     updated_at: '2026-12-01T10:00:00Z',
     ...overrides,
@@ -84,10 +85,11 @@ export function page(items: Schemas['QueueItem'][], next: string | null = null) 
   return { items, next } satisfies Schemas['QueuePage'];
 }
 
-/** The detail of `queueItem`: one report by bob, and the filter's flags if any. */
+/** The detail of `queueItem`: one report by bob, and the filter's flags and spoiler marks if any. */
 export function detail(
   queueItem: Schemas['QueueItem'],
   flags: Schemas['QueueFlag'][] = [],
+  spoilerMarks: Schemas['QueueSpoilerMark'][] = [],
 ): Schemas['QueueItemDetail'] {
   return {
     item: queueItem,
@@ -102,6 +104,7 @@ export function detail(
       },
     ],
     flags,
+    spoiler_marks: spoilerMarks,
   };
 }
 
@@ -158,7 +161,7 @@ export function word(
   };
 }
 
-/** A blocked domain added by deniz. */
+/** A blocked domain added by deniz, whose scan of stored links has finished. */
 export function blockedDomain(
   domain: string,
   overrides: Partial<Schemas['BlockedDomain']> = {},
@@ -168,6 +171,8 @@ export function blockedDomain(
     added_by: 'u-deniz',
     added_by_name: 'deniz',
     added_at: '2026-11-14T10:00:00Z',
+    scanning: false,
+    scan_queued: 0,
     ...overrides,
   };
 }

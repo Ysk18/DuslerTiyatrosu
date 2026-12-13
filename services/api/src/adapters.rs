@@ -4,8 +4,10 @@
 use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
+use catalog::CatalogService;
 use kernel::{Actor, AppError, FilmId, UserId};
 use moderation::{ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService};
+use notification::{ReleaseWatchers, ReleasedFilm};
 use profile::{AboutSource, ListSource, ProfileService, ProfileText, ReviewSource, TextScreen};
 use recommender::{Ratings, RatingsSource};
 use uuid::Uuid;
@@ -153,5 +155,39 @@ impl ContentSource for ProfileAboutSource {
 
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         self.profiles.remove(id).await
+    }
+}
+
+/// Notification's [`ReleaseWatchers`] (FR-06.7): the watchlists are profile's, the title is
+/// catalog's.
+#[derive(Clone)]
+pub struct WatchlistReleaseWatchers {
+    profile: ProfileService,
+    catalog: CatalogService,
+}
+
+impl WatchlistReleaseWatchers {
+    pub fn new(profile: ProfileService, catalog: CatalogService) -> Self {
+        Self { profile, catalog }
+    }
+}
+
+#[async_trait]
+impl ReleaseWatchers for WatchlistReleaseWatchers {
+    async fn released(&self, film: FilmId) -> Result<Option<ReleasedFilm>, AppError> {
+        let Some(summary) = self.catalog.summaries(&[film]).await?.remove(&film) else {
+            return Ok(None);
+        };
+        let watchers = self
+            .profile
+            .watchers(&[film])
+            .await?
+            .into_iter()
+            .map(|(user, _)| user)
+            .collect();
+        Ok(Some(ReleasedFilm {
+            title: summary.title,
+            watchers,
+        }))
     }
 }

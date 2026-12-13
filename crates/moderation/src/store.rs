@@ -106,6 +106,7 @@ pub(crate) struct ItemRow {
     /// In arrival order, with repeats.
     pub(crate) filter_reasons: Vec<String>,
     pub(crate) flag_count: i64,
+    pub(crate) spoiler_mark_count: i64,
 }
 
 const ITEM_COLUMNS: &str = "
@@ -116,7 +117,9 @@ const ITEM_COLUMNS: &str = "
     COALESCE((SELECT array_agg(u.reason ORDER BY f.created_at, f.id, u.n)
                 FROM moderation.flags f, unnest(f.reasons) WITH ORDINALITY AS u(reason, n)
                WHERE f.item_id = i.id), '{}') AS filter_reasons,
-    (SELECT count(*) FROM moderation.flags f WHERE f.item_id = i.id) AS flag_count";
+    (SELECT count(*) FROM moderation.flags f WHERE f.item_id = i.id) AS flag_count,
+    (SELECT count(*) FROM moderation.spoiler_marks s WHERE s.item_id = i.id)
+        AS spoiler_mark_count";
 
 /// Open items, oldest first, after the item `after` (exclusive). An unknown `after` gives no
 /// rows.
@@ -195,6 +198,150 @@ pub(crate) async fn flags_of(
     )
     .bind(item_id)
     .fetch_all(conn)
+    .await
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct SpoilerMarkRow {
+    pub(crate) message_id: Uuid,
+    pub(crate) room_id: Uuid,
+    pub(crate) room_name: String,
+    pub(crate) text: String,
+    pub(crate) marked_by: Option<Uuid>,
+    pub(crate) marked_by_name: String,
+    pub(crate) marked_at: OffsetDateTime,
+}
+
+pub(crate) async fn spoiler_marks_of(
+    conn: &mut PgConnection,
+    item_id: Uuid,
+) -> Result<Vec<SpoilerMarkRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT message_id, room_id, room_name, text, marked_by, marked_by_name, marked_at
+           FROM moderation.spoiler_marks WHERE item_id = $1 ORDER BY marked_at, message_id",
+    )
+    .bind(item_id)
+    .fetch_all(conn)
+    .await
+}
+
+/// The open `user` item of `author`, locked; `None` when there is none.
+pub(crate) async fn lock_open_user_item(
+    conn: &mut PgConnection,
+    author: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT id FROM moderation.queue_items
+          WHERE kind = 'user' AND target_id = $1 AND closed_at IS NULL
+          FOR UPDATE",
+    )
+    .bind(author)
+    .fetch_optional(conn)
+    .await
+}
+
+/// Opens the `user` item of `author` with `text`, or returns the open one unchanged: unlike
+/// [`join_item`], spoiler marks do not replace the copy of a profile that was reported.
+pub(crate) async fn open_user_item(
+    conn: &mut PgConnection,
+    author: Uuid,
+    author_name: &str,
+    text: &str,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO moderation.queue_items AS i
+                (id, kind, target_id, author_id, author_name, text)
+         VALUES ($1, 'user', $2, $2, $3, $4)
+         ON CONFLICT (kind, target_id) WHERE closed_at IS NULL
+         DO UPDATE SET updated_at = i.updated_at
+         RETURNING id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(author)
+    .bind(author_name)
+    .bind(text)
+    .fetch_one(conn)
+    .await
+}
+
+pub(crate) struct NewSpoilerMark<'a> {
+    pub(crate) message_id: Uuid,
+    pub(crate) room_id: Uuid,
+    pub(crate) room_name: &'a str,
+    pub(crate) text: &'a str,
+    pub(crate) marked_by: Option<Uuid>,
+    /// `None` for a room moderator who deleted their account: an existing row keeps its name.
+    pub(crate) marked_by_name: Option<&'a str>,
+    pub(crate) marked_at: OffsetDateTime,
+}
+
+/// Adds the mark to `item`, or refreshes it. Returns whether the mark is new to the item.
+pub(crate) async fn put_spoiler_mark(
+    conn: &mut PgConnection,
+    item_id: Uuid,
+    mark: &NewSpoilerMark<'_>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO moderation.spoiler_marks AS s
+                (item_id, message_id, room_id, room_name, text, marked_by, marked_by_name,
+                 marked_at)
+         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'a deleted account'), $8)
+         ON CONFLICT (item_id, message_id) DO UPDATE
+            SET marked_by = EXCLUDED.marked_by,
+                marked_by_name = COALESCE($7, s.marked_by_name),
+                marked_at = EXCLUDED.marked_at
+         RETURNING xmax = 0",
+    )
+    .bind(item_id)
+    .bind(mark.message_id)
+    .bind(mark.room_id)
+    .bind(mark.room_name)
+    .bind(mark.text)
+    .bind(mark.marked_by)
+    .bind(mark.marked_by_name)
+    .bind(mark.marked_at)
+    .fetch_one(conn)
+    .await
+}
+
+/// Drops the marks of `item` whose message is not in `keep` (a mark removed in chat).
+pub(crate) async fn drop_spoiler_marks_except(
+    conn: &mut PgConnection,
+    item_id: Uuid,
+    keep: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM moderation.spoiler_marks
+          WHERE item_id = $1 AND message_id <> ALL($2)",
+    )
+    .bind(item_id)
+    .bind(keep)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The item had a new signal: it moves to the newest in "updated".
+pub(crate) async fn touch_item(conn: &mut PgConnection, item_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE moderation.queue_items SET updated_at = clock_timestamp() WHERE id = $1")
+        .bind(item_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// When the last closed `user` item of `author` that held spoiler marks was closed.
+pub(crate) async fn spoiler_marks_closed_at(
+    conn: &mut PgConnection,
+    author: Uuid,
+) -> Result<Option<OffsetDateTime>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT max(i.closed_at) FROM moderation.queue_items i
+          WHERE i.kind = 'user' AND i.target_id = $1 AND i.closed_at IS NOT NULL
+            AND EXISTS (SELECT 1 FROM moderation.spoiler_marks s WHERE s.item_id = i.id)",
+    )
+    .bind(author)
+    .fetch_one(conn)
     .await
 }
 
@@ -545,6 +692,9 @@ pub(crate) struct DomainRow {
     pub(crate) added_by: Option<Uuid>,
     pub(crate) added_by_name: String,
     pub(crate) created_at: OffsetDateTime,
+    /// `None` while the scan of stored links has not finished (FR-15.4).
+    pub(crate) scanned_at: Option<OffsetDateTime>,
+    pub(crate) scan_queued: i32,
 }
 
 /// Every blocked domain, newest first.
@@ -552,7 +702,7 @@ pub(crate) async fn blocked_domains(
     conn: &mut PgConnection,
 ) -> Result<Vec<DomainRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT domain, added_by, added_by_name, created_at
+        "SELECT domain, added_by, added_by_name, created_at, scanned_at, scan_queued
            FROM moderation.blocked_domains ORDER BY created_at DESC, domain",
     )
     .fetch_all(conn)
@@ -576,7 +726,7 @@ pub(crate) async fn insert_domain(
         "INSERT INTO moderation.blocked_domains (domain, added_by, added_by_name)
          VALUES ($1, $2, $3)
          ON CONFLICT (domain) DO NOTHING
-         RETURNING domain, added_by, added_by_name, created_at",
+         RETURNING domain, added_by, added_by_name, created_at, scanned_at, scan_queued",
     )
     .bind(domain)
     .bind(added_by)
@@ -626,4 +776,149 @@ pub(crate) async fn set_flag_only(
     .bind(by_name)
     .fetch_one(conn)
     .await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Linked content (FR-15.4, linked content design L1–L3)
+// ---------------------------------------------------------------------------------------------
+
+/// The link hosts of a stored text; an edit replaces them.
+pub(crate) async fn record_links(
+    conn: &mut PgConnection,
+    kind: &str,
+    id: Uuid,
+    author: Uuid,
+    hosts: &[String],
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO moderation.linked_content (target_kind, target_id, author_id, hosts)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (target_kind, target_id)
+         DO UPDATE SET author_id = EXCLUDED.author_id, hosts = EXCLUDED.hosts,
+                       recorded_at = clock_timestamp()",
+    )
+    .bind(kind)
+    .bind(id)
+    .bind(author)
+    .bind(hosts)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// Content that is gone or removed leaves the index.
+pub(crate) async fn forget_links(
+    conn: &mut PgConnection,
+    kind: &str,
+    id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM moderation.linked_content WHERE target_kind = $1 AND target_id = $2")
+        .bind(kind)
+        .bind(id)
+        .execute(conn)
+        .await
+        .map(|_| ())
+}
+
+/// Blocked domains whose scan has not finished, oldest first.
+pub(crate) async fn domains_to_scan(
+    conn: &mut PgConnection,
+    limit: i64,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT domain FROM moderation.blocked_domains
+          WHERE scanned_at IS NULL ORDER BY created_at, domain LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(conn)
+    .await
+}
+
+/// Indexed content with a host that is `domain` or one of its subdomains, not yet handled by
+/// this domain's scan, oldest first.
+pub(crate) async fn linked_matches(
+    conn: &mut PgConnection,
+    domain: &str,
+    limit: i64,
+) -> Result<Vec<(String, Uuid)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT lc.target_kind, lc.target_id FROM moderation.linked_content lc
+          WHERE EXISTS (SELECT 1 FROM unnest(lc.hosts) AS h(host)
+                         WHERE h.host = $1 OR right(h.host, length($1) + 1) = '.' || $1)
+            AND NOT EXISTS (SELECT 1 FROM moderation.linked_scans s
+                             WHERE s.domain = $1 AND s.target_kind = lc.target_kind
+                               AND s.target_id = lc.target_id)
+          ORDER BY lc.recorded_at, lc.target_id
+          LIMIT $2",
+    )
+    .bind(domain)
+    .bind(limit)
+    .fetch_all(conn)
+    .await
+}
+
+/// Marks content as handled by `domain`'s scan; false when it already was.
+pub(crate) async fn claim_scan(
+    conn: &mut PgConnection,
+    domain: &str,
+    kind: &str,
+    id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "INSERT INTO moderation.linked_scans (domain, target_kind, target_id)
+         SELECT $1, $2, $3 WHERE EXISTS
+             (SELECT 1 FROM moderation.blocked_domains WHERE domain = $1)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(domain)
+    .bind(kind)
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Gives content back to `domain`'s scan after a failure, so the next run tries it again.
+pub(crate) async fn release_scan(
+    conn: &mut PgConnection,
+    domain: &str,
+    kind: &str,
+    id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM moderation.linked_scans
+          WHERE domain = $1 AND target_kind = $2 AND target_id = $3",
+    )
+    .bind(domain)
+    .bind(kind)
+    .bind(id)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// One more item queued by `domain`'s scan.
+pub(crate) async fn count_scan_queued(
+    conn: &mut PgConnection,
+    domain: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE moderation.blocked_domains SET scan_queued = scan_queued + 1 WHERE domain = $1",
+    )
+    .bind(domain)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// `domain`'s scan has handled every match.
+pub(crate) async fn finish_scan(conn: &mut PgConnection, domain: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE moderation.blocked_domains SET scanned_at = clock_timestamp()
+          WHERE domain = $1 AND scanned_at IS NULL",
+    )
+    .bind(domain)
+    .execute(conn)
+    .await
+    .map(|_| ())
 }

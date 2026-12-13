@@ -423,8 +423,12 @@ test('removed users that failed to load can be loaded again', async () => {
   );
   if (!section) throw new Error('no removed users section');
 
+  // Wait for the failed load before the API recovers: the section's heading shows before the
+  // removals request is answered, so recovering earlier lets the first load succeed and no
+  // "Try again" ever shows (flaky on CI, #211 and #235).
+  const retry = await within(section).findByRole('button', { name: 'Try again' });
   fail = false;
-  await user.click(await within(section).findByRole('button', { name: 'Try again' }));
+  await user.click(retry);
 
   expect(await within(section).findByText('cem')).toBeInTheDocument();
 });

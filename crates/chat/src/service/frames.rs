@@ -7,6 +7,7 @@
 //! | `chat.message`         | `MessageView`      |
 //! | `chat.message_deleted` | `MessageGoneFrame` |
 //! | `chat.message_removed` | `MessageGoneFrame` |
+//! | `chat.spoiler_mark`    | `SpoilerMarkFrame` |
 //! | `chat.member_left`     | `MemberLeftFrame`  |
 //! | `chat.room_closed`     | `RoomClosedFrame`  |
 
@@ -18,8 +19,8 @@ use super::People;
 use crate::domain::{ChatUser, ItemContent, RoomCard, RoomCardSchema, Spoiler, TimelineItem};
 
 /// One item of the room timeline (FR-11.9, FR-11.15), and the data of the `chat.message` frame.
-/// `kind` says which fields are there: `body` (and maybe `spoiler`) for `text`, `card` for
-/// `card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator
+/// `kind` says which fields are there: `body` (and maybe `spoiler` and `spoiler_marked`) for
+/// `text`, `card` for `card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator
 /// cannot read.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct MessageView {
@@ -34,8 +35,14 @@ pub(crate) struct MessageView {
     kind: ItemKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<String>,
+    /// Hide the text until the reader asks for it: the author's tag (FR-11.11), or a room
+    /// moderator's mark (FR-11.17), which names no film.
     #[serde(skip_serializing_if = "Option::is_none")]
     spoiler: Option<Spoiler>,
+    /// The owner or a room moderator marked it as a spoiler (FR-11.17): show "Marked as
+    /// spoiler". Only they can remove the mark, not the author.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    spoiler_marked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<RoomCardSchema>)]
     card: Option<RoomCard>,
@@ -46,10 +53,17 @@ pub(crate) struct MessageView {
 
 impl MessageView {
     pub(crate) fn new(item: TimelineItem, people: &People) -> Self {
-        let (kind, body, spoiler, card) = match item.content {
-            ItemContent::Text { body, spoiler } => (ItemKind::Text, Some(body), spoiler, None),
-            ItemContent::Deleted => (ItemKind::Deleted, None, None, None),
-            ItemContent::Card { card } => (ItemKind::Card, None, None, Some(card)),
+        let (kind, body, spoiler, marked, card) = match item.content {
+            ItemContent::Text {
+                body,
+                spoiler,
+                marked,
+            } => {
+                let spoiler = spoiler.or(marked.then_some(Spoiler { film: None }));
+                (ItemKind::Text, Some(body), spoiler, marked, None)
+            }
+            ItemContent::Deleted => (ItemKind::Deleted, None, None, false, None),
+            ItemContent::Card { card } => (ItemKind::Card, None, None, false, Some(card)),
         };
         Self {
             id: item.id,
@@ -59,6 +73,7 @@ impl MessageView {
             kind,
             body,
             spoiler,
+            spoiler_marked: marked,
             card,
             removed: item.removed,
         }
@@ -84,6 +99,17 @@ pub(crate) struct MessageGoneFrame {
     pub(crate) room: RoomId,
     #[schema(value_type = uuid::Uuid)]
     pub(crate) id: MessageId,
+}
+
+/// `chat.spoiler_mark`: the owner or a room moderator marked message `id` as a spoiler, or
+/// removed the mark (FR-11.17). Hide or show the text and the "Marked as spoiler" label.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SpoilerMarkFrame {
+    #[schema(value_type = uuid::Uuid)]
+    pub(crate) room: RoomId,
+    #[schema(value_type = uuid::Uuid)]
+    pub(crate) id: MessageId,
+    pub(crate) marked: bool,
 }
 
 /// `chat.member_left`: `user` left or was removed. Sent before that user's own sockets leave the

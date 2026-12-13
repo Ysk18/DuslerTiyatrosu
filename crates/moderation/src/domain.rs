@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use kernel::AppError;
+use kernel::{AppError, RoomId, UserId};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -477,18 +477,46 @@ impl Filter {
         if host.is_empty() {
             return Err(Reason::InsecureLink);
         }
-        let blocked = self.blocked_domains.iter().any(|domain| {
-            host == domain
-                || host
-                    .strip_suffix(domain.as_str())
-                    .is_some_and(|sub| sub.ends_with('.'))
-        });
+        let blocked = self
+            .blocked_domains
+            .iter()
+            .any(|domain| host_is_under(host, domain));
         if blocked {
             Err(Reason::BlockedDomain)
         } else {
             Ok(())
         }
     }
+}
+
+/// The hosts of every link in `text`, lower case, in order and without repeats, read the way
+/// the link rule reads them (`Filter::check_token`). The linked content index keeps them, so a
+/// domain blocked later finds the content that links to it (FR-15.4).
+pub fn link_hosts(text: &str) -> Vec<String> {
+    let mut hosts: Vec<String> = Vec::new();
+    let mut add = |found: String| {
+        if !found.is_empty() && !hosts.contains(&found) {
+            hosts.push(found);
+        }
+    };
+    for token in text.split_whitespace() {
+        let token = token.to_lowercase();
+        for (at, _) in token.match_indices("://") {
+            add(host(&token[at + 3..]));
+        }
+        for at in starts_at_word(&token, "www.") {
+            add(host(&token[at..]));
+        }
+    }
+    hosts
+}
+
+/// Whether `host` is `domain` or one of its subdomains: the blocked-domain rule.
+pub fn host_is_under(host: &str, domain: &str) -> bool {
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|sub| sub.ends_with('.'))
 }
 
 /// Schemes that run code or read local files. Refused wherever a word starts with them.
@@ -664,6 +692,8 @@ pub struct QueueItem {
     pub filter_reasons: Vec<Reason>,
     pub report_count: i64,
     pub flag_count: i64,
+    /// Counted spoiler marks of a `user` item's author (FR-15.12, contract K6).
+    pub spoiler_mark_count: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub opened_at: OffsetDateTime,
     /// The newest report or flag.
@@ -671,14 +701,52 @@ pub struct QueueItem {
     pub updated_at: OffsetDateTime,
 }
 
-/// A queue item with its reports and flags, oldest first. Reporters are shown only here, on a
-/// staff route (FR-02.8).
+/// A queue item with its reports, flags and spoiler marks, oldest first. Reporters and room
+/// moderators are shown only here, on a staff route (FR-02.8, FR-15.12).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct QueueItemDetail {
     pub item: QueueItem,
     pub reports: Vec<QueueReport>,
     pub flags: Vec<QueueFlag>,
+    /// Only on a `user` item: the author's counted spoiler marks (FR-15.12).
+    pub spoiler_marks: Vec<QueueSpoilerMark>,
 }
+
+/// One counted spoiler mark of a `user` item's author, as `chat` handed it over (FR-15.12,
+/// contract K6). Shown even after the author deleted the message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct QueueSpoilerMark {
+    pub message_id: Uuid,
+    pub room_id: Uuid,
+    /// The room's name when the mark was handed over.
+    pub room_name: String,
+    /// The message as the room moderator saw it. Plain text.
+    pub text: String,
+    /// `null` after the room moderator deleted the account; `marked_by_name` stays.
+    pub marked_by: Option<Uuid>,
+    pub marked_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub marked_at: OffsetDateTime,
+}
+
+/// One counted spoiler mark of a user, as `chat` hands it to
+/// [`ModerationService::spoiler_marks`](crate::ModerationService::spoiler_marks) (contract K6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpoilerMark {
+    pub message: Uuid,
+    pub room: RoomId,
+    pub room_name: String,
+    /// The message text. `chat` keeps the text of deleted messages, so a deleted message still
+    /// arrives with its text.
+    pub text: String,
+    /// `None` after the room moderator deleted their account.
+    pub marked_by: Option<UserId>,
+    pub marked_at: OffsetDateTime,
+}
+
+/// The text of a `user` queue item that spoiler marks opened. A report on the profile later
+/// replaces it with the profile, as for any item (contract §5).
+pub const SPOILER_ITEM_TEXT: &str = "Room moderators marked messages of this user as spoilers.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct QueueReport {
@@ -899,6 +967,11 @@ pub struct BlockedDomain {
     pub added_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub added_at: OffsetDateTime,
+    /// Stored content is still being searched for links to it (FR-15.4, W-MOD-07
+    /// `.scanning-existing-content`).
+    pub scanning: bool,
+    /// How many items that search added to the queue.
+    pub scan_queued: i64,
 }
 
 /// Every blocked domain, newest first (at most [`LIST_MAX_ENTRIES`]).
@@ -1415,5 +1488,38 @@ mod tests {
         assert_eq!(check_decision(&with("   ")).unwrap(), None);
         assert!(check_decision(&with(&"ç".repeat(500))).is_ok());
         assert!(check_decision(&with(&"ç".repeat(501))).is_err());
+    }
+
+    #[test]
+    fn link_hosts_reads_every_link_of_a_text_like_the_link_rule() {
+        // FR-15.4 (linked content design L1): the hosts the scan looks for later.
+        let text = "Trailer:https://Videos.Example.com/watch?v=1 and \
+                    [tickets](https://tickets.example/a), www.cinema.example/x \
+                    https://user@host.example:8443/p https://bad%2Eexample/ \
+                    again https://videos.example.com/other";
+        assert_eq!(
+            link_hosts(text),
+            vec![
+                "videos.example.com",
+                "tickets.example",
+                "www.cinema.example",
+                "host.example",
+                "bad.example",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_text_without_links_has_no_hosts() {
+        assert!(link_hosts("No links here, just example.com in words.").is_empty());
+        assert!(link_hosts("").is_empty());
+    }
+
+    #[test]
+    fn a_host_matches_its_domain_and_subdomains_only() {
+        assert!(host_is_under("example.com", "example.com"));
+        assert!(host_is_under("a.b.example.com", "example.com"));
+        assert!(!host_is_under("notexample.com", "example.com"));
+        assert!(!host_is_under("example.com.evil", "example.com"));
     }
 }

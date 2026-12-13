@@ -103,9 +103,14 @@ test('shows the history oldest first with names, the tick and every kind of item
   expect(items[3]).not.toHaveTextContent('He dies at the end');
   expect(await within(items[3]).findByText('Spoiler · Perfect Days')).toBeInTheDocument();
 
-  await user.click(within(items[3]).getByRole('button', { name: 'Show spoiler' }));
+  const show = within(items[3]).getByRole('button', { name: 'Show spoiler' });
+  expect(show).toHaveAttribute('data-testid', 'W-CHAT-07.message-m4.show-spoiler');
+  await user.click(show);
 
   expect(items[3]).toHaveTextContent('He dies at the end');
+  expect(within(items[3]).getByTestId('W-CHAT-07.message-m4.text')).toHaveTextContent(
+    'He dies at the end',
+  );
 });
 
 test('loads older messages before the oldest one shown', async () => {
@@ -211,7 +216,9 @@ test('an older film search does not replace a newer one', async () => {
   const user = userEvent.setup();
   renderAt('/rooms/r-club');
   await timeline();
-  await user.click(screen.getByRole('button', { name: 'Spoiler' }));
+  const tag = screen.getByRole('button', { name: 'Spoiler' });
+  expect(tag).toHaveAttribute('data-testid', 'W-CHAT-07.spoiler');
+  await user.click(tag);
   const search = screen.getByRole('searchbox', { name: 'Which film? (optional)' });
 
   await user.type(search, 'ali');
@@ -423,6 +430,126 @@ test('the owner can delete any message; cancelling keeps it', async () => {
 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(api.keys().some((key) => key.startsWith('DELETE'))).toBe(false);
+});
+
+// Spoiler marks (FR-11.17)
+
+const plain = text('m5', deniz, 'The top keeps spinning');
+const marked: Message = { ...plain, spoiler: { film: null }, spoiler_marked: true };
+
+test('the owner marks a message as a spoiler and it is hidden without a film', async () => {
+  const api = room(
+    {
+      'GET /api/rooms/r-club/messages': json([plain, ...history]),
+      'PUT /api/rooms/r-club/messages/m5/spoiler-mark': noContent(),
+    },
+    clubDetails,
+  );
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  const items = within(await timeline()).getAllByRole('listitem');
+
+  // Not one's own message, and not one the author tagged already.
+  expect(within(items[0]).queryByRole('button', { name: 'Mark as spoiler' })).toBeNull();
+  expect(within(items[3]).queryByRole('button', { name: 'Mark as spoiler' })).toBeNull();
+  await user.click(within(items[4]).getByRole('button', { name: 'Mark as spoiler' }));
+
+  expect(api.keys()).toContain('PUT /api/rooms/r-club/messages/m5/spoiler-mark');
+  await vi.waitFor(() => expect(items[4]).toHaveTextContent('Marked as spoiler'));
+  expect(items[4]).not.toHaveTextContent('The top keeps spinning');
+  expect(within(items[4]).getByRole('button', { name: 'Show spoiler' })).toBeInTheDocument();
+  expect(within(items[4]).getByRole('button', { name: 'Remove spoiler mark' })).toBeInTheDocument();
+});
+
+test('a room moderator removes a spoiler mark', async () => {
+  const api = room(
+    {
+      'GET /api/rooms/r-club/messages': json([marked, ...history]),
+      'DELETE /api/rooms/r-club/messages/m5/spoiler-mark': noContent(),
+    },
+    { ...clubDetails, role: 'moderator' },
+  );
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  const items = within(await timeline()).getAllByRole('listitem');
+
+  await user.click(within(items[4]).getByRole('button', { name: 'Remove spoiler mark' }));
+
+  expect(api.keys()).toContain('DELETE /api/rooms/r-club/messages/m5/spoiler-mark');
+  await vi.waitFor(() => expect(items[4]).toHaveTextContent('The top keeps spinning'));
+  expect(items[4]).not.toHaveTextContent('Marked as spoiler');
+  expect(within(items[4]).getByRole('button', { name: 'Mark as spoiler' })).toBeInTheDocument();
+});
+
+test('a member sees a marked message hidden and cannot mark or unmark', async () => {
+  room({ 'GET /api/rooms/r-club/messages': json([marked, ...history]) });
+  renderAt('/rooms/r-club');
+  const items = within(await timeline()).getAllByRole('listitem');
+
+  expect(items[4]).toHaveTextContent('Marked as spoiler');
+  expect(items[4]).not.toHaveTextContent('The top keeps spinning');
+  expect(screen.queryByRole('button', { name: 'Mark as spoiler' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Remove spoiler mark' })).toBeNull();
+});
+
+test('a mark that fails says so and changes nothing', async () => {
+  room(
+    {
+      'GET /api/rooms/r-club/messages': json([plain, ...history]),
+      'PUT /api/rooms/r-club/messages/m5/spoiler-mark': failure(403, 'forbidden', 'Forbidden.'),
+    },
+    clubDetails,
+  );
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  const items = within(await timeline()).getAllByRole('listitem');
+
+  await user.click(within(items[4]).getByRole('button', { name: 'Mark as spoiler' }));
+
+  expect(
+    await screen.findByText("Couldn't mark the message as a spoiler. Try again."),
+  ).toHaveAttribute('role', 'alert');
+  expect(items[4]).toHaveTextContent('The top keeps spinning');
+});
+
+test('a removal that fails says so and keeps the mark', async () => {
+  room(
+    {
+      'GET /api/rooms/r-club/messages': json([marked, ...history]),
+      'DELETE /api/rooms/r-club/messages/m5/spoiler-mark': failure(500, 'internal', 'Internal.'),
+    },
+    { ...clubDetails, role: 'moderator' },
+  );
+  const user = userEvent.setup();
+  renderAt('/rooms/r-club');
+  const items = within(await timeline()).getAllByRole('listitem');
+
+  await user.click(within(items[4]).getByRole('button', { name: 'Remove spoiler mark' }));
+
+  expect(await screen.findByText("Couldn't remove the spoiler mark. Try again.")).toHaveAttribute(
+    'role',
+    'alert',
+  );
+  expect(items[4]).toHaveTextContent('Marked as spoiler');
+});
+
+test("a room moderator's own marked message has no mark controls", async () => {
+  // The author never removes a mark (FR-11.17), also when they moderate the room.
+  const own: Message = {
+    ...text('m5', ada, 'The twist is in the title'),
+    spoiler: { film: null },
+    spoiler_marked: true,
+  };
+  room(
+    { 'GET /api/rooms/r-club/messages': json([own, ...history]) },
+    { ...clubDetails, role: 'moderator' },
+  );
+  renderAt('/rooms/r-club');
+  const items = within(await timeline()).getAllByRole('listitem');
+
+  expect(items[4]).toHaveTextContent('Marked as spoiler');
+  expect(within(items[4]).queryByRole('button', { name: 'Remove spoiler mark' })).toBeNull();
+  expect(within(items[4]).queryByRole('button', { name: 'Mark as spoiler' })).toBeNull();
 });
 
 test('a room without messages says so', async () => {

@@ -67,6 +67,19 @@ pub enum DomainEvent {
         room: RoomId,
         user: UserId,
     },
+    /// The owner or a room moderator of `room` marked `author`'s `message` as a spoiler
+    /// (FR-11.17); for the notification that tells `author` (FR-12.1). The marker is not named.
+    SpoilerMarked {
+        room: RoomId,
+        message: MessageId,
+        author: UserId,
+    },
+    /// The mark of [`DomainEvent::SpoilerMarked`] was removed: an unread notice about it goes.
+    SpoilerMarkRemoved {
+        room: RoomId,
+        message: MessageId,
+        author: UserId,
+    },
     /// The owner or a room moderator removed `user` from `room` (FR-11.5); for the notification
     /// that tells `user` (FR-12.1).
     RoomMemberRemoved {

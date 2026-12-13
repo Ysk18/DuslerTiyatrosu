@@ -228,3 +228,60 @@ async fn texts_the_filter_flags_are_stored_shown_and_queued_without_a_report(db:
     assert_eq!(reviews[0]["report_reasons"], json!([]));
     assert_eq!(reviews[0]["report_count"], 0);
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_reporters_hear_that_their_report_was_reviewed(db: PgPool) {
+    // Moderation publishes `ReportsReviewed`, `jobs::notify_from_events` hands it to
+    // notification (FR-15.8, FR-12.1; moderation decisions design, section 5).
+    let app = app(db).await;
+    let ada = app.user("ada").await;
+    let bob = app.user("bob").await;
+    let cem = app.user("cem").await;
+    let deniz = app.user_with_role("deniz", Role::Moderator).await;
+    api::jobs::notify_from_events(&app.state);
+    let review = app.review(&ada, DUNE, "Buy cheap tickets here!").await;
+    for reporter in [&bob, &cem] {
+        let answer = report(&app, reporter, "review", &review, "spam").await;
+        expect(&answer, StatusCode::NO_CONTENT);
+    }
+    let item = queue(&app, &deniz, "review").await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let decided = app
+        .post(
+            &format!("/api/moderation/queue/{item}/decision"),
+            deniz.bearer(),
+            json!({"action": "dismiss"}),
+        )
+        .await;
+    expect(&decided, StatusCode::OK);
+
+    for reporter in [&bob, &cem] {
+        let list = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let list = app.get("/api/notifications", reporter.bearer()).await;
+                if list.1["items"]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty())
+                {
+                    return list.1;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the notice arrives in time");
+        let notice = &list["items"][0];
+        assert_eq!(notice["kind"], "report_reviewed", "{list}");
+        assert_eq!(notice["target_kind"], "report", "{list}");
+        assert_eq!(notice["target_id"], item.as_str(), "{list}");
+        assert_eq!(notice["actor"], Value::Null, "{list}");
+    }
+    // The author and the moderator hear nothing of it.
+    for other in [&ada, &deniz] {
+        let unread = app.get("/api/notifications/unread", other.bearer()).await;
+        assert_eq!(unread.1["unread"], 0, "{}", unread.1);
+    }
+}

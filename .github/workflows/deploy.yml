@@ -2,7 +2,8 @@ name: Deploy
 
 # Builds the API and web images and deploys `develop` to staging (WBS-16.2, docs/deployment.md).
 # - Every push to `develop` pushes both images to GHCR, tagged `develop` and `sha-<commit>`.
-# - A pull request that changes the images or this file builds them without pushing.
+# - A pull request that changes the images, .trivyignore or this file builds and scans them
+#   without pushing.
 # - The staging job runs only once the repository variable STAGING_HOST is set; until the
 #   server exists it is skipped, and the images are still built and pushed.
 
@@ -15,6 +16,7 @@ on:
       - 'infra/caddy/Caddyfile'
       - 'infra/deploy/**'
       - '.dockerignore'
+      - '.trivyignore'
       - '.github/workflows/deploy.yml'
   workflow_dispatch:
 

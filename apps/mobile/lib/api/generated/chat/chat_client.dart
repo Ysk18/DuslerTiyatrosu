@@ -793,6 +793,105 @@ class ChatClient {
     );
   }
 
+  /// The owner or a room moderator marks someone else's message as a spoiler instead of deleting
+  /// it (FR-11.17): every reader sees it hidden, without a film title, and the author is told. The
+  /// members get `chat.spoiler_mark` live. Repeated marks of one author put them in the moderator
+  /// queue (FR-15.12).
+  Future<void> markSpoiler({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Room id
+    required String room,
+
+    /// Message id
+    required String message,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(room))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(message))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/rooms/" +
+          Uri.encodeComponent(room) +
+          "/messages/" +
+          Uri.encodeComponent(message) +
+          "/spoiler-mark",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// The owner or a room moderator removes a spoiler mark (FR-11.17); the author cannot.
+  Future<void> unmarkSpoiler({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Room id
+    required String room,
+
+    /// Message id
+    required String message,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(room))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(message))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/rooms/" +
+          Uri.encodeComponent(room) +
+          "/messages/" +
+          Uri.encodeComponent(message) +
+          "/spoiler-mark",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
   /// Marks the room as read now: its unread counter goes to 0 (FR-11.14).
   Future<void> markRoomRead({
     Map<String, Object?> extra = const {

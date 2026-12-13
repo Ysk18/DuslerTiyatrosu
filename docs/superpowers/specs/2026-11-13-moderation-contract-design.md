@@ -202,6 +202,10 @@ When a domain is added to the blocked list, the 5-minute job searches this table
 matches. The table holds only texts that contain links, and it is visible only to staff, like
 the queue.
 
+_Built 2026-12-11 with changes:_ the table keeps only the link hosts, not a copy of the text; the
+scan reads the current text from the owner area. See
+`2026-12-11-moderation-linked-content-design.md`.
+
 ## 7. Reports (FR-02.8)
 
 Reports live in `moderation` (identity spec, open question 1, option A, agreed on PR #23).
@@ -353,3 +357,20 @@ whole set again. The threshold (3 in 30 days, provisional) is a constant in `cha
 
 **Not here:** private conversations have no room moderators, so no marks (FR-11.17); the
 notification to the author (T-12) is chat's.
+
+**As built (2026-12-12, FR-11.17 and FR-15.12 in one change):**
+
+- `spoiler_marks(author, marks, reached)`: chat also says whether the counted marks reach the
+  threshold. With `reached` the call opens or joins the author's item; without it, only an open
+  item is updated. Chat always calls after a change, since only moderation knows whether an item
+  is open, and moderation still does not count.
+- `SpoilerMark` carries `room_name`, the room's name for the staff view, and `marked_by` is an
+  `Option<UserId>`: `None` after the room moderator deleted their account. An existing row then
+  keeps `marked_by_name`.
+- Chat sends the counted marks made after `spoiler_marks_closed_at`, at most the newest 200. The
+  threshold of 3 marks in 30 days applies when an item is opened; an open item shows every
+  counted mark it was sent.
+- "Same day" is the Istanbul day (UTC+3), like the release reminders. Marks whose room
+  moderator deleted their account count as one moderator.
+- A spoiler item opened by marks has a fixed text ("Room moderators marked messages of this
+  user as spoilers."); a later profile report replaces it with the profile, as for any item.

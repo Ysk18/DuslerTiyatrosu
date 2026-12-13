@@ -154,6 +154,7 @@ Areas add their frame types to this section when they publish them. Today's fram
 | `chat.message`             | the room's members        | `MessageView`, the same JSON as the history             | a message or a Movie Night / Film Event card arrives                                          |
 | `chat.message_deleted`     | the room's members        | `MessageGoneFrame { room, id }`                         | its author or a room moderator deleted it: show "Message deleted"                             |
 | `chat.message_removed`     | the room's members        | `MessageGoneFrame { room, id }`                         | a Moderator removed it: drop it                                                               |
+| `chat.spoiler_mark`        | the room's members        | `SpoilerMarkFrame { room, id, marked }`                 | a room moderator marked message `id` as a spoiler, or removed the mark: hide or show it       |
 | `chat.member_left`         | the room's members        | `MemberLeftFrame { room, user }`                        | `user` left or was removed (their own devices hear it too)                                    |
 | `chat.room_closed`         | the room's members        | `RoomClosedFrame { room }`                              | the last member left, or a Moderator removed the room                                         |
 | `screenings.night_updated` | the room's members        | `{ id }`                                                | a Movie Night changed: reload it                                                              |
@@ -174,21 +175,21 @@ user's open rooms and conversations when it opens and follows joins and leaves a
 The Swagger UI groups routes by area; each area's owner keeps its routes and their
 descriptions.
 
-| Tag               | Covers                                                                 | Owner                     |
-| ----------------- | ---------------------------------------------------------------------- | ------------------------- |
-| `auth`            | accounts, sessions, tokens, the live connection ticket, web hand-off   | @eemreyazc                |
-| `users`           | username, country, privacy settings, blocks                            | @eemreyazc                |
-| `catalog`         | films, people, genres, "Coming Soon" (from TMDB, cached)               | @akifdundar               |
-| `profile`         | cinemas, diary, ratings, reviews, watchlist, lists, photos, statistics | @cigdemahmet27            |
-| `recommendations` | "For you" and "People who liked this also liked"                       | @Ysk18                    |
-| `admin`           | the Admin's users, roles, suspensions and statistics                   | @eemreyazc                |
-| `verification`    | blue tick applications and the Admin's decisions                       | @Ysk18                    |
-| `matches`         | match requests, matches and taste twins                                | @Ysk18                    |
-| `chat`            | rooms, members, room moderators, invite codes, messages                | @tahacali                 |
-| `notification`    | the notification list, the unread counter, read marks                  | @tahacali                 |
-| `screenings`      | Movie Nights (votes, the pick) and Film Events (going, tickets)        | @itu-itis23-ciftcia22     |
-| `moderation`      | reports and the moderator queue                                        | @itu-itis23-ciftcia22     |
-| `system`          | health                                                                 | everyone (`services/api`) |
+| Tag               | Covers                                                                         | Owner                     |
+| ----------------- | ------------------------------------------------------------------------------ | ------------------------- |
+| `auth`            | accounts, sessions, tokens, the live connection ticket, web hand-off           | @eemreyazc                |
+| `users`           | username, country, privacy settings, blocks                                    | @eemreyazc                |
+| `catalog`         | films, people, genres, "Coming Soon" (from TMDB, cached)                       | @akifdundar               |
+| `profile`         | cinemas, diary, ratings, reviews, watchlist, lists, photos, statistics         | @cigdemahmet27            |
+| `recommendations` | "For you" and "People who liked this also liked"                               | @Ysk18                    |
+| `admin`           | the Admin's users, roles, suspensions and statistics                           | @eemreyazc                |
+| `verification`    | blue tick applications and the Admin's decisions                               | @Ysk18                    |
+| `matches`         | match requests, matches and taste twins                                        | @Ysk18                    |
+| `chat`            | rooms, private conversations, members, room moderators, invite codes, messages | @tahacali                 |
+| `notification`    | the notification list, the unread counter, read marks                          | @tahacali                 |
+| `screenings`      | Movie Nights (votes, the pick) and Film Events (going, tickets)                | @itu-itis23-ciftcia22     |
+| `moderation`      | reports and the moderator queue                                                | @itu-itis23-ciftcia22     |
+| `system`          | health                                                                         | everyone (`services/api`) |
 
 ## Keeping it right
 
