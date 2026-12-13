@@ -26,9 +26,14 @@ public class ScreeningDatesHook {
     }
 
     private static void setIfMissing(String key, LocalDate day) {
-        // A system property set here would hide an environment value from TestData (#212 review).
-        if (System.getProperty(key) == null && System.getenv(FrameworkConfig.envName(key)) == null) {
+        // A system property set here would hide an environment value from TestData (#212 review),
+        // and TestData treats a blank value as not set (#231 review), so this does too.
+        if (isBlank(System.getProperty(key)) && isBlank(System.getenv(FrameworkConfig.envName(key)))) {
             System.setProperty(key, DAY.format(day) + "0800PM");
         }
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }
