@@ -46,6 +46,12 @@ of `deniz` where `chat07` is a room moderator who marks a message as a spoiler, 
 one marked already; and two matches without a conversation, `chat03` with `chat04` and `chat05`
 with `chat06`. `demo_seed.rs` checks it.
 
+`093_chat_demo_acceptance_rooms.sql` (by hand) is for the app scenarios of
+`features/chat/rooms.feature` and the unread counters. It adds four more accounts of its own,
+`chat09` to `chat12` (no ratings): `chat11` creates a room and `chat12` joins Acceptance Club with
+its invite code in the app, and `chat09` (web) and `chat10` (app) open Acceptance Unread Room, a
+private room of `deniz` with three messages written after they joined. `demo_seed.rs` checks it.
+
 `096_notification_demo_acceptance.sql` is written by hand for the notification acceptance
 scenarios (`tests/acceptance`, `features/notification`): `firat` moderates the lounge and `baran`
 the club, and each has two unread notices, "You are now a moderator of a room" and a removed
