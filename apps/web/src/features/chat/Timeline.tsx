@@ -509,6 +509,7 @@ function Content({ message }: { message: Message }) {
         <SpoilerText
           body={message.body ?? ''}
           film={message.spoiler.film}
+          testId={`W-CHAT-07.message-${message.id}`}
           marked={message.spoiler_marked === true}
         />
       ) : (
@@ -519,15 +520,18 @@ function Content({ message }: { message: Message }) {
 
 /**
  * A spoiler stays hidden until the reader asks for it (FR-11.11). A room moderator's mark hides it
- * the same way, without a film title (FR-11.17).
+ * the same way, without a film title (FR-11.17). Test ids: `<message>.show-spoiler`, then
+ * `<message>.text`.
  */
 function SpoilerText({
   body,
   film,
+  testId,
   marked,
 }: {
   body: string;
   film: number | null | undefined;
+  testId: string;
   marked: boolean;
 }) {
   const [shown, setShown] = useState(false);
@@ -537,11 +541,14 @@ function SpoilerText({
     <div className="flex flex-col gap-1">
       <span className="text-xs font-semibold text-amber-300">{label}</span>
       {shown ? (
-        <p className="break-words whitespace-pre-wrap">{body}</p>
+        <p className="break-words whitespace-pre-wrap" data-testid={`${testId}.text`}>
+          {body}
+        </p>
       ) : (
         <button
           type="button"
           className={`${buttonStyles.secondary} self-start`}
+          data-testid={`${testId}.show-spoiler`}
           onClick={() => setShown(true)}
         >
           Show spoiler

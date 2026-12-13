@@ -1232,6 +1232,7 @@ class _Item extends StatelessWidget {
         ),
       ),
       _ when message.spoiler != null => _SpoilerText(
+        id: '$id.message.${message.id}',
         text: message.body ?? '',
         film: filmTitle,
         marked: message.spoilerMarked == true,
@@ -1296,10 +1297,14 @@ class _Item extends StatelessWidget {
 /// room moderator's mark hides it the same way, as "Marked as spoiler" (FR-11.17).
 class _SpoilerText extends StatefulWidget {
   const _SpoilerText({
+    required this.id,
     required this.text,
     required this.film,
     required this.marked,
   });
+
+  /// The message's test id: the veil is `<id>.show-spoiler`, the shown text `<id>.text`.
+  final String id;
 
   final String text;
   final String? film;
@@ -1329,41 +1334,49 @@ class _SpoilerTextState extends State<_SpoilerText> {
             label,
             style: theme.labelSmall?.copyWith(color: palette.spoilerText),
           ),
-          Text(widget.text, style: theme.bodyLarge),
+          TestId(
+            '${widget.id}.text',
+            child: Text(widget.text, style: theme.bodyLarge),
+          ),
         ],
       );
     }
-    return Semantics(
-      button: true,
-      label: '$label. Double tap to show.',
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: () => setState(() => _revealed = true),
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: SolarisSpacing.s2,
-            vertical: SolarisSpacing.s1,
-          ),
-          decoration: BoxDecoration(
-            color: palette.spoilerVeil,
-            borderRadius: BorderRadius.circular(SolarisRadius.s),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.visibility_off_outlined,
-                size: SolarisSpacing.s4,
-                color: palette.spoilerText,
-              ),
-              const SizedBox(width: SolarisSpacing.s1),
-              Flexible(
-                child: Text(
-                  '$label · Tap to show',
-                  style: theme.bodyMedium?.copyWith(color: palette.spoilerText),
+    return TestId(
+      '${widget.id}.show-spoiler',
+      child: Semantics(
+        button: true,
+        label: '$label. Double tap to show.',
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: () => setState(() => _revealed = true),
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: SolarisSpacing.s2,
+              vertical: SolarisSpacing.s1,
+            ),
+            decoration: BoxDecoration(
+              color: palette.spoilerVeil,
+              borderRadius: BorderRadius.circular(SolarisRadius.s),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.visibility_off_outlined,
+                  size: SolarisSpacing.s4,
+                  color: palette.spoilerText,
                 ),
-              ),
-            ],
+                const SizedBox(width: SolarisSpacing.s1),
+                Flexible(
+                  child: Text(
+                    '$label · Tap to show',
+                    style: theme.bodyMedium?.copyWith(
+                      color: palette.spoilerText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

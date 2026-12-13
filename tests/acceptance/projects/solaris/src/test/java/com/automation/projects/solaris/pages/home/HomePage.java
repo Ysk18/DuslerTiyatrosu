@@ -14,6 +14,8 @@ public class HomePage {
 
     /** Mobile only: the Profile tab of the bottom navigation (C-BOTTOM-NAV). */
     public static final Locator PROFILE_TAB = Locator.testId("C-BOTTOM-NAV.profile");
+    /** Mobile only: the Rooms tab of the bottom navigation (M-CHAT-01; the web has /rooms). */
+    public static final Locator ROOMS_TAB = Locator.testId("C-BOTTOM-NAV.rooms");
     /**
      * The For you shelf (FR-10.1): "For you" with enough ratings, else "Popular on Solaris" with
      * the hint below. Shown only when it has films.
