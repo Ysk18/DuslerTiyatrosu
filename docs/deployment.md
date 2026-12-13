@@ -179,8 +179,27 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
 9. **No demo seed:** never run `yarn db:seed` or `yarn db:reset` against staging or production.
    The seeded accounts, admins included, share a public password; `scripts/db-seed.sh` refuses
    any host but a local one unless `SEED_ANY_DATABASE=yes` is set (SEC-OPS-07). Create the
-   first admin with `yarn admin:grant` instead.
-10. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
+   first admin with `yarn admin:grant` instead. For demo accounts on staging, see the next step.
+10. **Demo accounts (staging only, WBS-17.4):** after the first catalogue and the first Admin,
+    load the seed's 31 demo users (ada … gizem, demo01–demo24) with their ratings, diary and
+    watchlist, and a password the team chooses (SEC-OPS-11). No seeded staff account is made;
+    deniz's blue tick and gizem's suspension name the real Admin. Keep `DEMO_PASSWORD` as the
+    `staging` environment secret and share it inside the team only, never in the repository, an
+    issue, a PR or an AI tool. On the server, type the password without echo, then run:
+
+    ```sh
+    read -rs DEMO_PASSWORD && export DEMO_PASSWORD
+    sudo --preserve-env=DEMO_PASSWORD env IMAGE_TAG="${tag:?solaris-api-1 is not running}" sh -c \
+      'cd /opt/solaris && docker compose run --rm -e DEMO_PASSWORD api staging_demo_seed <admin email>'
+    unset DEMO_PASSWORD
+    ```
+
+    It refuses unless `SITE_ADDRESS` names staging, so it never runs in production. A film the
+    demo ratings use but the catalogue lacks stops the run and changes nothing. To rotate a
+    leaked password, run it again with a new one: it changes only the password and ends the demo
+    accounts' sessions.
+
+11. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
     the date they were checked.
 
 ## Database role for the API

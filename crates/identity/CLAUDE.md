@@ -100,7 +100,9 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `KeyedLimit`, `Quota`, `ClientIp`, `TrustedProxies`: the rate limiter for every crate (usage
   below). Identity's own rules: `RateLimiter` / `Rule`. JSON request bodies: `kernel::JsonBody` (ADR 0022).
 - `mail::{Mailer, Mail, SmtpMailer, MemoryMailer}`; `jobs::cleanup`; `Operator` (first Admin,
-  `services/api` binary `grant_admin`; never reachable from a route).
+  `services/api` binary `grant_admin`; the staging demo accounts of `staging_demo_seed`:
+  `admin_by_email`, `demo_password_hash` (the password rule, then argon2id) and
+  `set_demo_passwords` (role `user` only, ends their sessions); never reachable from a route).
 - `identity::testing` (feature `test-util`): `test_service`, `service_with_mailer`,
   `test_config`, `register_and_verify`, `log_in` (an `Actor` with a real web session),
   `log_in_mobile` (an app session, the only kind that issues hand-off codes), `link_token`,

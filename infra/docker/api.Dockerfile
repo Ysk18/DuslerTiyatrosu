@@ -1,6 +1,7 @@
 # The API for staging and production (WBS-16.2, WBS-16.7; docs/deployment.md).
 # Build from the repository root: docker build -f infra/docker/api.Dockerfile .
-# The image holds the server and its two operator commands (catalog_import, grant_admin);
+# The image holds the server and its operator commands (catalog_import, grant_admin,
+# staging_demo_seed);
 # migrations are embedded and run at startup. No secrets: every setting comes from the
 # environment at run time (services/api/CLAUDE.md, config.rs).
 
@@ -11,7 +12,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p api --bins \
     && mkdir -p /out \
-    && cp target/release/api target/release/catalog_import target/release/grant_admin /out/
+    && cp target/release/api target/release/catalog_import target/release/grant_admin \
+       target/release/staging_demo_seed /out/
 
 # Distroless: only glibc, the CA certificates and a non-root user (uid 65532). No shell, package
 # manager or system tools, so the image carries no OS packages to patch (scanned with Trivy).

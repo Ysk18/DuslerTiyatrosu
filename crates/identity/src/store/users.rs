@@ -249,6 +249,25 @@ pub(crate) async fn lock_for_update(
     Ok(role.as_deref().map(role_from_db))
 }
 
+/// The operator's demo password (staging demo seed): `users` with the role `user` only.
+pub(crate) async fn set_demo_password_hash(
+    conn: &mut PgConnection,
+    users: &[Uuid],
+    password_hash: &str,
+    now: OffsetDateTime,
+) -> Result<u64, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE identity.users SET password_hash = $2, updated_at = $3
+          WHERE id = ANY($1) AND role = 'user'",
+    )
+    .bind(users)
+    .bind(password_hash)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 pub(crate) async fn set_password_hash(
     conn: &mut PgConnection,
     id: Uuid,

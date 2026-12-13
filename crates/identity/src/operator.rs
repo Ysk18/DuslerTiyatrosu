@@ -1,11 +1,12 @@
 //! Operator tasks run on the server, never reachable from HTTP (identity auth spec §6.2).
 
-use kernel::{AppError, Role};
-use sqlx::PgPool;
+use kernel::{AppError, Role, UserId};
+use sqlx::{PgConnection, PgPool};
 
 use crate::{
-    domain::parse_email,
-    store::{role_changes, suspensions, users},
+    domain::{check_password, parse_email, parse_username},
+    password::hash_password,
+    store::{role_changes, sessions, suspensions, users},
 };
 
 /// What `grant_admin` did.
@@ -55,5 +56,48 @@ impl Operator {
         tx.commit().await?;
         tracing::info!(user = %user.id, "Admin role granted by the operator");
         Ok(GrantAdmin::Granted)
+    }
+
+    /// The id and username of the Admin with `email`, for operator tasks that record who
+    /// decided (the staging demo seed, WBS-17.4). `NotFound` when no account has the address or
+    /// it is not an Admin.
+    pub async fn admin_by_email(&self, email: &str) -> Result<(UserId, String), AppError> {
+        let email = parse_email(email)?;
+        let mut conn = self.db.acquire().await?;
+        let user = users::find_by_email(&mut conn, email.as_str(), false)
+            .await?
+            .filter(|user| user.role() == Role::Admin)
+            .ok_or(AppError::NotFound)?;
+        Ok((UserId(user.id), user.username))
+    }
+
+    /// `password` hashed as account passwords are, after the same strength check a user's own
+    /// password gets (checked against a demo account's e-mail and username). For the staging
+    /// demo accounts (WBS-17.4), whose password the operator chooses; never logged.
+    pub async fn demo_password_hash(&self, password: &str) -> Result<String, AppError> {
+        check_password(
+            password,
+            &parse_email("demo@solaris.test")?,
+            &parse_username("demo")?,
+        )?;
+        hash_password(password.to_owned()).await
+    }
+
+    /// Gives the demo accounts `users` the password behind `password_hash` (from
+    /// [`Self::demo_password_hash`]) and ends their sessions, inside the caller's transaction, so
+    /// a new password also locks out whoever logged in with a leaked one. Staff accounts are
+    /// never changed. Returns how many accounts got the password.
+    pub async fn set_demo_passwords(
+        conn: &mut PgConnection,
+        users: &[UserId],
+        password_hash: &str,
+    ) -> Result<u64, AppError> {
+        let ids: Vec<uuid::Uuid> = users.iter().map(|user| user.0).collect();
+        let now = time::OffsetDateTime::now_utc();
+        let changed = users::set_demo_password_hash(&mut *conn, &ids, password_hash, now).await?;
+        for id in &ids {
+            sessions::revoke_all(&mut *conn, *id, "operator_password_reset", now, None).await?;
+        }
+        Ok(changed)
     }
 }

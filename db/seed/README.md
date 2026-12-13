@@ -8,7 +8,11 @@ Name files with a numeric prefix, e.g. `010_users.sql`, `020_films.sql`.
 Every seeded account has the public password `solaris-demo-2026`, admins included, so
 `scripts/db-seed.sh` loads only into a local database (the dev container's `postgres`, or
 localhost) and refuses any other host. Never seed staging or production with these accounts; to
-load the seed into another database on purpose, set `SEED_ANY_DATABASE=yes` (SEC-OPS-07).
+load the seed into another database on purpose, set `SEED_ANY_DATABASE=yes` (SEC-OPS-07). Staging
+gets the demo accounts another way: `staging_demo_seed` (`services/api`, `docs/deployment.md`)
+loads `010` without admin and moderator, `030`, `035`, `036`, `050`, `060` and `070` with a
+private password (SEC-OPS-11). Keep those files' row layout (one row per line, the seeded admin
+named once in `035` and `036`), or its tests fail.
 
 The demo files (`030_identity_demo_users.sql`, `040_catalog_demo_films.sql`,
 `050_profile_demo_ratings.sql`, `060_profile_demo_diary.sql` and
