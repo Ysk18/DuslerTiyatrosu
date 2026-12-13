@@ -14,6 +14,9 @@ public class RoomPage {
     @PageAnchor
     public static final Locator SCREEN = Locator.testId("M-CHAT-10").web(Locator.testId("W-CHAT-07"));
 
+    /** Mobile only: the app bar's back arrow (Flutter's BackButton, whose tooltip is "Back"). */
+    public static final Locator BACK = Locator.accessibilityId("Back");
+
     public static final Locator COMPOSER =
             Locator.testId("M-CHAT-10.composer").web(Locator.testId("W-CHAT-07.composer"));
 
