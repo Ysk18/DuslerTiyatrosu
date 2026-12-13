@@ -40,7 +40,10 @@ const requests: Schemas['MatchRequests'] = {
 };
 
 function renderAt(path: string) {
-  const router = createMemoryRouter(recommenderRoutes, { initialEntries: [path] });
+  const router = createMemoryRouter(
+    [...recommenderRoutes, { path: '/rooms/:roomId', element: <p>conversation</p> }],
+    { initialEntries: [path] },
+  );
   render(<RouterProvider router={router} />);
   return router;
 }
@@ -107,4 +110,51 @@ test('the requests tab shows how many requests wait for an answer', async () => 
   renderAt('/twins');
 
   expect(await screen.findByRole('tab', { name: 'Requests, 1 waiting' })).toBeInTheDocument();
+});
+
+test('the Matches tab messages a match: the private conversation opens', async () => {
+  // FR-11.12: also a match who is not in the twins list.
+  fakeApi({
+    'GET /api/matches/twins': json(emptyList),
+    'GET /api/matches/requests': json({ received: [], sent: [] }),
+    'GET /api/matches': json({ matches: [{ user: ada, matched_at: '2026-11-26T09:00:00Z' }] }),
+    'POST /api/conversations': json({ room: 'r-ada', kind: 'direct', role: 'member' }),
+  });
+  const router = renderAt('/twins?tab=matches');
+
+  const matches = await screen.findByRole('list', { name: 'Your matches' });
+  await userEvent.click(within(matches).getByRole('button', { name: 'Message ada' }));
+
+  expect(router.state.location.pathname).toBe('/rooms/r-ada');
+  expect(await screen.findByText('conversation')).toBeInTheDocument();
+});
+
+test('after Accept, a failed Message stays readable in the moment until it closes', async () => {
+  // The requests reload only when the moment closes; before, the row and its text went at once.
+  const server = fakeApi({
+    'GET /api/matches/twins': json(emptyList),
+    'GET /api/matches/requests': [json(requests), json({ received: [], sent: requests.sent })],
+    'POST /api/matches/requests/u-ada/approve': noContent,
+    'POST /api/conversations': () =>
+      Response.json({ error: { code: 'not_found', message: 'not_found' } }, { status: 404 }),
+  });
+  renderAt('/twins?tab=requests');
+
+  const received = await screen.findByRole('list', { name: 'Received' });
+  await userEvent.click(
+    within(received).getByRole('button', { name: 'Accept match request from ada' }),
+  );
+  const moment = await screen.findByRole('dialog', { name: "You're matched with ada" });
+  await userEvent.click(within(moment).getByRole('button', { name: 'Message' }));
+
+  expect(await within(moment).findByRole('alert')).toHaveTextContent(
+    "This person isn't available.",
+  );
+  expect(server.count('GET /api/matches/requests')).toBe(1);
+
+  await userEvent.click(within(moment).getByRole('button', { name: 'Close' }));
+  expect(
+    await screen.findByText('When someone sends you a match request, it shows up here.'),
+  ).toBeInTheDocument();
+  expect(server.count('GET /api/matches/requests')).toBe(2);
 });
