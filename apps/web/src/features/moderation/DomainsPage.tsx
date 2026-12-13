@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
 import {
@@ -44,20 +44,24 @@ export default function DomainsPage() {
   // The scans this page saw finish: the domain and how many items it queued.
   const [finished, setFinished] = useState<BlockedDomain | null>(null);
   const scanning = entries?.find((entry) => entry.scanning) ?? null;
+  // The list as shown, for the next look to compare with (updaters stay pure, #235 review).
+  const shown = useRef<BlockedDomain[] | null>(entries);
+  useEffect(() => {
+    shown.current = entries;
+  }, [entries]);
 
   useEffect(() => {
     if (!scanning) return;
     const timer = setInterval(() => {
       api<{ entries: BlockedDomain[] }>(paths.domains)
         .then((fresh) => {
-          setEntries((all) => {
-            const done = fresh.entries.find(
-              (entry) =>
-                !entry.scanning && all.some((e) => e.domain === entry.domain && e.scanning),
-            );
-            if (done) setFinished(done);
-            return fresh.entries;
-          });
+          const before = shown.current ?? [];
+          const done = fresh.entries.find(
+            (entry) =>
+              !entry.scanning && before.some((e) => e.domain === entry.domain && e.scanning),
+          );
+          setEntries(() => fresh.entries);
+          if (done) setFinished(done);
         })
         .catch(() => {
           // The next look tries again; the list stays as it is.
