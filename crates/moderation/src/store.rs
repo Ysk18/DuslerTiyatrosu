@@ -106,6 +106,7 @@ pub(crate) struct ItemRow {
     /// In arrival order, with repeats.
     pub(crate) filter_reasons: Vec<String>,
     pub(crate) flag_count: i64,
+    pub(crate) spoiler_mark_count: i64,
 }
 
 const ITEM_COLUMNS: &str = "
@@ -116,7 +117,9 @@ const ITEM_COLUMNS: &str = "
     COALESCE((SELECT array_agg(u.reason ORDER BY f.created_at, f.id, u.n)
                 FROM moderation.flags f, unnest(f.reasons) WITH ORDINALITY AS u(reason, n)
                WHERE f.item_id = i.id), '{}') AS filter_reasons,
-    (SELECT count(*) FROM moderation.flags f WHERE f.item_id = i.id) AS flag_count";
+    (SELECT count(*) FROM moderation.flags f WHERE f.item_id = i.id) AS flag_count,
+    (SELECT count(*) FROM moderation.spoiler_marks s WHERE s.item_id = i.id)
+        AS spoiler_mark_count";
 
 /// Open items, oldest first, after the item `after` (exclusive). An unknown `after` gives no
 /// rows.
@@ -195,6 +198,150 @@ pub(crate) async fn flags_of(
     )
     .bind(item_id)
     .fetch_all(conn)
+    .await
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct SpoilerMarkRow {
+    pub(crate) message_id: Uuid,
+    pub(crate) room_id: Uuid,
+    pub(crate) room_name: String,
+    pub(crate) text: String,
+    pub(crate) marked_by: Option<Uuid>,
+    pub(crate) marked_by_name: String,
+    pub(crate) marked_at: OffsetDateTime,
+}
+
+pub(crate) async fn spoiler_marks_of(
+    conn: &mut PgConnection,
+    item_id: Uuid,
+) -> Result<Vec<SpoilerMarkRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT message_id, room_id, room_name, text, marked_by, marked_by_name, marked_at
+           FROM moderation.spoiler_marks WHERE item_id = $1 ORDER BY marked_at, message_id",
+    )
+    .bind(item_id)
+    .fetch_all(conn)
+    .await
+}
+
+/// The open `user` item of `author`, locked; `None` when there is none.
+pub(crate) async fn lock_open_user_item(
+    conn: &mut PgConnection,
+    author: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT id FROM moderation.queue_items
+          WHERE kind = 'user' AND target_id = $1 AND closed_at IS NULL
+          FOR UPDATE",
+    )
+    .bind(author)
+    .fetch_optional(conn)
+    .await
+}
+
+/// Opens the `user` item of `author` with `text`, or returns the open one unchanged: unlike
+/// [`join_item`], spoiler marks do not replace the copy of a profile that was reported.
+pub(crate) async fn open_user_item(
+    conn: &mut PgConnection,
+    author: Uuid,
+    author_name: &str,
+    text: &str,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO moderation.queue_items AS i
+                (id, kind, target_id, author_id, author_name, text)
+         VALUES ($1, 'user', $2, $2, $3, $4)
+         ON CONFLICT (kind, target_id) WHERE closed_at IS NULL
+         DO UPDATE SET updated_at = i.updated_at
+         RETURNING id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(author)
+    .bind(author_name)
+    .bind(text)
+    .fetch_one(conn)
+    .await
+}
+
+pub(crate) struct NewSpoilerMark<'a> {
+    pub(crate) message_id: Uuid,
+    pub(crate) room_id: Uuid,
+    pub(crate) room_name: &'a str,
+    pub(crate) text: &'a str,
+    pub(crate) marked_by: Option<Uuid>,
+    /// `None` for a room moderator who deleted their account: an existing row keeps its name.
+    pub(crate) marked_by_name: Option<&'a str>,
+    pub(crate) marked_at: OffsetDateTime,
+}
+
+/// Adds the mark to `item`, or refreshes it. Returns whether the mark is new to the item.
+pub(crate) async fn put_spoiler_mark(
+    conn: &mut PgConnection,
+    item_id: Uuid,
+    mark: &NewSpoilerMark<'_>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO moderation.spoiler_marks AS s
+                (item_id, message_id, room_id, room_name, text, marked_by, marked_by_name,
+                 marked_at)
+         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'a deleted account'), $8)
+         ON CONFLICT (item_id, message_id) DO UPDATE
+            SET marked_by = EXCLUDED.marked_by,
+                marked_by_name = COALESCE($7, s.marked_by_name),
+                marked_at = EXCLUDED.marked_at
+         RETURNING xmax = 0",
+    )
+    .bind(item_id)
+    .bind(mark.message_id)
+    .bind(mark.room_id)
+    .bind(mark.room_name)
+    .bind(mark.text)
+    .bind(mark.marked_by)
+    .bind(mark.marked_by_name)
+    .bind(mark.marked_at)
+    .fetch_one(conn)
+    .await
+}
+
+/// Drops the marks of `item` whose message is not in `keep` (a mark removed in chat).
+pub(crate) async fn drop_spoiler_marks_except(
+    conn: &mut PgConnection,
+    item_id: Uuid,
+    keep: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM moderation.spoiler_marks
+          WHERE item_id = $1 AND message_id <> ALL($2)",
+    )
+    .bind(item_id)
+    .bind(keep)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The item had a new signal: it moves to the newest in "updated".
+pub(crate) async fn touch_item(conn: &mut PgConnection, item_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE moderation.queue_items SET updated_at = clock_timestamp() WHERE id = $1")
+        .bind(item_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// When the last closed `user` item of `author` that held spoiler marks was closed.
+pub(crate) async fn spoiler_marks_closed_at(
+    conn: &mut PgConnection,
+    author: Uuid,
+) -> Result<Option<OffsetDateTime>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT max(i.closed_at) FROM moderation.queue_items i
+          WHERE i.kind = 'user' AND i.target_id = $1 AND i.closed_at IS NOT NULL
+            AND EXISTS (SELECT 1 FROM moderation.spoiler_marks s WHERE s.item_id = i.id)",
+    )
+    .bind(author)
+    .fetch_one(conn)
     .await
 }
 

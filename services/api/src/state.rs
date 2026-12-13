@@ -16,7 +16,7 @@ use sqlx::PgPool;
 
 use crate::adapters::{
     ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileRatingsSource,
-    ProfileReviewSource,
+    ProfileReviewSource, WatchlistReleaseWatchers,
 };
 use crate::limits::RequestLimits;
 
@@ -175,7 +175,12 @@ impl AppState {
                 identity.clone(),
                 verification.clone(),
                 realtime.clone(),
-            ),
+            )
+            // Release-day reminders (FR-06.7): profile's watchlists, catalog's titles.
+            .with_release_watchers(Arc::new(WatchlistReleaseWatchers::new(
+                profile.clone(),
+                catalog.clone(),
+            ))),
             identity,
             verification,
             admin,

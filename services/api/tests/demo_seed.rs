@@ -56,6 +56,12 @@ fn demo(n: usize) -> UserId {
     id(&format!("01900000-0000-7000-8000-{:012}", 100 + n))
 }
 
+/// chat01..chat08 of `092_chat_demo_acceptance_messages.sql`: accounts of the chat acceptance
+/// scenarios only, without ratings.
+fn chat(n: usize) -> UserId {
+    id(&format!("01900000-0000-7000-8000-{:012}", 200 + n))
+}
+
 fn group_of(user: UserId) -> Option<usize> {
     (1..=24).find(|&n| demo(n) == user).map(|n| (n - 1) / 6)
 }
@@ -272,6 +278,124 @@ async fn the_demo_has_the_chat_rooms_of_the_acceptance_tests(db: PgPool) {
     assert_eq!(joined.room, club);
 }
 
+/// `092_chat_demo_acceptance_messages.sql`: chat01..chat08 are accounts of the chat acceptance
+/// scenarios alone, since other scenarios rename, log out or delete demo accounts. Each logs in
+/// with the demo password and has no ratings, so the taste groups above stay as they are.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_chat_acceptance_accounts_log_in_and_have_no_ratings(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let ratings = ratings(&db).await;
+    for n in 1..=8 {
+        let tokens = state
+            .identity
+            .login(LoginInput {
+                email: format!("chat0{n}@solaris.test"),
+                password: "solaris-demo-2026".to_owned(),
+                user_agent: None,
+                ip: IpAddr::from([127, 0, 0, 1]),
+            })
+            .await
+            .unwrap_or_else(|e| panic!("chat0{n}'s login: {e:?}"));
+        assert_eq!(UserId(tokens.user.id), chat(n));
+        assert!(!ratings.contains_key(&chat(n)), "chat0{n} has ratings");
+    }
+}
+
+/// `092_chat_demo_acceptance_messages.sql`: the spoiler and private message scenarios
+/// (`tests/acceptance`, features/chat/messages.feature).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_demo_has_the_spoiler_and_the_matches_of_the_chat_acceptance_tests(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let user = |n: usize| Actor {
+        id: chat(n),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let screening =
+        kernel::RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000d003").unwrap());
+
+    // chat01 and chat02 read deniz's spoiler about Inception, the room's only message.
+    for reader in [1, 2] {
+        let history = state
+            .chat
+            .history(&user(reader), screening, None)
+            .await
+            .unwrap();
+        assert_eq!(history.len(), 1, "chat0{reader}");
+        assert_eq!(history[0].author, Some(named("deniz")));
+        let chat::ItemContent::Text { spoiler, .. } = &history[0].content else {
+            panic!("a text message: {:?}", history[0].content);
+        };
+        assert_eq!(spoiler.as_ref().and_then(|s| s.film), Some(FilmId(27205)));
+    }
+
+    // chat03 and chat05 open a new conversation with their match.
+    for (from, to) in [(3, 4), (5, 6)] {
+        let opened = state
+            .chat
+            .open_conversation(&user(from), chat(to))
+            .await
+            .unwrap();
+        assert!(
+            opened.created,
+            "chat0{from} and chat0{to} had no conversation"
+        );
+    }
+}
+
+/// `092_chat_demo_acceptance_messages.sql`: the spoiler mark scenarios (FR-11.17). chat07
+/// moderates Acceptance Spoiler Room and can mark deniz's first message; chat08 reads the second,
+/// which chat07 marked already, veiled.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_demo_has_a_room_with_a_spoiler_mark_for_the_chat_acceptance_tests(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    let user = |n: usize| Actor {
+        id: chat(n),
+        role: Role::User,
+        session: SessionId(Uuid::now_v7()),
+    };
+    let room = kernel::RoomId(Uuid::parse_str("01900000-0000-7000-8000-00000000d004").unwrap());
+
+    let moderator = state.chat.ensure_member(chat(7), room).await.unwrap();
+    assert_eq!(moderator.role, chat::RoomRole::Moderator);
+
+    let history = state.chat.history(&user(8), room, None).await.unwrap();
+    let marks: Vec<(String, bool)> = history
+        .iter()
+        .map(|item| match &item.content {
+            chat::ItemContent::Text { body, marked, .. } => (body.clone(), *marked),
+            other => panic!("a text message: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        marks,
+        vec![
+            ("Rosebud is the sled he had as a boy.".to_owned(), true),
+            ("Bruce Willis was a ghost the whole time.".to_owned(), false),
+        ]
+    );
+    assert!(
+        history
+            .iter()
+            .all(|item| item.author == Some(named("deniz")))
+    );
+}
+
 /// `090_chat_demo_rooms.sql` and `095_screenings_demo_nights.sql`: the room of the Movie Night
 /// and Film Event acceptance scenarios (`tests/acceptance`, features/screenings). demo04 owns it
 /// and demo05 is a member; its night is decided (Inception) and starts weeks after the seed is
@@ -368,6 +492,42 @@ async fn the_demo_has_a_room_with_a_decided_movie_night(db: PgPool) {
         .expect("demo05 sees the event");
     assert!(!event.me.going, "demo05 is not going yet");
     assert!(event.starts_at > time::OffsetDateTime::now_utc() + time::Duration::days(7));
+}
+
+/// `096_notification_demo_acceptance.sql`: the notification acceptance scenarios
+/// (`tests/acceptance`, features/notification). firat (web) and baran (app) each moderate one of
+/// the chat acceptance rooms and have two unread notices, the newest opening that room.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_demo_has_the_notifications_of_the_acceptance_tests(db: PgPool) {
+    load_seed(&db).await;
+    let state = AppState::new(
+        db.clone(),
+        testing::test_config(),
+        Arc::new(MemoryMailer::default()),
+    );
+    for (username, room) in [("firat", "d001"), ("baran", "d002")] {
+        let actor = Actor {
+            id: named(username),
+            role: Role::User,
+            session: SessionId(Uuid::now_v7()),
+        };
+        let page = state.notification.list(&actor, 1).await.unwrap();
+        assert_eq!(page.unread, 2, "{username}");
+        let kinds: Vec<&str> = page.items.iter().map(|item| item.kind.as_str()).collect();
+        assert_eq!(kinds, ["room_moderator", "content_removed"], "{username}");
+        assert_eq!(page.items[0].target_id, seed_id(room), "{username}");
+        assert!(page.items.iter().all(|item| !item.read), "{username}");
+
+        // The notice is true: they moderate that room.
+        let role: String =
+            sqlx::query_scalar("SELECT role FROM chat.members WHERE room_id = $1 AND user_id = $2")
+                .bind(seed_id(room))
+                .bind(named(username).0)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(role, "moderator", "{username}");
+    }
 }
 
 /// A hand-written seed id (`01900000-0000-7000-8000-00000000<suffix>`).

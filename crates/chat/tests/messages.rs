@@ -31,7 +31,8 @@ async fn a_message_is_stored_then_announced_and_delivered(db: PgPool) {
         sent.content,
         ItemContent::Text {
             body: "Friday at nine?".into(),
-            spoiler: None
+            spoiler: None,
+            marked: false,
         }
     );
     assert_eq!(

@@ -68,6 +68,27 @@ void main() {
         Icons.gpp_bad_outlined,
       );
     });
+
+    test('a release reminder opens the film, and only with a film', () {
+      final json = notice('a', kind: 'release_reminder', targetId: 'f');
+      expect(
+        targetOf(NotificationView.fromJson({...json, 'film': 27205})),
+        '/film/27205',
+      );
+      expect(targetOf(NotificationView.fromJson(json)), isNull);
+      expect(
+        iconOf(NotificationKind.releaseReminder),
+        Icons.local_movies_outlined,
+      );
+    });
+
+    test('a reviewed report opens nothing, never the reported content', () {
+      expect(
+        targetOf(view('a', kind: 'report_reviewed', targetId: 'item-1')),
+        isNull,
+      );
+      expect(iconOf(NotificationKind.reportReviewed), Icons.flag_outlined);
+    });
   });
 
   group('groups and times', () {
@@ -179,7 +200,7 @@ void main() {
         expect(
           NotificationUpdate.of(
             LiveFrame('notification.created', {
-              'notification': notice('a', kind: 'report_reviewed'),
+              'notification': notice('a', kind: 'a_kind_from_a_newer_server'),
               'unread': 1,
             }),
           ),

@@ -236,7 +236,8 @@ class ModerationClient {
     return models.QueuePage.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// One queue item with its reports, reporters and flags. Moderators and Admins only.
+  /// One queue item with its reports, reporters, flags and spoiler marks (FR-15.12). Moderators
+  /// and Admins only.
   Future<models.QueueItemDetail> queueItem({
     Map<String, Object?> extra = const {
       "openapi.security": [

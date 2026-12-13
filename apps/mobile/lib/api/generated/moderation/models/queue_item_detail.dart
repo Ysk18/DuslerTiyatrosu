@@ -3,9 +3,10 @@
 import 'queue_flag.dart';
 import 'queue_item.dart';
 import 'queue_report.dart';
+import 'queue_spoiler_mark.dart';
 
-/// A queue item with its reports and flags, oldest first. Reporters are shown only here, on a
-/// staff route (FR-02.8).
+/// A queue item with its reports, flags and spoiler marks, oldest first. Reporters and room
+/// moderators are shown only here, on a staff route (FR-02.8, FR-15.12).
 class QueueItemDetail {
   const QueueItemDetail({
     required this.flags,
@@ -13,6 +14,9 @@ class QueueItemDetail {
     /// An open queue item: every report and flag on one target (FR-15.5).
     required this.item,
     required this.reports,
+
+    /// Only on a `user` item: the author's counted spoiler marks (FR-15.12).
+    required this.spoilerMarks,
     this.additionalProperties = const {},
   });
 
@@ -23,6 +27,9 @@ class QueueItemDetail {
     item: QueueItem.fromJson(json["item"] as Map<String, Object?>),
     reports: (json["reports"] as List<Object?>)
         .map((item) => QueueReport.fromJson(item as Map<String, Object?>))
+        .toList(),
+    spoilerMarks: (json["spoiler_marks"] as List<Object?>)
+        .map((item) => QueueSpoilerMark.fromJson(item as Map<String, Object?>))
         .toList(),
     additionalProperties: {
       for (final entry in json.entries)
@@ -37,7 +44,10 @@ class QueueItemDetail {
 
   final List<QueueReport> reports;
 
-  static const _knownKeys = <String>{"flags", "item", "reports"};
+  /// Only on a `user` item: the author's counted spoiler marks (FR-15.12).
+  final List<QueueSpoilerMark> spoilerMarks;
+
+  static const _knownKeys = <String>{"flags", "item", "reports", "spoiler_marks"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -47,5 +57,6 @@ class QueueItemDetail {
     "flags": this.flags.map((item) => item.toJson()).toList(),
     "item": this.item.toJson(),
     "reports": this.reports.map((item) => item.toJson()).toList(),
+    "spoiler_marks": this.spoilerMarks.map((item) => item.toJson()).toList(),
   };
 }

@@ -17,8 +17,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 ## Owns
 
 - Schema `moderation`: `queue_items`, `reports`, `flags` (queue design), `decisions` (decisions
-  design), `word_entries`, `blocked_domains`, `settings` (word lists design), `linked_content`,
-  `linked_scans` (linked content design). Migrations: `db/migrations/*_moderation_*.sql`.
+  design), `spoiler_marks` (contract K6), `word_entries`, `blocked_domains`, `settings` (word
+  lists design), `linked_content`, `linked_scans` (linked content design). Migrations:
+  `db/migrations/*_moderation_*.sql`.
 - Routes: `POST /api/reports`, `GET /api/reports/mine` (any logged-in user); `/api/moderation/*`
   (Moderator and Admin, web only): `GET /api/moderation/queue`, `GET /api/moderation/queue/{id}`,
   `POST /api/moderation/queue/{id}/decision`, `GET /api/moderation/users/{id}/decisions`,
@@ -46,6 +47,12 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   20 per hour per reporter (SEC-MOD-01).
 - `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
 - `ModerationService::set_filter(Filter)`: replaces the filter in memory (tests).
+- `ModerationService::spoiler_marks(author, marks, reached)` and
+  `spoiler_marks_closed_at(author)` (FR-15.12, contract K6): chat hands over the author's
+  counted spoiler marks; `reached` opens or joins the author's `user` item, otherwise only an
+  open one is updated. The item shows them (`spoiler_mark_count`, `spoiler_marks` in the
+  detail), with the text chat sent, so a deleted message stays visible. Closing an item with
+  marks resets chat's count.
 - Word lists, blocked domains and flag-only mode (FR-15.1–FR-15.3, FR-15.9; design
   `docs/superpowers/specs/2026-12-06-moderation-word-lists-design.md`): `load_filter()` reads them
   from the database (`services/api` calls it at startup), and every change reloads it:
@@ -84,6 +91,8 @@ mode at `/moderation/settings` (W-MOD-08, Admins change it). Every page sits in
 `ModerationLayout`: the staff navigation (shown only after `GET /api/moderation/settings`
 answers, so only to staff) and the flag-only banner (C-BANNER, Admins get Turn off);
 `useModerationSettings()` and `useFlagOnly()` (`settings.ts`) read and change the mode.
+A `user` item lists the author's spoiler marks (FR-15.12, `W-MOD-01.spoiler-marks`): who marked
+each message, in which room and when, the text veiled as a spoiler; the queue row counts them.
 Offensive text and spoilers are veiled until revealed. W-MOD-07 shows the scan of stored
 content for a newly blocked domain (`.scanning-existing-content`, FR-15.4): it looks again every
 15 seconds while a scan runs, then says how many items it queued, with Open queue. Not built

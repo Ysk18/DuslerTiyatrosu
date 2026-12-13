@@ -20,6 +20,7 @@ recommender.workspace = true
 realtime.workspace = true
 uuid.workspace = true
 async-trait.workspace = true
+time.workspace = true
 getrandom.workspace = true
 serde_json.workspace = true
 

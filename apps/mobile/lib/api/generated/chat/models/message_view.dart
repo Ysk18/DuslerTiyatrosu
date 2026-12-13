@@ -6,8 +6,8 @@ import 'room_card.dart';
 import 'spoiler.dart';
 
 /// One item of the room timeline (FR-11.9, FR-11.15), and the data of the `chat.message` frame.
-/// `kind` says which fields are there: `body` (and maybe `spoiler`) for `text`, `card` for
-/// `card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator
+/// `kind` says which fields are there: `body` (and maybe `spoiler` and `spoiler_marked`) for
+/// `text`, `card` for `card`, neither for `deleted`. Flat rather than a `oneOf`, which the Dart client generator
 /// cannot read.
 class MessageView {
   const MessageView({
@@ -26,6 +26,10 @@ class MessageView {
     this.removed,
     required this.room,
     this.spoiler,
+
+    /// The owner or a room moderator marked it as a spoiler (FR-11.17): show "Marked as
+    /// spoiler". Only they can remove the mark, not the author.
+    this.spoilerMarked,
     this.additionalProperties = const {},
   });
 
@@ -51,6 +55,7 @@ class MessageView {
               ? null
               : Spoiler.fromJson(json["spoiler"] as Map<String, Object?>)
         : null,
+    spoilerMarked: json.containsKey("spoiler_marked") ? json["spoiler_marked"] as bool : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -78,6 +83,10 @@ class MessageView {
 
   final Spoiler? spoiler;
 
+  /// The owner or a room moderator marked it as a spoiler (FR-11.17): show "Marked as
+  /// spoiler". Only they can remove the mark, not the author.
+  final bool? spoilerMarked;
+
   static const _knownKeys = <String>{
     "author",
     "body",
@@ -88,6 +97,7 @@ class MessageView {
     "removed",
     "room",
     "spoiler",
+    "spoiler_marked",
   };
 
   final Map<String, Object?> additionalProperties;
@@ -104,5 +114,6 @@ class MessageView {
     if (this.removed != null) "removed": this.removed,
     "room": this.room,
     if (this.spoiler != null) "spoiler": this.spoiler?.toJson(),
+    if (this.spoilerMarked != null) "spoiler_marked": this.spoilerMarked,
   };
 }

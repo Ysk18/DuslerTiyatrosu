@@ -15,8 +15,11 @@ import {
   matchRequest,
   messages,
   noContent,
+  NOW,
   page,
+  releasedToday,
   removedReview,
+  reportReviewed,
   settle,
   voteReminder,
 } from './testing.ts';
@@ -63,8 +66,15 @@ const unreadMarks = () =>
     .queryAllByRole('listitem')
     .filter((row) => within(row).queryByText('Unread'));
 
-beforeEach(() => signIn('token'));
+beforeEach(() => {
+  // Only the date: the groups (Today, This week) are counted from it; timers stay real. Set
+  // before signing in, so the session's expiry is counted from it too.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  signIn('token');
+});
 afterEach(() => {
+  vi.useRealTimers();
   signOutLocally();
   vi.unstubAllGlobals();
   document.title = 'Solaris';
@@ -155,6 +165,7 @@ test('nothing to show says "You\'re all caught up"', async () => {
   expect(
     await within(main()).findByRole('heading', { name: "You're all caught up" }),
   ).toBeInTheDocument();
+  expect(screen.getByTestId('W-NOTIF-02.all-caught-up')).toBeInTheDocument();
   expect(
     within(main()).getByText(
       'Match requests, Movie Nights, events and release reminders will show up here.',
@@ -196,6 +207,34 @@ test('a decision on the blue tick application opens the verified account page', 
   expect(router.state.location.pathname).toBe('/settings/verified');
 });
 
+test('a release reminder opens the film page', async () => {
+  const { api, router } = renderAt('/notifications', {
+    'POST /api/notifications/n-release/read': noContent(),
+    'GET /api/notifications?page=1': json(page([releasedToday], 1)),
+  });
+  const user = userEvent.setup();
+
+  const row = await within(main()).findByRole('link', { name: /Today in cinemas: Inception/ });
+  expect(row).toHaveAttribute('data-testid', 'W-NOTIF-02.row.release-reminder');
+  await user.click(row);
+  expect(api.keys()).toContain('POST /api/notifications/n-release/read');
+  expect(router.state.location.pathname).toBe('/film/27205');
+});
+
+test('a reviewed report only marks itself read and never opens the content', async () => {
+  const { api, router } = renderAt('/notifications', {
+    'POST /api/notifications/n-report/read': noContent(),
+    'GET /api/notifications?page=1': json(page([reportReviewed], 1)),
+  });
+  const user = userEvent.setup();
+
+  const row = await within(main()).findByRole('button', { name: /Your report was reviewed/ });
+  expect(row).toHaveAttribute('data-testid', 'W-NOTIF-02.row.report-reviewed');
+  await user.click(row);
+  await vi.waitFor(() => expect(api.keys()).toContain('POST /api/notifications/n-report/read'));
+  expect(router.state.location.pathname).toBe('/notifications');
+});
+
 test('"Mark all as read" marks every row read', async () => {
   const { api } = renderAt('/notifications', {
     'POST /api/notifications/read-all': noContent(),
@@ -203,11 +242,14 @@ test('"Mark all as read" marks every row read', async () => {
   const user = userEvent.setup();
   await within(main()).findByRole('list', { name: 'Today' });
 
-  await user.click(within(main()).getByRole('button', { name: 'Mark all as read' }));
+  const markAll = within(main()).getByRole('button', { name: 'Mark all as read' });
+  expect(markAll).toHaveAttribute('data-testid', 'W-NOTIF-02.mark-all-read');
+  await user.click(markAll);
 
   expect(api.keys()).toContain('POST /api/notifications/read-all');
   await vi.waitFor(() => expect(unreadMarks()).toEqual([]));
-  expect(within(main()).getByText('0 unread')).toBeInTheDocument();
+  expect(screen.getByTestId('W-NOTIF-02.unread')).toHaveTextContent('0 unread');
+  expect(screen.queryByTestId('W-NOTIF-02.mark-all-read')).not.toBeInTheDocument();
 });
 
 test('a failed load can be tried again', async () => {

@@ -18,13 +18,21 @@ String? targetOf(NotificationView notification) {
     NotificationKind.matchRequested ||
     NotificationKind.matchApproved => '/twins',
     NotificationKind.directMessage ||
-    NotificationKind.roomModerator => '/rooms/$id',
+    NotificationKind.roomModerator ||
+    NotificationKind.spoilerMarked => '/rooms/$id',
     // A decision on the user's own blue tick application (M-VERIFIED-04 shows the status).
     NotificationKind.verificationApproved ||
     NotificationKind.verificationRejected ||
     NotificationKind.verificationRevoked => Routes.verified,
+    // A film on the watchlist is out today (FR-06.7): its page.
+    NotificationKind.releaseReminder => switch (notification.film) {
+      final film? => Routes.filmOf(film),
+      null => null,
+    },
     // Movie Nights and Film Events have no page of their own in the app yet (#121 shows them
-    // inside the room), so these rows only mark themselves read.
+    // inside the room), so these rows only mark themselves read. So does a reviewed report:
+    // the reporter's own report list has no screen yet, and the content is never opened from
+    // here (moderation decisions design, D7).
     _ => null,
   };
 }
@@ -203,6 +211,9 @@ IconData iconOf(NotificationKind kind) => switch (kind) {
   NotificationKind.verificationApproved => Icons.verified_outlined,
   NotificationKind.verificationRejected ||
   NotificationKind.verificationRevoked => Icons.gpp_bad_outlined,
+  NotificationKind.releaseReminder => Icons.local_movies_outlined,
+  NotificationKind.reportReviewed => Icons.flag_outlined,
+  NotificationKind.spoilerMarked => Icons.visibility_off_outlined,
 };
 
 /// What a screen reader hears for a row: the text, the tick, unread and the time.

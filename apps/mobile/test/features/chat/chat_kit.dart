@@ -91,6 +91,7 @@ Map<String, Object?> message(
   String at = '2026-12-03T17:31:00Z',
   String kind = 'text',
   Map<String, Object?>? spoiler,
+  bool? spoilerMarked,
   bool? removed,
   Map<String, Object?>? card,
 }) => {
@@ -100,6 +101,7 @@ Map<String, Object?> message(
   'author': ?author,
   'body': ?body,
   'spoiler': ?spoiler,
+  'spoiler_marked': ?spoilerMarked,
   'created_at': at,
   'removed': ?removed,
   'card': ?card,

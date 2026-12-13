@@ -157,8 +157,9 @@ one. That is rare (a database error) and leaves identity's own record of who sus
     (`target_kind = "report"`, `target_id = item`), and the apps open the reporter's own list
     (`GET /api/reports/mine`), where it shows as `reviewed`.
   - The two events have different recipients and targets, so their order does not matter.
-  - Moderation publishes the event (this PR); notification's `report_reviewed` kind comes in
-    @tahacali's follow-up once #105 is on `develop`.
+  - Moderation publishes the event (this PR); notification's `report_reviewed` kind came in
+    @tahacali's follow-up after #105. The reporter's own report list has no page in the apps
+    yet, so until it does, opening the notice only marks it read.
 
 ## 6. Service and routes
 

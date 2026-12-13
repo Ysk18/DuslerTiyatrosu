@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/app/app_scope.dart';
 import 'package:solaris/core/session/session_controller.dart';
@@ -44,6 +45,37 @@ class FakeMatchesApi {
         session: SessionController(MemoryTokenStore(null)),
         api: api,
         child: MaterialApp(theme: SolarisTheme.dark(), home: screen),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Shows [screen] at `/` with the pages it opens (a conversation, a cinema) as plain texts,
+  /// so a test can see where a tap went.
+  Future<void> pumpRouted(WidgetTester tester, Widget screen) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => screen),
+        GoRoute(
+          path: '/rooms/:id',
+          builder: (_, state) => Text('room ${state.pathParameters['id']}'),
+        ),
+        GoRoute(
+          path: '/u/:username',
+          builder: (_, state) =>
+              Text('cinema ${state.pathParameters['username']}'),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      AppScope(
+        session: SessionController(MemoryTokenStore(null)),
+        api: api,
+        child: MaterialApp.router(
+          theme: SolarisTheme.dark(),
+          routerConfig: router,
+        ),
       ),
     );
     await tester.pumpAndSettle();

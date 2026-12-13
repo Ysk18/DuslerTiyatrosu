@@ -124,6 +124,24 @@ test('a deleted message says so and a removed one disappears, also when the catc
   expect(screen.queryByText('buy cheap pills')).not.toBeInTheDocument();
 });
 
+test('a spoiler mark hides the message live, and its removal shows it again', async () => {
+  const { sockets } = openClub({
+    'GET /api/rooms/r-club/messages': json([text('m2', deniz, 'Rosebud is the sled')]),
+  });
+  await timeline();
+  const socket = await connected(sockets);
+
+  receive(socket, 'chat.spoiler_mark', { room: 'r-club', id: 'm2', marked: true });
+
+  expect(await screen.findByText('Marked as spoiler')).toBeInTheDocument();
+  expect(screen.queryByText('Rosebud is the sled')).not.toBeInTheDocument();
+
+  receive(socket, 'chat.spoiler_mark', { room: 'r-club', id: 'm2', marked: false });
+
+  expect(await screen.findByText('Rosebud is the sled')).toBeInTheDocument();
+  expect(screen.queryByText('Marked as spoiler')).not.toBeInTheDocument();
+});
+
 test('frames of another room do not touch the open timeline', async () => {
   const { sockets } = openClub();
   await timeline();
