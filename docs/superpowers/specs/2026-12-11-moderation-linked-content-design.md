@@ -20,14 +20,22 @@ other areas' tables, so it keeps its own index of which content links where.
 | `recorded_at`              | when `screen` last saw the text                                        |
 
 - `screen(author, target, text)` records the row when the text is stored (allow or flag) and
-  has at least one link; an edit replaces `hosts`. A text without links writes nothing, so the
-  common case costs no query (NFR-31).
+  has at least one link; an edit with links replaces `hosts`. A text without links writes
+  nothing, so the common case costs no query (NFR-31).
+- So a row can outlive its links (#235 review): a text edited down to no link, and content its
+  author deleted, keep their row until a scan reads them (gone content leaves, a text without
+  the link is skipped), a removal decision drops them, or the account goes. The row then holds
+  only hosts and ids, and the scan never queues on them alone.
 - Only hosts are kept, never the text: the scan reads the current text from the owner area
   (L3), so the index holds no copy of anyone's words.
 - Film Events: the festival and ticket links go through `screen` with the venue and note, and
   `FilmEventSource`'s snapshot includes them, so they are indexed and found again.
 - Not indexed: verification links (identity, reviewed by an Admin) and link fields of other
   areas that do not go through `screen`.
+- Not indexed either: content stored before this change and the `db/seed` data, which is
+  inserted directly (#235 review). Production starts from an empty database at `v1.0.0`, so
+  every text there goes through `screen`; only staging and development databases hold older
+  content. A backfill would need each owner area to list its texts, which no port offers.
 
 ## L2. Scanning a newly blocked domain
 
@@ -41,6 +49,9 @@ other areas' tables, so it keeps its own index of which content links where.
 - `moderation.linked_scans (domain, target_kind, target_id)` records each handled row, so a
   scan that is cut short or runs twice never queues the same content twice for one domain. It
   goes with the domain (`ON DELETE CASCADE`): unblocking and blocking again scans again.
+- At most once (#235 review): the claim is stored before the content is checked. A failed
+  check gives the claim back, so the next run tries again; a process that stops between the
+  claim and the check leaves that one content unchecked for this domain.
 
 ## L3. Handling one match
 
