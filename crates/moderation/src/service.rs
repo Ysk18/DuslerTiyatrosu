@@ -74,6 +74,9 @@ pub struct ModerationService {
     events: EventBus,
     /// One list change and its reload at a time, so an older reload never replaces a newer one.
     lists: Arc<tokio::sync::Mutex<()>>,
+    /// Blocked domains one linked content scan looks at, and contents per domain (L2).
+    scan_domains: i64,
+    scan_matches: i64,
 }
 
 /// Verification links meet the same link rule as Film Event links (identity SEC-VER-02): only
@@ -97,7 +100,18 @@ impl ModerationService {
             ),
             events: EventBus::default(),
             lists: Arc::default(),
+            scan_domains: SCAN_DOMAINS,
+            scan_matches: SCAN_MATCHES,
         }
+    }
+
+    /// Other bounds for one linked content scan than 10 domains and 200 contents each, so a
+    /// test can show a scan that goes on in the next run.
+    #[must_use]
+    pub fn with_scan_limits(mut self, domains: i64, matches: i64) -> Self {
+        self.scan_domains = domains;
+        self.scan_matches = matches;
+        self
     }
 
     /// Publishes the decisions' notices on `events` (D8) instead of an unread bus.
@@ -177,12 +191,13 @@ impl ModerationService {
             session: SessionId(Uuid::nil()),
         };
         let mut queued = 0;
-        let domains = store::domains_to_scan(&mut *self.db.acquire().await?, SCAN_DOMAINS).await?;
+        let domains =
+            store::domains_to_scan(&mut *self.db.acquire().await?, self.scan_domains).await?;
         for domain in domains {
             let matches =
-                store::linked_matches(&mut *self.db.acquire().await?, &domain, SCAN_MATCHES)
+                store::linked_matches(&mut *self.db.acquire().await?, &domain, self.scan_matches)
                     .await?;
-            let mut finished = i64::try_from(matches.len()).unwrap_or(i64::MAX) < SCAN_MATCHES;
+            let mut finished = i64::try_from(matches.len()).unwrap_or(i64::MAX) < self.scan_matches;
             for (kind_name, id) in matches {
                 let mut conn = self.db.acquire().await?;
                 if !store::claim_scan(&mut conn, &domain, &kind_name, id).await? {
