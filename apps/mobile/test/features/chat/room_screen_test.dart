@@ -239,6 +239,7 @@ void main() {
       ),
     );
 
+    expect(byId('$_id.new'), findsOneWidget);
     await tester.enterText(byId('$_id.composer'), 'Hello?');
     await tester.pump();
     await tester.tap(byId('$_id.send'));
@@ -246,6 +247,8 @@ void main() {
 
     expect(byId('$_id.removed'), findsOneWidget);
     expect(byId('$_id.composer'), findsNothing);
+    // Nothing can be planned here any more (#209 review).
+    expect(byId('$_id.new'), findsNothing);
     expect(
       find.text(
         "You were removed from this room. You can't send messages here any more.",
