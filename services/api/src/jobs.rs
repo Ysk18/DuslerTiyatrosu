@@ -15,6 +15,20 @@ pub fn spawn(state: &AppState) {
     recompute_twins(state);
     screenings_steps(state);
     sync_upcoming(state);
+    scan_linked_content(state);
+}
+
+/// Stored links to a newly blocked domain (FR-15.4), every `moderation::jobs::SCAN_EVERY`.
+fn scan_linked_content(state: &AppState) {
+    let moderation = state.moderation.clone();
+    tokio::spawn(async move {
+        let mut ticks = interval(moderation::jobs::SCAN_EVERY);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            ticks.tick().await;
+            moderation::jobs::every_five_minutes(&moderation).await;
+        }
+    });
 }
 
 /// "Coming Soon" (WBS-6.1), every hour from startup: the upcoming sync (runs once a day, only

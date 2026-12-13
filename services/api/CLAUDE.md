@@ -60,8 +60,9 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
 - `src/jobs.rs`: background tasks, started once from `main.rs` (`jobs::spawn`): forwards
   `state.events` to the crates that handle them (recommender; screenings for chat's room
   events) and runs the scheduled jobs (recommender twin recompute every 15 minutes,
-  screenings' Movie Night steps every minute; every hour, catalog's upcoming sync (runs once a
-  day) and the release reminders of the day). `close_ended_connections` is the hub's own event
+  screenings' Movie Night steps every minute; moderation's linked content scan every five
+  minutes; every hour, catalog's upcoming sync (runs once a day) and the release reminders of
+  the day). `close_ended_connections` is the hub's own event
   subscription and `notify_from_events` is notification's. `state.rs` gives catalog and
   verification the shared bus (`with_events`); `tests/catalog_events.rs` and
   `tests/verification_http.rs` check it.

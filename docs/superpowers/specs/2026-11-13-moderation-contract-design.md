@@ -202,6 +202,10 @@ When a domain is added to the blocked list, the 5-minute job searches this table
 matches. The table holds only texts that contain links, and it is visible only to staff, like
 the queue.
 
+_Built 2026-12-11 with changes:_ the table keeps only the link hosts, not a copy of the text; the
+scan reads the current text from the owner area. See
+`2026-12-11-moderation-linked-content-design.md`.
+
 ## 7. Reports (FR-02.8)
 
 Reports live in `moderation` (identity spec, open question 1, option A, agreed on PR #23).
