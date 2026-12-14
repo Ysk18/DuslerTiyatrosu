@@ -167,7 +167,8 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 ## Security and secrets
 
 - No secrets in the repository or in prompts to AI tools (plan NFR "No secrets are shared with
-  AI tools"). `.env` files are git-ignored and blocked for Claude in `.claude/settings.json`.
+  AI tools"). `.env` files are git-ignored; a `.claude/settings.json` that blocks them for
+  Claude is still to be added (SEC-104, #322).
 - Production secrets (Supabase `DATABASE_URL`, storage keys, TMDB key, Google OAuth, e-mail
   provider) live in GitHub Actions secrets and the server environment only.
 - Never log passwords, tokens or full request bodies of auth routes.
