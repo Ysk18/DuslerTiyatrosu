@@ -57,7 +57,9 @@ Only one person from each group should submit this report. Under each heading or
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Introduce the project briefly, explain the purpose of this document and the following sections.]
+Solaris is a social film platform where every profile is a small cinema: users log and review films, find film twins, chat, and plan Movie Nights and Film Events, on the web and on mobile.
+
+This document describes how Solaris is built to meet the Requirements Analysis (version 2.0 of the Requirements Specification). Section 2 shows the system architecture and its components; Section 3 the class diagram of each component, a sequence diagram for each use case, and the data flow diagrams updated to the design. The diagrams use the class and operation names of the code, so the design can be traced to the implementation.
 
 ---
 
@@ -67,34 +69,129 @@ Only one person from each group should submit this report. Under each heading or
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[High-level system architecture diagram: internal and external components and their communication paths; notes on every component and connection; architectural decisions and constraints.]
+```mermaid
+flowchart TB
+    User["Users (guest, user, moderator, admin)"]
+
+    subgraph System["Solaris / system boundary"]
+        Web["CMP-01 Web client<br/>(React, browser)"]
+        Mobile["CMP-02 Mobile client<br/>(Flutter, iOS / Android)"]
+        subgraph VM["Azure VM"]
+            Proxy["Caddy reverse proxy<br/>(TLS, security headers, web build)"]
+            API["CMP-03 API host: one Rust process<br/>(CMP-04 to CMP-14)"]
+        end
+    end
+
+    DB[("PostgreSQL 17<br/>(Supabase)")]
+    Store[("Object storage<br/>(Supabase Storage)")]
+    TMDB["TMDB API"]
+    Google["Google Sign-In"]
+    Mail["SMTP e-mail service"]
+
+    User -->|"clicks, taps, text"| Web & Mobile
+    Web & Mobile <-->|"HTTPS: REST /api, WebSocket /ws"| Proxy
+    Proxy <-->|"forwarded requests, client IP"| API
+    API <-->|"SQL over TLS"| DB
+    API <-->|"S3 API: photos"| Store
+    API <-->|"film data (server token)"| TMDB
+    API -->|"account e-mails"| Mail
+    API <-->|"signing keys"| Google
+    Web & Mobile -.->|"poster images"| TMDB
+    Web & Mobile -.->|"sign-in, ID token"| Google
+```
+
+- **Internal components:** the web and mobile clients (CMP-01, CMP-02), the Caddy reverse proxy and the API host (CMP-03), which runs CMP-04 to CMP-14 as one process.
+- **External components:** PostgreSQL and object storage (both Supabase), the TMDB API, Google Sign-In and an SMTP e-mail service.
+
+**System architecture notes:**
+Both clients send every request over HTTPS to Caddy, the single entry point: it ends TLS, adds the security headers, serves the web build and forwards `/api` (REST) and `/ws` (one WebSocket per client) to the API host with the client address (NFR-10). The database runs on Supabase outside the VM; each area owns one schema in it. Photos go to Supabase Storage. Film data comes from TMDB only to the backend, which keeps the token (NFR-27) and stores the films, so stored pages work without TMDB (NFR-21); clients load posters from TMDB's image server (NFR-29). The backend checks Google ID tokens with Google's signing keys. A failed e-mail never fails a request (NFR-37).
+
+**Architectural decisions and constraints:**
+
+| Decision | Reason | Requirements |
+|---|---|---|
+| Modular monolith: one process, one component per area, function calls between areas (ADR 0003) | one deployment for six developers | NFR-13, NFR-24 |
+| Layers; an upward question is a trait of the lower component | no cycles; areas testable alone | NFR-26 |
+| One schema per area, checked in CI | an area changes its tables alone | NFR-26 |
+| One `AccessPolicy` for blocks, privacy, suspension and roles; hidden data answers `404` | no area forgets a rule | NFR-03, NFR-07 |
+| Side effects as events after the commit | requests do not wait | NFR-13, NFR-30 |
+| Generated OpenAPI contract and client types | clients cannot drift | NFR-25 |
+
+Constraints: TMDB and Supabase have request limits, so TMDB calls are bounded (NFR-41). The recommender's model lives in memory, so one API process is assumed.
 
 ### 2.2 Component (Package) Diagram
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Component diagram of the backend crates and the clients, with their interfaces; component and service responsibilities.]
+```mermaid
+flowchart TB
+    Web["CMP-01 Web client"]
+    Mobile["CMP-02 Mobile client"]
 
-#### Component IDs
+    subgraph Backend["CMP-03 API host (services/api): routes, AppState, adapters, jobs"]
+        subgraph L5["layer 5"]
+            SCR["CMP-14 Screenings<br/>ScreeningsService"]
+        end
+        subgraph L4["layer 4"]
+            CHAT["CMP-13 Chat<br/>ChatService"]
+        end
+        subgraph L3["layer 3"]
+            REC["CMP-11 Recommender<br/>RecommenderService"]
+            NOT["CMP-12 Notification<br/>NotificationService"]
+        end
+        subgraph L2["layer 2"]
+            PRO["CMP-09 Profile<br/>ProfileService"]
+            MOD["CMP-10 Moderation<br/>ModerationService"]
+        end
+        subgraph L1["layer 1"]
+            IDN["CMP-05 Identity<br/>IdentityService, AccessPolicy"]
+            VER["CMP-06 Verified accounts<br/>VerificationService"]
+            CAT["CMP-07 Catalog<br/>CatalogService"]
+            RT["CMP-08 Realtime<br/>Hub"]
+        end
+        K["CMP-04 Kernel<br/>Actor, AppError, EventBus, ids"]
+    end
 
-Every section uses these IDs. The owner writes the component's class diagram in Section 3.1.
+    Web & Mobile -->|"REST /api (OpenAPI contract), /ws"| Backend
+    SCR -->|"group_suggestions, group_scores"| REC
+    SCR -->|"room membership"| CHAT
+    CHAT -->|"are_matched"| REC
+    REC -->|"RatingsSource (adapter)"| PRO
+    REC -->|"PopularFilms, summaries"| CAT
+    PRO -->|"summaries"| CAT
+    PRO -->|"TextScreen (adapter)"| MOD
+    CHAT & SCR -->|"check texts"| MOD
+    REC -->|"is_verified"| VER
+    CHAT -->|"can open public rooms"| VER
+    NOT & CHAT -->|"publish to topics"| RT
+    REC -.->|"implements RelationshipLookup"| IDN
+    MOD -.->|"implements LinkCheck"| VER
+    Backend -.->|"every component uses"| K
+```
 
-| Component ID | Component | Code | Owner |
-|---|---|---|---|
-| CMP-01 | Web client | `apps/web` | Ahmet Enes Çiğdem |
-| CMP-02 | Mobile client | `apps/mobile` | Ali Eren Çiftçi |
-| CMP-03 | API host | `services/api` | Mehmet Akif Dündar |
-| CMP-04 | Kernel | `crates/kernel` | Yavuz Selim Kara |
-| CMP-05 | Identity: authentication, access and admin | `crates/identity` | Emre Yazıcı |
-| CMP-06 | Identity: verified accounts | `crates/identity/src/verification` | Yavuz Selim Kara |
-| CMP-07 | Catalog | `crates/catalog` | Mehmet Akif Dündar |
-| CMP-08 | Realtime | `crates/realtime` | Taha Çali |
-| CMP-09 | Profile | `crates/profile` | Ahmet Enes Çiğdem |
-| CMP-10 | Moderation | `crates/moderation` | Ali Eren Çiftçi |
-| CMP-11 | Recommender | `crates/recommender` | Yavuz Selim Kara |
-| CMP-12 | Notification | `crates/notification` | Taha Çali |
-| CMP-13 | Chat | `crates/chat` | Taha Çali |
-| CMP-14 | Screenings | `crates/screenings` | Ali Eren Çiftçi |
+**Component diagram notes:**
+Each box is one Rust crate in the API host, placed in its layer. A solid arrow is a call to another component's public service: to a lower layer, or within one layer through a trait the caller declares and an adapter in the API host implements ("adapter"). A dashed arrow is an upward interface: the lower component declares the trait and the higher one implements it, as `RelationshipLookup` (the "matches only" privacy level) and `LinkCheck` (blocked domains). Not drawn: every area's call to identity's `AccessPolicy`, and the events on the kernel's `EventBus`; each component's section lists them. The clients use only the REST and WebSocket interface of the generated OpenAPI contract.
+
+#### Component and Service Responsibilities
+
+| ID | Component (code) | Responsibility | Provided interface | Data owned |
+|---|---|---|---|---|
+| CMP-01 | Web client (`apps/web`) | all screens in the browser, staff screens included | screens (W-…) | none |
+| CMP-02 | Mobile client (`apps/mobile`) | user screens on iOS and Android | screens (M-…) | tokens in secure storage |
+| CMP-03 | API host (`services/api`) | builds the services, mounts the routes, implements adapters, runs jobs | HTTP server, `AppState` | none |
+| CMP-04 | Kernel (`crates/kernel`) | shared ids, `Actor`, `AppError`, `DomainEvent`, `EventBus` | Rust types | none |
+| CMP-05 | Identity (`crates/identity`) | accounts, sessions, privacy, blocks, suspensions, roles, admin | `IdentityService`, `AccessPolicy` | schema `identity` |
+| CMP-06 | Verified accounts (`identity/src/verification`) | blue tick applications and decisions | `VerificationService` | `identity.verification_requests` |
+| CMP-07 | Catalog (`crates/catalog`) | TMDB films and people, search, Coming Soon, popular films | `CatalogService` | schema `catalog` |
+| CMP-08 | Realtime (`crates/realtime`) | WebSocket hub, topics per user and room | `Hub` | none |
+| CMP-09 | Profile (`crates/profile`) | cinema, diary, ratings, reviews, lists, photos, statistics | `ProfileService` | schema `profile`, photos |
+| CMP-10 | Moderation (`crates/moderation`) | text filter, link checks, reports, removals | `ModerationService` | schema `moderation` |
+| CMP-11 | Recommender (`crates/recommender`) | taste model, film twins, matches, recommendations | `RecommenderService` | schema `recommender` |
+| CMP-12 | Notification (`crates/notification`) | in-app notifications from events | `NotificationService` | schema `notification` |
+| CMP-13 | Chat (`crates/chat`) | rooms, members, messages, private messages | `ChatService` | schema `chat` |
+| CMP-14 | Screenings (`crates/screenings`) | Movie Nights, votes, Film Events | `ScreeningsService` | schema `screenings` |
+
+Every service takes the calling `Actor`, checks access through `AccessPolicy` and returns `Result<_, AppError>`, which the API host turns into the JSON error answer.
 
 ---
 
@@ -128,7 +225,64 @@ One class diagram for each designed software component: major classes and interf
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class Actor {
+        +id: UserId
+        +role: Role
+        +session: SessionId
+        +require(role: Role) Result
+    }
+    class Role {
+        <<enumeration>>
+        User
+        Moderator
+        Admin
+    }
+    class ActorResolver {
+        <<trait>>
+        +resolve(bearer_token: str) Result~Actor~
+    }
+    class AppError {
+        <<enumeration>>
+        NotFound
+        Unauthorized
+        Forbidden
+        Validation
+        Conflict
+        EmailNotVerified
+        AccountSuspended
+        RateLimited
+        Internal
+    }
+    class EventBus {
+        -sender: broadcast Sender~DomainEvent~
+        +new(capacity: usize) EventBus
+        +publish(event: DomainEvent)
+        +subscribe() Receiver~DomainEvent~
+    }
+    class DomainEvent {
+        <<enumeration>>
+        RatingLogged
+        MatchRequested
+        MatchApproved
+        VerificationDecided
+        and 17 more
+    }
+    class JsonBody~T~ {
+        +0: T
+    }
+    class UserId {
+        +0: Uuid
+    }
+    Actor "1" --> "1" Role
+    Actor --> UserId
+    ActorResolver ..> Actor : creates
+    ActorResolver ..> AppError : fails with
+    EventBus "1" o-- "0..*" DomainEvent : carries
+```
+
+The kernel holds the types every component shares. A handler that needs a logged-in user takes an `Actor`, built through `ActorResolver`, which identity implements, so no component parses tokens; `require` answers `Forbidden` for a too-low role. Every failure is an `AppError`, which the API host turns into `{"error": {"code", "message"}}`; `Internal` details are only logged. `EventBus` is an in-process broadcast channel for events published after a commit. Typed ids keep a film id from being passed as a user id. `JsonBody` answers every malformed body with one fixed error (NFR-38).
 
 #### 3.1.5 CMP-05 — Identity: authentication, access and admin
 
@@ -140,7 +294,63 @@ One class diagram for each designed software component: major classes and interf
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class VerificationService {
+        -db: PgPool
+        -apply_limit: KeyedLimit
+        -link_check: Option~LinkCheck~
+        -events: EventBus
+        +apply(actor: Actor, form: ApplicationForm) Application
+        +my_status(actor: Actor) Option~Application~
+        +pending(actor: Actor, page: u32) Vec~Application~
+        +approve(actor: Actor, id: ApplicationId) Application
+        +reject(actor: Actor, id: ApplicationId, reason: Option~str~) Application
+        +revoke(actor: Actor, user: UserId, reason: str)
+        +is_verified(users: UserId[]) HashSet~UserId~
+    }
+    class LinkCheck {
+        <<trait>>
+        +check_link(url: str) Result
+    }
+    class ApplicationForm {
+        +account_type: AccountType
+        +description: String
+        +link: String
+    }
+    class Application {
+        +id: ApplicationId
+        +user: UserId
+        +account_type: AccountType
+        +status: VerificationStatus
+        +created_at: OffsetDateTime
+        +decided_by_name: Option~String~
+        +rejection_reason: Option~String~
+    }
+    class AccountType {
+        <<enumeration>>
+        FilmClub
+        IndependentCinema
+        Festival
+        Critic
+    }
+    class VerificationStatus {
+        <<enumeration>>
+        Pending
+        Approved
+        Rejected
+        Revoked
+    }
+    class ModerationService
+    VerificationService "1" --> "0..1" LinkCheck : checks links with
+    ModerationService ..|> LinkCheck
+    VerificationService ..> ApplicationForm : validates
+    VerificationService "1" --> "0..*" Application : stores
+    Application --> AccountType
+    Application --> VerificationStatus
+```
+
+Operations return `Result<T, AppError>`; the diagram shows `T`. A user is verified while they have an approved, unrevoked application, so every decision stays in the history. `apply` validates the form (description 20–1000 characters, an `https` link), asks moderation's `LinkCheck` about the domain and allows three applications a day. Partial unique indexes allow one pending application and one live approval per user. Admin operations call `require(Role::Admin)`; nobody decides on their own application. Each decision publishes `VerificationDecided` for notification. `is_verified` answers for many users at once: every screen with a name shows the blue tick (FR-03.4), and chat asks it before opening a public room (FR-03.6).
 
 #### 3.1.7 CMP-07 — Catalog
 
@@ -170,7 +380,90 @@ One class diagram for each designed software component: major classes and interf
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class RecommenderService {
+        ~db: PgPool
+        ~events: EventBus
+        ~ratings: RatingsSource
+        ~popular: PopularFilms
+        ~engine: RwLock~Engine~
+        ~request_limit: KeyedLimit
+        +twin_list(actor: Actor) TwinList
+        +twin_detail(actor: Actor, user: UserId) TwinDetail
+        +request_match(actor: Actor, target: UserId) MatchRequestOutcome
+        +withdraw_request(actor: Actor, target: UserId)
+        +approve(actor: Actor, requester: UserId)
+        +decline(actor: Actor, requester: UserId)
+        +match_list(actor: Actor) MatchList
+        +are_matched(a: UserId, b: UserId) bool
+        +for_you(actor: Actor) ForYou
+        +also_liked_films(film: FilmId) Vec~FilmCard~
+        +group_suggestions(participants: UserId[], exclude: FilmId[], limit: usize) Recommendations
+        +group_scores(participants: UserId[], films: FilmId[]) Option~Vec~
+        +handle_event(event: DomainEvent)
+        +recompute_twins() usize
+    }
+    class RatingsSource {
+        <<trait>>
+        +all_ratings() HashMap~UserId, Ratings~
+        +ratings_of(users: UserId[]) HashMap~UserId, Ratings~
+        +watched_films(users: UserId[]) HashMap~UserId, FilmSet~
+    }
+    class PopularFilms {
+        <<trait>>
+        +popular(limit: u32) Vec~FilmId~
+    }
+    class Engine {
+        ~version: ModelVersion
+        -space: FilmSpace
+        -index: TwinIndex
+        -also_liked: AlsoLiked
+    }
+    class TasteModel {
+        +fit(ratings: HashMap~UserId, Ratings~) TasteModel$
+        +to_saved() SavedModel
+    }
+    class FilmSpace {
+        +from_saved(saved: SavedModel) FilmSpace$
+        +fold_in(user: UserId, ratings: Ratings) Option~TasteVector~
+        +predictor(ratings: Ratings) UserPredictor
+    }
+    class TwinIndex {
+        +twins(user: UserId, skip: Fn) Vec~Twin~
+        +upsert(vector: TasteVector)
+        +remove(user: UserId) bool
+    }
+    class MatchLookup {
+        -db: PgPool
+    }
+    class RelationshipLookup {
+        <<trait>>
+        +are_matched(a: UserId, b: UserId) bool
+    }
+    class Relation {
+        <<enumeration>>
+        None
+        RequestSent
+        RequestReceived
+        Matched
+    }
+    class ProfileRatingsSource
+    class CatalogService
+    RecommenderService "1" o-- "0..1" Engine : model in memory
+    Engine "1" *-- "1" FilmSpace
+    Engine "1" *-- "1" TwinIndex
+    TasteModel ..> FilmSpace : saved as
+    RecommenderService --> RatingsSource
+    RecommenderService --> PopularFilms
+    ProfileRatingsSource ..|> RatingsSource
+    CatalogService ..|> PopularFilms
+    RecommenderService ..|> RelationshipLookup
+    MatchLookup ..|> RelationshipLookup
+    RecommenderService ..> Relation : button state
+```
+
+Operations return `Result<T, AppError>`; the diagram shows `T`. Ratings belong to profile, so they arrive through the `RatingsSource` port (the API host's `ProfileRatingsSource`); popular films come from catalog through `PopularFilms`. The engine is pure code: `TasteModel::fit` removes a baseline (mean, user and film biases) and keeps 20 taste dimensions per user and film (truncated SVD). The `Engine` in memory holds this `FilmSpace`, the `TwinIndex` (twins by cosine similarity, computed per request) and the "also liked" lists. `RatingLogged` folds its user into the model at once; the job refits at most hourly, only after changes (FR-09.1), and stores the model, so a restart needs no refit. Requests never refit, which keeps lists under one second (NFR-14). `MatchLookup` answers identity's `RelationshipLookup` with only the pool, avoiding a reference cycle. `Relation` is the state of a user card's button. Thresholds (10 ratings, lists of 20, 30 requests a day) are provisional until Solaris has its own ratings.
 
 #### 3.1.12 CMP-12 — Notification
 
@@ -238,7 +531,87 @@ Structure for every use case subsection (template 3.2.2):
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-03.1 |
+| **Use case name** | Apply for a verified account |
+| **Related Project Plan task(s)** | T-03 / WBS-3.1, WBS-3.2, WBS-3.3 |
+| **Related functional requirement(s)** | FR-03.1, FR-03.2 |
+| **Actor(s)** | UT-02 — Registered user |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-06 Verified accounts, CMP-10 Moderation |
+| **Pre-condition(s)** | The user is logged in and not verified. |
+| **Post-condition(s)** | A pending application is stored and awaits an admin (UC-04.3). |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor U as Registered user
+    participant UI as Client (W-VERIFIED-01–03)
+    participant H as API host: verification router
+    participant V as VerificationService
+    participant L as ModerationService (LinkCheck)
+    participant DB as identity.verification_requests
+
+    U->>UI: open "Verified account"
+    UI->>H: GET /api/verification/me
+    H->>V: my_status(actor)
+    V->>DB: latest_of(user)
+    DB-->>V: none or latest application
+    alt A1: an application is pending
+        V-->>UI: Application (pending)
+        UI-->>U: status card instead of the form
+    else no pending application
+        V-->>UI: none / rejected / revoked
+        UI-->>U: form: type, description, link
+        U->>UI: submit
+        UI->>H: POST /api/verification/applications {form}
+        H->>V: apply(actor, form)
+        V->>V: validate(form)
+        V->>L: check_link(url) (only for a valid form)
+        alt E1: invalid field or blocked domain
+            V-->>UI: 422 naming the field
+            UI-->>U: field marked with the reason
+        else valid
+            V->>V: apply_limit.check, is_verified(actor)
+            V->>DB: insert(user, form)
+            DB-->>V: row (pending)
+            V-->>UI: 201 Application (pending)
+            UI-->>U: "Application sent" status card
+        end
+    end
+```
+
+**Main success flow:** the client asks `my_status` for the latest application and, without a pending one, shows the form. On submit, the API host resolves the `Actor` and calls `apply`, which validates the fields, has `LinkCheck` check the domain, checks the daily limit and that the user is not verified, and inserts a pending row. The client shows the status card.
+
+**Alternative / exception flows:** A1: a pending application shows its status card instead of the form; a rejected one also shows the reason (FR-03.2). E1: an invalid field, a non-`https` link or a blocked domain answers `422` naming the field and stores nothing. A second pending application answers `409`, a fourth in a day `429`.
+
+##### UC-03.2 — Revoke a blue tick
+
+Actor UT-05 Admin; FR-03.5; components CMP-01, CMP-03, CMP-06, CMP-12. Pre-condition: the user is verified. Post-condition: the blue tick is gone and the user may apply again.
+
+```mermaid
+sequenceDiagram
+    actor A as Admin
+    participant UI as Web (W-ADMIN-07)
+    participant V as VerificationService
+    participant DB as identity.verification_requests
+    participant N as NotificationService
+
+    A->>UI: Revoke, with a reason
+    UI->>V: POST /api/admin/users/{id}/revoke-verification → revoke(actor, user, reason)
+    V->>V: require(Admin), validate_reason
+    alt user is verified
+        V->>DB: revoke(user, admin, reason)
+        V--)N: VerificationDecided(Revoked, reason)
+        N->>N: store the user's notice
+        V-->>UI: 204
+    else not verified / no reason
+        V-->>UI: 404 / 422, nothing changes
+    end
+```
+
+The approved row is marked revoked, so the history stays; after the commit, notification tells the user the reason.
 
 #### 3.2.5 UC-04.1 — Change a user's role
 
@@ -274,13 +647,150 @@ Structure for every use case subsection (template 3.2.2):
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-09.1 |
+| **Use case name** | Find a film twin |
+| **Related Project Plan task(s)** | T-09 / WBS-9.1, WBS-9.2, WBS-9.3 |
+| **Related functional requirement(s)** | FR-09.1–FR-09.6 |
+| **Actor(s)** | UT-02 — Registered user (A); another registered user (B) |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-05 Identity, CMP-06 Verified accounts, CMP-09 Profile, CMP-11 Recommender, CMP-12 Notification |
+| **Pre-condition(s)** | A is logged in and has rated at least 10 films. |
+| **Post-condition(s)** | A and B are matched and can send each other private messages (FR-09.5). |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor A as User A
+    actor B as User B
+    participant UI as Clients (W-TWINS-02)
+    participant R as RecommenderService
+    participant RS as RatingsSource (profile)
+    participant E as Engine (memory)
+    participant P as AccessPolicy (identity)
+    participant DB as recommender schema
+    participant N as NotificationService
+
+    A->>UI: open Film twins
+    UI->>R: GET /api/matches/twins → twin_list(actor)
+    R->>RS: ratings_of([A])
+    RS-->>R: A's ratings (≥ 10)
+    R->>P: blocked_with(A), twin_opt_outs()
+    R->>E: twins(A, skip hidden)
+    E-->>R: up to 20 twins by cosine score
+    R->>P: visible_owners(twins) (not suspended)
+    R-->>UI: TwinList: names, blue ticks, match %, shared favorites
+    A->>UI: Send request to B
+    UI->>R: POST /api/matches/requests {B} → request_match(actor, B)
+    R->>R: request_limit.check
+    R->>P: ensure_visible(B)
+    R->>DB: request_or_match(A, B)
+    DB-->>R: Pending
+    R--)N: MatchRequested(A, B)
+    N-->>B: "A sent you a match request"
+    alt B accepts
+        B->>UI: Accept
+        UI->>R: POST /api/matches/requests/{A}/approve → approve(actor B, A)
+        R->>P: ensure_visible(A)
+        R->>DB: approve_request(A, B): match stored once
+        R--)N: MatchApproved(A, B)
+        N-->>A: "You and B are matched"
+    else A1: B declines
+        B->>UI: Decline
+        UI->>R: decline(actor B, A)
+        R->>DB: decline_request: declined_at set
+        Note over R,A: nothing is published, A still sees "Request sent"
+    else E1: A or B blocks the other
+        B->>UI: Accept (after a block)
+        UI->>R: approve(actor B, A)
+        R->>P: ensure_visible(A)
+        P-->>R: hidden
+        R-->>UI: 404, no match
+    end
+```
+
+**Main success flow:** with at least 10 ratings, `twin_list` takes up to 20 twins from the `TwinIndex`, skipping blocked, opted-out and suspended users. A card shows the name, blue tick, match percentage and, if B's diary is visible to A, shared favorites (FR-09.3). `request_match` counts the attempt (30 a day), checks that B is visible and stores a pending request; `MatchRequested` makes notification tell B. B's `approve` checks visibility again and stores the pair once; `MatchApproved` tells A. Chat then allows private messages, as `are_matched(A, B)` is true.
+
+**Alternative / exception flows:** fewer than 10 ratings answer `TooFewRatings` with the number still needed. If B had already asked A, the match is created at once. A1: a decline is never announced; A still sees "Request sent" and may ask again after 30 days (FR-09.4). E1: the policy is read on every call, so after a block the request and any match leave both lists at once and `approve` answers `404`; the block cannot be detected (FR-09.6). A random or suspended id is never stored.
 
 #### 3.2.11 UC-10.1 — Get film recommendations
 
 <!-- Owner: Yavuz Selim Kara -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-10.1 |
+| **Use case name** | Get film recommendations |
+| **Related Project Plan task(s)** | T-10 / WBS-10.1, WBS-10.2, WBS-10.3 |
+| **Related functional requirement(s)** | FR-10.1, FR-10.2, FR-10.4 |
+| **Actor(s)** | UT-02 — Registered user; UT-01 — Guest (film page only) |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-07 Catalog, CMP-09 Profile, CMP-11 Recommender |
+| **Pre-condition(s)** | The user is logged in (a guest sees only the film page's list). |
+| **Post-condition(s)** | The user picked a film; nothing is stored. |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor U as Registered user
+    participant UI as Clients (W-HOME-01, W-FILM-01)
+    participant R as RecommenderService
+    participant RS as RatingsSource (profile)
+    participant E as Engine (memory)
+    participant C as CatalogService
+
+    U->>UI: open Home ("For you")
+    UI->>R: GET /api/recommendations/for-you → for_you_films(actor)
+    R->>RS: ratings_of([U]), watched_films([U])
+    RS-->>R: ratings, rated or logged films
+    R->>E: predictor(ratings).known_count()
+    alt 10 or more known ratings
+        E-->>R: unwatched films by predicted rating (≤ 20)
+        R->>C: summaries(films)
+        R-->>UI: RecommendedFilms (personal)
+    else A1: too few ratings / E1: engine or a read fails
+        R->>C: popular(20)
+        R-->>UI: RecommendedFilms (popular, reason, ratings needed)
+        UI-->>U: popular films and "rate n more films"
+    end
+    U->>UI: open a film
+    UI->>R: GET /api/recommendations/films/{id}/also-liked → also_liked_films(film)
+    R->>C: summaries([film]) (unknown film → 404)
+    R->>E: also-liked list of the film
+    R->>C: summaries(list)
+    R-->>UI: film cards ("People who liked this also liked")
+```
+
+**Main success flow:** `for_you_films` reads the user's ratings and watched films (rated or logged) through `RatingsSource` and ranks unwatched films with at least 3 raters by predicted rating; catalog adds titles and posters. The answer says whether the list is `personal` or `popular`. On a film page, `also_liked_films` returns the films most often rated 4 or more by those who rated this film 4 or more, read from memory and the same for every viewer, guests included.
+
+**Alternative / exception flows:** A1: with fewer than 10 known ratings the list is unwatched popular films, with `too_few_ratings` and the ratings still needed. E1: without a model or after a failed read the reason is `unavailable` and the page still works (NFR-22). An unknown film answers `404`. Answers never carry another user's ratings.
+
+##### UC-10.2 — Get group recommendations
+
+Included by UC-13.1 (Plan a Movie Night); FR-10.3; components CMP-14, CMP-11, CMP-09. Screenings has already checked the participants (membership, blocks).
+
+```mermaid
+sequenceDiagram
+    participant S as ScreeningsService
+    participant R as RecommenderService
+    participant RS as RatingsSource (profile)
+    participant E as Engine (memory)
+    participant C as CatalogService
+
+    S->>R: group_suggestions(participants, exclude, limit)
+    R->>RS: ratings_of(participants), watched_films(participants)
+    alt a participant has 10 or more known ratings
+        R->>E: predictors(participants)
+        E-->>R: films by group score
+        R-->>S: Recommendations (personal)
+    else nobody has enough ratings / engine unavailable
+        R->>C: popular(limit)
+        R-->>S: Recommendations (popular, reason)
+    end
+```
+
+A film's group score is the participants' mean predicted rating; a film anyone is predicted below 2.5 ranks after every film that suits all. Watched films and films already on the night are left out. `group_scores` scores a given list for vote ties (FR-13.7) and is never shown.
 
 #### 3.2.12 UC-11.1 — Chat in a room
 
